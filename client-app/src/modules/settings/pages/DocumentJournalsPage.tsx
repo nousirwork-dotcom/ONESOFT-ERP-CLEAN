@@ -1517,49 +1517,6 @@ export default function DocumentJournalsPage() {
                 <Input value={val} onChange={e => onChange(e.target.value)}
                   className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400" />
               );
-              const selectMasterType = (idx: number, masterId: string) => {
-                const master = globalVoucherTypes.find(item => String(item.id) === masterId);
-                setPtConfig(p => {
-                  const current = p.types[idx];
-                  if (!current) return p;
-                  if (!masterId || !master) {
-                    const newId = `new-${Date.now()}`;
-                    const links = p.accountLinksByType[current.id] ?? p.accountLinks;
-                    const nextTypes = [...p.types];
-                    nextTypes[idx] = { id: newId, nameAr: "", nameEn: "", codeAr: "", codeEn: "" };
-                    return {
-                      ...p,
-                      types: nextTypes,
-                      accountLinksByType: {
-                        ...Object.fromEntries(Object.entries(p.accountLinksByType).filter(([id]) => id !== current.id)),
-                        [newId]: links,
-                      },
-                    };
-                  }
-                  if (p.types.some((type, typeIndex) => typeIndex !== idx && type.id === masterId)) {
-                    toast.error("نوع السند المركزي مرتبط بالفعل بهذا الدفتر.");
-                    return p;
-                  }
-                  const links = p.accountLinksByType[current.id] ?? p.accountLinks;
-                  const nextTypes = [...p.types];
-                  nextTypes[idx] = {
-                    id: masterId,
-                    nameAr: master.nameAr,
-                    nameEn: master.nameEn,
-                    codeAr: master.codeAr,
-                    codeEn: master.codeEn,
-                  };
-                  return {
-                    ...p,
-                    types: nextTypes,
-                    accountLinksByType: {
-                      ...Object.fromEntries(Object.entries(p.accountLinksByType).filter(([id]) => id !== current.id)),
-                      [masterId]: links,
-                    },
-                  };
-                });
-                setIsDirty(true);
-              };
               const addType = () => {
                 const newId = `new-${Date.now()}`;
                 setPtConfig(p => {
@@ -1614,7 +1571,6 @@ export default function DocumentJournalsPage() {
                     <table className="w-full border-collapse">
                       <thead>
                         <tr>
-                          <th className={thCls}>النوع المركزي</th>
                           <th className={thCls}>الاسم العربي</th>
                           <th className={thCls}>الاسم الإنجليزي</th>
                           <th className={thCls}>كود عربي</th>
@@ -1625,20 +1581,6 @@ export default function DocumentJournalsPage() {
                       <tbody>
                         {ptConfig.types.map((row, i) => (
                           <tr key={row.id} className="hover:bg-slate-50/50">
-                            <td className={tdCls}>
-                              <select
-                                value={globalVoucherTypes.some(item => String(item.id) === row.id) ? row.id : "__new__"}
-                                onChange={e => selectMasterType(i, e.target.value === "__new__" ? "" : e.target.value)}
-                                className="w-full h-6 text-[10px] border border-slate-200 rounded bg-white px-1 focus:outline-none focus:ring-1 focus:ring-indigo-300"
-                              >
-                                <option value="__new__">نوع جديد</option>
-                                {globalVoucherTypes.map(item => (
-                                  <option key={item.id} value={String(item.id)}>
-                                    {item.nameAr || item.codeEn || `نوع ${item.id}`}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
                             <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }))}</td>
                             <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }))}</td>
                             <td className={tdCls}>{cellInput(row.codeAr, v => patchType(i, { codeAr: v }))}</td>
@@ -1652,7 +1594,7 @@ export default function DocumentJournalsPage() {
                       </tbody>
                       <tfoot>
                         <tr>
-                          <td colSpan={6} className="px-2 py-1.5">
+                          <td colSpan={5} className="px-2 py-1.5">
                             <button onClick={addType}
                               className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
                               <span className="text-[14px] leading-none">+</span> إضافة نوع آخر
