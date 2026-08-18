@@ -183,6 +183,35 @@ async function normalizeAndPersistPaymentTypesConfig(
     const numericId = Number(oldId);
     let master: VoucherTypeMaster | undefined =
       Number.isInteger(numericId) && numericId > 0 ? byId.get(numericId) : undefined;
+      const isExplicitCustom = oldId.startsWith('custom-') || oldId.startsWith('new-');
+
+      if (isExplicitCustom) {
+        const masterByEnglishCode = codeEn ? byEnglishCode.get(codeEn.toLowerCase()) : undefined;
+        const masterByArabicCode = codeAr ? byArabicCode.get(codeAr) : undefined;
+        if (masterByEnglishCode) throw voucherTypeCodeError('en');
+        if (masterByArabicCode) throw voucherTypeCodeError('ar');
+
+        if (codeAr) {
+          if (seenArabic.has(codeAr)) throw voucherTypeCodeError('ar');
+          seenArabic.add(codeAr);
+        }
+        if (codeEn) {
+          const normalizedCodeEn = codeEn.toLowerCase();
+          if (seenEnglish.has(normalizedCodeEn)) throw voucherTypeCodeError('en');
+          seenEnglish.add(normalizedCodeEn);
+        }
+
+        idMap.set(oldId, oldId);
+        normalizedTypes.push({
+          ...rawType,
+          id: oldId,
+          nameAr,
+          nameEn,
+          codeAr,
+          codeEn,
+        });
+        continue;
+      }
 
     if (!master) {
       const masterByEnglishCode = codeEn ? byEnglishCode.get(codeEn.toLowerCase()) : undefined;
