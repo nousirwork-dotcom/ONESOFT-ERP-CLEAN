@@ -117,6 +117,12 @@ const EMPTY: JournalForm = {
 
 /* ── أنواع السندات (sales journal only) ── */
 type PaymentTypeRow = { id: string; nameAr: string; nameEn: string; codeAr: string; codeEn: string; };
+type CodeContextMenuState = {
+  x: number;
+  y: number;
+  rowIndex: number;
+  field: "ar" | "en";
+} | null;
 type AccountLinkRow = { id: string; description: string; postingName: string; accountId: number | null; postingSide: string; };
 type VoucherTypeMaster = {
   id: number;
@@ -727,8 +733,7 @@ export default function DocumentJournalsPage() {
   const [showReset, setShowReset]       = useState(false);
   const [resetMode, setResetMode]       = useState<"official" | "draft">("official");
   const [ptConfig, setPtConfig]         = useState<PTC>(createEmptyPtConfig);
-  const [showAddTypeDialog, setShowAddTypeDialog] = useState(false);
-  const [selectedMasterId, setSelectedMasterId] = useState("");
+  const [codeContextMenu, setCodeContextMenu] = useState<CodeContextMenuState>(null);
   const [activeTab, setActiveTab]       = useState<"basic" | "payment-types" | "accounting-links" | "issuance" | "options" | "doc-components">("basic");
   const [docComponents, setDocComponents] = useState<DocComponent[]>([]);
   const [activeField, setActiveField]     = useState<ActiveFieldState>({ id: null, value: null, previewPage: null, previewLabel: null });
@@ -887,7 +892,7 @@ export default function DocumentJournalsPage() {
     setView("form");
   }, [globalVoucherTypes]);
 
-  const addNewVoucherType = useCallback(() => {
+  const addVoucherType = useCallback(() => {
     const newId = `new-${Date.now()}`;
     setPtConfig(p => {
       const newType: PaymentTypeRow = { id: newId, nameAr: "", nameEn: "", codeAr: "", codeEn: "" };
@@ -902,40 +907,55 @@ export default function DocumentJournalsPage() {
       };
     });
     setIsDirty(true);
-    setShowAddTypeDialog(false);
   }, []);
 
-  const addExistingVoucherType = useCallback(() => {
-    const master = globalVoucherTypes.find(item => String(item.id) === selectedMasterId);
-    if (!master) {
-      toast.error("اختر نوع سند من القائمة المركزية أولاً.");
-      return;
-    }
-    if (ptConfig.types.some(type => type.id === String(master.id))) {
+  const openCodeContextMenu = useCallback((
+    event: React.MouseEvent,
+    rowIndex: number,
+    field: "ar" | "en",
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setCodeContextMenu({
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 300)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 300)),
+      rowIndex,
+      field,
+    });
+  }, []);
+
+  const applyVoucherMasterToType = useCallback((rowIndex: number, master: VoucherTypeMaster) => {
+    const target = ptConfig.types[rowIndex];
+    if (!target) return;
+    const masterId = String(master.id);
+    if (ptConfig.types.some((type, index) => index !== rowIndex && type.id === masterId)) {
       toast.error("نوع السند مرتبط بالفعل بهذا الدفتر.");
       return;
     }
-    setPtConfig(p => {
-      const sourceLinks = p.accountLinksByType[p.types[0]?.id] ?? p.accountLinks;
-      const linkedType: PaymentTypeRow = {
-        id: String(master.id),
-        nameAr: master.nameAr,
-        nameEn: master.nameEn,
-        codeAr: master.codeAr,
-        codeEn: master.codeEn,
-      };
-      return {
-        ...p,
-        types: [...p.types, linkedType],
-        accountLinksByType: {
-          ...p.accountLinksByType,
-          [linkedType.id]: cloneLinksForType(sourceLinks, linkedType.id),
-        },
-      };
-    });
-    setIsDirty(true);
-    setShowAddTypeDialog(false);
-  }, [globalVoucherTypes, ptConfig.types, selectedMasterId]);
+
+    if (target.id !== masterId) {
+      setPtConfig(p => {
+        const oldId = p.types[rowIndex]?.id;
+        if (!oldId) return p;
+        const nextTypes = [...p.types];
+        nextTypes[rowIndex] = {
+          id: masterId,
+          nameAr: master.nameAr,
+          nameEn: master.nameEn,
+          codeAr: master.codeAr,
+          codeEn: master.codeEn,
+        };
+        const sourceLinks = p.accountLinksByType[oldId] ?? p.accountLinks;
+        const nextLinks = Object.fromEntries(
+          Object.entries(p.accountLinksByType).filter(([typeId]) => typeId !== oldId && typeId !== masterId),
+        );
+        nextLinks[masterId] = cloneLinksForType(sourceLinks, masterId);
+        return { ...p, types: nextTypes, accountLinksByType: nextLinks };
+      });
+      setIsDirty(true);
+    }
+    setCodeContextMenu(null);
+  }, [ptConfig]);
 
   const handleSave = () => {
     if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return; }
@@ -1550,10 +1570,17 @@ export default function DocumentJournalsPage() {
             {activeTab === "payment-types" && (() => {
               const thCls = "text-[10px] font-semibold text-slate-500 px-2 py-1.5 text-right bg-slate-50 border-b border-slate-200";
               const tdCls = "px-1.5 py-1 border-b border-slate-100";
-              const cellInput = (val: string, onChange: (v: string) => void, disabled = false) => (
-                <Input value={val} onChange={e => onChange(e.target.value)}
-                  disabled={disabled}
-                  className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500" />
+              const cellInput = (
+                val: string,
+                onChange: (v: string) => void,
+                disabled = false,
+                onContextMenu?: (event: React.MouseEvent) => void,
+              ) => (
+                <div className="w-full" onContextMenu={onContextMenu}>
+                  <Input value={val} onChange={e => onChange(e.target.value)}
+                    disabled={disabled}
+                    className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500" />
+                </div>
               );
               const removeType = (idx: number) => {
                 setPtConfig(p => {
@@ -1607,8 +1634,14 @@ export default function DocumentJournalsPage() {
                             <tr key={row.id} className="hover:bg-slate-50/50">
                               <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }), linkedToMaster)}</td>
                               <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }), linkedToMaster)}</td>
-                              <td className={tdCls}>{cellInput(row.codeAr, v => patchType(i, { codeAr: v }), linkedToMaster)}</td>
-                              <td className={tdCls}>{cellInput(row.codeEn, v => patchType(i, { codeEn: v }), linkedToMaster)}</td>
+                              <td className={tdCls}>
+                                {cellInput(row.codeAr, v => patchType(i, { codeAr: v }), linkedToMaster,
+                                  event => openCodeContextMenu(event, i, "ar"))}
+                              </td>
+                              <td className={tdCls}>
+                                {cellInput(row.codeEn, v => patchType(i, { codeEn: v }), linkedToMaster,
+                                  event => openCodeContextMenu(event, i, "en"))}
+                              </td>
                               <td className={`${tdCls} text-center`}>
                                 <button onClick={() => removeType(i)}
                                   className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
@@ -1626,7 +1659,7 @@ export default function DocumentJournalsPage() {
                       <tfoot>
                         <tr>
                           <td colSpan={5} className="px-2 py-1.5">
-                            <button onClick={() => { setSelectedMasterId(""); setShowAddTypeDialog(true); }}
+                            <button onClick={addVoucherType}
                               className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
                               <span className="text-[14px] leading-none">+</span> إضافة نوع آخر
                             </button>
@@ -2218,52 +2251,52 @@ export default function DocumentJournalsPage() {
           )}
       </div>
 
-      {/* ══ Add voucher type/link dialog ══ */}
-      <Dialog open={showAddTypeDialog} onOpenChange={setShowAddTypeDialog}>
-        <DialogContent className="max-w-md" dir="rtl">
-          <DialogHeader>
-            <DialogTitle className="text-right text-base">إضافة نوع سند إلى هذا الدفتر</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <p className="text-[12px] text-slate-500 text-right">
-              اختر نوعًا مركزيًا موجودًا لربطه بهذا الدفتر، أو أنشئ نوعًا جديدًا خاصًا به.
-            </p>
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-medium text-slate-600">نوع موجود في القائمة المركزية</label>
-              <select
-                value={selectedMasterId}
-                onChange={e => setSelectedMasterId(e.target.value)}
-                className="w-full h-8 rounded border border-slate-200 bg-white px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-300"
-              >
-                <option value="">— اختر نوعًا موجودًا —</option>
-                {globalVoucherTypes.map(master => {
-                  const alreadyLinked = ptConfig.types.some(type => type.id === String(master.id));
-                  return (
-                    <option key={master.id} value={String(master.id)} disabled={alreadyLinked}>
-                      {master.nameAr || master.codeEn || `نوع ${master.id}`}{alreadyLinked ? " — مرتبط بالفعل" : ""}
-                    </option>
-                  );
-                })}
-              </select>
+      {/* ══ Voucher type context menu ══ */}
+      {codeContextMenu && (
+        <div
+          className="fixed inset-0 z-[120]"
+          onMouseDown={() => setCodeContextMenu(null)}
+          onContextMenu={event => { event.preventDefault(); setCodeContextMenu(null); }}
+        >
+          <div
+            className="absolute w-72 max-h-80 overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl"
+            style={{ left: codeContextMenu.x, top: codeContextMenu.y }}
+            dir="rtl"
+            onMouseDown={event => event.stopPropagation()}
+          >
+            <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-right">
+              <div className="text-[11px] font-semibold text-slate-700">الأنواع المضافة</div>
+              <div className="mt-0.5 text-[10px] text-slate-500">
+                اختر نوعًا لتعبئة {codeContextMenu.field === "ar" ? "الكود العربي" : "الكود الإنجليزي"} وربطه بالصف
+              </div>
+            </div>
+            <div className="max-h-64 overflow-y-auto p-1">
+              {globalVoucherTypes.length > 0 ? globalVoucherTypes.map(master => (
+                <button
+                  key={master.id}
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-right hover:bg-indigo-50"
+                  onClick={() => applyVoucherMasterToType(codeContextMenu.rowIndex, master)}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-[11px] font-medium text-slate-700">
+                      {master.nameAr || master.nameEn || `نوع ${master.id}`}
+                    </span>
+                    <span className="block truncate text-[10px] text-slate-400">
+                      {[master.codeAr, master.codeEn].filter(Boolean).join(" / ") || "بدون كود"}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[10px] text-indigo-500">اختيار</span>
+                </button>
+              )) : (
+                <div className="px-2.5 py-4 text-center text-[11px] text-slate-400">
+                  لا توجد أنواع سندات مضافة بعد.
+                </div>
+              )}
             </div>
           </div>
-          <DialogFooter className="flex-row-reverse gap-2 sm:flex-row-reverse">
-            <Button
-              className="flex-1 bg-indigo-600 hover:bg-indigo-700"
-              onClick={addExistingVoucherType}
-              disabled={!selectedMasterId}
-            >
-              ربط النوع الموجود
-            </Button>
-            <Button variant="outline" className="flex-1" onClick={addNewVoucherType}>
-              إنشاء نوع جديد
-            </Button>
-            <Button variant="outline" className="flex-1" onClick={() => setShowAddTypeDialog(false)}>
-              إلغاء
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
 
       {/* ══ Unsaved dialog ══ */}
       <Dialog open={showUnsaved} onOpenChange={setShowUnsaved}>
