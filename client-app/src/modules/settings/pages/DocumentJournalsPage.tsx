@@ -746,6 +746,31 @@ export default function DocumentJournalsPage() {
   const typeJournals = useMemo(() => allJournals.filter(j => j.docType === selectedType), [allJournals, selectedType]);
   const voucherTypesQuery = trpc.documentJournals.listVoucherTypes.useQuery();
   const globalVoucherTypes = (voucherTypesQuery.data ?? []) as VoucherTypeMaster[];
+  const voucherCodeOptions = useMemo(() => {
+    const options = [
+      ...globalVoucherTypes.map(master => ({
+        id: `master-${master.id}`,
+        nameAr: master.nameAr,
+        nameEn: master.nameEn,
+        codeAr: master.codeAr,
+        codeEn: master.codeEn,
+      })),
+      ...ptConfig.types.map(type => ({
+        id: `journal-${type.id}`,
+        nameAr: type.nameAr,
+        nameEn: type.nameEn,
+        codeAr: type.codeAr,
+        codeEn: type.codeEn,
+      })),
+    ];
+    const seen = new Set<string>();
+    return options.filter(option => {
+      const key = `${option.codeAr.trim()}|${option.codeEn.trim().toLowerCase()}`;
+      if ((!option.codeAr.trim() && !option.codeEn.trim()) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [globalVoucherTypes, ptConfig.types]);
 
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
@@ -918,38 +943,25 @@ export default function DocumentJournalsPage() {
     });
   }, []);
 
-  const applyVoucherMasterToType = useCallback((rowIndex: number, master: VoucherTypeMaster) => {
-    const target = ptConfig.types[rowIndex];
-    if (!target) return;
-    const masterId = String(master.id);
-    if (ptConfig.types.some((type, index) => index !== rowIndex && type.id === masterId)) {
-      toast.error("نوع السند مرتبط بالفعل بهذا الدفتر.");
-      return;
-    }
-
-    if (target.id !== masterId) {
-      setPtConfig(p => {
-        const oldId = p.types[rowIndex]?.id;
-        if (!oldId) return p;
-        const nextTypes = [...p.types];
-        nextTypes[rowIndex] = {
-          id: masterId,
-          nameAr: master.nameAr,
-          nameEn: master.nameEn,
-          codeAr: master.codeAr,
-          codeEn: master.codeEn,
-        };
-        const sourceLinks = p.accountLinksByType[oldId] ?? p.accountLinks;
-        const nextLinks = Object.fromEntries(
-          Object.entries(p.accountLinksByType).filter(([typeId]) => typeId !== oldId && typeId !== masterId),
-        );
-        nextLinks[masterId] = cloneLinksForType(sourceLinks, masterId);
-        return { ...p, types: nextTypes, accountLinksByType: nextLinks };
-      });
-      setIsDirty(true);
-    }
+  const applyVoucherCodeToType = useCallback((
+    rowIndex: number,
+    field: "ar" | "en",
+    option: { codeAr: string; codeEn: string },
+  ) => {
+    if (!ptConfig.types[rowIndex]) return;
+    const value = field === "ar" ? option.codeAr.trim() : option.codeEn.trim();
+    if (!value) return;
+    setPtConfig(p => {
+      const types = [...p.types];
+      types[rowIndex] = {
+        ...types[rowIndex],
+        ...(field === "ar" ? { codeAr: value } : { codeEn: value }),
+      };
+      return { ...p, types };
+    });
+    setIsDirty(true);
     setCodeContextMenu(null);
-  }, [ptConfig]);
+  }, [ptConfig.types]);
 
   const handleSave = async (): Promise<boolean> => {
     if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return false; }
@@ -2301,32 +2313,36 @@ export default function DocumentJournalsPage() {
             onMouseDown={event => event.stopPropagation()}
           >
             <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-right">
-              <div className="text-[11px] font-semibold text-slate-700">الأنواع المضافة</div>
+              <div className="text-[11px] font-semibold text-slate-700">الأكواد المضافة في أنواع السندات</div>
               <div className="mt-0.5 text-[10px] text-slate-500">
-                اختر نوعًا لتعبئة {codeContextMenu.field === "ar" ? "الكود العربي" : "الكود الإنجليزي"} وربطه بالصف
+                اختر كودًا لتعبئة {codeContextMenu.field === "ar" ? "الكود العربي" : "الكود الإنجليزي"}
               </div>
             </div>
             <div className="max-h-64 overflow-y-auto p-1">
-              {globalVoucherTypes.length > 0 ? globalVoucherTypes.map(master => (
+              {voucherCodeOptions.filter(option => (
+                codeContextMenu.field === "ar" ? option.codeAr.trim() : option.codeEn.trim()
+              )).length > 0 ? voucherCodeOptions
+                .filter(option => codeContextMenu.field === "ar" ? option.codeAr.trim() : option.codeEn.trim())
+                .map(option => (
                 <button
-                  key={master.id}
+                  key={option.id}
                   type="button"
                   className="flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-right hover:bg-indigo-50"
-                  onClick={() => applyVoucherMasterToType(codeContextMenu.rowIndex, master)}
+                  onClick={() => applyVoucherCodeToType(codeContextMenu.rowIndex, codeContextMenu.field, option)}
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[11px] font-medium text-slate-700">
-                      {master.nameAr || master.nameEn || `نوع ${master.id}`}
+                      {(codeContextMenu.field === "ar" ? option.codeAr : option.codeEn) || "بدون كود"}
                     </span>
                     <span className="block truncate text-[10px] text-slate-400">
-                      {[master.codeAr, master.codeEn].filter(Boolean).join(" / ") || "بدون كود"}
+                      {[option.nameAr, option.nameEn].filter(Boolean).join(" / ") || "بدون اسم"}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[10px] text-indigo-500">اختيار</span>
+                  <span className="shrink-0 text-[10px] text-indigo-500">تعبئة</span>
                 </button>
               )) : (
                 <div className="px-2.5 py-4 text-center text-[11px] text-slate-400">
-                  لا توجد أنواع سندات مضافة بعد.
+                  لا توجد أكواد مضافة لهذا الاتجاه.
                 </div>
               )}
             </div>
