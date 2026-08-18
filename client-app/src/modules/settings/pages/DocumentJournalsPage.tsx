@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "@/core/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/core/ui/tooltip";
 import { trpc } from "@/shared/lib/trpc";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import {
   BookOpen, BookMarked, RotateCcw, ClipboardList, ArrowLeftRight, Tag,
@@ -727,8 +728,6 @@ export default function DocumentJournalsPage() {
   const [editId, setEditId]   = useState<number | null>(null);
   const [form, setForm]       = useState<JournalForm>({ ...EMPTY });
   const [isDirty, setIsDirty] = useState(false);
-  const [showUnsaved, setShowUnsaved]   = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [showDelete, setShowDelete]     = useState(false);
   const [showReset, setShowReset]       = useState(false);
   const [resetMode, setResetMode]       = useState<"official" | "draft">("official");
@@ -748,7 +747,6 @@ export default function DocumentJournalsPage() {
   const voucherTypesQuery = trpc.documentJournals.listVoucherTypes.useQuery();
   const globalVoucherTypes = (voucherTypesQuery.data ?? []) as VoucherTypeMaster[];
 
-  const currentIndex = editId != null ? typeJournals.findIndex(j => j.id === editId) : -1;
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
   const { data: warehousesList } = trpc.warehouses.list.useQuery();
@@ -763,6 +761,7 @@ export default function DocumentJournalsPage() {
 
   // ── navigate intent (مطالعة من صفحة أخرى) ──────────────────────────────
   const djpIntentRef = useRef<{ docType?: string; editId?: number } | null>(null);
+  const recordNavigationRef = useRef<((id: number) => void) | null>(null);
 
   // Case 1: الصفحة لم تكن مفتوحة → sessionStorage
   useEffect(() => {
@@ -781,7 +780,7 @@ export default function DocumentJournalsPage() {
   useEffect(() => {
     if (!djpIntentRef.current?.editId || allJournals.length === 0) return;
     const j = allJournals.find(jj => jj.id === djpIntentRef.current!.editId);
-    if (j) { openEdit(j); setView("form"); }
+    if (j) { recordNavigationRef.current?.(j.id); }
     djpIntentRef.current = null;
   }, [allJournals]);
 
@@ -792,7 +791,7 @@ export default function DocumentJournalsPage() {
       if (detail.docType) setSelectedType(detail.docType);
       if (detail.editId) {
         const j = allJournals.find(jj => jj.id === detail.editId);
-        if (j) { openEdit(j); setView("form"); }
+        if (j) { recordNavigationRef.current?.(j.id); }
         else { djpIntentRef.current = detail; }
       }
     };
@@ -866,11 +865,6 @@ export default function DocumentJournalsPage() {
   };
 
   const currentType = DOC_TYPES.find(t => t.id === selectedType);
-
-  const safeNavigate = useCallback((action: () => void) => {
-    if (isDirty) { setPendingAction(() => action); setShowUnsaved(true); }
-    else action();
-  }, [isDirty]);
 
   const openCreate = useCallback(() => {
     setEditId(null);
@@ -957,12 +951,12 @@ export default function DocumentJournalsPage() {
     setCodeContextMenu(null);
   }, [ptConfig]);
 
-  const handleSave = () => {
-    if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return; }
+  const handleSave = async (): Promise<boolean> => {
+    if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return false; }
     const duplicateCodeMessage = getDuplicatePaymentTypeCodeMessage(ptConfig.types);
-    if (duplicateCodeMessage) { toast.error(duplicateCodeMessage); return; }
+    if (duplicateCodeMessage) { toast.error(duplicateCodeMessage); return false; }
     const globalCodeMessage = getGlobalVoucherTypeCodeMessage(ptConfig.types, globalVoucherTypes);
-    if (globalCodeMessage) { toast.error(globalCodeMessage); return; }
+    if (globalCodeMessage) { toast.error(globalCodeMessage); return false; }
     const primaryTypeId = ptConfig.types[0]?.id;
     const primaryTypeLinks = primaryTypeId
       ? (ptConfig.accountLinksByType[primaryTypeId] ?? ptConfig.accountLinks)
@@ -1051,12 +1045,34 @@ export default function DocumentJournalsPage() {
         includeInFoundation: form.includeInFoundation,
       } : {}),
     };
-    if (editId != null) {
-      updateMut.mutate({ id: editId, ...payload });
-    } else {
-      createMut.mutate(payload);
+    try {
+      if (editId != null) {
+        await updateMut.mutateAsync({ id: editId, ...payload });
+      } else {
+        await createMut.mutateAsync(payload);
+      }
+      return true;
+    } catch {
+      return false;
     }
   };
+
+  const recordNavigation = useCentralRecordNavigation<DBJournal, number, typeof activeTab>({
+    records: typeJournals,
+    currentRecordId: editId,
+    setCurrentRecordId: setEditId,
+    getRecordId: record => record.id,
+    activeTab,
+    isDirty,
+    loadRecord: async id => typeJournals.find(record => record.id === id) ?? null,
+    onRecordLoaded: record => openEdit(record),
+    discardCurrentRecord: () => setIsDirty(false),
+    saveCurrentRecord: handleSave,
+    onLoadError: () => toast.error("تعذر تحميل السجل المطلوب."),
+  });
+  recordNavigationRef.current = recordNavigation.requestRecordNavigation;
+  const safeNavigate = recordNavigation.requestTransition;
+  const currentIndex = recordNavigation.currentIndex;
 
   const handleDelete = () => deleteMut.mutate({ id: editId! });
   const handleResetNumbering = () => { if (editId != null) resetMut.mutate({ journalId: editId }); };
@@ -1132,21 +1148,25 @@ export default function DocumentJournalsPage() {
 
   // ── Unified Toolbar ──────────────────────────────────────────────────────────
   const _djpRef = useRef<any>({});
-  _djpRef.current = { view, editId, typeJournals, currentIndex, isBusy, isDirty, handleSave, openCreate, handleDuplicate, setShowDelete, handleMutalaah, handlePrint, currentType, safeNavigate, openEdit, setView, setEditId };
+  _djpRef.current = {
+    view, editId, isBusy, isDirty, handleSave, openCreate, handleDuplicate,
+    setShowDelete, handleMutalaah, handlePrint, currentType, safeNavigate,
+    setView, setEditId, recordNavigation,
+  };
   const toolbarActions = useMemo(() => {
     const hasEdit = editId !== null;
     const inForm = view === "form";
     return {
-      save: { supported: true as const, allowed: true, stateEnabled: inForm && !isBusy, disabledReason: !inForm ? "اختر دفترًا للتعديل" : undefined, loading: isBusy, onClick: () => _djpRef.current.handleSave() },
+      save: { supported: true as const, allowed: true, stateEnabled: inForm && !isBusy && !recordNavigation.isSaving, disabledReason: !inForm ? "اختر دفترًا للتعديل" : undefined, loading: isBusy || recordNavigation.isSaving, onClick: () => { void _djpRef.current.handleSave(); } },
       new: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => _djpRef.current.safeNavigate(_djpRef.current.openCreate) },
       duplicate: { supported: true as const, allowed: true, stateEnabled: hasEdit, disabledReason: "افتح دفترًا أولًا لنسخه", onClick: () => _djpRef.current.editId && _djpRef.current.handleDuplicate() },
       edit: { supported: false as const, disabledReason: "الدفاتر دائمًا في وضع التعديل" },
       delete: { supported: true as const, allowed: true, stateEnabled: hasEdit, disabledReason: "افتح دفترًا أولًا للحذف", onClick: () => _djpRef.current.editId && _djpRef.current.setShowDelete(true) },
       draft: { supported: false as const, disabledReason: "المسودة غير مستخدمة" },
-      first: { supported: true as const, allowed: true, stateEnabled: inForm && typeJournals.length > 0, disabledReason: "لا توجد دفاتر", onClick: () => { const s = _djpRef.current; const f = s.typeJournals[0]; if (f) s.safeNavigate(() => s.openEdit(f)); } },
-      previous: { supported: true as const, allowed: true, stateEnabled: inForm && currentIndex > 0, disabledReason: "لا يوجد سجل سابق", onClick: () => { const s = _djpRef.current; if (s.currentIndex > 0) s.safeNavigate(() => s.openEdit(s.typeJournals[s.currentIndex - 1])); } },
-      next: { supported: true as const, allowed: true, stateEnabled: inForm && currentIndex < typeJournals.length - 1, disabledReason: "لا يوجد سجل تالٍ", onClick: () => { const s = _djpRef.current; if (s.currentIndex < s.typeJournals.length - 1) s.safeNavigate(() => s.openEdit(s.typeJournals[s.currentIndex + 1])); } },
-      last: { supported: true as const, allowed: true, stateEnabled: inForm && typeJournals.length > 0, disabledReason: "لا توجد دفاتر", onClick: () => { const s = _djpRef.current; const l = s.typeJournals.at(-1); if (l) s.safeNavigate(() => s.openEdit(l)); } },
+      first: { supported: true as const, allowed: true, stateEnabled: inForm && recordNavigation.hasRecord && !recordNavigation.isLoading, disabledReason: "لا توجد دفاتر", onClick: () => _djpRef.current.recordNavigation.handlers.first() },
+      previous: { supported: true as const, allowed: true, stateEnabled: inForm && recordNavigation.hasPrevious, disabledReason: "لا يوجد سجل سابق", onClick: () => _djpRef.current.recordNavigation.handlers.previous() },
+      next: { supported: true as const, allowed: true, stateEnabled: inForm && recordNavigation.hasNext, disabledReason: "لا يوجد سجل تالٍ", onClick: () => _djpRef.current.recordNavigation.handlers.next() },
+      last: { supported: true as const, allowed: true, stateEnabled: inForm && recordNavigation.hasRecord && !recordNavigation.isLoading, disabledReason: "لا توجد دفاتر", onClick: () => _djpRef.current.recordNavigation.handlers.last() },
       approve: { supported: false as const, disabledReason: "الاعتماد غير متاح لدفاتر المستندات" },
       cancel: { supported: false as const, disabledReason: "غير متاح" },
       preview: { supported: true as const, allowed: true, stateEnabled: inForm, disabledReason: "اختر دفترًا أولًا", onClick: () => _djpRef.current.handleMutalaah() },
@@ -1155,7 +1175,17 @@ export default function DocumentJournalsPage() {
       print: { supported: true as const, allowed: true, stateEnabled: inForm && hasEdit, disabledReason: "افتح دفترًا أولًا للطباعة", onClick: () => _djpRef.current.handlePrint() },
       exit: { supported: true as const, allowed: true, stateEnabled: inForm, disabledReason: "أنت في قائمة الدفاتر بالفعل", onClick: () => { const s = _djpRef.current; s.safeNavigate(() => { s.setView("list"); s.setEditId(null); }); } },
     };
-  }, [view, editId, isBusy, typeJournals, currentIndex]);
+  }, [
+    view,
+    editId,
+    isBusy,
+    recordNavigation.handlers,
+    recordNavigation.hasRecord,
+    recordNavigation.hasPrevious,
+    recordNavigation.hasNext,
+    recordNavigation.isLoading,
+    recordNavigation.isSaving,
+  ]);
   // في وضع القائمة: سجّل الإجراءات في السياق الخارجي
   // في وضع النموذج: فرّغ السياق الخارجي — الإجراءات تُسجَّل داخل نافذة العمل عبر DJPFormToolbarRegistrar
   // نستخدم useMemo لإرجاع كائن ثابت في وضع النموذج — أي كائن حرفي {} جديد سيولّد حلقة لا نهائية
@@ -1238,7 +1268,7 @@ export default function DocumentJournalsPage() {
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 {typeJournals.map((j, idx) => (
-                  <button key={j.id} onClick={() => openEdit(j)}
+                  <button key={j.id} onClick={() => recordNavigation.requestRecordNavigation(j.id)}
                     className="group flex flex-col items-start gap-1 p-3 rounded-lg text-right transition-all hover:shadow-md hover:border-indigo-200"
                     style={{ background: "#FCFAF5", border: "1px solid #d8d3c8", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
                     <div className="flex items-center gap-2 w-full">
@@ -1284,7 +1314,14 @@ export default function DocumentJournalsPage() {
             >
               {/* يُسجّل إجراءات النموذج في ToolbarActionsProvider الداخلي لنافذة العمل */}
               <DJPFormToolbarRegistrar actions={toolbarActions} />
-          <div className="flex-1 flex flex-col overflow-hidden">
+          <div className="relative flex-1 flex flex-col overflow-hidden">
+            {recordNavigation.isLoading && (
+              <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/85 backdrop-blur-[1px]">
+                <div className="rounded-md border border-slate-200 bg-white px-5 py-3 text-[12px] text-slate-500 shadow-sm">
+                  جاري تحميل السجل…
+                </div>
+              </div>
+            )}
             {/* Form header */}
             <div className="flex items-center gap-2 px-4 py-2 shrink-0"
               style={{ borderBottom: "1px solid #d8d3c8", background: "#F2F0EC" }}>
@@ -2298,22 +2335,28 @@ export default function DocumentJournalsPage() {
         </div>
       )}
 
-      {/* ══ Unsaved dialog ══ */}
-      <Dialog open={showUnsaved} onOpenChange={setShowUnsaved}>
+      {/* ══ Central record navigation unsaved dialog ══ */}
+      <Dialog
+        open={recordNavigation.showUnsavedDialog}
+        onOpenChange={open => { if (!open) recordNavigation.unsavedDialogActions.onCancel(); }}
+      >
         <DialogContent className="max-w-sm" dir="rtl">
           <DialogHeader><DialogTitle className="text-right text-base">تعديلات غير محفوظة</DialogTitle></DialogHeader>
           <p className="text-sm text-slate-500 text-right">يوجد تعديلات غير محفوظة، هل تريد الحفظ قبل المتابعة؟</p>
           <DialogFooter className="flex-row-reverse gap-2 sm:flex-row-reverse">
             <Button className="flex-1 bg-indigo-600 hover:bg-indigo-700"
-              onClick={() => { setShowUnsaved(false); handleSave(); pendingAction?.(); setPendingAction(null); }}>
+              onClick={recordNavigation.unsavedDialogActions.onSave}
+              disabled={recordNavigation.isSaving || isBusy}>
               حفظ
             </Button>
             <Button variant="outline" className="flex-1"
-              onClick={() => { setIsDirty(false); setShowUnsaved(false); pendingAction?.(); setPendingAction(null); }}>
+              onClick={recordNavigation.unsavedDialogActions.onDiscard}
+              disabled={recordNavigation.isSaving}>
               تجاهل
             </Button>
             <Button variant="outline" className="flex-1"
-              onClick={() => { setShowUnsaved(false); setPendingAction(null); }}>
+              onClick={recordNavigation.unsavedDialogActions.onCancel}
+              disabled={recordNavigation.isSaving}>
               إلغاء
             </Button>
           </DialogFooter>
