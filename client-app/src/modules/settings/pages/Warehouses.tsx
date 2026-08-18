@@ -9,6 +9,7 @@ import { SelectItem } from "@/core/ui/select";
 import RightClickSelect from "@/core/ui/RightClickSelect";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { trpc } from "@/shared/lib/trpc";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   ArrowLeft, Edit, Printer, Plus, Trash2, Warehouse, Search,
   ChevronFirst, ChevronLast, ChevronLeft as CLeft, ChevronRight as CRight,
@@ -17,7 +18,7 @@ import {
   RotateCcw, ClipboardList, ArrowLeftRight, Package, BookMarked, Tag,
   Minimize2, Maximize2,
 } from "lucide-react";
-import { useEffect, useState, useRef, useMemo, createContext, useContext } from "react";
+import { useState, createContext, useContext } from "react";
 import { toast } from "sonner";
 
 /* ─────────────────────────── density context ─────────────────────── */
@@ -235,8 +236,6 @@ export default function Warehouses() {
   const [journalData, setJournalData] = useState<Record<string, JournalData>>({});
   const [doctypeData, setDoctypeData] = useState<Record<string, DoctypeData>>({});
   const [isDirty, setIsDirty] = useState(false);
-  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
 
   const getJournal = (id: string): JournalData => journalData[id] ?? { ...EMPTY_JOURNAL };
   const setJournal = (id: string, patch: Partial<JournalData>) =>
@@ -261,11 +260,6 @@ export default function Warehouses() {
   const set = (k: keyof FormState, v: string) => { setForm(p => ({ ...p, [k]: v })); setIsDirty(true); };
   const f = (v: string) => v || undefined;
   const fNum = (v: string) => (v && v !== "none" ? Number(v) : undefined);
-
-  const safeNavigate = (action: () => void) => {
-    if (isDirty) { setPendingAction(() => action); setShowUnsavedDialog(true); }
-    else { action(); }
-  };
 
   const openCreate = () => {
     setEditId(null); setForm(EMPTY_FORM);
@@ -324,8 +318,37 @@ export default function Warehouses() {
   const getBranchName = (id: number | null) => branches?.find(b => b.id === id)?.name ?? "—";
   const isSaving = create.isPending || update.isPending;
   const warehouseList = warehouses ?? [];
-  const currentIndex = editId ? warehouseList.findIndex(w => w.id === editId) : -1;
-  const otherWarehouses = warehouseList.filter(w => w.id !== editId);
+  const navigation = useCentralRecordNavigation({
+    records: warehouseList,
+    currentRecordId: editId,
+    setCurrentRecordId: setEditId,
+    getRecordId: (w: any) => w.id,
+    activeTab: formTab,
+    isDirty,
+    loadRecord: async (id) => warehouseList.find(w => w.id === id) ?? null,
+    onRecordLoaded: (w) => {
+      setFormTab("basic");
+      setForm({
+        code: w.code ?? "", name: w.name ?? "", name2: w.name2 ?? "",
+        fullName1: w.fullName1 ?? "", fullName2: w.fullName2 ?? "",
+        branchId: w.branchId ? String(w.branchId) : "",
+        description: w.address ?? "",
+        allowedUserGroup: w.allowedUserGroup ?? "",
+        allowedUserId: w.allowedUserId ? String(w.allowedUserId) : "",
+        copyFromWarehouseId: w.copyFromWarehouseId ? String(w.copyFromWarehouseId) : "",
+        recordPolicy: (w.recordPolicy as RecordPolicy) ?? "flexible",
+        foundationKey: w.foundationKey ?? "",
+        includeInFoundation: w.includeInFoundation ?? false,
+      });
+      setView("form");
+      setIsDirty(false);
+    },
+    saveCurrentRecord: async () => {
+      const beforeSaving = isDirty;
+      await handleSave();
+      return beforeSaving ? !isDirty : false;
+    },
+  });
 
   /* ══════════════════════════════════════════════════════════════
      FORM VIEW
@@ -333,17 +356,17 @@ export default function Warehouses() {
   if (view === "form") {
     const toolbar = [
       { label: "حفظ",    icon: <Save className="w-3.5 h-3.5" />,         action: handleSave, primary: true },
-      { label: "جديد",   icon: <Plus className="w-3.5 h-3.5" />,         action: () => safeNavigate(openCreate) },
+      { label: "جديد",   icon: <Plus className="w-3.5 h-3.5" />,         action: () => navigation.requestTransition(openCreate) },
       { label: "بحث",    icon: <Search className="w-3.5 h-3.5" />,       action: () => {} },
       { label: "الحل",   icon: <SkipForward className="w-3.5 h-3.5" />,  action: () => {} },
-      { label: "الأخير", icon: <ChevronLast className="w-3.5 h-3.5" />,  action: () => warehouseList.at(-1) && safeNavigate(() => openEdit(warehouseList.at(-1)!)) },
-      { label: "التالي", icon: <CLeft className="w-3.5 h-3.5" />,        action: () => currentIndex < warehouseList.length - 1 && safeNavigate(() => openEdit(warehouseList[currentIndex + 1])) },
-      { label: "السابق", icon: <CRight className="w-3.5 h-3.5" />,       action: () => currentIndex > 0 && safeNavigate(() => openEdit(warehouseList[currentIndex - 1])) },
-      { label: "الأول",  icon: <ChevronFirst className="w-3.5 h-3.5" />, action: () => warehouseList[0] && safeNavigate(() => openEdit(warehouseList[0])) },
+      { label: "الأخير", icon: <ChevronLast className="w-3.5 h-3.5" />,  action: navigation.handlers.last },
+      { label: "التالي", icon: <CLeft className="w-3.5 h-3.5" />,        action: navigation.handlers.next },
+      { label: "السابق", icon: <CRight className="w-3.5 h-3.5" />,       action: navigation.handlers.previous },
+      { label: "الأول",  icon: <ChevronFirst className="w-3.5 h-3.5" />, action: navigation.handlers.first },
       { label: "حذف",    icon: <Trash2 className="w-3.5 h-3.5" />,       action: () => { if (editId) { setDeleteError(null); setShowDeleteDialog(true); } }, danger: true },
       { label: "مطالعة", icon: <Eye className="w-3.5 h-3.5" />,          action: () => editId ? toast.info(`مخزن: ${form.name || form.name2}`) : {} },
       { label: "طباعة",  icon: <Printer className="w-3.5 h-3.5" />,      action: () => {} },
-      { label: "خروج",   icon: <LogOut className="w-3.5 h-3.5" />,       action: () => safeNavigate(() => { setEditId(null); setView("list"); }) },
+      { label: "خروج",   icon: <LogOut className="w-3.5 h-3.5" />,       action: () => navigation.requestTransition(() => { setEditId(null); setView("list"); }) },
     ];
 
     return (
@@ -357,7 +380,7 @@ export default function Warehouses() {
         <div className={`flex items-center justify-between ${c ? "mb-1" : "mb-3"}`}>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => safeNavigate(() => { setEditId(null); setView("list"); })}
+              onClick={() => navigation.requestTransition(() => { setEditId(null); setView("list"); })}
               className="w-5 h-5 flex items-center justify-center rounded-full bg-white border border-slate-200 shadow-sm text-slate-400 hover:text-indigo-600 hover:border-indigo-300 transition-colors"
             >
               <ArrowLeft className="w-2.5 h-2.5" />
@@ -873,7 +896,7 @@ export default function Warehouses() {
         </div>
 
         {/* ══ نافذة تعديلات غير محفوظة ══ */}
-        <Dialog open={showUnsavedDialog} onOpenChange={setShowUnsavedDialog}>
+        <Dialog open={navigation.showUnsavedDialog} onOpenChange={(open) => { if (!open) navigation.unsavedDialogActions.onCancel(); }}>
           <DialogContent className="max-w-sm" dir="rtl">
             <DialogHeader>
               <DialogTitle className="text-right text-base">تعديلات غير محفوظة</DialogTitle>
@@ -884,29 +907,21 @@ export default function Warehouses() {
             <DialogFooter className="flex-row-reverse gap-2 sm:flex-row-reverse">
               <Button
                 className="flex-1 bg-indigo-600 hover:bg-indigo-700"
-                onClick={async () => {
-                  setShowUnsavedDialog(false);
-                  await handleSave();
-                  if (pendingAction) { pendingAction(); setPendingAction(null); }
-                }}
+                onClick={navigation.unsavedDialogActions.onSave}
               >
                 حفظ
               </Button>
               <Button
                 variant="outline"
                 className="flex-1"
-                onClick={() => {
-                  setIsDirty(false);
-                  setShowUnsavedDialog(false);
-                  if (pendingAction) { pendingAction(); setPendingAction(null); }
-                }}
+                onClick={navigation.unsavedDialogActions.onDiscard}
               >
                 تجاهل
               </Button>
               <Button
                 variant="outline"
                 className="flex-1"
-                onClick={() => { setShowUnsavedDialog(false); setPendingAction(null); }}
+                onClick={navigation.unsavedDialogActions.onCancel}
               >
                 إلغاء
               </Button>

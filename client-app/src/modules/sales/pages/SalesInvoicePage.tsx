@@ -19,7 +19,7 @@ import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { useRegisterCommands } from "@/components/unified-toolbar/useRegisterCommands";
 import { useDocumentToolsMenu } from "@/components/unified-toolbar/DocumentToolsMenu";
 import type { CommandHandlers, ScreenState } from "@/components/unified-toolbar/useRegisterCommands";
-import { useDocumentNavigation } from "@/components/unified-toolbar/useDocumentNavigation";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 type ERPMode = "view" | "new" | "edit" | "search";
 
 function localDateValue(date = new Date()): string {
@@ -522,15 +522,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     applySourceDoc(src);
   }, [basedOnQuery.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── فتح فاتورة موجودة بالـ ID (من القائمة أو التنقل) ────────────────────
-  const navInvoiceQuery = trpc.salesInvoices.get.useQuery(
-    { id: navInvoiceId! },
-    { enabled: !!navInvoiceId }
-  );
-
-  useEffect(() => {
-    const inv = navInvoiceQuery.data;
-    if (!inv) return;
+  const applyLoadedSalesInvoice = useCallback((inv: any) => {
     setInvoiceNumber(inv.invoiceNumber);
     setInvoiceDate(inv.invoiceDate ? localDateValue(new Date(inv.invoiceDate)) : "");
     setDueDate(inv.dueDate ? new Date(inv.dueDate).toISOString().split("T")[0] : "");
@@ -559,7 +551,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setPaymentBreakdown((inv.paymentBreakdown as Record<string, number>) ?? {});
     setErpMode("view");
     if (inv.items && inv.items.length > 0) {
-      setLines(inv.items.map(item => ({
+      setLines(inv.items.map((item: any) => ({
         id: crypto.randomUUID(),
         productCode:  item.productCode ?? "",
         productName:  item.productName,
@@ -574,7 +566,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         productId:    item.productId ?? undefined,
       })));
     }
-  }, [navInvoiceQuery.data]);
+  }, [customersQuery.data]);
+
+  const loadSalesInvoice = useCallback(
+    async (id: number) => await utils.salesInvoices.get.fetch({ id }) as any,
+    [utils],
+  );
 
   const createMutation = trpc.salesInvoices.create.useMutation({
     onSuccess: (data) => {
@@ -1383,7 +1380,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── حفظ المسودة — يُستخدم من حوار التنقل عند وجود تعديلات غير محفوظة ────────
   const handleSaveDraft = useCallback(async () => {
     const validLines = lines.filter(l => l.productName.trim() !== "" || l.productCode.trim() !== "");
-    if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل في المسودة"); return; }
+    if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل في المسودة"); return false; }
     const payMethod = paymentType === "cash" ? "cash" : "credit";
     try {
       await createMutation.mutateAsync({
@@ -1431,6 +1428,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       });
       setInvoiceStatus("draft");
       toast.success("تم حفظ المسودة");
+      return true;
     } catch {
       throw new Error("draft-save-failed");
     }
@@ -1521,7 +1519,21 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     }
   }, [journalId, journalsQuery.data, utils]);
 
-  // ── التنقل المركزي بين الفواتير المحفوظة ──────────────────────────────────────
+  const navigation = useCentralRecordNavigation<any, number>({
+    records: (allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === "sale"),
+    currentRecordId: navInvoiceId ?? savedInvoiceId,
+    setCurrentRecordId: id => setNavInvoiceId(id),
+    getRecordId: record => record.id,
+    loadRecord: loadSalesInvoice,
+    onRecordLoaded: applyLoadedSalesInvoice,
+    activeTab: activeMainTab,
+    isDirty,
+    isEmpty: isInvoiceEmpty,
+    saveCurrentRecord: handleSaveDraft,
+    discardCurrentRecord: () => setErpMode("view" as ERPMode),
+    onBeforeNavigate: () => setErpMode("view" as ERPMode),
+    onLoadError: () => toast.error("تعذر تحميل الفاتورة المطلوبة."),
+  });
   const {
     handlers: navHandlers,
     hasRecord: navHasRecord,
@@ -1529,16 +1541,14 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     hasNext: navHasNext,
     showUnsavedDialog: navShowUnsavedDialog,
     unsavedDialogActions: navUnsavedDialogActions,
-    isSavingDraft: navIsSavingDraft,
-  } = useDocumentNavigation({
-    records: (allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === "sale"),
-    currentId: navInvoiceId ?? savedInvoiceId,
-    setCurrentId: id => setNavInvoiceId(id),
-    isDirty,
-    isEmpty: isInvoiceEmpty,
-    saveAsDraft: handleSaveDraft,
-    onBeforeNavigate: () => setErpMode("view" as ERPMode),
-  });
+    isSaving: navIsSavingDraft,
+    isLoading: navIsLoading,
+  } = navigation;
+
+  useEffect(() => {
+    if (!initialInvoiceId) return;
+    void navigation.requestRecordNavigation(initialInvoiceId);
+  }, [initialInvoiceId]);
 
   /* ── تحميل PDF الفاتورة (تُستخدم في SendDocumentPanel) ── */
   const handleDownloadPdf = useCallback(async () => {
@@ -3100,7 +3110,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
       <UnsavedChangesDialog
         open={dirtyConfirmOpen}
-        onSaveAsDraft={() => dirtyConfirmSave(handleSaveDraft)}
+        onSaveAsDraft={() => { void dirtyConfirmSave(async () => { await handleSaveDraft(); }); }}
         onDiscard={dirtyConfirmDiscard}
         onCancel={dirtyConfirmCancel}
         isSaving={createMutation.isPending || updateMutation.isPending}
@@ -3109,7 +3119,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       {/* ── حوار التنقل عند وجود تعديلات غير محفوظة ── */}
       <UnsavedChangesDialog
         open={navShowUnsavedDialog}
-        onSaveAsDraft={navUnsavedDialogActions.onSaveAsDraft}
+        onSave={navUnsavedDialogActions.onSave}
         onDiscard={navUnsavedDialogActions.onDiscard}
         onCancel={navUnsavedDialogActions.onCancel}
         isSaving={navIsSavingDraft}

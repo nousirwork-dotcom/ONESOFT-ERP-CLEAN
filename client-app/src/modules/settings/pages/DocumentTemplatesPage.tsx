@@ -5,6 +5,7 @@ import RightClickSelect from "@/core/ui/RightClickSelect";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Button } from "@/core/ui/button";
 import { trpc } from "@/shared/lib/trpc";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   BookOpen, BookMarked, RotateCcw, ClipboardList, ArrowLeftRight, Tag,
   Plus, Save, Trash2, ChevronFirst, ChevronLast,
@@ -120,13 +121,10 @@ export default function DocumentTemplatesPage() {
   const [editId, setEditId]             = useState<number | null>(null);
   const [form, setForm]                 = useState<TplForm>({ ...EMPTY });
   const [isDirty, setIsDirty]           = useState(false);
-  const [showUnsaved, setShowUnsaved]   = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [showDelete, setShowDelete]     = useState(false);
 
   const listQuery  = trpc.documentTemplates.list.useQuery({ docType: selectedType });
   const templates: Tpl[] = (listQuery.data ?? []) as Tpl[];
-
   const seedMut = trpc.documentTemplates.seedDefaults.useMutation({
     onSuccess: r => { if (r.seeded) listQuery.refetch(); },
   });
@@ -183,42 +181,26 @@ export default function DocumentTemplatesPage() {
     setIsDirty(true);
   };
 
-  const guardDirty = useCallback((action: () => void) => {
-    if (isDirty) { setPendingAction(() => action); setShowUnsaved(true); }
-    else action();
-  }, [isDirty]);
-
-  const openNew = useCallback(() => {
-    guardDirty(() => {
-      setForm({ ...EMPTY });
-      setEditId(null);
-      setIsDirty(false);
-      setView("form");
+  const applyTemplateRecord = useCallback((t: Tpl) => {
+    setForm({
+      code:        t.code ?? "",
+      nameAr:      t.nameAr ?? "",
+      nameEn:      t.nameEn ?? "",
+      paperSize:   t.paperSize ?? "A4",
+      orientation: t.orientation ?? "portrait",
+      isDefault:   t.isDefault ?? false,
+      isActive:    t.isActive ?? true,
+      notes:       t.notes ?? "",
+      layoutJson:  t.layoutJson ?? null,
     });
-  }, [guardDirty]);
+    setEditId(t.id);
+    setIsDirty(false);
+    setView("form");
+  }, []);
 
-  const openEdit = useCallback((t: Tpl) => {
-    guardDirty(() => {
-      setForm({
-        code:        t.code ?? "",
-        nameAr:      t.nameAr ?? "",
-        nameEn:      t.nameEn ?? "",
-        paperSize:   t.paperSize ?? "A4",
-        orientation: t.orientation ?? "portrait",
-        isDefault:   t.isDefault ?? false,
-        isActive:    t.isActive ?? true,
-        notes:       t.notes ?? "",
-        layoutJson:  t.layoutJson ?? null,
-      });
-      setEditId(t.id);
-      setIsDirty(false);
-      setView("form");
-    });
-  }, [guardDirty]);
-
-  const handleSave = () => {
-    if (!form.code.trim())   { toast.error("رقم النموذج مطلوب");  return; }
-    if (!form.nameAr.trim()) { toast.error("اسم النموذج مطلوب"); return; }
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!form.code.trim())   { toast.error("رقم النموذج مطلوب");  return false; }
+    if (!form.nameAr.trim()) { toast.error("اسم النموذج مطلوب"); return false; }
     const payload = {
       code:        form.code.trim(),
       nameAr:      form.nameAr.trim(),
@@ -232,12 +214,45 @@ export default function DocumentTemplatesPage() {
       notes:       form.notes || undefined,
       sortOrder:   0,
     };
-    if (editId !== null) {
-      updateMut.mutate({ id: editId, ...payload });
-    } else {
-      createMut.mutate(payload);
+    try {
+      if (editId !== null) {
+        await updateMut.mutateAsync({ id: editId, ...payload });
+      } else {
+        await createMut.mutateAsync(payload);
+      }
+      return true;
+    } catch {
+      return false;
     }
-  };
+  }, [createMut, editId, form, selectedType, updateMut]);
+
+  const centralNav = useCentralRecordNavigation<Tpl, number>({
+    records: templates,
+    currentRecordId: editId,
+    setCurrentRecordId: setEditId,
+    getRecordId: t => t.id,
+    loadRecord: async id => templates.find(t => t.id === id) ?? null,
+    onRecordLoaded: applyTemplateRecord,
+    activeTab: selectedType,
+    isDirty,
+    isEmpty: () => !form.code.trim() && !form.nameAr.trim() && !form.nameEn.trim() && !form.notes.trim() && !form.layoutJson,
+    saveCurrentRecord: handleSave,
+    discardCurrentRecord: () => setIsDirty(false),
+  });
+  const { handlers, showUnsavedDialog, unsavedDialogActions, requestTransition, requestRecordNavigation } = centralNav;
+
+  const openNew = useCallback(() => {
+    requestTransition(() => {
+      setForm({ ...EMPTY });
+      setEditId(null);
+      setIsDirty(false);
+      setView("form");
+    });
+  }, [requestTransition]);
+
+  const openEdit = useCallback((t: Tpl) => {
+    requestRecordNavigation(t.id);
+  }, [requestRecordNavigation]);
 
   /* ── designer callbacks ── */
   const handleDesignerSave = useCallback((layout: TemplateLayout) => {
@@ -262,10 +277,8 @@ export default function DocumentTemplatesPage() {
   };
 
   const currentIdx = editId !== null ? templates.findIndex(t => t.id === editId) : -1;
-  const gotoIdx = (idx: number) => { if (templates[idx]) openEdit(templates[idx]); };
-  const selectType = (id: string) => guardDirty(() => { setSelectedType(id); setView("list"); setEditId(null); setIsDirty(false); });
+  const selectType = (id: string) => requestTransition(() => { setSelectedType(id); setView("list"); setEditId(null); setIsDirty(false); });
   const currentTypeMeta = DOC_TYPES.find(d => d.id === selectedType);
-
   const parsedLayout = (() => {
     try { return form.layoutJson ? JSON.parse(form.layoutJson) as TemplateLayout : null; }
     catch { return null; }
@@ -377,22 +390,22 @@ export default function DocumentTemplatesPage() {
           </Button>
           <div className="w-px h-5 bg-slate-200 mx-1" />
           <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-            onClick={() => gotoIdx(0)} disabled={currentIdx <= 0 && view === "form"}>
+            onClick={handlers.first} disabled={!centralNav.hasRecord || centralNav.currentIndex <= 0}>
             <ChevronLast className="w-3.5 h-3.5" />
           </Button>
           <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-            onClick={() => gotoIdx(currentIdx - 1)} disabled={currentIdx <= 0}>
+            onClick={handlers.previous} disabled={!centralNav.hasPrevious}>
             <CRight className="w-3.5 h-3.5" />
           </Button>
           <span className="text-[10px] text-slate-500 w-12 text-center">
             {view === "form" && currentIdx >= 0 ? `${currentIdx + 1}/${templates.length}` : `0/${templates.length}`}
           </span>
           <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-            onClick={() => gotoIdx(currentIdx + 1)} disabled={currentIdx >= templates.length - 1}>
+            onClick={handlers.next} disabled={!centralNav.hasNext}>
             <CLeft className="w-3.5 h-3.5" />
           </Button>
           <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-            onClick={() => gotoIdx(templates.length - 1)} disabled={currentIdx >= templates.length - 1}>
+            onClick={handlers.last} disabled={!centralNav.hasRecord || centralNav.currentIndex >= templates.length - 1}>
             <ChevronFirst className="w-3.5 h-3.5" />
           </Button>
         </div>
@@ -688,17 +701,17 @@ export default function DocumentTemplatesPage() {
       </div>
 
       {/* ── Unsaved Dialog ── */}
-      <Dialog open={showUnsaved} onOpenChange={open => { if (!open) { setShowUnsaved(false); setPendingAction(null); } }}>
+      <Dialog open={showUnsavedDialog} onOpenChange={open => { if (!open) unsavedDialogActions.onCancel(); }}>
         <DialogContent className="max-w-sm" dir="rtl">
           <DialogHeader><DialogTitle className="text-sm">تغييرات غير محفوظة</DialogTitle></DialogHeader>
           <p className="text-[12px] text-slate-500 py-1">يوجد تغييرات غير محفوظة، هل تريد الاستمرار؟</p>
           <DialogFooter className="gap-2">
             <Button size="sm" className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700"
-              onClick={() => { handleSave(); setShowUnsaved(false); }}>حفظ أولاً</Button>
+              onClick={unsavedDialogActions.onSave}>حفظ أولاً</Button>
             <Button size="sm" variant="outline" className="h-8 text-xs"
-              onClick={() => { setIsDirty(false); setShowUnsaved(false); pendingAction?.(); setPendingAction(null); }}>تجاهل</Button>
+              onClick={unsavedDialogActions.onDiscard}>تجاهل</Button>
             <Button size="sm" variant="ghost" className="h-8 text-xs"
-              onClick={() => { setShowUnsaved(false); setPendingAction(null); }}>إلغاء</Button>
+              onClick={unsavedDialogActions.onCancel}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

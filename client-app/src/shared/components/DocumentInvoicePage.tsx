@@ -10,7 +10,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import ContextSelectInput from "@/shared/components/ContextSelectInput";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
-import { useDocumentNavigation } from "@/components/unified-toolbar/useDocumentNavigation";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 type ERPMode = "view" | "new" | "edit" | "search";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import PostingPreviewModal from "@/shared/components/PostingPreviewModal";
@@ -454,9 +454,6 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     ? trpc.salesInvoices.list.useQuery({ invoiceType: (config.invoiceType === "invoice" ? "sale" : config.invoiceType) as any })
     : trpc.purchases.list.useQuery({ invoiceType: config.invoiceType });
 
-  const navInvoiceQuery = config.docCategory === "sales"
-    ? trpc.salesInvoices.get.useQuery({ id: navInvoiceId! }, { enabled: !!navInvoiceId })
-    : trpc.purchases.get.useQuery({ id: navInvoiceId! }, { enabled: !!navInvoiceId });
   const linkedDocumentsQuery = trpc.salesInvoices.getLinkedDocuments.useQuery(
     { id: savedInvoiceId! },
     {
@@ -466,10 +463,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   );
   const linkedDocuments = linkedDocumentsQuery.data as any;
 
-  // تحميل المستند المختار بالتنقل
-  useEffect(() => {
-    const inv = navInvoiceQuery.data as any;
-    if (!inv) return;
+  const applyLoadedInvoice = useCallback((inv: any) => {
     setInvoiceNumber(inv.invoiceNumber || "");
     setInvoiceDate(inv.invoiceDate ? new Date(inv.invoiceDate).toISOString().split("T")[0] : "");
     setDueDate(inv.dueDate ? new Date(inv.dueDate).toISOString().split("T")[0] : "");
@@ -526,7 +520,14 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     } else {
       setLines([EMPTY_LINE()]);
     }
-  }, [navInvoiceQuery.data, warehousesQuery.data, journalsQuery.data]);
+  }, [config.docCategory, journalsQuery.data, warehousesQuery.data]);
+
+  const loadInvoiceRecord = useCallback(async (id: number) => {
+    if (config.docCategory === "sales") {
+      return await utils.salesInvoices.get.fetch({ id }) as any;
+    }
+    return await utils.purchases.get.fetch({ id }) as any;
+  }, [config.docCategory, utils]);
 
   const stockQuery = trpc.reports.stockByWarehouse.useQuery(
     { warehouseId: warehouseId! },
@@ -1163,7 +1164,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   // ── حفظ المسودة — يُستخدم من حوار التنقل عند وجود تعديلات غير محفوظة ───────
   const handleSaveDraft = useCallback(async () => {
     const validLines = lines.filter(l => l.productName.trim() !== "");
-    if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return; }
+    if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return false; }
     const itemsPayload = validLines.map((l, idx) => ({
       productId: l.productId, productCode: l.productCode || undefined, productName: l.productName,
       unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice,
@@ -1203,6 +1204,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           supplierInvoiceNumber: supplierInvoiceNumber || undefined,
         });
       }
+      return true;
     } catch {
       throw new Error("draft-save-failed");
     }
@@ -1212,7 +1214,20 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     salesCreateMutation, purchaseCreateMutation, journalId, config.docCategory, config.invoiceType, sourceDocumentId,
   ]);
 
-  // ── التنقل المركزي بين المستندات المحفوظة ────────────────────────────────────
+  const navigation = useCentralRecordNavigation<any, number>({
+    records: (listQuery.data as any) as Array<{ id: number }> | undefined,
+    currentRecordId: navInvoiceId ?? savedInvoiceId,
+    setCurrentRecordId: id => setNavInvoiceId(id),
+    getRecordId: record => record.id,
+    loadRecord: loadInvoiceRecord,
+    onRecordLoaded: applyLoadedInvoice,
+    isDirty,
+    isEmpty: isDocumentEmpty,
+    saveCurrentRecord: handleSaveDraft,
+    discardCurrentRecord: () => setErpMode("view" as ERPMode),
+    onBeforeNavigate: () => setErpMode("view" as ERPMode),
+    onLoadError: () => toast.error("تعذر تحميل المستند المطلوب."),
+  });
   const {
     handlers: navHandlers,
     hasRecord: navHasRecord,
@@ -1220,16 +1235,9 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     hasNext: navHasNext,
     showUnsavedDialog: navShowUnsavedDialog,
     unsavedDialogActions: navUnsavedDialogActions,
-    isSavingDraft: navIsSavingDraft,
-  } = useDocumentNavigation({
-    records: (listQuery.data as any) as Array<{ id: number }> | undefined,
-    currentId: navInvoiceId ?? savedInvoiceId,
-    setCurrentId: id => { setNavInvoiceId(id); },
-    isDirty,
-    isEmpty: isDocumentEmpty,
-    saveAsDraft: handleSaveDraft,
-    onBeforeNavigate: () => setErpMode("view" as ERPMode),
-  });
+    isSaving: navIsSavingDraft,
+    isLoading: navIsLoading,
+  } = navigation;
 
   // ── Unified Toolbar ──────────────────────────────────────────────────────────
   const _tbRef = useRef<any>({});
@@ -1294,6 +1302,13 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "#f7f2e9" : "var(--background)" }}
       dir="rtl"
     >
+      {navIsLoading && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/85 backdrop-blur-[1px]">
+          <div className="rounded-md border border-slate-200 bg-white px-5 py-3 text-[12px] text-slate-500 shadow-sm">
+            جاري تحميل المستند…
+          </div>
+        </div>
+      )}
       {/* ── Unsaved Changes Guard ──────────────────────────────────────────────── */}
       <UnsavedChangesDialog
         open={showUnsaved}
@@ -1315,7 +1330,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       {/* ── حوار التنقل عند وجود تعديلات غير محفوظة ── */}
       <UnsavedChangesDialog
         open={navShowUnsavedDialog}
-        onSaveAsDraft={navUnsavedDialogActions.onSaveAsDraft}
+        onSave={navUnsavedDialogActions.onSave}
         onDiscard={navUnsavedDialogActions.onDiscard}
         onCancel={navUnsavedDialogActions.onCancel}
         isSaving={navIsSavingDraft}
@@ -1858,7 +1873,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                 <button
                   type="button"
                   className="rounded border border-slate-300 bg-white px-2 py-1 hover:bg-slate-100"
-                  onClick={() => setNavInvoiceId(linkedDocuments.parent.id)}
+                  onClick={() => navigation.requestRecordNavigation(linkedDocuments.parent.id)}
                 >
                   الأصل: {linkedDocuments.parent.invoiceNumber}
                 </button>
@@ -1873,7 +1888,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                   <button
                     type="button"
                     className="rounded border border-slate-300 bg-white px-2 py-1 hover:bg-slate-100"
-                    onClick={() => setNavInvoiceId(child.id)}
+                    onClick={() => navigation.requestRecordNavigation(child.id)}
                   >
                     تابع: {child.invoiceNumber}
                   </button>

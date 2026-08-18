@@ -9,6 +9,7 @@ import RightClickSelect from "@/core/ui/RightClickSelect";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Button } from "@/core/ui/button";
 import { trpc } from "@/shared/lib/trpc";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   Printer, BookOpen, BookMarked, RotateCcw, ClipboardList,
   ArrowLeftRight, Tag, Plus, Save, Trash2, ChevronFirst, ChevronLast,
@@ -206,8 +207,6 @@ export default function TemplatesManagerPage() {
   const [editId, setEditId]             = useState<number | null>(null);
   const [form, setForm]                 = useState<TplForm>({ ...EMPTY });
   const [isDirty, setIsDirty]           = useState(false);
-  const [showUnsaved, setShowUnsaved]   = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [showDelete, setShowDelete]     = useState(false);
   const [uiCfg, setUiCfg]             = useState<UITemplateCfg>({ ...DEFAULT_UI_CFG });
   const [uiDirty, setUiDirty]         = useState(false);
@@ -276,30 +275,9 @@ export default function TemplatesManagerPage() {
     setForm(p => ({ ...p, [k]: v })); setIsDirty(true);
   };
 
-  const guardDirty = useCallback((action: () => void) => {
-    if (isDirty) { setPendingAction(() => action); setShowUnsaved(true); }
-    else action();
-  }, [isDirty]);
-
-  const openNew = useCallback(() => {
-    guardDirty(() => { setForm({ ...EMPTY }); setEditId(null); setIsDirty(false); setView("form"); });
-  }, [guardDirty]);
-
-  const openEdit = useCallback((t: Tpl) => {
-    guardDirty(() => {
-      setForm({
-        code: t.code ?? "", nameAr: t.nameAr ?? "", nameEn: t.nameEn ?? "",
-        paperSize: t.paperSize ?? "A4", orientation: t.orientation ?? "portrait",
-        isDefault: t.isDefault ?? false, isActive: t.isActive ?? true,
-        notes: t.notes ?? "", layoutJson: t.layoutJson ?? null,
-      });
-      setEditId(t.id); setIsDirty(false); setView("form");
-    });
-  }, [guardDirty]);
-
-  const handleSave = useCallback(() => {
-    if (!form.code.trim())   { toast.error("رقم النموذج مطلوب");  return; }
-    if (!form.nameAr.trim()) { toast.error("اسم النموذج مطلوب"); return; }
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!form.code.trim())   { toast.error("رقم النموذج مطلوب");  return false; }
+    if (!form.nameAr.trim()) { toast.error("اسم النموذج مطلوب"); return false; }
     const payload = {
       code: form.code.trim(), nameAr: form.nameAr.trim(),
       nameEn: form.nameEn.trim() || undefined,
@@ -308,8 +286,13 @@ export default function TemplatesManagerPage() {
       isActive: form.isActive, layoutJson: form.layoutJson ?? undefined,
       notes: form.notes || undefined, sortOrder: 0,
     };
-    if (editId !== null) updateMut.mutate({ id: editId, ...payload });
-    else                 createMut.mutate(payload);
+    try {
+      if (editId !== null) await updateMut.mutateAsync({ id: editId, ...payload });
+      else                 await createMut.mutateAsync(payload);
+      return true;
+    } catch {
+      return false;
+    }
   }, [form, editId, selectedType, createMut, updateMut]);
 
   const handleDesignerSave = useCallback((layout: TemplateLayout) => {
@@ -328,9 +311,6 @@ export default function TemplatesManagerPage() {
     setShowDelete(false);
   };
 
-  const currentIdx      = editId !== null ? templates.findIndex(t => t.id === editId) : -1;
-  const gotoIdx         = (idx: number) => { if (templates[idx]) openEdit(templates[idx]); };
-  const selectType      = (id: string)  => guardDirty(() => { setSelectedType(id); setView("list"); setEditId(null); setIsDirty(false); });
   const currentTypeMeta = DOC_TYPES.find(d => d.id === selectedType);
 
   const parsedLayout = (() => {
@@ -370,19 +350,71 @@ export default function TemplatesManagerPage() {
     setUiCfg(p => ({ ...p, fields: p.fields.map(f => f.key === key ? { ...f, ...patch } : f) }));
     setUiDirty(true);
   };
-  const saveUiCfg = () => {
+  const saveUiCfg = async (): Promise<boolean> => {
     const jsonStr = JSON.stringify(uiCfg);
     const existing = templates.find(t => {
       try { return t.layoutJson && JSON.parse(t.layoutJson).type === "ui_config_v1"; }
       catch { return false; }
     });
-    if (existing) {
-      updateMut.mutate({ id: existing.id, layoutJson: jsonStr, code: existing.code, nameAr: existing.nameAr, docType: selectedType, sortOrder: existing.sortOrder });
-    } else {
-      createMut.mutate({ code: `UI-${selectedType.toUpperCase().slice(0, 6)}`, nameAr: `قالب واجهة — ${currentTypeMeta?.label}`, docType: selectedType, paperSize: "A4", orientation: "portrait", isDefault: false, layoutJson: jsonStr, sortOrder: 99 });
+    try {
+      if (existing) {
+        await updateMut.mutateAsync({ id: existing.id, layoutJson: jsonStr, code: existing.code, nameAr: existing.nameAr, docType: selectedType, sortOrder: existing.sortOrder });
+      } else {
+        await createMut.mutateAsync({ code: `UI-${selectedType.toUpperCase().slice(0, 6)}`, nameAr: `قالب واجهة — ${currentTypeMeta?.label}`, docType: selectedType, paperSize: "A4", orientation: "portrait", isDefault: false, layoutJson: jsonStr, sortOrder: 99 });
+      }
+      setUiDirty(false);
+      return true;
+    } catch {
+      return false;
     }
-    setUiDirty(false);
   };
+
+  const centralNav = useCentralRecordNavigation<Tpl, number>({
+    records: templates,
+    currentRecordId: editId,
+    setCurrentRecordId: setEditId,
+    getRecordId: t => t.id,
+    loadRecord: async id => templates.find(t => t.id === id) ?? null,
+    onRecordLoaded: t => {
+      setForm({
+        code: t.code ?? "", nameAr: t.nameAr ?? "", nameEn: t.nameEn ?? "",
+        paperSize: t.paperSize ?? "A4", orientation: t.orientation ?? "portrait",
+        isDefault: t.isDefault ?? false, isActive: t.isActive ?? true,
+        notes: t.notes ?? "", layoutJson: t.layoutJson ?? null,
+      });
+      setEditId(t.id);
+      setIsDirty(false);
+      setView("form");
+    },
+    activeTab,
+    isDirty: activeTab === "print" ? isDirty : uiDirty,
+    isEmpty: () => activeTab === "print"
+      ? !form.code.trim() && !form.nameAr.trim() && !form.nameEn.trim() && !form.notes.trim() && !form.layoutJson
+      : uiCfg.fields.length === 0,
+    saveCurrentRecord: activeTab === "print" ? handleSave : saveUiCfg,
+    discardCurrentRecord: () => {
+      if (activeTab === "print") setIsDirty(false);
+      else setUiDirty(false);
+    },
+  });
+  const { handlers, showUnsavedDialog, unsavedDialogActions, requestTransition, requestRecordNavigation } = centralNav;
+
+  const openNew = useCallback(() => {
+    requestTransition(() => { setForm({ ...EMPTY }); setEditId(null); setIsDirty(false); setView("form"); });
+  }, [requestTransition]);
+
+  const openEdit = useCallback((t: Tpl) => {
+    requestRecordNavigation(t.id);
+  }, [requestRecordNavigation]);
+
+  const currentIdx = editId !== null ? templates.findIndex(t => t.id === editId) : -1;
+  const selectType = (id: string) => requestTransition(() => {
+    setSelectedType(id);
+    setView("list");
+    setEditId(null);
+    setIsDirty(false);
+    setUiDirty(false);
+  });
 
   /* ══════════════════ DESIGNER VIEW ══════════════════ */
   if (view === "designer") {
@@ -516,16 +548,16 @@ export default function TemplatesManagerPage() {
               </Button>
               <div className="w-px h-5 bg-slate-200 mx-1" />
               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-                onClick={() => gotoIdx(0)} disabled={currentIdx <= 0}><ChevronLast className="w-3.5 h-3.5" /></Button>
+                onClick={handlers.first} disabled={!centralNav.hasRecord || centralNav.currentIndex <= 0}><ChevronLast className="w-3.5 h-3.5" /></Button>
               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-                onClick={() => gotoIdx(currentIdx - 1)} disabled={currentIdx <= 0}><CRight className="w-3.5 h-3.5" /></Button>
+                onClick={handlers.previous} disabled={!centralNav.hasPrevious}><CRight className="w-3.5 h-3.5" /></Button>
               <span className="text-[10px] text-slate-500 w-12 text-center">
                 {view === "form" && currentIdx >= 0 ? `${currentIdx + 1}/${templates.length}` : `0/${templates.length}`}
               </span>
               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-                onClick={() => gotoIdx(currentIdx + 1)} disabled={currentIdx >= templates.length - 1}><CLeft className="w-3.5 h-3.5" /></Button>
+                onClick={handlers.next} disabled={!centralNav.hasNext}><CLeft className="w-3.5 h-3.5" /></Button>
               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-slate-500 hover:bg-slate-100"
-                onClick={() => gotoIdx(templates.length - 1)} disabled={currentIdx >= templates.length - 1}><ChevronFirst className="w-3.5 h-3.5" /></Button>
+                onClick={handlers.last} disabled={!centralNav.hasRecord || centralNav.currentIndex >= templates.length - 1}><ChevronFirst className="w-3.5 h-3.5" /></Button>
             </>
           )}
           {activeTab === "ui" && (
@@ -941,17 +973,17 @@ export default function TemplatesManagerPage() {
       </div>
 
       {/* Dialogs */}
-      <Dialog open={showUnsaved} onOpenChange={open => { if (!open) { setShowUnsaved(false); setPendingAction(null); } }}>
+      <Dialog open={showUnsavedDialog} onOpenChange={open => { if (!open) unsavedDialogActions.onCancel(); }}>
         <DialogContent className="max-w-sm" dir="rtl">
           <DialogHeader><DialogTitle className="text-sm">تغييرات غير محفوظة</DialogTitle></DialogHeader>
           <p className="text-[12px] text-slate-500 py-1">يوجد تغييرات غير محفوظة، هل تريد الاستمرار؟</p>
           <DialogFooter className="gap-2">
             <Button size="sm" className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700"
-              onClick={() => { handleSave(); setShowUnsaved(false); }}>حفظ أولاً</Button>
+              onClick={unsavedDialogActions.onSave}>حفظ أولاً</Button>
             <Button size="sm" variant="outline" className="h-8 text-xs"
-              onClick={() => { setIsDirty(false); setShowUnsaved(false); pendingAction?.(); setPendingAction(null); }}>تجاهل</Button>
+              onClick={unsavedDialogActions.onDiscard}>تجاهل</Button>
             <Button size="sm" variant="ghost" className="h-8 text-xs"
-              onClick={() => { setShowUnsaved(false); setPendingAction(null); }}>إلغاء</Button>
+              onClick={unsavedDialogActions.onCancel}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

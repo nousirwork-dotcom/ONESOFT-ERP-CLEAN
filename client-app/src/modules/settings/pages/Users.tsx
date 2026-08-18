@@ -20,6 +20,7 @@ import { UserFormDialog, UserFormValue, UserLoginMethod } from "./UserFormDialog
 import { useModalAttention } from "./useModalAttention";
 import { DesktopWorkWindow } from "@/components/work-window";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
 // ── صلاحيات وحدة «المساعدة والخدمات» (extra_permissions) ─────────────────────
 const HS_PERM_DEFS: Array<{ key: string; label: string; isModule?: boolean }> = [
@@ -469,6 +470,7 @@ export default function Users() {
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [selectedUser, setSelectedUser] = useState<any>(null);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   /** مرجع لـ requestClose الداخلي في UserFormDialog — لتشغيل فحص dirty من زر × نافذة العمل */
   const formCloseRef = useRef<(() => void) | null>(null);
   const [initialValue, setInitialValue] = useState<UserFormValue>({ fullName: "", loginName: "", userType: "cashier", allowLogin: true, loginMethod: 'username' });
@@ -562,38 +564,116 @@ export default function Users() {
 
   // ── متغيرات المستخدم الحالي للشريط ────────────────────────────────────────
   const users: any[] = usersList ?? [];
-  const currentIdx = selectedUser ? users.findIndex((u: any) => u.id === selectedUser.id) : -1;
+  const selectedUserForNavigation = selectedUser?.id === selectedUserId ? selectedUser : users.find((u: any) => u.id === selectedUserId) ?? selectedUser ?? null;
+
+  const centralNavigation = useCentralRecordNavigation<any, number, string>({
+    records: users,
+    currentRecordId: selectedUserForNavigation?.id ?? selectedUserId,
+    setCurrentRecordId: setSelectedUserId,
+    getRecordId: (record) => record.id,
+    loadRecord: async (id) => users.find((u: any) => u.id === id) ?? null,
+    onRecordLoaded: (user) => {
+      setMode("edit");
+      setSelectedUserId(user.id);
+      setSelectedUser(user);
+      setInitialValue({
+        code: user.code ?? undefined,
+        fullName: user.name ?? "",
+        loginName: user.username ?? "",
+        userType: user.role ?? "cashier",
+        categoryId: user.categoryId ? String(user.categoryId) : undefined,
+        mobile: user.phone ?? undefined,
+        email: user.email ?? undefined,
+        allowLogin: user.allowLogin !== false,
+        loginMethod: (user.loginMethod as UserLoginMethod) ?? 'username',
+      });
+      setWorkDefaultWarehouseId(user.defaultWarehouseId ?? null);
+      setWorkDefaultLanguage(user.defaultLanguage ?? null);
+      setRecoveryEnabledPhone(user.recoveryEnabledPhone ?? false);
+      setRecoveryEnabledEmail(user.recoveryEnabledEmail ?? false);
+      setForcePasswordChange(user.forcePasswordChange ?? false);
+      setRecoveryDirty(false);
+      setExtraPerms({ ...(user.extraPermissions ?? {}) });
+      setPermsDirty(false);
+      setIsOpen(true);
+    },
+    activeTab: "basic",
+    isDirty: isOpen && (recoveryDirty || permsDirty),
+    saveCurrentRecord: async () => {
+      if (!selectedUser) return false;
+      if (recoveryDirty) {
+        try {
+          await setRecoveryOptions.mutateAsync({
+            userId: selectedUser.id,
+            recoveryEnabledPhone,
+            recoveryEnabledEmail,
+            forcePasswordChange,
+          });
+        } catch {
+          return false;
+        }
+      }
+      if (permsDirty) {
+        const permissions: Record<string, boolean> = {};
+        for (const d of HS_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
+        for (const d of AI_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
+        for (const d of WORK_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
+        try {
+          await setExtraPermissions.mutateAsync({ userId: selectedUser.id, permissions: permissions as any });
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    },
+    discardCurrentRecord: () => {
+      if (!selectedUser) return;
+      setRecoveryEnabledPhone(selectedUser.recoveryEnabledPhone ?? false);
+      setRecoveryEnabledEmail(selectedUser.recoveryEnabledEmail ?? false);
+      setForcePasswordChange(selectedUser.forcePasswordChange ?? false);
+      setRecoveryDirty(false);
+      setExtraPerms({ ...(selectedUser.extraPermissions ?? {}) });
+      setPermsDirty(false);
+    },
+  });
 
   const handleCopy = () => {
     if (!selectedUser) return;
-    setMode("create");
-    setSelectedUser(null);
-    setInitialValue({
-      fullName: selectedUser.name ? `نسخة - ${selectedUser.name}` : "",
-      loginName: "",
-      userType: selectedUser.role ?? "cashier",
-      categoryId: selectedUser.categoryId ? String(selectedUser.categoryId) : undefined,
-      allowLogin: selectedUser.allowLogin !== false,
-      loginMethod: (selectedUser.loginMethod as UserLoginMethod) ?? 'username',
+    centralNavigation.requestTransition(() => {
+      setMode("create");
+      setSelectedUser(null);
+      setSelectedUserId(null);
+      setInitialValue({
+        fullName: selectedUser.name ? `نسخة - ${selectedUser.name}` : "",
+        loginName: "",
+        userType: selectedUser.role ?? "cashier",
+        categoryId: selectedUser.categoryId ? String(selectedUser.categoryId) : undefined,
+        allowLogin: selectedUser.allowLogin !== false,
+        loginMethod: (selectedUser.loginMethod as UserLoginMethod) ?? 'username',
+      });
+      setWorkDefaultWarehouseId(null);
+      setWorkDefaultLanguage(null);
+      setIsOpen(true);
     });
-    setWorkDefaultWarehouseId(null);
-    setWorkDefaultLanguage(null);
-    setIsOpen(true);
   };
 
   // ── فتح النافذة ──────────────────────────────────────────────────────────
   const openCreate = () => {
-    setMode("create");
-    setSelectedUser(null);
-    setInitialValue({ fullName: "", loginName: "", userType: "cashier", allowLogin: true, loginMethod: (orgLoginMethod as UserLoginMethod) ?? 'username' });
-    setWorkDefaultWarehouseId(null);
-    setWorkDefaultLanguage(null);
-    setIsOpen(true);
+    centralNavigation.requestTransition(() => {
+      setMode("create");
+      setSelectedUser(null);
+      setSelectedUserId(null);
+      setInitialValue({ fullName: "", loginName: "", userType: "cashier", allowLogin: true, loginMethod: (orgLoginMethod as UserLoginMethod) ?? 'username' });
+      setWorkDefaultWarehouseId(null);
+      setWorkDefaultLanguage(null);
+      setIsOpen(true);
+    });
   };
 
   const openEdit = (u: any) => {
     setMode("edit");
     setSelectedUser(u);
+    setSelectedUserId(u.id);
     setInitialValue({
       code: u.code ?? undefined,
       fullName: u.name ?? "",
@@ -1273,14 +1353,14 @@ export default function Users() {
             loginTabExtension={loginTabExtension}
             workTabContent={workTabContent}
             permissionsTabContent={permissionsTabContent}
-            onToolbarNew={!canManageUsers || countInfo?.atLimit ? undefined : openCreate}
-            onToolbarCopy={selectedUser ? handleCopy : undefined}
-            onToolbarDelete={selectedUser ? () => setDeleteTargetUser(selectedUser) : undefined}
-            onToolbarFirst={users.length > 0 ? () => openEdit(users[0]) : undefined}
-            onToolbarPrev={currentIdx > 0 ? () => openEdit(users[currentIdx - 1]) : undefined}
-            onToolbarNext={currentIdx >= 0 && currentIdx < users.length - 1 ? () => openEdit(users[currentIdx + 1]) : undefined}
-            onToolbarLast={users.length > 0 ? () => openEdit(users[users.length - 1]) : undefined}
-            toolbarRecord={currentIdx >= 0 ? currentIdx + 1 : undefined}
+            onToolbarNew={!canManageUsers || countInfo?.atLimit ? undefined : () => centralNavigation.requestTransition(openCreate)}
+            onToolbarCopy={selectedUser ? () => centralNavigation.requestTransition(handleCopy) : undefined}
+            onToolbarDelete={selectedUser ? () => centralNavigation.requestTransition(() => setDeleteTargetUser(selectedUser)) : undefined}
+            onToolbarFirst={centralNavigation.handlers.first}
+            onToolbarPrev={centralNavigation.handlers.previous}
+            onToolbarNext={centralNavigation.handlers.next}
+            onToolbarLast={centralNavigation.handlers.last}
+            toolbarRecord={centralNavigation.currentIndex >= 0 ? centralNavigation.currentIndex + 1 : undefined}
             toolbarTotal={users.length > 0 ? users.length : undefined}
           />
         </DesktopWorkWindow>

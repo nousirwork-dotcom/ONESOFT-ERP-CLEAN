@@ -38,6 +38,7 @@ import { Textarea } from "@/core/ui/textarea";
 import { Switch } from "@/core/ui/switch";
 import { toast } from "sonner";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
 type MenuId = string;
 
@@ -2021,6 +2022,30 @@ function UserGroupsPage() {
     }
   }
 
+  const centralNav = useCentralRecordNavigation<any, number, string>({
+    records: groups as any[],
+    currentRecordId: selectedId,
+    setCurrentRecordId: setSelectedId,
+    getRecordId: (record: any) => record.id,
+    loadRecord: async (id) => (groups as any[]).find((g: any) => g.id === id) ?? null,
+    onRecordLoaded: (record) => {
+      selectGroup(record.id);
+    },
+    activeTab: undefined,
+    isDirty,
+    isEmpty: () => false,
+    saveCurrentRecord: async () => {
+      handleSave();
+      return true;
+    },
+    discardCurrentRecord: () => {
+      resetDirtyState();
+      setEditing(false);
+    },
+    onLoadError: error => toast.error(error instanceof Error ? error.message : "تعذر تحميل المجموعة"),
+    onSaveError: error => toast.error(error instanceof Error ? error.message : "تعذر حفظ المجموعة"),
+  });
+
   function safeNavigate(action: () => void) {
     if (isDirty) { setPendingNavAction(() => action); setShowUnsaved(true); }
     else action();
@@ -2131,7 +2156,7 @@ function UserGroupsPage() {
   }
 
   function handleNew() {
-    safeNavigate(() => {
+    centralNav.requestTransition(() => {
       setShowNew(true); setSelectedId(null);
       setNewCode(''); setNewName(''); setNewDesc('');
       resetDirtyState(); setEditing(false);
@@ -2151,10 +2176,10 @@ function UserGroupsPage() {
       : dir === 'prev' ? Math.max(0, currentGroupIndex - 1)
       : Math.min(totalGroups - 1, currentGroupIndex + 1);
     const g = (groups as any[])[newIdx];
-    if (g && g.id !== selectedId) safeNavigate(() => selectGroup(g.id));
+    if (g && g.id !== selectedId) centralNav.requestRecordNavigation(g.id);
   }
 
-  function handleClose() { safeNavigate(() => tabManager.closeTab('user-groups')); }
+  function handleClose() { centralNav.requestTransition(() => tabManager.closeTab('user-groups')); }
 
   // Keyboard shortcuts via ref to avoid stale closures
   const handlersRef = useRef({ handleSave, handleNew, handleDelete, handleNav, handleClose });
@@ -2307,7 +2332,7 @@ function UserGroupsPage() {
                 className={`w-full text-right px-3 py-2.5 flex items-center gap-2 transition-colors border-b border-border/15 last:border-0
                   ${isSelected ? "bg-primary text-primary-foreground" : "hover:bg-accent/70 text-foreground"}`}
                 onClick={() => {
-                  if (g.id !== selectedId) safeNavigate(() => { selectGroup(g.id); setShowNew(false); });
+                  if (g.id !== selectedId) centralNav.requestRecordNavigation(g.id);
                 }}>
                 <Shield className={`w-3.5 h-3.5 shrink-0 ${isSelected ? "text-white/80" : "text-purple-400"}`} />
                 <div className="flex-1 min-w-0">
@@ -2350,7 +2375,7 @@ function UserGroupsPage() {
                   {(groups as any[]).slice(0, 4).map((g: any) => (
                     <button key={g.id} type="button"
                       className="flex items-center gap-1.5 text-xs border border-border/50 rounded-lg px-3 py-1.5 hover:bg-accent/50 transition-colors"
-                      onClick={() => setSelectedId(g.id)}>
+                      onClick={() => centralNav.requestRecordNavigation(g.id)}>
                       <Shield className="w-3 h-3 text-purple-400" />
                       {g.name}
                     </button>

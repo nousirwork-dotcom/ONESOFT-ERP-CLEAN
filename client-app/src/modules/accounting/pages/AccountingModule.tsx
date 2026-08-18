@@ -37,6 +37,7 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { PrintEngine } from "@/shared/lib/print";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar,
@@ -552,24 +553,21 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   const [recentIds,    setRecentIds]    = useState<string[]>(() => getRecentIds());
   const [showPicker,   setShowPicker]   = useState(false);
   const [pickerTarget, setPickerTarget] = useState<number>(0);
+  const [isDirty, setIsDirty] = useState(false);
 
   // ── Navigation ─────────────────────────────────────────────────────────────
-  const navList = useMemo(() =>
-    (journalListQuery.data ?? []).map(e => ({ id: e.id, entryNumber: e.entryNumber })).reverse(),
-    [journalListQuery.data]);
-  const [navIdx, setNavIdx] = useState(-1);
-
+  const navList = useMemo(
+    () => (journalListQuery.data ?? []).map(e => ({ id: e.id, entryNumber: e.entryNumber })).reverse(),
+    [journalListQuery.data],
+  );
+  const [currentEntryId, setCurrentEntryId] = useState<number | null>(null);
   const [loadEntryId, setLoadEntryId] = useState<number | null>(null);
   const loadedRef = useRef<number | null>(null);
-  const entryQuery = trpc.journal.get.useQuery(
-    { id: loadEntryId! },
-    { enabled: !!loadEntryId }
-  );
-  useEffect(() => {
-    if (!entryQuery.data || loadedRef.current === loadEntryId) return;
+  const entryQuery = trpc.journal.get.useQuery({ id: loadEntryId! }, { enabled: !!loadEntryId });
+
+  const applyLoadedEntry = useCallback((e: NonNullable<typeof entryQuery.data>) => {
     justLoadedRef.current = true;
-    loadedRef.current = loadEntryId;
-    const e = entryQuery.data;
+    loadedRef.current = e.id;
     setEntryDate(new Date(e.entryDate).toISOString().split("T")[0]);
     setDescription(e.description ?? "");
     setBasedOn(e.reference ?? "");
@@ -593,14 +591,19 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
           nature: "",
         }))
       : [emptyLine(), emptyLine()]);
-  }, [entryQuery.data, loadEntryId]);
+  }, []);
 
-  const navigateTo = (idx: number) => {
+  useEffect(() => {
+    if (!entryQuery.data || loadedRef.current === loadEntryId) return;
+    applyLoadedEntry(entryQuery.data);
+  }, [entryQuery.data, loadEntryId, applyLoadedEntry]);
+
+  const navigateTo = useCallback((idx: number) => {
     if (idx < 0 || idx >= navList.length) return;
-    setNavIdx(idx);
+    setCurrentEntryId(navList[idx].id);
     loadedRef.current = null;
     setLoadEntryId(navList[idx].id);
-  };
+  }, [navList]);
 
   // ── Auto-draft ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -650,7 +653,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     setSourceDocType(""); setSourceDocId(null); setSourceDocNumber(""); setEntryType("manual");
     setSelectedLineIdx(0);
     setSavedEntryId(null); setSavedEntryNumber(""); setEntryStatus("new");
-    setNavIdx(-1); setLoadEntryId(null); loadedRef.current = null;
+    setCurrentEntryId(null); setLoadEntryId(null); loadedRef.current = null;
     localStorage.removeItem(DRAFT_KEY);
   }, [DRAFT_KEY]);
 
@@ -688,6 +691,25 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     });
   }, [balanced, entryDate, description, basedOn, totalDebit, totalCredit, lines, createMutation]);
 
+  const recordNavigation = useCentralRecordNavigation({
+    records: navList,
+    currentRecordId: currentEntryId,
+    setCurrentRecordId: setCurrentEntryId,
+    getRecordId: record => record.id,
+    isDirty,
+    isEmpty: isJournalEmpty,
+    loadRecord: async (id) => navList.find(record => record.id === id) ?? null,
+    onRecordLoaded: (record) => navigateTo(navList.findIndex(item => item.id === record.id)),
+    discardCurrentRecord: () => {
+      setCurrentEntryId(null);
+      setLoadEntryId(null);
+      loadedRef.current = null;
+    },
+    saveCurrentRecord: handleSaveRef.current ? async () => handleSaveRef.current() : undefined,
+    onLoadError: () => toast.error("تعذر تحميل القيد المطلوب."),
+  });
+  const navIdx = recordNavigation.currentIndex;
+
   const handleSaveDraft = useCallback(() => {
     const validLines = lines.filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0));
     if (validLines.length === 0) { toast.error("يجب إضافة بند واحد على الأقل"); return; }
@@ -711,7 +733,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
 
   const handleDuplicate = useCallback(() => {
     setSavedEntryId(null); setSavedEntryNumber(""); setEntryStatus("new");
-    setNavIdx(-1); setLoadEntryId(null); loadedRef.current = null;
+    setCurrentEntryId(null); setLoadEntryId(null); loadedRef.current = null;
     setDescription(d => `نسخة من: ${d}`);
     setEntryDate(new Date().toISOString().split("T")[0]);
     toast.info("تم إنشاء نسخة — راجع البيانات ثم احفظ");
@@ -720,7 +742,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   const handleReverse = useCallback(() => {
     if (!savedEntryId) return toast.warning("احفظ القيد أولاً");
     setSavedEntryId(null); setSavedEntryNumber(""); setEntryStatus("new");
-    setNavIdx(-1); setLoadEntryId(null); loadedRef.current = null;
+    setCurrentEntryId(null); setLoadEntryId(null); loadedRef.current = null;
     setLines(prev => prev.map(l => ({ ...l, debit: l.credit, credit: l.debit })));
     setDescription(d => `عكس القيد: ${savedEntryNumber} — ${d}`);
     setEntryDate(new Date().toISOString().split("T")[0]);
@@ -852,7 +874,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (justLoadedRef.current) { justLoadedRef.current = false; return; }
-    setDirty(true);
+    setIsDirty(true);
   }, [lines, description, entryDate, basedOn]);
 
   useEffect(() => {
@@ -934,13 +956,17 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
         {/* Group: Navigation */}
         <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
           disabled={navList.length === 0}
-          onClick={() => { if (isJournalEmpty()) navigateTo(0); else confirmIfDirty(() => navigateTo(0)); }}
+          onClick={() => { if (isJournalEmpty()) navigateTo(0); else recordNavigation.requestTransition(() => navigateTo(0)); }}
           title="أول قيد">
           <span className="text-[10px] font-mono">|◀</span>
         </Button>
         <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
           disabled={navIdx === 0 || navList.length === 0}
-          onClick={() => { const idx = navIdx <= 0 ? navList.length - 1 : navIdx - 1; if (isJournalEmpty()) navigateTo(idx); else confirmIfDirty(() => navigateTo(idx)); }}
+          onClick={() => {
+            const idx = navIdx <= 0 ? navList.length - 1 : navIdx - 1;
+            if (isJournalEmpty()) navigateTo(idx);
+            else recordNavigation.requestTransition(() => navigateTo(idx));
+          }}
           title="السابق">
           <ChevronRight className="w-3.5 h-3.5" />
         </Button>
@@ -949,13 +975,20 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
         </span>
         <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
           disabled={navIdx === navList.length - 1 || navList.length === 0}
-          onClick={() => { const idx = navIdx === -1 ? 0 : navIdx + 1; if (isJournalEmpty()) navigateTo(idx); else confirmIfDirty(() => navigateTo(idx)); }}
+          onClick={() => {
+            const idx = navIdx === -1 ? 0 : navIdx + 1;
+            if (isJournalEmpty()) navigateTo(idx);
+            else recordNavigation.requestTransition(() => navigateTo(idx));
+          }}
           title="التالي">
           <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
         </Button>
         <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
           disabled={navList.length === 0}
-          onClick={() => { if (isJournalEmpty()) navigateTo(navList.length - 1); else confirmIfDirty(() => navigateTo(navList.length - 1)); }}
+          onClick={() => {
+            if (isJournalEmpty()) navigateTo(navList.length - 1);
+            else recordNavigation.requestTransition(() => navigateTo(navList.length - 1));
+          }}
           title="آخر قيد">
           <span className="text-[10px] font-mono">▶|</span>
         </Button>

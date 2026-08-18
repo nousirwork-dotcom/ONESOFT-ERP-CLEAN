@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/core/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { trpc } from "@/shared/lib/trpc";
+import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import * as XLSX from "xlsx";
 import {
   Archive,
@@ -1688,8 +1689,7 @@ export default function Products() {
     setIsOpen(true);
   }, []);
 
-  const { confirmOpen, requestClose, confirmSave, confirmDiscard, confirmCancel } =
-    useUnsavedChangesGuard({ isDirty });
+  const { requestClose } = useUnsavedChangesGuard({ isDirty });
 
   const handleProductBackdropMouseDown = useCallback(() => {
     if (isShaking) return;
@@ -1963,19 +1963,33 @@ export default function Products() {
     return list;
   }, [products, groupFilter, sortField, sortDir]);
 
-  const currentNavIdx = editId ? sortedProducts.findIndex((p: any) => p.id === editId) : -1;
-  const navFirst = () => {
-    requestClose(() => { if (sortedProducts.length) navigateTo(sortedProducts[0]); });
-  };
-  const navLast = () => {
-    requestClose(() => { if (sortedProducts.length) navigateTo(sortedProducts[sortedProducts.length - 1]); });
-  };
-  const navPrev = () => {
-    requestClose(() => { if (currentNavIdx > 0) navigateTo(sortedProducts[currentNavIdx - 1]); });
-  };
-  const navNext = () => {
-    requestClose(() => { if (currentNavIdx < sortedProducts.length - 1) navigateTo(sortedProducts[currentNavIdx + 1]); });
-  };
+  const handleLoadRecord = useCallback(async (id: number) => {
+    return sortedProducts.find((p: any) => p.id === id) ?? null;
+  }, [sortedProducts]);
+
+  const centralNavigation = useCentralRecordNavigation({
+    records: sortedProducts,
+    currentRecordId: editId,
+    setCurrentRecordId: setEditId,
+    getRecordId: (record: any) => record.id,
+    loadRecord: handleLoadRecord,
+    onRecordLoaded: (record) => navigateTo(record),
+    activeTab: viewTab,
+    isDirty,
+    isEmpty: () => !editId,
+    saveCurrentRecord: async () => {
+      try {
+        await handleSubmit();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    discardCurrentRecord: () => {
+      setIsDirty(false);
+      skipFormRef.current = true;
+    },
+  });
 
   const toolbarTools = useMemo<ToolbarToolItem[]>(() => [
     { id: "activity", label: "نشاط المستخدمين", onClick: () => { toast.info("نشاط المستخدمين"); } },
@@ -2022,30 +2036,26 @@ export default function Products() {
         }
       },
     },
-    first: { supported: true, stateEnabled: !!editId && currentNavIdx > 0, onClick: navFirst },
-    previous: { supported: true, stateEnabled: !!editId && currentNavIdx > 0, onClick: navPrev },
-    next: { supported: true, stateEnabled: !!editId && currentNavIdx >= 0 && currentNavIdx < sortedProducts.length - 1, onClick: navNext },
-    last: { supported: true, stateEnabled: !!editId && currentNavIdx >= 0 && currentNavIdx < sortedProducts.length - 1, onClick: navLast },
+    first: { supported: true, stateEnabled: centralNavigation.hasPrevious, onClick: centralNavigation.handlers.first },
+    previous: { supported: true, stateEnabled: centralNavigation.hasPrevious, onClick: centralNavigation.handlers.previous },
+    next: { supported: true, stateEnabled: centralNavigation.hasNext, onClick: centralNavigation.handlers.next },
+    last: { supported: true, stateEnabled: centralNavigation.hasNext, onClick: centralNavigation.handlers.last },
     approve: { supported: false, disabledReason: "اعتماد الأصناف غير مستخدم في هذه الشاشة" },
     cancel: { supported: false, disabledReason: "إلغاء الترحيل غير مستخدم في هذه الشاشة" },
     preview: { supported: false, disabledReason: "معاينة الصنف غير مستخدمة في هذه الشاشة" },
     send: { supported: false, disabledReason: "إرسال الصنف غير مستخدم في هذه الشاشة" },
     print: { supported: false, disabledReason: "طباعة الصنف غير مستخدمة في هذه الشاشة" },
-    exit: { supported: true, onClick: () => { requestClose(() => setIsOpen(false)); } },
+    exit: { supported: true, onClick: () => { centralNavigation.requestTransition(() => setIsOpen(false)); } },
   }), [
     createProduct.isPending,
     updateProduct.isPending,
     editId,
     isDirty,
-    currentNavIdx,
     sortedProducts.length,
     requestClose,
+    centralNavigation,
     openCreate,
     handleSubmit,
-    navFirst,
-    navPrev,
-    navNext,
-    navLast,
     deleteProduct,
   ]);
 
@@ -2377,13 +2387,13 @@ export default function Products() {
                   <TableRow key={p.id} className="hover:bg-muted/30">
                     <TableCell
                       className="font-mono text-xs text-blue-600 dark:text-blue-400 cursor-pointer hover:underline"
-                      onClick={() => requestClose(() => openEdit(p))}
+                      onClick={() => centralNavigation.requestTransition(() => openEdit(p))}
                     >
                       {p.code ?? p.sku ?? "—"}
                     </TableCell>
                     <TableCell
                       className="font-medium cursor-pointer hover:text-blue-600 dark:hover:text-blue-400"
-                      onClick={() => requestClose(() => openEdit(p))}
+                      onClick={() => centralNavigation.requestTransition(() => openEdit(p))}
                     >
                       <div>
                         <p>{p.name}</p>
@@ -2412,7 +2422,7 @@ export default function Products() {
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7"
-                          onClick={() => requestClose(() => openEdit(p))}
+                           onClick={() => centralNavigation.requestTransition(() => openEdit(p))}
                           title="تعديل"
                         >
                           <Edit className="w-3.5 h-3.5" />
@@ -2522,7 +2532,7 @@ export default function Products() {
                       </TableRow>
                     ) : (
                       (selectedCatId === null ? products : catProducts)?.map((p: any) => (
-                        <TableRow key={p.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => requestClose(() => openEdit(p))}>
+                        <TableRow key={p.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => centralNavigation.requestTransition(() => openEdit(p))}>
                           <TableCell className="font-mono text-xs text-blue-600 dark:text-blue-400">{p.sku ?? "—"}</TableCell>
                           <TableCell className="font-medium">
                             <div>
@@ -2685,7 +2695,7 @@ export default function Products() {
                   <BotBtn
                     icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>}
                     label="جديد"
-                    onClick={() => requestClose(openCreate)}
+                    onClick={() => centralNavigation.requestTransition(openCreate)}
                   />
                   <BotDivider />
                   {/* أدوات */}
@@ -2743,14 +2753,14 @@ export default function Products() {
                 </div>
 
                 {/* ③ أسهم التنقل */}
-                <div style={{ display: "none", alignItems: "center", gap: 3, flexShrink: 0 }}>
-                  <NavBtn title="أول سجل" disabled={!editId || currentNavIdx <= 0} onClick={navFirst}>
+                 <div style={{ display: "none", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                   <NavBtn title="أول سجل" disabled={!centralNavigation.hasPrevious} onClick={centralNavigation.handlers.first}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                       <polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/>
                     </svg>
                     <span style={{ fontSize: 11 }}>أول</span>
                   </NavBtn>
-                  <NavBtn title="السابق" disabled={!editId || currentNavIdx <= 0} onClick={navPrev}>
+                   <NavBtn title="السابق" disabled={!centralNavigation.hasPrevious} onClick={centralNavigation.handlers.previous}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                       <polyline points="15 18 9 12 15 6"/>
                     </svg>
@@ -2762,14 +2772,14 @@ export default function Products() {
                     background: "#F8FAFC", border: "1px solid #D6DCE5",
                     borderRadius: 6, height: 28, lineHeight: "28px", flexShrink: 0,
                   }}>
-                    {editId && currentNavIdx >= 0
-                      ? `${currentNavIdx + 1} / ${sortedProducts.length}`
+                     {editId && centralNavigation.currentIndex >= 0
+                      ? `${centralNavigation.currentIndex + 1} / ${sortedProducts.length}`
                       : editId ? "—" : "جديد"}
                   </div>
                   <NavBtn
                     title="التالي"
-                    disabled={!editId || currentNavIdx < 0 || currentNavIdx >= sortedProducts.length - 1}
-                    onClick={navNext}
+                     disabled={!centralNavigation.hasNext}
+                     onClick={centralNavigation.handlers.next}
                   >
                     <span style={{ fontSize: 11 }}>التالي</span>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -2778,8 +2788,8 @@ export default function Products() {
                   </NavBtn>
                   <NavBtn
                     title="آخر سجل"
-                    disabled={!editId || currentNavIdx < 0 || currentNavIdx >= sortedProducts.length - 1}
-                    onClick={navLast}
+                     disabled={!centralNavigation.hasNext}
+                     onClick={centralNavigation.handlers.last}
                   >
                     <span style={{ fontSize: 11 }}>آخر</span>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -2815,7 +2825,7 @@ export default function Products() {
                   </button>
                   <button
                     onMouseDown={e => e.stopPropagation()}
-                    onClick={() => requestClose(() => setIsOpen(false))}
+                    onClick={() => centralNavigation.requestTransition(() => setIsOpen(false))}
                     title="إغلاق"
                     style={{
                       display: "flex", alignItems: "center", justifyContent: "center",
@@ -2886,10 +2896,10 @@ export default function Products() {
       )}
 
       <UnsavedChangesDialog
-        open={confirmOpen}
-        onSave={() => confirmSave(handleSubmit)}
-        onDiscard={confirmDiscard}
-        onCancel={confirmCancel}
+        open={centralNavigation.showUnsavedDialog}
+        onSave={centralNavigation.unsavedDialogActions.onSave}
+        onDiscard={centralNavigation.unsavedDialogActions.onDiscard}
+        onCancel={centralNavigation.unsavedDialogActions.onCancel}
       />
     </div>
   );
