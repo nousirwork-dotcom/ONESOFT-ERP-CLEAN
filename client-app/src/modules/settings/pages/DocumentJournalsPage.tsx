@@ -733,7 +733,6 @@ export default function DocumentJournalsPage() {
   const [resetMode, setResetMode]       = useState<"official" | "draft">("official");
   const [ptConfig, setPtConfig]         = useState<PTC>(createEmptyPtConfig);
   const [codeContextMenu, setCodeContextMenu] = useState<CodeContextMenuState>(null);
-  const [editingVoucherTypeId, setEditingVoucherTypeId] = useState<string | null>(null);
   const [activeTab, setActiveTab]       = useState<"basic" | "payment-types" | "accounting-links" | "issuance" | "options" | "doc-components">("basic");
   const [docComponents, setDocComponents] = useState<DocComponent[]>([]);
   const [activeField, setActiveField]     = useState<ActiveFieldState>({ id: null, value: null, previewPage: null, previewLabel: null });
@@ -872,7 +871,6 @@ export default function DocumentJournalsPage() {
     setForm({ ...EMPTY, docType: selectedType });
     setIsDirty(false);
     setPtConfig(createEmptyPtConfig());
-    setEditingVoucherTypeId(null);
     setDocComponents([]);
     setActiveTab("basic");
     setView("form");
@@ -882,7 +880,6 @@ export default function DocumentJournalsPage() {
     setEditId(j.id);
     setForm(dbToForm(j));
     setPtConfig(normalizePtConfigWithMasters((j as any).paymentTypesConfig, globalVoucherTypes));
-    setEditingVoucherTypeId(null);
     const oc2 = (j as any).optionsConfig ?? {};
     setDocComponents((oc2.documentComponents as DocComponent[]) ?? []);
     setIsDirty(false);
@@ -903,7 +900,6 @@ export default function DocumentJournalsPage() {
         },
       };
     });
-    setEditingVoucherTypeId(newId);
     setIsDirty(true);
   }, []);
 
@@ -1620,7 +1616,7 @@ export default function DocumentJournalsPage() {
                 <div className="w-full" onContextMenu={onContextMenu}>
                   <Input value={val} onChange={e => onChange(e.target.value)}
                     disabled={disabled}
-                    className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500" />
+                    className="w-full h-6 text-[11px] text-black px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
               );
               const removeType = (idx: number) => {
@@ -1635,13 +1631,6 @@ export default function DocumentJournalsPage() {
                   };
                 });
                 setIsDirty(true);
-              };
-              const toggleVoucherTypeEdit = (row: PaymentTypeRow, linkedToMaster: boolean) => {
-                if (linkedToMaster) {
-                  toast.info("النوع المركزي محمي. أضف نوعًا مخصصًا لتعديله.");
-                  return;
-                }
-                setEditingVoucherTypeId(current => current === row.id ? null : row.id);
               };
               const patchType = (idx: number, patch: Partial<PaymentTypeRow>) => {
                 setPtConfig(p => { const t = [...p.types]; t[idx] = { ...t[idx], ...patch }; return { ...p, types: t }; });
@@ -1677,36 +1666,21 @@ export default function DocumentJournalsPage() {
                       </thead>
                       <tbody>
                         {ptConfig.types.length > 0 ? ptConfig.types.map((row, i) => {
-                          const linkedToMaster = Number.isInteger(Number(row.id)) && Number(row.id) > 0;
                           return (
                             <tr key={row.id} className="hover:bg-slate-50/50">
-                              <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }), linkedToMaster || editingVoucherTypeId !== row.id)}</td>
-                              <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }), linkedToMaster || editingVoucherTypeId !== row.id)}</td>
+                              <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }))}</td>
+                              <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }))}</td>
                               <td className={tdCls}>
-                                {cellInput(row.codeAr, v => patchType(i, { codeAr: v }), linkedToMaster || editingVoucherTypeId !== row.id,
+                                {cellInput(row.codeAr, v => patchType(i, { codeAr: v }), false,
                                   event => openCodeContextMenu(event, i, "ar"))}
                               </td>
                               <td className={tdCls}>
-                                {cellInput(row.codeEn, v => patchType(i, { codeEn: v }), linkedToMaster || editingVoucherTypeId !== row.id,
+                                {cellInput(row.codeEn, v => patchType(i, { codeEn: v }), false,
                                   event => openCodeContextMenu(event, i, "en"))}
                               </td>
                               <td className={`${tdCls} text-center`}>
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    onClick={() => toggleVoucherTypeEdit(row, linkedToMaster)}
-                                    disabled={linkedToMaster}
-                                    title={linkedToMaster ? "نوع مركزي محمي" : editingVoucherTypeId === row.id ? "إنهاء التعديل" : "تعديل نوع السند"}
-                                    className={`w-6 h-5 rounded text-[11px] leading-none flex items-center justify-center ${
-                                      linkedToMaster ? "text-slate-300 cursor-not-allowed" :
-                                      editingVoucherTypeId === row.id ? "text-emerald-600 hover:bg-emerald-50" :
-                                      "text-indigo-500 hover:text-indigo-700 hover:bg-indigo-50"
-                                    }`}
-                                  >
-                                    {editingVoucherTypeId === row.id ? "✓" : "✎"}
-                                  </button>
-                                  <button onClick={() => removeType(i)} title="حذف"
-                                    className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
-                                </div>
+                                <button onClick={() => removeType(i)} title="حذف"
+                                  className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
                               </td>
                             </tr>
                           );
