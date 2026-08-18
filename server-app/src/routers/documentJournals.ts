@@ -184,30 +184,22 @@ async function normalizeAndPersistPaymentTypesConfig(
     let master: VoucherTypeMaster | undefined =
       Number.isInteger(numericId) && numericId > 0 ? byId.get(numericId) : undefined;
 
-    const masterByEnglishCode = codeEn ? byEnglishCode.get(codeEn.toLowerCase()) : undefined;
-    const masterByArabicCode = codeAr ? byArabicCode.get(codeAr) : undefined;
-    if (!master && masterByEnglishCode) throw voucherTypeCodeError('en');
-    if (!master && masterByArabicCode) throw voucherTypeCodeError('ar');
-
-    if (codeAr) {
-      if (seenArabic.has(codeAr)) throw voucherTypeCodeError('ar');
-      const conflictingMaster = byArabicCode.get(codeAr);
-      if (conflictingMaster && master && conflictingMaster.id !== master.id) {
-        throw voucherTypeCodeError('ar');
-      }
-      seenArabic.add(codeAr);
-    }
-    if (codeEn) {
-      const normalizedCodeEn = codeEn.toLowerCase();
-      if (seenEnglish.has(normalizedCodeEn)) throw voucherTypeCodeError('en');
-      const conflictingMaster = byEnglishCode.get(normalizedCodeEn);
-      if (conflictingMaster && master && conflictingMaster.id !== master.id) {
-        throw voucherTypeCodeError('en');
-      }
-      seenEnglish.add(normalizedCodeEn);
-    }
-
     if (!master) {
+      const masterByEnglishCode = codeEn ? byEnglishCode.get(codeEn.toLowerCase()) : undefined;
+      const masterByArabicCode = codeAr ? byArabicCode.get(codeAr) : undefined;
+      if (masterByEnglishCode) throw voucherTypeCodeError('en');
+      if (masterByArabicCode) throw voucherTypeCodeError('ar');
+
+      if (codeAr) {
+        if (seenArabic.has(codeAr)) throw voucherTypeCodeError('ar');
+        seenArabic.add(codeAr);
+      }
+      if (codeEn) {
+        const normalizedCodeEn = codeEn.toLowerCase();
+        if (seenEnglish.has(normalizedCodeEn)) throw voucherTypeCodeError('en');
+        seenEnglish.add(normalizedCodeEn);
+      }
+
       const [created] = await tx.insert(documentVoucherTypes).values({
         orgId,
         nameAr,
@@ -227,21 +219,8 @@ async function normalizeAndPersistPaymentTypesConfig(
           message: 'نوع السند المركزي مكرر داخل نفس الدفتر.',
         });
       }
-      const [updated] = await tx.update(documentVoucherTypes)
-        .set({
-          nameAr,
-          nameEn,
-          codeAr,
-          codeEn,
-          isActive: true,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(documentVoucherTypes.id, master.id), eq(documentVoucherTypes.orgId, orgId)))
-        .returning();
-      master = updated ?? master;
-      byId.set(master.id, master);
-      if (master.codeAr.trim()) byArabicCode.set(master.codeAr.trim(), master);
-      if (master.codeEn.trim()) byEnglishCode.set(master.codeEn.trim().toLowerCase(), master);
+      // A numeric id is an explicit Journal ↔ Voucher Type link. Keep the
+      // centralized master authoritative; journal edits must not mutate it.
     }
 
     usedMasterIds.add(master.id);

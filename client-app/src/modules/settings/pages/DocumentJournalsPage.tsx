@@ -153,21 +153,14 @@ const DEFAULT_ACCOUNT_LINKS: AccountLinkRow[] = [{
   accountId: null,
   postingSide: "",
 }];
-const DEFAULT_PAYMENT_TYPES: PaymentTypeRow[] = [
-  { id: "1", nameAr: "نقدا",  nameEn: "نقدا",  codeAr: "نقدا",  codeEn: "cash"  },
-  { id: "2", nameAr: "آجل",   nameEn: "آجل",   codeAr: "آجل",   codeEn: "cridt" },
-];
-
 const cloneLinksForType = (links: AccountLinkRow[], typeId: string): AccountLinkRow[] =>
   links.map((link, index) => ({ ...link, id: `${typeId}-${link.id || index + 1}` }));
 
-const DEFAULT_PTC: PTC = {
-  types: DEFAULT_PAYMENT_TYPES,
+const createEmptyPtConfig = (): PTC => ({
+  types: [],
   accountLinks: DEFAULT_ACCOUNT_LINKS,
-  accountLinksByType: Object.fromEntries(
-    DEFAULT_PAYMENT_TYPES.map(type => [type.id, cloneLinksForType(DEFAULT_ACCOUNT_LINKS, type.id)]),
-  ),
-};
+  accountLinksByType: {},
+});
 
 function normalizeAccountLinks(rawLinks: unknown): AccountLinkRow[] {
   const savedLinks: AccountLinkRow[] = Array.isArray(rawLinks) ? rawLinks : [];
@@ -190,8 +183,8 @@ function normalizeAccountLinks(rawLinks: unknown): AccountLinkRow[] {
 }
 
 function normalizePtConfig(raw: any): PTC {
-  if (!raw) return DEFAULT_PTC;
-  const rawTypes: PaymentTypeRow[] = Array.isArray(raw.types) ? raw.types : DEFAULT_PAYMENT_TYPES;
+  if (!raw) return createEmptyPtConfig();
+  const rawTypes: PaymentTypeRow[] = Array.isArray(raw.types) ? raw.types : [];
   const legacyLinks = normalizeAccountLinks(raw.accountLinks);
   const rawByType = raw.accountLinksByType && typeof raw.accountLinksByType === "object"
     ? raw.accountLinksByType as Record<string, unknown>
@@ -249,17 +242,6 @@ function normalizePtConfigWithMasters(raw: any, masters: VoucherTypeMaster[]): P
     ...base,
     types: resolvedTypes,
     accountLinksByType,
-  };
-}
-
-function createInitialPtConfig(masters: VoucherTypeMaster[]): PTC {
-  const types = resolveVoucherTypeMasters(DEFAULT_PAYMENT_TYPES, masters);
-  return {
-    types,
-    accountLinks: DEFAULT_ACCOUNT_LINKS,
-    accountLinksByType: Object.fromEntries(
-      types.map(type => [type.id, cloneLinksForType(DEFAULT_ACCOUNT_LINKS, type.id)]),
-    ),
   };
 }
 
@@ -744,7 +726,9 @@ export default function DocumentJournalsPage() {
   const [showDelete, setShowDelete]     = useState(false);
   const [showReset, setShowReset]       = useState(false);
   const [resetMode, setResetMode]       = useState<"official" | "draft">("official");
-  const [ptConfig, setPtConfig]         = useState<PTC>(DEFAULT_PTC);
+  const [ptConfig, setPtConfig]         = useState<PTC>(createEmptyPtConfig);
+  const [showAddTypeDialog, setShowAddTypeDialog] = useState(false);
+  const [selectedMasterId, setSelectedMasterId] = useState("");
   const [activeTab, setActiveTab]       = useState<"basic" | "payment-types" | "accounting-links" | "issuance" | "options" | "doc-components">("basic");
   const [docComponents, setDocComponents] = useState<DocComponent[]>([]);
   const [activeField, setActiveField]     = useState<ActiveFieldState>({ id: null, value: null, previewPage: null, previewLabel: null });
@@ -756,8 +740,8 @@ export default function DocumentJournalsPage() {
   const listQuery = trpc.documentJournals.list.useQuery();
   const allJournals: DBJournal[] = (listQuery.data ?? []) as DBJournal[];
   const typeJournals = useMemo(() => allJournals.filter(j => j.docType === selectedType), [allJournals, selectedType]);
-  const { data: voucherTypesData = [] } = trpc.documentJournals.listVoucherTypes.useQuery();
-  const globalVoucherTypes = voucherTypesData as VoucherTypeMaster[];
+  const voucherTypesQuery = trpc.documentJournals.listVoucherTypes.useQuery();
+  const globalVoucherTypes = (voucherTypesQuery.data ?? []) as VoucherTypeMaster[];
 
   const currentIndex = editId != null ? typeJournals.findIndex(j => j.id === editId) : -1;
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
@@ -827,15 +811,19 @@ export default function DocumentJournalsPage() {
     onSuccess: (row) => {
       toast.success("تم حفظ الدفتر ✓");
       listQuery.refetch();
+      voucherTypesQuery.refetch();
       setEditId(row.id);
+      setPtConfig(normalizePtConfigWithMasters((row as any).paymentTypesConfig, globalVoucherTypes));
       setIsDirty(false);
     },
     onError: e => toast.error(e.message),
   });
   const updateMut = trpc.documentJournals.update.useMutation({
-    onSuccess: () => {
+    onSuccess: (row) => {
       toast.success("تم تحديث الدفتر ✓");
       listQuery.refetch();
+      voucherTypesQuery.refetch();
+      setPtConfig(normalizePtConfigWithMasters((row as any).paymentTypesConfig, globalVoucherTypes));
       setIsDirty(false);
     },
     onError: e => toast.error(e.message),
@@ -883,11 +871,11 @@ export default function DocumentJournalsPage() {
     setEditId(null);
     setForm({ ...EMPTY, docType: selectedType });
     setIsDirty(false);
-    setPtConfig(createInitialPtConfig(globalVoucherTypes));
+    setPtConfig(createEmptyPtConfig());
     setDocComponents([]);
     setActiveTab("basic");
     setView("form");
-  }, [globalVoucherTypes, selectedType]);
+  }, [selectedType]);
 
   const openEdit = useCallback((j: DBJournal) => {
     setEditId(j.id);
@@ -896,9 +884,58 @@ export default function DocumentJournalsPage() {
     const oc2 = (j as any).optionsConfig ?? {};
     setDocComponents((oc2.documentComponents as DocComponent[]) ?? []);
     setIsDirty(false);
-    setActiveTab("basic");
     setView("form");
   }, [globalVoucherTypes]);
+
+  const addNewVoucherType = useCallback(() => {
+    const newId = `new-${Date.now()}`;
+    setPtConfig(p => {
+      const newType: PaymentTypeRow = { id: newId, nameAr: "", nameEn: "", codeAr: "", codeEn: "" };
+      const sourceLinks = p.accountLinksByType[p.types[0]?.id] ?? p.accountLinks;
+      return {
+        ...p,
+        types: [...p.types, newType],
+        accountLinksByType: {
+          ...p.accountLinksByType,
+          [newId]: cloneLinksForType(sourceLinks, newId),
+        },
+      };
+    });
+    setIsDirty(true);
+    setShowAddTypeDialog(false);
+  }, []);
+
+  const addExistingVoucherType = useCallback(() => {
+    const master = globalVoucherTypes.find(item => String(item.id) === selectedMasterId);
+    if (!master) {
+      toast.error("اختر نوع سند من القائمة المركزية أولاً.");
+      return;
+    }
+    if (ptConfig.types.some(type => type.id === String(master.id))) {
+      toast.error("نوع السند مرتبط بالفعل بهذا الدفتر.");
+      return;
+    }
+    setPtConfig(p => {
+      const sourceLinks = p.accountLinksByType[p.types[0]?.id] ?? p.accountLinks;
+      const linkedType: PaymentTypeRow = {
+        id: String(master.id),
+        nameAr: master.nameAr,
+        nameEn: master.nameEn,
+        codeAr: master.codeAr,
+        codeEn: master.codeEn,
+      };
+      return {
+        ...p,
+        types: [...p.types, linkedType],
+        accountLinksByType: {
+          ...p.accountLinksByType,
+          [linkedType.id]: cloneLinksForType(sourceLinks, linkedType.id),
+        },
+      };
+    });
+    setIsDirty(true);
+    setShowAddTypeDialog(false);
+  }, [globalVoucherTypes, ptConfig.types, selectedMasterId]);
 
   const handleSave = () => {
     if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return; }
@@ -1513,26 +1550,11 @@ export default function DocumentJournalsPage() {
             {activeTab === "payment-types" && (() => {
               const thCls = "text-[10px] font-semibold text-slate-500 px-2 py-1.5 text-right bg-slate-50 border-b border-slate-200";
               const tdCls = "px-1.5 py-1 border-b border-slate-100";
-              const cellInput = (val: string, onChange: (v: string) => void) => (
+              const cellInput = (val: string, onChange: (v: string) => void, disabled = false) => (
                 <Input value={val} onChange={e => onChange(e.target.value)}
-                  className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400" />
+                  disabled={disabled}
+                  className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500" />
               );
-              const addType = () => {
-                const newId = `new-${Date.now()}`;
-                setPtConfig(p => {
-                  const newType: PaymentTypeRow = { id: newId, nameAr: "", nameEn: "", codeAr: "", codeEn: "" };
-                  const sourceLinks = p.accountLinksByType[p.types[0]?.id] ?? p.accountLinks;
-                  return {
-                    ...p,
-                    types: [...p.types, newType],
-                    accountLinksByType: {
-                      ...p.accountLinksByType,
-                      [newId]: cloneLinksForType(sourceLinks, newId),
-                    },
-                  };
-                });
-                setIsDirty(true);
-              };
               const removeType = (idx: number) => {
                 setPtConfig(p => {
                   const removedId = p.types[idx]?.id;
@@ -1566,7 +1588,7 @@ export default function DocumentJournalsPage() {
               return (
                 <div className="h-full overflow-y-auto p-4 space-y-4" dir="rtl">
 
-                  {/* ─── جدول 1: النوع ─── */}
+                  {/* ─── جدول أنواع السندات المرتبطة بهذا الدفتر فقط ─── */}
                   <P title="النوع">
                     <table className="w-full border-collapse">
                       <thead>
@@ -1579,23 +1601,32 @@ export default function DocumentJournalsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {ptConfig.types.map((row, i) => (
-                          <tr key={row.id} className="hover:bg-slate-50/50">
-                            <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }))}</td>
-                            <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }))}</td>
-                            <td className={tdCls}>{cellInput(row.codeAr, v => patchType(i, { codeAr: v }))}</td>
-                            <td className={tdCls}>{cellInput(row.codeEn, v => patchType(i, { codeEn: v }))}</td>
-                            <td className={`${tdCls} text-center`}>
-                              <button onClick={() => removeType(i)}
-                                className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
+                        {ptConfig.types.length > 0 ? ptConfig.types.map((row, i) => {
+                          const linkedToMaster = Number.isInteger(Number(row.id)) && Number(row.id) > 0;
+                          return (
+                            <tr key={row.id} className="hover:bg-slate-50/50">
+                              <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }), linkedToMaster)}</td>
+                              <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }), linkedToMaster)}</td>
+                              <td className={tdCls}>{cellInput(row.codeAr, v => patchType(i, { codeAr: v }), linkedToMaster)}</td>
+                              <td className={tdCls}>{cellInput(row.codeEn, v => patchType(i, { codeEn: v }), linkedToMaster)}</td>
+                              <td className={`${tdCls} text-center`}>
+                                <button onClick={() => removeType(i)}
+                                  className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
+                              </td>
+                            </tr>
+                          );
+                        }) : (
+                          <tr>
+                            <td colSpan={5} className="px-2 py-5 text-center text-[11px] text-slate-400">
+                              لا توجد أنواع سندات مرتبطة بهذا الدفتر.
                             </td>
                           </tr>
-                        ))}
+                        )}
                       </tbody>
                       <tfoot>
                         <tr>
                           <td colSpan={5} className="px-2 py-1.5">
-                            <button onClick={addType}
+                            <button onClick={() => { setSelectedMasterId(""); setShowAddTypeDialog(true); }}
                               className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
                               <span className="text-[14px] leading-none">+</span> إضافة نوع آخر
                             </button>
@@ -2186,6 +2217,53 @@ export default function DocumentJournalsPage() {
             </DesktopWorkWindow>
           )}
       </div>
+
+      {/* ══ Add voucher type/link dialog ══ */}
+      <Dialog open={showAddTypeDialog} onOpenChange={setShowAddTypeDialog}>
+        <DialogContent className="max-w-md" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="text-right text-base">إضافة نوع سند إلى هذا الدفتر</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-[12px] text-slate-500 text-right">
+              اختر نوعًا مركزيًا موجودًا لربطه بهذا الدفتر، أو أنشئ نوعًا جديدًا خاصًا به.
+            </p>
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-medium text-slate-600">نوع موجود في القائمة المركزية</label>
+              <select
+                value={selectedMasterId}
+                onChange={e => setSelectedMasterId(e.target.value)}
+                className="w-full h-8 rounded border border-slate-200 bg-white px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-300"
+              >
+                <option value="">— اختر نوعًا موجودًا —</option>
+                {globalVoucherTypes.map(master => {
+                  const alreadyLinked = ptConfig.types.some(type => type.id === String(master.id));
+                  return (
+                    <option key={master.id} value={String(master.id)} disabled={alreadyLinked}>
+                      {master.nameAr || master.codeEn || `نوع ${master.id}`}{alreadyLinked ? " — مرتبط بالفعل" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          </div>
+          <DialogFooter className="flex-row-reverse gap-2 sm:flex-row-reverse">
+            <Button
+              className="flex-1 bg-indigo-600 hover:bg-indigo-700"
+              onClick={addExistingVoucherType}
+              disabled={!selectedMasterId}
+            >
+              ربط النوع الموجود
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={addNewVoucherType}>
+              إنشاء نوع جديد
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => setShowAddTypeDialog(false)}>
+              إلغاء
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ══ Unsaved dialog ══ */}
       <Dialog open={showUnsaved} onOpenChange={setShowUnsaved}>
