@@ -32,11 +32,19 @@ const SERVER_DIST = IS_DEV
   ? path.join(APP_ROOT, 'server-app', 'dist', 'index.mjs')
   : path.join(APP_ROOT, 'server', 'dist', 'index.mjs');
 
+// ── وضع التطوير المباشر (Live Dev) ───────────────────────────────────────────
+// عند تعيين ONESOFT_DEV_URL (مثل http://localhost:5000 لخادم Vite):
+//   • النافذة تفتح الواجهة المحلية مباشرة — أي تعديل يظهر فورًا (HMR) بدون بناء.
+//   • لا يتم تشغيل server-app/dist — الخادم يعمل بواسطة سكربت التطوير (tsx watch).
+//   • الإعدادات والسجلات في مجلد منفصل OneSoftERP-Dev حتى لا تختلط بأي نسخة مثبّتة.
+const DEV_UI_URL = (!app.isPackaged && process.env.ONESOFT_DEV_URL) || '';
+const APPDATA_DIR_NAME = DEV_UI_URL ? 'OneSoftERP-Dev' : 'OneSoftERP';
+
 const CONFIG_PATH = path.join(
-  app.getPath('appData'), 'OneSoftERP', 'config.json'
+  app.getPath('appData'), APPDATA_DIR_NAME, 'config.json'
 );
-const LOG_DIR = path.join(app.getPath('appData'), 'OneSoftERP', 'logs');
-const DATA_DIR = path.join(app.getPath('appData'), 'OneSoftERP');
+const LOG_DIR = path.join(app.getPath('appData'), APPDATA_DIR_NAME, 'logs');
+const DATA_DIR = path.join(app.getPath('appData'), APPDATA_DIR_NAME);
 
 // ── ProgramData — مستوى الجهاز (الترخيص + device_id) ─────────────────────────
 // يُستخدم ProgramData لأن البرنامج يعمل كـ Background Service مشترك بين
@@ -141,6 +149,10 @@ if (!gotLock) {
 // ── تشغيل خادم Backend ────────────────────────────────────────────────────────
 function startServer() {
   if (serverProc) return;
+  if (DEV_UI_URL) {
+    writeLog('INFO', 'live dev mode — server is managed by the dev script, not Electron');
+    return;
+  }
   writeLog('INFO', `starting server: ${SERVER_DIST}`);
 
   const env = {
@@ -369,8 +381,9 @@ function createMainWindow() {
     });
   }
 
-  mainWin.loadURL(SERVER_URL).catch(err => {
-    writeLog('ERROR', `main window failed to load ${SERVER_URL}: ${err.message}`);
+  const windowUrl = DEV_UI_URL || SERVER_URL;
+  mainWin.loadURL(windowUrl).catch(err => {
+    writeLog('ERROR', `main window failed to load ${windowUrl}: ${err.message}`);
   });
 
   // علامة X الرئيسية: رسالة تأكيد قبل إغلاق البرنامج بالكامل

@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@talha7k/zatca':
-        specifier: ^0.11.1
-        version: 0.11.1(qrcode@1.5.4)
+        specifier: ^0.13.2
+        version: 0.13.2(qrcode@1.5.4)
       '@trpc/server':
         specifier: ^11.6.0
         version: 11.17.0(typescript@5.9.3)
@@ -690,8 +690,8 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@talha7k/zatca-qr@1.2.2':
-    resolution: {integrity: sha512-N8jBSgWTF4guy+jcptmHxc/UMVm6LOgmwyxD0rsQaIELi3lWy+3/huj524dEfVRN8a4KLFMBRuZ/M4cbLBBP+w==}
+  '@talha7k/zatca-qr@1.3.0':
+    resolution: {integrity: sha512-daqAQhFA8/XVrHXUh1SWUaAxG2O+8M63ztvom7oucL+12FKoSnR8MrjqX+G63ETQBSogVMK+NJw8HAR8YyKhFQ==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       qrcode: ^1.5.0 || ^2.0.0
@@ -699,9 +699,9 @@ packages:
       qrcode:
         optional: true
 
-  '@talha7k/zatca@0.11.1':
-    resolution: {integrity: sha512-DoykXpmfNUB3BMBJMz6eXft7MdjT5G5FIs8IkEjAeF+ZYt22OymsxXXY77cVPnB9j2lBXLWgkwzQSmsQaAk2uw==}
-    engines: {node: '>=18.0.0'}
+  '@talha7k/zatca@0.13.2':
+    resolution: {integrity: sha512-mGGsQkNOHjtGNSn0dhmrzzIFXS/Jhfp4rIRTI15xXxztvqK0bXBJo0o+q2Z9DtfMowfEfUcnICUXdRfzGWzoXg==}
+    engines: {node: '>=20.19.0'}
     peerDependencies:
       qrcode: ^1.5.0 || ^2.0.0
     peerDependenciesMeta:
@@ -809,16 +809,8 @@ packages:
   '@vitest/utils@4.1.10':
     resolution: {integrity: sha512-fy9am/HWxbaGt/Sawrp90vt6Y6jQwf1RX77cz3uwoJwJVMli/e1IEwRPnMNJ7vKfPTwo0diXifkpPvwH9v7nGA==}
 
-  '@xmldom/is-dom-node@1.0.1':
-    resolution: {integrity: sha512-CJDxIgE5I0FH+ttq/Fxy6nRpxP70+e2O048EPe85J2use3XKdatVM7dDVvFNjQudd9B49NPoZ+8PG49zj4Er8Q==}
-    engines: {node: '>= 16'}
-
-  '@xmldom/xmldom@0.8.13':
-    resolution: {integrity: sha512-KRYzxepc14G/CEpEGc3Yn+JKaAeT63smlDr+vjB8jRfgTBBI9wRj/nkQEO+ucV8p8I9bfKLWp37uHgFrbntPvw==}
-    engines: {node: '>=10.0.0'}
-
-  '@xmldom/xmldom@0.9.10':
-    resolution: {integrity: sha512-A9gOqLdi6cV4ibazAjcQufGj0B1y/vDqYrcuP6d/6x8P27gRS8643Dj9o1dEKtB6O7fwxb2FgBmJS2mX7gpvdw==}
+  '@xmldom/xmldom@0.9.12':
+    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
     engines: {node: '>=14.6'}
 
   accepts@1.3.8:
@@ -1054,6 +1046,9 @@ packages:
 
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
+
+  effect@4.0.0-rc.115:
+    resolution: {integrity: sha512-ogYulZ5ffeOzrJqQrG0XOkDO5lKn2s9KNHhoxJy/6wKUkF0i12dlVXWA9TgsgQ+zV/JzizyG0+XMPepZEQX6vw==}
 
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
@@ -1747,17 +1742,9 @@ packages:
       '@xmldom/xmldom': ^0.9.10
       xpath: ^0.0.34
 
-  xml-crypto@6.1.2:
-    resolution: {integrity: sha512-leBOVQdVi8FvPJrMYoum7Ici9qyxfE4kVi+AkpUoYCSXaQF4IlBm1cneTK9oAxR61LpYxTx7lNcsnBIeRpGW2w==}
-    engines: {node: '>=16'}
-
   xmldsigjs@2.8.8:
     resolution: {integrity: sha512-RxOyKIvuYV3b4K97uS0djVxvjfXY9evhj1UXt2cW1O7kClDO9SqlnsVbuHC4keMukbU1xnWOF9P0qXzJAQB83w==}
     engines: {node: '>=16.0.0'}
-
-  xpath@0.0.33:
-    resolution: {integrity: sha512-NNXnzrkDrAzalLhIUc01jO2mOzXGXh1JwPgkihcLLzw98c0WgYDmmjSh1Kl3wzaxSVWMuA+fe0WTWOBDWCBmNA==}
-    engines: {node: '>=0.6.0'}
 
   xpath@0.0.34:
     resolution: {integrity: sha512-FxF6+rkr1rNSQrhUNYrAFJpRXNzlDoMxeXN5qI84939ylEv3qqPFKa85Oxr6tDaJKqwW6KKyo2v26TSv3k6LeA==}
@@ -2121,16 +2108,16 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@talha7k/zatca-qr@1.2.2(qrcode@1.5.4)':
+  '@talha7k/zatca-qr@1.3.0(qrcode@1.5.4)':
     optionalDependencies:
       qrcode: 1.5.4
 
-  '@talha7k/zatca@0.11.1(qrcode@1.5.4)':
+  '@talha7k/zatca@0.13.2(qrcode@1.5.4)':
     dependencies:
-      '@talha7k/zatca-qr': 1.2.2(qrcode@1.5.4)
-      '@xmldom/xmldom': 0.9.10
-      xml-crypto: 6.1.2
-      xmldsigjs: 2.8.8(@xmldom/xmldom@0.9.10)
+      '@talha7k/zatca-qr': 1.3.0(qrcode@1.5.4)
+      '@xmldom/xmldom': 0.9.12
+      effect: 4.0.0-rc.115
+      xmldsigjs: 2.8.8(@xmldom/xmldom@0.9.12)
     optionalDependencies:
       qrcode: 1.5.4
 
@@ -2269,11 +2256,7 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.1.0
 
-  '@xmldom/is-dom-node@1.0.1': {}
-
-  '@xmldom/xmldom@0.8.13': {}
-
-  '@xmldom/xmldom@0.9.10': {}
+  '@xmldom/xmldom@0.9.12': {}
 
   accepts@1.3.8:
     dependencies:
@@ -2411,6 +2394,8 @@ snapshots:
       gopd: 1.2.0
 
   ee-first@1.1.1: {}
+
+  effect@4.0.0-rc.115: {}
 
   emoji-regex@8.0.0: {}
 
@@ -3099,31 +3084,23 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
-  xml-core@1.2.6(@xmldom/xmldom@0.9.10)(xpath@0.0.34):
+  xml-core@1.2.6(@xmldom/xmldom@0.9.12)(xpath@0.0.34):
     dependencies:
-      '@xmldom/xmldom': 0.9.10
+      '@xmldom/xmldom': 0.9.12
       tslib: 2.8.1
       xpath: 0.0.34
 
-  xml-crypto@6.1.2:
-    dependencies:
-      '@xmldom/is-dom-node': 1.0.1
-      '@xmldom/xmldom': 0.8.13
-      xpath: 0.0.33
-
-  xmldsigjs@2.8.8(@xmldom/xmldom@0.9.10):
+  xmldsigjs@2.8.8(@xmldom/xmldom@0.9.12):
     dependencies:
       asn1js: 3.0.10
       pkijs: 3.4.0
       pvtsutils: 1.3.6
       pvutils: 1.1.5
       tslib: 2.8.1
-      xml-core: 1.2.6(@xmldom/xmldom@0.9.10)(xpath@0.0.34)
+      xml-core: 1.2.6(@xmldom/xmldom@0.9.12)(xpath@0.0.34)
       xpath: 0.0.34
     transitivePeerDependencies:
       - '@xmldom/xmldom'
-
-  xpath@0.0.33: {}
 
   xpath@0.0.34: {}
 
