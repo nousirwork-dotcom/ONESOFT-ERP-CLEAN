@@ -1,8 +1,8 @@
 {
-  "version": "1.0.42",
-  "build": "20260815.001",
-  "releaseDate": "2026-08-15",
-  "schemaVersion": "0096_warehouse_branch_reconciliation",
+  "version": "1.0.43",
+  "build": "20261206.001",
+  "releaseDate": "2026-12-06",
+  "schemaVersion": "0099_document_relations_unpost_audit",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

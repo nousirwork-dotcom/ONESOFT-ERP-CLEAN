@@ -11,6 +11,12 @@
   service, NSSM OneSoft-Server service, NSIS installer, and Upgrade Wizard.
   The optional stale-ledger mode reproduces the backup/import sequence failure
   without changing or deleting migration ledger rows.
+
+  When -BaselineVersion is given (e.g. the previous published release), the
+  v1.0.0 installation is first upgraded to that published baseline installer,
+  test data and a password-protected test user are added, login is verified
+  on the baseline, and only then is the candidate installed over it. The test
+  then verifies the baseline data and login survive the candidate upgrade.
 #>
 [CmdletBinding()]
 param(
@@ -20,8 +26,10 @@ param(
   [switch]$ReproduceStaleLedger,
 
   [string]$OldVersion = '1.0.0',
-  [string]$NewVersion = '1.0.42',
-  [string]$ExpectedSchemaVersion = '0096_warehouse_branch_reconciliation',
+  [string]$NewVersion = '1.0.43',
+  [string]$ExpectedSchemaVersion = '0099_document_relations_unpost_audit',
+  [string]$BaselineVersion = '',
+  [string]$BaselineSchemaVersion = '0096_warehouse_branch_reconciliation',
   [string]$InstallDir = 'C:\Program Files\OneSoft ERP',
   [string]$DatabaseName = 'onesoft_erp',
   [string]$DatabaseUser = 'postgres',
@@ -555,14 +563,14 @@ function Fill-UpgradeWizard {
 }
 
 function Run-NewInstallerUpgrade {
-  Assert-True (Test-Path $NewInstallerPath -PathType Leaf) "published OneSoftSetup-$NewVersion-x64.exe exists"
-  Assert-True ((Get-Item $NewInstallerPath).Length -gt 50MB) "published OneSoftSetup-$NewVersion-x64.exe has a valid size"
+  Assert-True (Test-Path $script:TargetInstaller -PathType Leaf) "published OneSoftSetup-$script:TargetVersion-x64.exe exists"
+  Assert-True ((Get-Item $script:TargetInstaller).Length -gt 50MB) "published OneSoftSetup-$script:TargetVersion-x64.exe has a valid size"
 
-  Log "Launching the published OneSoftSetup-$NewVersion-x64.exe in silent upgrade mode"
+  Log "Launching the published OneSoftSetup-$script:TargetVersion-x64.exe in silent upgrade mode"
   $acceptanceMarker = Join-Path ($env:ProgramData ?? 'C:\ProgramData') 'OneSoft\acceptance.mode'
   New-Item -ItemType Directory -Force -Path (Split-Path $acceptanceMarker) | Out-Null
   Set-Content -Path $acceptanceMarker -Value '1' -NoNewline
-  $installer = Start-Process -FilePath $NewInstallerPath -ArgumentList "/S /D=`"$InstallDir`"" -PassThru
+  $installer = Start-Process -FilePath $script:TargetInstaller -ArgumentList "/S /D=`"$InstallDir`"" -PassThru
 
   $startTime = Get-Date
   $deadline  = (Get-Date).AddSeconds(600)
@@ -643,14 +651,14 @@ function Run-NewInstallerUpgrade {
   # Case 1: upgrade-core failed and rolled back — already killed above
   if ($upgFailed) {
     Emit-FailureLogs
-    Fail "OneSoftSetup-$NewVersion-x64.exe: upgrade-core failed — $upgFailMsg"
+    Fail "OneSoftSetup-$script:TargetVersion-x64.exe: upgrade-core failed — $upgFailMsg"
   }
 
   # Case 2: deadline reached but installer still alive
   if (-not $installer.HasExited) {
     Emit-FailureLogs
     try { $installer.Kill() } catch {}
-    Fail "OneSoftSetup-$NewVersion-x64.exe did not finish within 600 seconds"
+    Fail "OneSoftSetup-$script:TargetVersion-x64.exe did not finish within 600 seconds"
   }
 
   # Case 3: installer exited normally — check exit code
@@ -658,7 +666,7 @@ function Run-NewInstallerUpgrade {
     Emit-FailureLogs
   }
   Assert-True ($installer.ExitCode -eq 0) `
-    "OneSoftSetup-$NewVersion-x64.exe exited successfully (exit_code=$($installer.ExitCode))"
+    "OneSoftSetup-$script:TargetVersion-x64.exe exited successfully (exit_code=$($installer.ExitCode))"
   Remove-Item $acceptanceMarker -Force -ErrorAction SilentlyContinue
 }
 
@@ -790,10 +798,10 @@ function Assert-SystemAccounts([string]$RuntimePassword) {
 function Assert-PostUpgrade {
   $versionPath = "$env:PROGRAMDATA\OneSoft\version.json"
   $version = Get-Content -Raw $versionPath | ConvertFrom-Json
-  Assert-True ([string]$version.version -eq $NewVersion) "version marker reached $NewVersion"
+  Assert-True ([string]$version.version -eq $script:TargetVersion) "version marker reached $script:TargetVersion"
   Assert-True ((Get-ServicePid 'OneSoft-Server') -gt 0) 'OneSoft-Server is running after upgrade'
-  $health = Wait-Health $true 240 "$NewVersion /api/health ready=true"
-  Assert-True ($health.ready -eq $true) "$NewVersion health reports ready=true"
+  $health = Wait-Health $true 240 "$script:TargetVersion /api/health ready=true"
+  Assert-True ($health.ready -eq $true) "$script:TargetVersion health reports ready=true"
   Set-DiagnosticStatus 'ready' 'PASS'
 
   # The runtime password is intentionally not recoverable from the database.
@@ -806,8 +814,8 @@ function Assert-PostUpgrade {
   $backupCount = @(Get-ChildItem "$env:PROGRAMDATA\OneSoft\Backups" -Recurse -File -ErrorAction SilentlyContinue).Count
 
   Log "Post-upgrade database: last_tag=$lastTag schema=$schemaVersion customer_count=$customerCount backups=$backupCount"
-  Assert-True ($lastTag -eq $ExpectedSchemaVersion) "migrations reached $ExpectedSchemaVersion"
-  Assert-True ($schemaVersion -eq $ExpectedSchemaVersion) "_schema_version reached $ExpectedSchemaVersion"
+  Assert-True ($lastTag -eq $script:TargetSchema) "migrations reached $script:TargetSchema"
+  Assert-True ($schemaVersion -eq $script:TargetSchema) "_schema_version reached $script:TargetSchema"
   Assert-True ($customerCount -eq 1) 'Legacy customer data survived the upgrade'
   Assert-True ($backupCount -gt 0) 'database backup was created before upgrade'
 
@@ -831,6 +839,79 @@ function Assert-PostUpgrade {
   $secondCustomerCount = [int](Invoke-Sql $DatabaseName "SELECT count(*) FROM customers WHERE code='ACCEPT-V100';" 'onesoft_app' $runtimePassword)
   Assert-True ($secondTag -eq $lastTag) 'second run did not append a new migration ledger row'
   Assert-True ($secondCustomerCount -eq 1) 'second run preserved Legacy data'
+}
+
+# ── Baseline (previous published release) upgrade path ─────────────────────
+# Test-only credentials: they exist only inside the disposable CI database.
+$script:BaselineUser = 'accept_login'
+$script:BaselinePassword = 'Accept-Login-2026!'
+$script:BackupsBeforeCandidate = 0
+
+function Get-BackupCount {
+  return @(Get-ChildItem "$env:PROGRAMDATA\OneSoft\Backups" -Recurse -File -ErrorAction SilentlyContinue).Count
+}
+
+function Get-BaselineInstaller {
+  $exe = Join-Path $env:TEMP "OneSoftSetup-$BaselineVersion-x64.exe"
+  $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$BaselineVersion/OneSoftSetup-$BaselineVersion-x64.exe"
+  Log "Downloading published baseline installer: $url"
+  Invoke-WebRequest -Uri $url -OutFile $exe
+  Assert-True ((Get-Item $exe).Length -gt 50MB) "published v$BaselineVersion installer downloaded"
+  return $exe
+}
+
+function Get-BcryptHash([string]$Plain) {
+  $dir = Join-Path $env:TEMP 'onesoft-acceptance-bcrypt'
+  if (-not (Test-Path (Join-Path $dir 'node_modules\bcryptjs'))) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    & npm install --prefix $dir --no-save --no-audit --no-fund bcryptjs@2.4.3 2>&1 | ForEach-Object { Log "  npm: $_" }
+    if ($LASTEXITCODE -ne 0) { Fail 'could not install bcryptjs for the test user hash' }
+  }
+  $env:ACCEPT_PLAIN = $Plain
+  try {
+    $hash = & node -e "const b=require(process.argv[1]);process.stdout.write(b.hashSync(process.env.ACCEPT_PLAIN,10))" (Join-Path $dir 'node_modules\bcryptjs')
+    if ($LASTEXITCODE -ne 0 -or -not $hash) { Fail 'bcrypt hash generation failed' }
+    return [string]$hash
+  } finally {
+    Remove-Item Env:ACCEPT_PLAIN -ErrorAction SilentlyContinue
+  }
+}
+
+function Add-BaselineTestData {
+  $orgId = Invoke-Sql $DatabaseName "SELECT id FROM organizations WHERE code='ACCEPT-V100' LIMIT 1;"
+  Assert-True ([int]$orgId -gt 0) "acceptance organization exists on v$BaselineVersion"
+  Invoke-Sql $DatabaseName "INSERT INTO customers (org_id, code, name, phone, is_active) VALUES ($orgId, 'ACCEPT-V142', 'v$BaselineVersion Acceptance Customer', '555-0142', true);" | Out-Null
+  $hash = Get-BcryptHash $script:BaselinePassword
+  Invoke-Sql $DatabaseName "INSERT INTO users (org_id, username, password_hash, name, role, is_active, allow_login, password_status) VALUES ($orgId, '$($script:BaselineUser)', '$hash', 'Acceptance Login User', 'admin', true, true, 'set');" | Out-Null
+  $count = [int](Invoke-Sql $DatabaseName "SELECT count(*) FROM customers WHERE code IN ('ACCEPT-V100','ACCEPT-V142');")
+  Assert-True ($count -eq 2) "v$BaselineVersion test customers recorded"
+  $script:BaselineUserHash = Invoke-Sql $DatabaseName "SELECT password_hash FROM users WHERE username='$($script:BaselineUser)';"
+  Pass "v$BaselineVersion test data and password-protected user created"
+}
+
+function Assert-LoginWorks([string]$Label) {
+  $body = @{ username = $script:BaselineUser; password = $script:BaselinePassword } | ConvertTo-Json
+  $ok = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/login' -Method Post -ContentType 'application/json' `
+    -Body $body -SkipHttpErrorCheck -SessionVariable loginSession -TimeoutSec 30
+  Log "$Label login status=$($ok.StatusCode)"
+  Assert-True ($ok.StatusCode -eq 200) "$Label login with the correct password succeeds"
+  $me = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/me' -WebSession $loginSession -SkipHttpErrorCheck -TimeoutSec 30
+  Assert-True ($me.StatusCode -eq 200 -and $me.Content -match $script:BaselineUser) "$Label session returns the logged-in user"
+  $badBody = @{ username = $script:BaselineUser; password = 'wrong-password' } | ConvertTo-Json
+  $bad = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/login' -Method Post -ContentType 'application/json' `
+    -Body $badBody -SkipHttpErrorCheck -TimeoutSec 30
+  Assert-True ($bad.StatusCode -ge 400) "$Label login with a wrong password is rejected"
+}
+
+function Assert-BaselineDataSurvived {
+  $config = Get-Content -Raw "$env:PROGRAMDATA\OneSoft\config\onesoft.config.json" | ConvertFrom-Json
+  $runtimePassword = [string]$config.database.password
+  $count = [int](Invoke-Sql $DatabaseName "SELECT count(*) FROM customers WHERE code IN ('ACCEPT-V100','ACCEPT-V142');" 'onesoft_app' $runtimePassword)
+  Assert-True ($count -eq 2) "v$BaselineVersion customers survived the v$NewVersion upgrade"
+  $hash = Invoke-Sql $DatabaseName "SELECT password_hash FROM users WHERE username='$($script:BaselineUser)';" 'onesoft_app' $runtimePassword
+  Assert-True ($hash -eq $script:BaselineUserHash) "v$BaselineVersion user and password survived the v$NewVersion upgrade"
+  $backups = Get-BackupCount
+  Assert-True ($backups -gt $script:BackupsBeforeCandidate) "a new database backup was created before the v$NewVersion upgrade ($script:BackupsBeforeCandidate → $backups)"
 }
 
 function Sanitize-DiagnosticText([string]$Text) {
@@ -1052,13 +1133,36 @@ try {
     Reproduce-StaleLedgerSequence
     Complete-Stage
   }
+  if ($BaselineVersion) {
+    Start-Stage "v$BaselineVersion-download"
+    $script:TargetInstaller = Get-BaselineInstaller
+    $script:TargetVersion = $BaselineVersion
+    $script:TargetSchema = $BaselineSchemaVersion
+    Complete-Stage
+    Start-Stage "v$BaselineVersion-upgrade"
+    Run-NewInstallerUpgrade
+    Complete-Stage
+    Start-Stage "v$BaselineVersion-verification"
+    Assert-PostUpgrade
+    Add-BaselineTestData
+    Assert-LoginWorks "v$BaselineVersion"
+    $script:BackupsBeforeCandidate = Get-BackupCount
+    Complete-Stage
+  }
+  $script:TargetInstaller = $NewInstallerPath
+  $script:TargetVersion = $NewVersion
+  $script:TargetSchema = $ExpectedSchemaVersion
   Start-Stage 'installer-upgrade'
   Run-NewInstallerUpgrade
   Complete-Stage
   Start-Stage 'post-upgrade-verification'
   Assert-PostUpgrade
+  if ($BaselineVersion) {
+    Assert-BaselineDataSurvived
+    Assert-LoginWorks "v$NewVersion after upgrade from v$BaselineVersion"
+  }
   Complete-Stage
-  Log "WINDOWS V1.0.0 → v$NewVersion ACCEPTANCE = PASS"
+  Log "WINDOWS V1.0.0 → $(if ($BaselineVersion) { "v$BaselineVersion → " })v$NewVersion ACCEPTANCE = PASS"
   $script:ExitCode = 0
 } catch {
   if (-not $script:FailedStage) { $script:FailedStage = $script:CurrentStage }
