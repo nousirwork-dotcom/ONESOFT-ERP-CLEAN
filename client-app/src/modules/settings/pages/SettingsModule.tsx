@@ -7,6 +7,8 @@ import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { trpc } from "@/shared/lib/trpc";
 import Warehouses from "./Warehouses";
 import DocumentJournalsPage from "./DocumentJournalsPage";
+import SyncBranchesPage from "./SyncBranchesPage";
+import PostingSettingsPage from "@/modules/accounting/pages/PostingSettingsPage";
 import UsersPage from "./Users";
 import UpdatesPage from "./UpdatesPage";
 import ServiceDiagnosticsPage from "./ServiceDiagnosticsPage";
@@ -6165,6 +6167,8 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     // النظام
     case "warehouses-config":    return <Warehouses />;
     case "document-journals":    return <DocumentJournalsPage />;
+    case "posting-settings":     return <PostingSettingsPage />;
+    case "sync-branches":        return <SyncBranchesPage />;
 
     case "document-templates":   return <TemplatesManagerPage />;
     case "electronic-invoicing-center": return <ElectronicInvoicingCenter />;

@@ -118,7 +118,7 @@ export default function SyncBranchesPage() {
               className="px-4 py-1 rounded font-semibold text-white disabled:opacity-40" style={{ background: "#406B93" }}>
               حفظ الدور
             </button>
-            <span className="text-[10px] text-slate-400">يحتاج صلاحية مدير</span>
+            <span className="text-[10px] text-slate-400">{roleChanged ? "الحفظ يحتاج صلاحية مدير" : "اختَر دورًا مختلفًا لتفعيل الحفظ"}</span>
           </div>
           <div className="mt-3 text-[10px] text-slate-500">
             معرّف الجهاز:

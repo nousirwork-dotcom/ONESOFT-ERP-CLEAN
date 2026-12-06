@@ -36,6 +36,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui/tabs";
 import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
+import PostingCenterPage from "./PostingCenterPage";
+import PostingOperationsPage from "./PostingOperationsPage";
 import { PrintEngine } from "@/shared/lib/print";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
@@ -4595,6 +4597,8 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     case "income-statement":   return <IncomeStatementPage />;
     case "balance-sheet":      return <BalanceSheetPage />;
     case "cash-flow":          return <CashFlowPage />;
+    case "posting-center":     return <PostingCenterPage />;
+    case "posting-operations": return <PostingOperationsPage />;
     default:                   return <AccountingOverview onSelect={onSelect} />;
   }
 }
