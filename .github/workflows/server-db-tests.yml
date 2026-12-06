@@ -61,3 +61,7 @@ jobs:
       - name: Branch sync capture
         working-directory: server-app
         run: pnpm test:sync-capture
+
+      - name: Branch journal ownership
+        working-directory: server-app
+        run: pnpm test:journal-ownership

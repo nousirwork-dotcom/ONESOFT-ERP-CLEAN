@@ -701,6 +701,13 @@
       "when": 1786945300000,
       "tag": "0100_sync_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1786945400000,
+      "tag": "0101_branch_journal_ownership",
+      "breakpoints": true
     }
   ]
 }

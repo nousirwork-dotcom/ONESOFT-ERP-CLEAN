@@ -20,7 +20,43 @@ export async function createContext({ req, res }: { req: Request; res: Response 
 const t = initTRPC.context<Context>().create({ transformer: superjson });
 
 export const router = t.router;
-export const publicProcedure = t.procedure;
+
+/** SQLSTATE raised by onesoft_assert_journal_writable (migration 0101). */
+export const JOURNAL_OWNERSHIP_SQLSTATE = 'OSJ01';
+
+/** Finds the database error raised for a branch-owned journal, through any wrapping. */
+export function findJournalOwnershipError(error: unknown): { message: string } | null {
+  let current: unknown = error;
+  for (let depth = 0; current && depth < 6; depth++) {
+    const candidate = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (candidate.code === JOURNAL_OWNERSHIP_SQLSTATE && typeof candidate.message === 'string') {
+      return { message: candidate.message };
+    }
+    current = candidate.cause;
+  }
+  return null;
+}
+
+// A write into a journal owned by another branch is refused by the database.
+// Surface it as a clear FORBIDDEN message instead of a generic server error.
+const journalOwnershipErrors = t.middleware(async ({ next }) => {
+  const result = await next();
+  if (!result.ok) {
+    const failure = (result as { error?: unknown }).error;
+    const ownership = findJournalOwnershipError(failure);
+    if (ownership) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: ownership.message,
+        cause: failure instanceof Error ? failure : undefined,
+      });
+    }
+  }
+  return result;
+});
+
+const baseProcedure = t.procedure.use(journalOwnershipErrors);
+export const publicProcedure = baseProcedure;
 
 const EXPIRED_TRIAL_ALLOWED_PROCEDURES = new Set([
   'auth.adminPasswordStatus',
@@ -99,9 +135,9 @@ const requireOwner = t.middleware(({ ctx, next }) => {
   return next({ ctx: { ...ctx, user: ctx.user } });
 });
 
-export const protectedProcedure  = t.procedure.use(requireAuth);
-export const adminProcedure       = t.procedure.use(requireAdmin);
-export const superAdminProcedure  = t.procedure.use(requireSuperAdmin);
-export const ownerOnlyProcedure   = t.procedure.use(requireOwner);
+export const protectedProcedure  = baseProcedure.use(requireAuth);
+export const adminProcedure       = baseProcedure.use(requireAdmin);
+export const superAdminProcedure  = baseProcedure.use(requireSuperAdmin);
+export const ownerOnlyProcedure   = baseProcedure.use(requireOwner);
 
 export const createCallerFactory  = t.createCallerFactory;

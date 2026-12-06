@@ -167,6 +167,10 @@ async function main() {
 
     // ── 2. branch node: save + post recorded completely ──────────────────────
     await q(client, `UPDATE sync_node SET role = 'branch' WHERE id = 1`);
+    // The branch owns its warehouse, so it may write in that warehouse's journals
+    // (migration 0101_branch_journal_ownership).
+    await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name)
+      SELECT $1, node_id, 'Sync Warehouse' FROM sync_node WHERE id = 1`, [warehouseId]);
     const beforeSave = await lastOutboxId(client);
     const saved = await caller.salesInvoices.create({ ...input, invoiceNumber: 'BRANCH-1' });
     const invoiceId = Number(saved.id);
