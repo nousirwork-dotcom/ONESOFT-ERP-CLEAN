@@ -197,6 +197,20 @@ const saleIds = preview.documents.filter((d: any) => d.type === 'sale').map((d: 
     assert(onlyPurchases.completed && onlyPurchases.postedCount === 0, 'a run limited to purchases must not post the sale');
     pass('types left out of the order are not posted');
 
+    // By day with the user's own order inside the day: sales before purchases.
+    // Day 5 has S4 (saved first) and P5 (10 @ 500). Sales first -> S4 keeps the
+    // average before P5 (179.6875), not the one after it.
+    await savePurchase('P5', 10, 500, '2026-12-05');
+    const salesFirst = { fromDate: '2026-12-05', toDate: '2026-12-05', grouping: 'by_day' as const, typeOrder: ['sale', 'purchase'] as Array<'sale' | 'purchase'> };
+    const dayPreview = await caller.dailyPosting.preview(salesFirst);
+    const dayOrder = dayPreview.documents.map((d: any) => d.type).join(',');
+    assert(dayOrder === 'sale,purchase', `by_day with sales first should give sale,purchase, got ${dayOrder}`);
+    const dayRun = await caller.dailyPosting.run(salesFirst);
+    assert(dayRun.completed && dayRun.postedCount === 2, `sales-first day run should post 2, got ${JSON.stringify(dayRun)}`);
+    const s4Id = (dayRun.posted as any[]).find((d) => d.type === 'sale').id;
+    assert(near(await saleCost(s4Id), Number(expectedS3.toFixed(4))), `S4 should cost ${expectedS3.toFixed(4)} (before P5), got ${await saleCost(s4Id)}`);
+    pass(`by_day, user order inside the day (sales first): S4 posted before P5, cost ${expectedS3.toFixed(4)}`);
+
     console.log('[daily-posting] PERIODIC POSTING ACCEPTANCE = PASS');
   } finally {
     await client.end();
