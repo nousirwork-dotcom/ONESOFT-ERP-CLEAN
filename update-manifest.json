@@ -1,18 +1,18 @@
 {
-  "latestVersion": "1.0.41",
+  "latestVersion": "1.0.43",
   "minSupportedVersion": "1.0.0",
   "mandatory": false,
-  "messageAr": "يوجد تحديث جديد (v1.0.41): تجربة مجانية لمدة 180 يوماً وإصلاحات موثّقة لمثبت Windows.",
-  "messageEn": "New update (v1.0.41): 180-day trial support and verified Windows installer fixes.",
+  "messageAr": "يوجد تحديث جديد (v1.0.43): دفاتر وأنواع سندات مركزية، وربط المستندات، وإصلاح ترقية قواعد 1.0.42.",
+  "messageEn": "New update (v1.0.43): central voucher types, linked documents, and a fixed upgrade path from 1.0.42.",
   "releaseNotes": [
-    "تجربة مجانية لمدة 180 يوماً تبدأ بعد أول تثبيت ناجح",
-    "الحفاظ على تاريخ بداية التجربة عند التحديث وإعادة التثبيت",
-    "تثبيت وترقية Windows بصمت مع التحقق من سلامة الملف"
+    "أنواع سندات مركزية على مستوى المؤسسة مع روابط محاسبية لكل دفتر",
+    "دورة حفظ وترحيل وإلغاء ترحيل للمبيعات مع ربط المستندات الناتجة",
+    "تحديث مكتبة الفوترة الإلكترونية (ZATCA) وإصلاح ترقية قواعد بيانات 1.0.42"
   ],
-  "downloadUrl": "https://github.com/nousirwork-dotcom/ONESOFT-ERP-CLEAN/releases/download/v1.0.41/OneSoftSetup-1.0.41-x64.exe",
-  "fileSizeBytes": 81966246,
-  "sha512": "zg7g96l7iE2aMqCkD462CKQWfh55oCJKBKalKSaYDXOMCgu0rwgMxN05lPmlxB20kwI45dJreJx18N83WZOZFw==",
-  "publishedAt": "2026-08-15T18:04:20Z",
+  "downloadUrl": "https://github.com/nousirwork-dotcom/ONESOFT-ERP-CLEAN/releases/download/v1.0.43/OneSoftSetup-1.0.43-x64.exe",
+  "fileSizeBytes": 82058311,
+  "sha512": "ltRfGlPPwbDqqG/46EzkirxYRhExaR8Y0eOoDR1epozoMY4knNliLGEiWvp30hel7wW3qTv6o0r0G0YAI+lTVA==",
+  "publishedAt": "2026-12-06T01:25:38Z",
   "_notes": {
     "MANIFEST_URL": "استضِف هذا الملف على CDN عام أو GitHub Pages بدون توثيق (Public URL).",
     "ONESOFT_UPDATE_URL": "يمكن تجاوز الرابط الافتراضي عبر متغير البيئة ONESOFT_UPDATE_URL.",
@@ -23,9 +23,9 @@
     "publishedAt": "تاريخ نشر الإصدار بصيغة ISO 8601.",
     "skip_policy": "التحديث الاختياري يُعرض مرة واحدة ثم يُؤجّل 24 ساعة إذا ضغط المستخدم 'لاحقاً'.",
     "mandatory_block": "التحديث الإجباري يمنع الدخول لجميع صفحات النظام (login / dashboard / إلخ) حتى إتمام التحديث.",
-    "generate_sha512": "لحساب sha512 للملف على Windows: certutil -hashfile OneSoftSetup-1.0.41-x64.exe SHA512",
-    "generate_sha512_linux": "sha512sum OneSoftSetup-1.0.41-x64.exe | awk '{print $1}'"
+    "generate_sha512": "لحساب sha512 للملف على Windows: certutil -hashfile OneSoftSetup-1.0.43-x64.exe SHA512",
+    "generate_sha512_linux": "sha512sum OneSoftSetup-1.0.43-x64.exe | awk '{print $1}'"
   },
-  "version": "1.0.41",
-  "notes": "v1.0.41 — تجربة مجانية لمدة 180 يوماً وإصلاحات Installer وUpgrade موثّقة"
+  "version": "1.0.43",
+  "notes": "v1.0.43 — أنواع سندات مركزية، ربط المستندات، وإصلاح ترقية 1.0.42"
 }
