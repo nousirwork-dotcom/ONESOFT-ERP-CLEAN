@@ -73,3 +73,7 @@ jobs:
       - name: Periodic posting (by day and by type)
         working-directory: server-app
         run: pnpm test:daily-posting
+
+      - name: Cost by document type (net price, returns, orders, manual receipt)
+        working-directory: server-app
+        run: pnpm test:cost-documents

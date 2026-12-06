@@ -123,3 +123,107 @@ export async function reversePurchaseCostOnUnpost(
     `);
   }
 }
+
+/**
+ * Net cost of one purchase line, before VAT: quantity × unit price minus the
+ * line discount (percent, else amount). This is what enters the average —
+ * not the unit price before discount, and not the line total with VAT.
+ */
+export function purchaseLineNetCost(item: {
+  quantity: string | number | null;
+  unitPrice: string | number | null;
+  discountPercent?: string | number | null;
+  discountAmount?: string | number | null;
+}): { net: number; unitCost: number } {
+  const quantity = Math.abs(Number(item.quantity ?? 0));
+  const gross = quantity * Number(item.unitPrice ?? 0);
+  const percent = Number(item.discountPercent ?? 0) || 0;
+  const discount = percent > 0 ? (gross * percent) / 100 : Math.abs(Number(item.discountAmount ?? 0) || 0);
+  const net = Math.max(0, gross - discount);
+  return { net, unitCost: quantity > 0 ? net / quantity : 0 };
+}
+
+/** Which way a purchase document moves stock: invoice in, return out, orders none. */
+export function purchaseStockDirection(invoiceType: string | null | undefined): 1 | -1 | 0 {
+  const type = invoiceType ?? 'invoice';
+  if (type === 'invoice') return 1;
+  if (type === 'return') return -1;
+  return 0;
+}
+
+type ReceiptLine = { productId: number; quantity: number; unitCost: number };
+type PostedReceiptLine = {
+  productId: number | null;
+  productName: string;
+  quantity: number;
+  avgCostBefore: number | null;
+  avgCostAfter: number | null;
+  postedQtyBefore: number | null;
+};
+
+/**
+ * Applies the receipt lines of one document (purchase, sales return, manual
+ * receipt) to the warehouse average. Lines of the same item are combined first
+ * (total quantity, total value), so the second line of an item does not miss
+ * the first one's quantity. The effect is returned on the item's first line and
+ * null on its other lines; reverseReceiptsOnUnpost reads it back the same way.
+ */
+export async function applyReceiptsOnPost(
+  tx: SqlExecutor,
+  base: { orgId: number; warehouseId: number | null },
+  lines: ReceiptLine[],
+): Promise<Array<PurchaseCostEffect | null>> {
+  const totals = new Map<number, { quantity: number; value: number; first: number }>();
+  lines.forEach((line, index) => {
+    const total = totals.get(line.productId) ?? { quantity: 0, value: 0, first: index };
+    total.quantity += line.quantity;
+    total.value += line.quantity * line.unitCost;
+    totals.set(line.productId, total);
+  });
+  const effects: Array<PurchaseCostEffect | null> = lines.map(() => null);
+  for (const [productId, total] of totals) {
+    const unitCost = total.quantity > EPSILON ? total.value / total.quantity : 0;
+    effects[total.first] = await applyPurchaseCostOnPost(tx, { ...base, productId }, total.quantity, unitCost);
+  }
+  return effects;
+}
+
+/** A stock_voucher_items row as reverseReceiptsOnUnpost reads it. */
+export function postedReceiptLine(row: {
+  productId: number | null;
+  productName: string | null;
+  quantity: string | number | null;
+  avgCostBefore: string | number | null;
+  avgCostAfter: string | number | null;
+  postedQtyBefore: string | number | null;
+}): PostedReceiptLine {
+  const num = (value: string | number | null) => (value === null || value === undefined ? null : Number(value));
+  return {
+    productId: row.productId,
+    productName: row.productName ?? '',
+    quantity: Math.abs(Number(row.quantity ?? 0)),
+    avgCostBefore: num(row.avgCostBefore),
+    avgCostAfter: num(row.avgCostAfter),
+    postedQtyBefore: num(row.postedQtyBefore),
+  };
+}
+
+/** Restores the averages applyReceiptsOnPost changed, item by item. */
+export async function reverseReceiptsOnUnpost(
+  tx: SqlExecutor,
+  base: { orgId: number; warehouseId: number | null },
+  lines: PostedReceiptLine[],
+): Promise<void> {
+  const byProduct = new Map<number, { quantity: number; effect: PostedReceiptLine | null; name: string }>();
+  for (const line of lines) {
+    if (!line.productId) continue;
+    const entry = byProduct.get(line.productId) ?? { quantity: 0, effect: null, name: line.productName };
+    entry.quantity += line.quantity;
+    if (!entry.effect && line.avgCostBefore !== null) entry.effect = line;
+    byProduct.set(line.productId, entry);
+  }
+  for (const [productId, entry] of byProduct) {
+    if (!entry.effect) continue;
+    await reversePurchaseCostOnUnpost(tx, { ...base, productId }, entry.name, entry.quantity, entry.effect);
+  }
+}

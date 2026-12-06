@@ -9,6 +9,7 @@ import {
 } from '../schema.js';
 import { buildPurchaseInvoiceLines } from './posting.js';
 import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
+import { purchaseLineNetCost, purchaseStockDirection } from '../services/costing.js';
 
 type PurchaseClient = typeof db | any;
 
@@ -77,6 +78,10 @@ async function syncUnpostedPurchaseEffects(
     eq(pendingStockMovements.sourceDocId, invoice.id),
   ));
 
+  // Orders (and any type other than invoice/return) have no stock or account effect.
+  const direction = purchaseStockDirection(invoice.invoiceType);
+  if (direction === 0) return;
+
   const { effectiveJournal } = await getPurchasePostingContext(invoice, orgId);
   const { lines } = await buildPurchaseInvoiceLines(invoice, effectiveJournal, orgId);
   const accountRows = lines
@@ -103,12 +108,23 @@ async function syncUnpostedPurchaseEffects(
   });
   const productMap = new Map(productRows.map((product: any) => [product.id, product]));
 
+  // One pending row per item (pending_stock_movements is unique per document
+  // and item): lines of the same item are combined, at their combined net cost.
+  const combined = new Map<number, { item: any; quantity: number; value: number }>();
   for (const item of stockItems) {
     const product = productMap.get(item.productId) as { itemType?: string } | undefined;
     if (!product || product.itemType !== 'stock') continue;
-    const quantity = Number(item.quantity);
-    if (!Number.isFinite(quantity) || quantity === 0) continue;
-    const unitCost = Number(item.unitPrice ?? 0);
+    const lineQuantity = Math.abs(Number(item.quantity));
+    if (!Number.isFinite(lineQuantity) || lineQuantity === 0) continue;
+    const entry = combined.get(item.productId) ?? { item, quantity: 0, value: 0 };
+    entry.quantity += lineQuantity;
+    entry.value += purchaseLineNetCost(item).net;
+    combined.set(item.productId, entry);
+  }
+
+  for (const { item, quantity: itemQuantity, value } of combined.values()) {
+    // Purchase invoice: stock in. Purchase return: stock out.
+    const quantity = direction * itemQuantity;
     const current = await tx.query.inventory.findFirst({
       where: and(
         eq(inventory.orgId, orgId),
@@ -118,6 +134,12 @@ async function syncUnpostedPurchaseEffects(
     });
     // Save is the instant layer: the quantity moves now, the warehouse average
     // only moves when the purchase is posted (services/costing.ts, 0102).
+    // Provisional cost: a purchase line's net cost (after discount, before VAT);
+    // a return goes out at the current average. Posting sets the final cost.
+    const unitCost = direction > 0 ? value / itemQuantity : Number(current?.avgCost ?? 0);
+    if (direction < 0 && (!current || Number(current.quantity) + quantity < -0.0001)) {
+      throw new Error(`لا يمكن حفظ مردود المشتريات: الكمية المتاحة من الصنف "${item.productName ?? ''}" أقل من الكمية المرتجعة`);
+    }
     if (current) {
       const nextQty = Number(current.quantity) + quantity;
       await tx.update(inventory).set({

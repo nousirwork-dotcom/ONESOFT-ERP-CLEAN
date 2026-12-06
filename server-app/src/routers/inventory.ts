@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { stockVouchers, stockVoucherItems, inventory, inventoryCounts, inventoryCountItems, products, documentJournals } from '../schema.js';
 import { TRPCError } from '@trpc/server';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
+import { applyReceiptsOnPost } from '../services/costing.js';
 
 export const stockVouchersRouter = router({
   reserveNumber: protectedProcedure
@@ -151,8 +152,23 @@ export const stockVouchersRouter = router({
           status: 'confirmed',
         }).returning();
 
+        // A manual receipt is posted at once: it moves the warehouse average with
+        // the same formula as a posted purchase (before its quantity is added),
+        // instead of leaving the average as it was.
+        const effects = rest.type === 'receipt'
+          ? await applyReceiptsOnPost(tx, { orgId: ctx.user.orgId, warehouseId: rest.warehouseId ?? null },
+              validatedItems.map((item) => ({ productId: item.productId, quantity: Number(item.quantity), unitCost: Number(item.unitCost) })))
+          : validatedItems.map(() => null);
+        const newAverage = new Map<number, number>();
+        effects.forEach((effect, i) => { if (effect) newAverage.set(validatedItems[i].productId, effect.avgCostAfter); });
+
         await tx.insert(stockVoucherItems).values(
-          validatedItems.map((item, i) => ({ ...item, voucherId: v.id, orgId: ctx.user.orgId, sortOrder: i })),
+          validatedItems.map((item, i) => ({
+            ...item, voucherId: v.id, orgId: ctx.user.orgId, sortOrder: i,
+            avgCostBefore: effects[i] ? effects[i]!.avgCostBefore.toFixed(4) : null,
+            avgCostAfter: effects[i] ? effects[i]!.avgCostAfter.toFixed(4) : null,
+            postedQtyBefore: effects[i] ? effects[i]!.postedQtyBefore.toFixed(4) : null,
+          })),
         );
 
         for (const item of validatedItems) {
@@ -175,7 +191,7 @@ export const stockVouchersRouter = router({
               productId: item.productId,
               warehouseId: rest.warehouseId,
               quantity: String(Math.max(0, diff)),
-              avgCost: item.unitCost,
+              avgCost: (newAverage.get(item.productId) ?? Number(item.unitCost)).toFixed(4),
             });
           }
         }

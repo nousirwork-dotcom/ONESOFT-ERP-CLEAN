@@ -53,7 +53,7 @@ function rowsOf(result: unknown): Array<Record<string, unknown>> {
 
 async function unpostedDocuments(orgId: number, input: PeriodInput): Promise<PeriodDocument[]> {
   const warehouseFilter = input.warehouseId ? sql`AND d.warehouse_id = ${input.warehouseId}` : sql``;
-  // Purchases: 'return' is a purchase return; debit notes are posted from sales.
+  // Purchases: 'return' is a purchase return; orders do not post, debit notes are posted from sales.
   const purchases = rowsOf(await db.execute(sql`
     SELECT d.id, d.invoice_number AS number, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.created_at,
            CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END AS type
@@ -62,7 +62,7 @@ async function unpostedDocuments(orgId: number, input: PeriodInput): Promise<Per
     WHERE d.org_id = ${orgId}
       AND d.is_posted = false
       AND d.status::text NOT IN ('draft', 'cancelled')
-      AND COALESCE(d.invoice_type, 'invoice') <> 'debit_note'
+      AND COALESCE(d.invoice_type, 'invoice') IN ('invoice', 'return')
       AND COALESCE(j.posting_mode, 'manual') <> 'disabled'
       AND d.invoice_date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date
       ${warehouseFilter}

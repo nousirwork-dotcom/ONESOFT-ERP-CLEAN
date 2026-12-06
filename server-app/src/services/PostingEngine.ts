@@ -676,6 +676,17 @@ export async function buildPurchaseInvoiceLines(
     description: isCredit ? `مورد - ${invoice.supplierName ?? ''}` : `سداد نقدي - ${invoice.invoiceNumber}`,
   });
 
+  // A purchase return is the mirror image of a purchase: the supplier (or cash)
+  // is debited and purchases, input VAT and the discount are reversed.
+  if (invoice.invoiceType === 'return') {
+    for (const line of lines) {
+      const { debit, credit } = line;
+      line.debit = credit;
+      line.credit = debit;
+      line.description = (line.description ?? '').replace('فاتورة مشتريات', 'مردود مشتريات').replace('مشتريات -', 'مردود مشتريات -');
+    }
+  }
+
   const totalDebit = lines.reduce((s, l) => s + Number(l.debit), 0);
   const totalCredit = lines.reduce((s, l) => s + Number(l.credit), 0);
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.001;

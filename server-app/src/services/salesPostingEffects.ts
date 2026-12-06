@@ -21,7 +21,10 @@ import {
   validateAccounts,
 } from './PostingEngine.js';
 import { assertJournalAccess } from '../lib/salesPermissions.js';
-import { averageCostForPosting } from './costing.js';
+import {
+  averageCostForPosting, applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine,
+  type PurchaseCostEffect,
+} from './costing.js';
 
 type DbClient = typeof db | any;
 type SalesInvoice = typeof salesInvoices.$inferSelect;
@@ -290,6 +293,42 @@ async function getStockJournal(
 }
 
 /**
+ * Unit cost per item that the original sale of a sales return went out at
+ * (from that sale's posted stock issue). Items not found are left out; the
+ * caller falls back to the current average for them.
+ */
+async function originalSaleCosts(tx: DbClient, invoice: SalesInvoice, orgId: number): Promise<Map<number, number>> {
+  const costs = new Map<number, number>();
+  if (!invoice.sourceDocumentId) return costs;
+  const original = await tx.query.salesInvoices.findFirst({
+    where: and(eq(salesInvoices.id, invoice.sourceDocumentId), eq(salesInvoices.orgId, orgId)),
+  });
+  if (!original) return costs;
+  const voucher = await tx.query.stockVouchers.findFirst({
+    where: and(
+      eq(stockVouchers.orgId, orgId),
+      eq(stockVouchers.sourceDocType, sourceTypeFor(original)),
+      eq(stockVouchers.sourceDocId, original.id),
+      eq(stockVouchers.status, 'confirmed'),
+    ),
+  });
+  if (!voucher) return costs;
+  const items = await tx.query.stockVoucherItems.findMany({ where: eq(stockVoucherItems.voucherId, voucher.id) });
+  const totals = new Map<number, { quantity: number; value: number }>();
+  for (const item of items) {
+    if (!item.productId) continue;
+    const total = totals.get(item.productId) ?? { quantity: 0, value: 0 };
+    total.quantity += Math.abs(Number(item.quantity ?? 0));
+    total.value += Math.abs(Number(item.quantity ?? 0)) * Number(item.unitCost ?? 0);
+    totals.set(item.productId, total);
+  }
+  for (const [productId, total] of totals) {
+    if (total.quantity > 0) costs.set(productId, total.value / total.quantity);
+  }
+  return costs;
+}
+
+/**
  * Creates the stock issue/receipt and its COGS journal. It does not touch
  * inventory: the quantity was already applied while saving the invoice.
  */
@@ -324,12 +363,17 @@ export async function postSalesStockMovement(
   // The cost of goods sold is the warehouse average at POSTING time, not the
   // provisional cost stamped at save (0102, services/costing.ts). Purchases
   // posted in between are therefore reflected in this invoice's COGS.
+  // A sales return comes back at the cost the original sale went out at, and
+  // that receipt moves the average like a purchase does.
+  const isReturn = isReturnDocument(invoice.invoiceType);
+  const originalCosts = isReturn ? await originalSaleCosts(tx, invoice, orgId) : new Map<number, number>();
   for (const row of pending) {
-    const postingCost = (await averageCostForPosting(tx, {
+    const averageNow = await averageCostForPosting(tx, {
       orgId,
       productId: row.productId,
       warehouseId: row.warehouseId ?? null,
-    })).toFixed(4);
+    });
+    const postingCost = (isReturn ? (originalCosts.get(row.productId) ?? averageNow) : averageNow).toFixed(4);
     if (String(row.unitCost ?? '') !== postingCost) {
       await tx.update(pendingStockMovements)
         .set({ unitCost: postingCost, updatedAt: new Date() })
@@ -344,7 +388,21 @@ export async function postSalesStockMovement(
     (sum: number, row: any) => sum + Math.abs(Number(row.quantity)) * Number(row.unitCost ?? 0),
     0,
   ).toFixed(4);
-  const isReturn = isReturnDocument(invoice.invoiceType);
+
+  // A return's receipt moves the average (per warehouse, lines of one item combined).
+  const effects: Array<PurchaseCostEffect | null> = pending.map(() => null);
+  if (isReturn) {
+    const warehouseIds = [...new Set(pending.map((row: any) => (row.warehouseId ?? null) as number | null))];
+    for (const warehouseId of warehouseIds as Array<number | null>) {
+      const indexes = pending.map((row: any, index: number) => (row.warehouseId ?? null) === warehouseId ? index : -1).filter((index) => index >= 0);
+      const applied = await applyReceiptsOnPost(tx, { orgId, warehouseId }, indexes.map((index) => ({
+        productId: pending[index].productId,
+        quantity: Math.abs(Number(pending[index].quantity)),
+        unitCost: Number(pending[index].unitCost ?? 0),
+      })));
+      indexes.forEach((index, position) => { effects[index] = applied[position]; });
+    }
+  }
 
   const [voucher] = await tx.insert(stockVouchers).values({
     orgId,
@@ -372,6 +430,9 @@ export async function postSalesStockMovement(
     unitCost: Number(row.unitCost ?? 0).toFixed(4),
     totalCost: (Math.abs(Number(row.quantity)) * Number(row.unitCost ?? 0)).toFixed(4),
     sortOrder: index,
+    avgCostBefore: effects[index] ? effects[index]!.avgCostBefore.toFixed(4) : null,
+    avgCostAfter: effects[index] ? effects[index]!.avgCostAfter.toFixed(4) : null,
+    postedQtyBefore: effects[index] ? effects[index]!.postedQtyBefore.toFixed(4) : null,
   })));
 
   const cogsAccount = await tx.query.chartOfAccounts.findFirst({
@@ -432,6 +493,13 @@ export async function deleteSalesStockMovement(
     ),
   });
   if (!voucher) return;
+
+  // A posted sales return moved the average: restore it first, so a later
+  // posting on the same item blocks the unpost before anything is deleted.
+  if (voucher.type === 'receipt') {
+    const lines = await tx.query.stockVoucherItems.findMany({ where: eq(stockVoucherItems.voucherId, voucher.id) });
+    await reverseReceiptsOnUnpost(tx, { orgId, warehouseId: voucher.warehouseId ?? null }, lines.map(postedReceiptLine));
+  }
 
   const costEntry = voucher.generatedJournalEntryId
     ? await tx.query.journalEntries.findFirst({

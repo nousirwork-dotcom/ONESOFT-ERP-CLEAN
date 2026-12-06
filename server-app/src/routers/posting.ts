@@ -4,7 +4,10 @@ import { eq, and, inArray, gte, lte, sql, isNull } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { enterPostingMode } from '../services/postingMode.js';
-import { applyPurchaseCostOnPost, reversePurchaseCostOnUnpost } from '../services/costing.js';
+import {
+  applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine, averageCostForPosting,
+  purchaseLineNetCost, purchaseStockDirection,
+} from '../services/costing.js';
 import {
   salesInvoices, salesInvoiceItems, purchaseInvoices,
   journalEntries, journalEntryLines,
@@ -604,6 +607,12 @@ export const postingRouter = router({
       if (journal?.postingMode === 'disabled')
         throw new Error('الترحيل معطَّل لهذا الدفتر');
 
+      // Only purchase invoices (stock in) and purchase returns (stock out) post.
+      const stockDirection = purchaseStockDirection(invoice.invoiceType);
+      if (stockDirection === 0 && invoice.invoiceType !== 'debit_note')
+        throw new Error('لا يُرحَّل من المشتريات إلا فاتورة المشتريات ومردود المشتريات');
+      const isPurchaseReturn = stockDirection < 0;
+
       const effectiveJournal = {
         purchaseAccountId: journal?.purchaseAccountId ?? null,
         supplierAccountId: journal?.supplierAccountId ?? null,
@@ -681,7 +690,7 @@ export const postingRouter = router({
           orgId,
           userId:          ctx.user.id,
           date:            invoice.invoiceDate,
-          description:     `ترحيل فاتورة مشتريات ${invoice.invoiceNumber}`,
+          description:     `ترحيل ${isPurchaseReturn ? 'مردود مشتريات' : 'فاتورة مشتريات'} ${invoice.invoiceNumber}`,
           reference:       invoice.invoiceNumber,
           sourceDocType:   'purchase_invoice',
           sourceDocId:     invoice.id,
@@ -698,18 +707,19 @@ export const postingRouter = router({
         });
         const stockItems = invoiceItems.filter((item) => item.productId && Number(item.quantity) !== 0);
         if (!stockItems.length) throw new Error('لا يمكن إنشاء سند توريد: الفاتورة لا تحتوي أصنافًا مخزنية');
-        const stockTotal = stockItems.reduce((sum, item) => sum + Number(item.total), 0).toFixed(4);
         const [stockVoucher] = await tx.insert(stockVouchers).values({
           orgId,
           voucherNumber: stockNumber,
-          type: 'receipt',
+          type: isPurchaseReturn ? 'issue' : 'receipt',
           voucherDate: invoice.invoiceDate,
           warehouseId: invoice.warehouseId,
           branchId: null,
           supplierId: invoice.supplierId,
-          reason: `توريد أصناف من فاتورة مشتريات ${invoice.invoiceNumber}`,
+          reason: isPurchaseReturn
+            ? `صرف أصناف مردود مشتريات ${invoice.invoiceNumber}`
+            : `توريد أصناف من فاتورة مشتريات ${invoice.invoiceNumber}`,
           notes: invoice.notes,
-          totalCost: stockTotal,
+          totalCost: '0',
           status: 'confirmed',
           userId: ctx.user.id,
           sourceDocType: 'purchase_invoice',
@@ -718,57 +728,69 @@ export const postingRouter = router({
           sourceJournalId: stockBook.id,
         }).returning();
         // Posting is where the warehouse average moves (0102, services/costing.ts).
-        // Each line is applied under a row lock and its effect is recorded so an
-        // unpost can restore the previous average exactly.
-        const voucherItemRows = [];
-        for (const [index, item] of stockItems.entries()) {
-          const effect = await applyPurchaseCostOnPost(
-            tx,
-            { orgId, productId: item.productId!, warehouseId: invoice.warehouseId ?? null },
-            Number(item.quantity),
-            Number(item.unitPrice ?? 0),
-          );
-          voucherItemRows.push({
+        // A purchase line enters at its net cost (after discount, before VAT),
+        // under a row lock, and its effect is recorded so an unpost can restore
+        // the previous average exactly. A purchase return goes out at the
+        // average and does not change it.
+        const costBase = { orgId, warehouseId: invoice.warehouseId ?? null };
+        const costLines = [];
+        for (const item of stockItems) {
+          const quantity = Math.abs(Number(item.quantity));
+          const unitCost = isPurchaseReturn
+            ? await averageCostForPosting(tx, { ...costBase, productId: item.productId! })
+            : purchaseLineNetCost(item).unitCost;
+          costLines.push({ productId: item.productId!, quantity, unitCost });
+        }
+        const effects = isPurchaseReturn
+          ? costLines.map(() => null)
+          : await applyReceiptsOnPost(tx, costBase, costLines);
+        let stockTotalValue = 0;
+        const voucherItemRows = stockItems.map((item, index) => {
+          const { quantity, unitCost } = costLines[index];
+          const effect = effects[index];
+          stockTotalValue += quantity * unitCost;
+          return {
             voucherId: stockVoucher.id,
             orgId,
             productId: item.productId,
             productName: item.productName,
-            quantity: item.quantity,
-            unitCost: item.unitPrice,
-            totalCost: item.total,
+            quantity: quantity.toFixed(4),
+            unitCost: unitCost.toFixed(4),
+            totalCost: (quantity * unitCost).toFixed(4),
             sortOrder: index,
-            avgCostBefore: effect.avgCostBefore.toFixed(4),
-            avgCostAfter: effect.avgCostAfter.toFixed(4),
-            postedQtyBefore: effect.postedQtyBefore.toFixed(4),
-          });
-        }
+            avgCostBefore: effect ? effect.avgCostBefore.toFixed(4) : null,
+            avgCostAfter: effect ? effect.avgCostAfter.toFixed(4) : null,
+            postedQtyBefore: effect ? effect.postedQtyBefore.toFixed(4) : null,
+          };
+        });
         await tx.insert(stockVoucherItems).values(voucherItemRows);
+        const stockTotal = stockTotalValue.toFixed(4);
+        await tx.update(stockVouchers).set({ totalCost: stockTotal }).where(eq(stockVouchers.id, stockVoucher.id));
 
-        const stockLines = [
-          {
-            accountId: stockAccounts.inventoryAccountId,
-            accountCode: '',
-            accountName: 'المخزون',
-            debit: stockTotal,
-            credit: '0.0000',
-            description: `مخزون سند التوريد ${stockNumber}`,
-          },
-          {
-            accountId: stockAccounts.purchaseAccountId,
-            accountCode: '',
-            accountName: 'إجمالي المشتريات',
-            debit: '0.0000',
-            credit: stockTotal,
-            description: `تسوية مشتريات سند التوريد ${stockNumber}`,
-          },
-        ];
+        const inventoryLine = {
+          accountId: stockAccounts.inventoryAccountId,
+          accountCode: '',
+          accountName: 'المخزون',
+          debit: isPurchaseReturn ? '0.0000' : stockTotal,
+          credit: isPurchaseReturn ? stockTotal : '0.0000',
+          description: isPurchaseReturn ? `صرف مخزون مردود مشتريات ${stockNumber}` : `مخزون سند التوريد ${stockNumber}`,
+        };
+        const purchasesLine = {
+          accountId: stockAccounts.purchaseAccountId,
+          accountCode: '',
+          accountName: 'إجمالي المشتريات',
+          debit: isPurchaseReturn ? stockTotal : '0.0000',
+          credit: isPurchaseReturn ? '0.0000' : stockTotal,
+          description: `تسوية مشتريات سند ${stockNumber}`,
+        };
+        const stockLines = isPurchaseReturn ? [purchasesLine, inventoryLine] : [inventoryLine, purchasesLine];
         const stockEntry = await insertJournalEntry({
           orgId,
           userId: ctx.user.id,
           date: invoice.invoiceDate,
-          description: `قيد سند توريد ${stockNumber} من فاتورة ${invoice.invoiceNumber}`,
+          description: `قيد سند ${isPurchaseReturn ? 'صرف' : 'توريد'} ${stockNumber} من ${isPurchaseReturn ? 'مردود' : 'فاتورة'} ${invoice.invoiceNumber}`,
           reference: stockNumber,
-          sourceDocType: 'stock_receipt',
+          sourceDocType: isPurchaseReturn ? 'stock_issue' : 'stock_receipt',
           sourceDocId: stockVoucher.id,
           sourceDocNumber: stockNumber,
           lines: stockLines,
@@ -847,20 +869,8 @@ export const postingRouter = router({
           const postedLines = await tx.query.stockVoucherItems.findMany({
             where: eq(stockVoucherItems.voucherId, invoice.generatedStockVoucherId),
           });
-          for (const line of postedLines) {
-            if (!line.productId) continue;
-            await reversePurchaseCostOnUnpost(
-              tx,
-              { orgId, productId: line.productId, warehouseId: invoice.warehouseId ?? null },
-              line.productName,
-              Number(line.quantity),
-              {
-                avgCostBefore: line.avgCostBefore === null ? null : Number(line.avgCostBefore),
-                avgCostAfter: line.avgCostAfter === null ? null : Number(line.avgCostAfter),
-                postedQtyBefore: line.postedQtyBefore === null ? null : Number(line.postedQtyBefore),
-              },
-            );
-          }
+          // A purchase return recorded no effect (it went out at the average).
+          await reverseReceiptsOnUnpost(tx, { orgId, warehouseId: invoice.warehouseId ?? null }, postedLines.map(postedReceiptLine));
         }
         if (invoice.postedJournalEntryId) {
           await tx.delete(journalEntryLines)
