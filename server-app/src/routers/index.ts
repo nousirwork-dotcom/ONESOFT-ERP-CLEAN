@@ -13,6 +13,7 @@ import { postingDefinitionsRouter } from './postingDefinitions.js';
 import { documentTypesRouter }      from './documentTypes.js';
 import { documentSendRouter }       from './documentSend.js';
 import { postingRouter }            from './posting.js';
+import { dailyPostingRouter }       from './dailyPosting.js';
 import { currenciesRouter }         from './currencies.js';
 import { fieldDictionaryRouter }    from './fieldDictionary.js';
 import { appSettingsRouter }        from './appSettings.js';
@@ -108,6 +109,7 @@ const baseConfig = {
   postingDefinitions:  postingDefinitionsRouter,
   documentSend:        documentSendRouter,
   posting:             postingRouter,
+  dailyPosting:        dailyPostingRouter,
   currencies:          currenciesRouter,
   fieldDictionary:     fieldDictionaryRouter,
   appSettings:         appSettingsRouter,

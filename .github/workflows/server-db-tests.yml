@@ -69,3 +69,7 @@ jobs:
       - name: Average cost at posting
         working-directory: server-app
         run: pnpm test:cost-at-posting
+
+      - name: Daily posting (purchases then sales, save order)
+        working-directory: server-app
+        run: pnpm test:daily-posting
