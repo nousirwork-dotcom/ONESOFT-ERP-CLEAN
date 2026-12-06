@@ -21,6 +21,7 @@ import {
   validateAccounts,
 } from './PostingEngine.js';
 import { assertJournalAccess } from '../lib/salesPermissions.js';
+import { averageCostForPosting } from './costing.js';
 
 type DbClient = typeof db | any;
 type SalesInvoice = typeof salesInvoices.$inferSelect;
@@ -31,8 +32,12 @@ const isReturnDocument = (invoiceType: string | null | undefined) =>
 const affectsStock = (invoiceType: string | null | undefined) =>
   invoiceType === 'sale' || isReturnDocument(invoiceType);
 
-const sourceTypeFor = (invoice: SalesInvoice) =>
-  isReturnDocument(invoice.invoiceType) ? 'sales_return' : 'sales_invoice';
+/** source_doc_type of a sales document's rows in pending_account/stock_movements. */
+export function salesPendingSourceType(invoiceType: string | null | undefined): 'sales_return' | 'sales_invoice' {
+  return isReturnDocument(invoiceType as SalesInvoice['invoiceType']) ? 'sales_return' : 'sales_invoice';
+}
+
+const sourceTypeFor = (invoice: SalesInvoice) => salesPendingSourceType(invoice.invoiceType);
 
 /**
  * Saves the operational effect of an unposted sales document exactly once.
@@ -172,10 +177,14 @@ export async function removeUnpostedSalesEffects(
   invoice: SalesInvoice,
   orgId: number,
 ) {
+  // Only THIS invoice's pending effects. Without the document type, a purchase
+  // invoice (or any document) sharing the same numeric id had its unposted
+  // quantity reversed and its pending movements deleted.
   const sourceDocType = sourceTypeFor(invoice);
   const oldStock = await tx.query.pendingStockMovements.findMany({
     where: and(
       eq(pendingStockMovements.orgId, orgId),
+      eq(pendingStockMovements.sourceDocType, sourceDocType),
       eq(pendingStockMovements.sourceDocId, invoice.id),
       eq(pendingStockMovements.status, 'unposted'),
     ),
@@ -201,10 +210,12 @@ export async function removeUnpostedSalesEffects(
 
   await tx.delete(pendingAccountMovements).where(and(
     eq(pendingAccountMovements.orgId, orgId),
+    eq(pendingAccountMovements.sourceDocType, sourceDocType),
     eq(pendingAccountMovements.sourceDocId, invoice.id),
   ));
   await tx.delete(pendingStockMovements).where(and(
     eq(pendingStockMovements.orgId, orgId),
+    eq(pendingStockMovements.sourceDocType, sourceDocType),
     eq(pendingStockMovements.sourceDocId, invoice.id),
   ));
 }
@@ -309,6 +320,23 @@ export async function postSalesStockMovement(
     ),
   });
   if (!pending.length) return null;
+
+  // The cost of goods sold is the warehouse average at POSTING time, not the
+  // provisional cost stamped at save (0102, services/costing.ts). Purchases
+  // posted in between are therefore reflected in this invoice's COGS.
+  for (const row of pending) {
+    const postingCost = (await averageCostForPosting(tx, {
+      orgId,
+      productId: row.productId,
+      warehouseId: row.warehouseId ?? null,
+    })).toFixed(4);
+    if (String(row.unitCost ?? '') !== postingCost) {
+      await tx.update(pendingStockMovements)
+        .set({ unitCost: postingCost, updatedAt: new Date() })
+        .where(eq(pendingStockMovements.id, row.id));
+      row.unitCost = postingCost;
+    }
+  }
 
   const { journal, cogsJournal, inventoryAccountId, cogsAccountId } = await getStockJournal(tx, invoice, orgId, user);
   const { number: voucherNumber } = await reserveDocumentNumber(journal.id, orgId, tx);

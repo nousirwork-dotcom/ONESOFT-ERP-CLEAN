@@ -4,6 +4,7 @@ import { eq, and, inArray, gte, lte, sql, isNull } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { enterPostingMode } from '../services/postingMode.js';
+import { applyPurchaseCostOnPost, reversePurchaseCostOnUnpost } from '../services/costing.js';
 import {
   salesInvoices, salesInvoiceItems, purchaseInvoices,
   journalEntries, journalEntryLines,
@@ -33,6 +34,7 @@ import {
   deleteSalesStockMovement,
   postSalesStockMovement,
   syncUnpostedSalesEffects,
+  salesPendingSourceType,
 } from '../services/salesPostingEffects.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
 
@@ -321,6 +323,8 @@ export const postingRouter = router({
           .set({ status: 'linked', linkedJournalEntryId: entry.id, updatedAt: new Date() })
           .where(and(
             eq(pendingAccountMovements.orgId, orgId),
+            // Only this sales document's rows, not a purchase sharing the id.
+            eq(pendingAccountMovements.sourceDocType, salesPendingSourceType(txInvoice.invoiceType)),
             eq(pendingAccountMovements.sourceDocId, txInvoice.id),
             eq(pendingAccountMovements.status, 'unposted'),
           ));
@@ -377,9 +381,20 @@ export const postingRouter = router({
         } | undefined;
         if (!row?.isPosted) throw new Error('الفاتورة ليست مرحَّلة');
 
+        // Only this invoice's own relations: a stock voucher (or any other
+        // document) with the same numeric id must not be picked up, or its
+        // entries would be unposted with this invoice / trip the sequence guard.
+        const invoiceRelationType = row.invoiceType === 'credit_note'
+          ? 'credit_note'
+          : row.invoiceType === 'debit_note'
+            ? 'debit_note'
+            : row.invoiceType === 'return'
+              ? 'sales_return'
+              : 'sales_invoice';
         const relations = await tx.query.documentRelations.findMany({
           where: and(
             eq(documentRelations.orgId, orgId),
+            eq(documentRelations.sourceDocumentType, invoiceRelationType),
             eq(documentRelations.sourceDocumentId, row.id),
           ),
         });
@@ -481,6 +496,8 @@ export const postingRouter = router({
           .set({ status: 'unposted', linkedJournalEntryId: null, linkedStockVoucherId: null, updatedAt: new Date() })
           .where(and(
             eq(pendingAccountMovements.orgId, orgId),
+            // Only this sales document's rows, not a purchase sharing the id.
+            eq(pendingAccountMovements.sourceDocType, salesPendingSourceType(invoice.invoiceType)),
             eq(pendingAccountMovements.sourceDocId, invoice.id),
             eq(pendingAccountMovements.status, 'linked'),
           ));
@@ -488,6 +505,7 @@ export const postingRouter = router({
           .set({ status: 'unposted', linkedJournalEntryId: null, linkedStockVoucherId: null, updatedAt: new Date() })
           .where(and(
             eq(pendingStockMovements.orgId, orgId),
+            eq(pendingStockMovements.sourceDocType, salesPendingSourceType(invoice.invoiceType)),
             eq(pendingStockMovements.sourceDocId, invoice.id),
             eq(pendingStockMovements.status, 'linked'),
           ));
@@ -699,16 +717,32 @@ export const postingRouter = router({
           sourceDocNumber: invoice.invoiceNumber,
           sourceJournalId: stockBook.id,
         }).returning();
-        await tx.insert(stockVoucherItems).values(stockItems.map((item, index) => ({
-          voucherId: stockVoucher.id,
-          orgId,
-          productId: item.productId,
-          productName: item.productName,
-          quantity: item.quantity,
-          unitCost: item.unitPrice,
-          totalCost: item.total,
-          sortOrder: index,
-        })));
+        // Posting is where the warehouse average moves (0102, services/costing.ts).
+        // Each line is applied under a row lock and its effect is recorded so an
+        // unpost can restore the previous average exactly.
+        const voucherItemRows = [];
+        for (const [index, item] of stockItems.entries()) {
+          const effect = await applyPurchaseCostOnPost(
+            tx,
+            { orgId, productId: item.productId!, warehouseId: invoice.warehouseId ?? null },
+            Number(item.quantity),
+            Number(item.unitPrice ?? 0),
+          );
+          voucherItemRows.push({
+            voucherId: stockVoucher.id,
+            orgId,
+            productId: item.productId,
+            productName: item.productName,
+            quantity: item.quantity,
+            unitCost: item.unitPrice,
+            totalCost: item.total,
+            sortOrder: index,
+            avgCostBefore: effect.avgCostBefore.toFixed(4),
+            avgCostAfter: effect.avgCostAfter.toFixed(4),
+            postedQtyBefore: effect.postedQtyBefore.toFixed(4),
+          });
+        }
+        await tx.insert(stockVoucherItems).values(voucherItemRows);
 
         const stockLines = [
           {
@@ -807,6 +841,27 @@ export const postingRouter = router({
 
       return db.transaction(async (tx) => {
         await enterPostingMode(tx);
+        // Restore the warehouse average this posting produced, first, so a
+        // later posting on the same product blocks the unpost before anything changes.
+        if (invoice.generatedStockVoucherId) {
+          const postedLines = await tx.query.stockVoucherItems.findMany({
+            where: eq(stockVoucherItems.voucherId, invoice.generatedStockVoucherId),
+          });
+          for (const line of postedLines) {
+            if (!line.productId) continue;
+            await reversePurchaseCostOnUnpost(
+              tx,
+              { orgId, productId: line.productId, warehouseId: invoice.warehouseId ?? null },
+              line.productName,
+              Number(line.quantity),
+              {
+                avgCostBefore: line.avgCostBefore === null ? null : Number(line.avgCostBefore),
+                avgCostAfter: line.avgCostAfter === null ? null : Number(line.avgCostAfter),
+                postedQtyBefore: line.postedQtyBefore === null ? null : Number(line.postedQtyBefore),
+              },
+            );
+          }
+        }
         if (invoice.postedJournalEntryId) {
           await tx.delete(journalEntryLines)
             .where(eq(journalEntryLines.entryId, invoice.postedJournalEntryId));

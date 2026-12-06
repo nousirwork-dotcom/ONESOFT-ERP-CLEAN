@@ -116,17 +116,17 @@ async function syncUnpostedPurchaseEffects(
         eq(inventory.warehouseId, invoice.warehouseId),
       ),
     });
+    // Save is the instant layer: the quantity moves now, the warehouse average
+    // only moves when the purchase is posted (services/costing.ts, 0102).
     if (current) {
-      const oldQty = Number(current.quantity);
-      const oldCost = Number(current.avgCost ?? 0);
-      const nextQty = oldQty + quantity;
-      const nextCost = nextQty > 0 ? ((oldQty * oldCost) + (quantity * unitCost)) / nextQty : unitCost;
+      const nextQty = Number(current.quantity) + quantity;
       await tx.update(inventory).set({
         quantity: nextQty.toFixed(4),
-        avgCost: nextCost.toFixed(4),
         updatedAt: new Date(),
       }).where(eq(inventory.id, current.id));
     } else {
+      // No posted stock yet: the purchase price is the provisional average and
+      // the posting will confirm it (with no posted stock, average = unit cost).
       await tx.insert(inventory).values({
         orgId,
         productId: item.productId,

@@ -65,3 +65,7 @@ jobs:
       - name: Branch journal ownership
         working-directory: server-app
         run: pnpm test:journal-ownership
+
+      - name: Average cost at posting
+        working-directory: server-app
+        run: pnpm test:cost-at-posting

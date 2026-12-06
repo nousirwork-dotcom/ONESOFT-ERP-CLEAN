@@ -727,6 +727,8 @@ export const inventory = pgTable('inventory', {
   warehouseId: integer('warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
   quantity: decimal('quantity', { precision: 18, scale: 4 }).notNull().default('0'),
   avgCost: decimal('avg_cost', { precision: 18, scale: 4 }).default('0'),
+  // Part of quantity from saved-but-unposted sales/purchases (migration 0102).
+  unpostedQuantity: decimal('unposted_quantity', { precision: 18, scale: 4 }).notNull().default('0'),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
@@ -770,6 +772,11 @@ export const stockVoucherItems = pgTable('stock_voucher_items', {
   batchNumber: varchar('batch_number', { length: 100 }),
   expiryDate: varchar('expiry_date', { length: 10 }),
   sortOrder: integer('sort_order').default(0),
+  // What a purchase posting did to the warehouse average (migration 0102),
+  // so unposting can restore it exactly.
+  avgCostBefore: decimal('avg_cost_before', { precision: 18, scale: 4 }),
+  avgCostAfter: decimal('avg_cost_after', { precision: 18, scale: 4 }),
+  postedQtyBefore: decimal('posted_qty_before', { precision: 18, scale: 4 }),
 });
 
 // ─── Inventory Counts (جرد) ───────────────────────────────────────────────────

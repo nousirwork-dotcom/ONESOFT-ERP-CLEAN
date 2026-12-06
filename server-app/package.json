@@ -16,6 +16,7 @@
     "test:migrations": "tsx scripts/test-migrations.ts",
     "test:sync-capture": "tsx scripts/test-sync-capture.ts",
     "test:journal-ownership": "tsx scripts/test-journal-ownership.ts",
+    "test:cost-at-posting": "tsx scripts/test-cost-at-posting.ts",
     "stamp-migration": "tsx scripts/stamp-migration.ts",
     "check-fk": "tsx ../scripts/check-fk-delete-rules.ts",
     "check-fk:static": "tsx ../scripts/check-fk-delete-rules.ts --static",
