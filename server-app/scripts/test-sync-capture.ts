@@ -37,6 +37,8 @@ const SYNCED_TABLES = [
   'sales_invoices',
   'sales_invoice_items',
   'sales_invoice_payments',
+  'purchase_invoices',
+  'purchase_invoice_items',
   'document_relations',
   'stock_vouchers',
   'stock_voucher_items',
@@ -219,7 +221,20 @@ async function main() {
     assert((await lastOutboxId(client)) > beforeApply, 'a normal local change after the apply transaction was not recorded');
     pass('applied remote changes are not echoed; local changes still are');
 
-    // ── 5. identity columns ──────────────────────────────────────────────────
+    // ── 5. purchase documents recorded on a branch ──────────────────────────
+    const beforePurchase = await lastOutboxId(client);
+    await q(client, 'BEGIN');
+    const purchase = await q(client, `INSERT INTO purchase_invoices (org_id, invoice_number) VALUES ($1, 'PI-SYNC-1') RETURNING id, global_id`, [orgId]);
+    await q(client, `INSERT INTO purchase_invoice_items (invoice_id, org_id, product_name, quantity, unit_price, total)
+      VALUES ($1, $2, 'Sync Item', '2', '60', '120')`, [purchase.rows[0].id, orgId]);
+    await q(client, 'COMMIT');
+    const purchaseChanges = await outboxSince(client, beforePurchase);
+    assert(purchaseChanges.some((c) => c.table_name === 'purchase_invoices' && c.operation === 'INSERT' && c.global_id === purchase.rows[0].global_id), 'purchase invoice INSERT not recorded with its global_id');
+    assert(purchaseChanges.some((c) => c.table_name === 'purchase_invoice_items' && c.operation === 'INSERT'), 'purchase invoice item INSERT not recorded');
+    assert(new Set(purchaseChanges.map((c) => c.tx_id)).size === 1, 'purchase changes span more than one transaction');
+    pass('purchase invoice and items recorded in one transaction');
+
+    // ── 6. identity columns ──────────────────────────────────────────────────
     for (const table of SYNCED_TABLES) {
       const result = await q(client, `SELECT COUNT(*)::int AS total, COUNT(global_id)::int AS with_id,
         COUNT(DISTINCT global_id)::int AS distinct_ids FROM ${quote(table)}`);

@@ -1,6 +1,6 @@
 -- Branch sync foundation (phase 2, step 1).
 --
--- * Every table of the sales save/post cycle gets a stable `global_id` (UUID)
+-- * Every table of the sales and purchase save/post cycles gets a stable `global_id` (UUID)
 --   so a row keeps one identity across the branch and the center databases.
 --   The local serial `id` stays as-is for all existing code.
 -- * `sync_node` holds this database's identity and role. A database is
@@ -91,6 +91,8 @@ BEGIN
     'sales_invoices',
     'sales_invoice_items',
     'sales_invoice_payments',
+    'purchase_invoices',
+    'purchase_invoice_items',
     'document_relations',
     'stock_vouchers',
     'stock_voucher_items',
