@@ -7,6 +7,9 @@
 -- administrators, those journals are read-only. Journals with no warehouse,
 -- and warehouses with no registered owner, belong to the center.
 --
+-- Branches only save; posting and unposting happen at the center, which may
+-- post a branch's documents and generate entries in the branch's journals.
+--
 -- The rule is enforced by BEFORE triggers inside the database, so no screen,
 -- API or permission can bypass it. The only exception is the sync service
 -- applying changes that came from the owner (onesoft.sync_applying = on).
@@ -22,26 +25,28 @@ CREATE TABLE IF NOT EXISTS "sync_warehouse_owners" (
 CREATE INDEX IF NOT EXISTS "sync_warehouse_owners_node_idx"
   ON "sync_warehouse_owners" ("owner_node_id");
 
--- Who may write in a journal from this database:
---   standalone                      -> anyone (no sync)
---   center  + journal owned by none -> allowed (the center owns it)
---   branch  + journal owned by self -> allowed
---   anything else                   -> read-only
--- Documents with no journal are not attributed to a branch and stay allowed.
+-- Branches save, the center posts (decision 2026-12-06). Posting code marks its
+-- transaction with `onesoft.posting = on`. Who may write from this database:
+--   standalone                                   -> anyone (no sync)
+--   branch  + posting                            -> refused: posting is done at the center
+--   branch  + journal owned by self              -> allowed (save / edit / delete)
+--   center  + journal owned by none              -> allowed (the center owns it)
+--   center  + branch journal + posting           -> allowed (post / unpost the branch's documents)
+--   anything else                                -> read-only
+-- Documents with no journal are not attributed to a branch and stay allowed,
+-- except that a branch never posts.
 CREATE OR REPLACE FUNCTION "onesoft_assert_journal_writable"(target_journal_id integer)
 RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
   node_role text;
   self_node uuid;
+  posting boolean := COALESCE(current_setting('onesoft.posting', true), '') = 'on';
   journal_warehouse integer;
   owner_node uuid;
   owner_label text;
   journal_label text;
 BEGIN
-  IF target_journal_id IS NULL THEN
-    RETURN;
-  END IF;
   IF COALESCE(current_setting('onesoft.sync_applying', true), '') = 'on' THEN
     RETURN;
   END IF;
@@ -51,12 +56,23 @@ BEGIN
     RETURN;
   END IF;
 
+  IF node_role = 'branch' AND posting THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'OSJ01',
+      MESSAGE = 'الترحيل وإلغاء الترحيل يتمّان في المركز فقط. هذا الجهاز سيرفر فرع: احفظ المستند، وسيُرحَّل في المركز.',
+      DETAIL = format('journal_id=%s this_node=%s role=branch posting=on', target_journal_id, self_node);
+  END IF;
+
+  IF target_journal_id IS NULL THEN
+    RETURN;
+  END IF;
+
   SELECT "warehouse_id", "name" INTO journal_warehouse, journal_label
     FROM "document_journals" WHERE "id" = target_journal_id;
   SELECT "owner_node_id", "owner_name" INTO owner_node, owner_label
     FROM "sync_warehouse_owners" WHERE "warehouse_id" = journal_warehouse;
 
-  IF node_role = 'center' AND owner_node IS NULL THEN
+  IF node_role = 'center' AND (owner_node IS NULL OR posting) THEN
     RETURN;
   END IF;
   IF node_role = 'branch' AND owner_node = self_node THEN

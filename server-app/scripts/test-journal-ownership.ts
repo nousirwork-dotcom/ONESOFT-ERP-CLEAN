@@ -5,7 +5,7 @@
  *   1. the center cannot save into a branch-owned journal (API and SQL),
  *   2. the center keeps full use of its own journals,
  *   3. the sync service (onesoft.sync_applying = on) may write the branch's rows,
- *   4. a branch can save and post in its own journals,
+ *   4. a branch can save in its own journals but never post (posting is central),
  *   5. a branch cannot write into a center journal,
  *   6. a standalone database is never restricted.
  *
@@ -165,8 +165,13 @@ async function main() {
     );
     assert(sqlError.includes('مملوك'), `raw SQL refusal message unexpected: ${sqlError}`);
     await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'x' WHERE id = $1`, [standalone.id]), 'raw SQL update in a branch journal');
-    await expectRefused(() => caller.posting.unpostSalesInvoice({ invoiceId: Number(standalone.id), reason: 'center' }), 'center unposting a branch invoice');
-    pass('center refused in branch journal via raw SQL insert, update and unpost');
+    await expectRefused(() => caller.salesInvoices.delete({ id: Number(standalone.id) }), 'center deleting a branch invoice');
+    pass('center refused in branch journal via raw SQL insert, update and delete');
+
+    // 1c. … but the center posts and unposts the branch's documents
+    await caller.posting.unpostSalesInvoice({ invoiceId: Number(standalone.id), reason: 'center unpost' });
+    await caller.posting.postSalesInvoice({ invoiceId: Number(standalone.id) });
+    pass('center can unpost and post a branch invoice (posting is central)');
 
     // 2. center keeps full use of its own journals
     const centerDoc = await caller.salesInvoices.create(invoice(centerJournal, centerWh, 'CENTER-OWN'));
@@ -185,10 +190,18 @@ async function main() {
     await q(client, `UPDATE sync_node SET role = 'branch' WHERE id = 1`);
     await q(client, `UPDATE sync_warehouse_owners SET owner_node_id = $1 WHERE warehouse_id = $2`, [selfNode, branchWh]);
 
-    // 4. branch saves and posts in its own journals
+    // 4. branch saves in its own journals, but never posts
     const branchDoc = await caller.salesInvoices.create(invoice(branchJournal, branchWh, 'BRANCH-OWN'));
-    await caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) });
-    pass('branch can save and post in its own journals');
+    await q(client, `UPDATE sales_invoices SET notes = 'branch edit' WHERE id = $1`, [branchDoc.id]);
+    pass('branch can save and edit in its own journals');
+    const postMessage = await expectRefused(
+      () => caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) }),
+      'branch posting its own invoice',
+    );
+    assert(postMessage.includes('المركز فقط'), `branch posting refusal message unexpected: ${postMessage}`);
+    const postedOnBranch = await q(client, `SELECT is_posted FROM sales_invoices WHERE id = $1`, [branchDoc.id]);
+    assert(postedOnBranch.rows[0].is_posted === false, 'a refused branch posting left the invoice posted');
+    pass('branch refused to post ("الترحيل … في المركز فقط")');
 
     // 5. branch refused in a center journal
     const branchMessage = await expectRefused(
@@ -197,6 +210,16 @@ async function main() {
     );
     assert(branchMessage.includes('المركز'), `branch refusal message should name the center: ${branchMessage}`);
     pass('branch refused in a center journal');
+
+    // 7. back on the center: the branch's saved invoice is posted centrally,
+    //    while its content stays read-only for the center
+    await q(client, `UPDATE sync_node SET role = 'center' WHERE id = 1`);
+    await q(client, `UPDATE sync_warehouse_owners SET owner_node_id = $1 WHERE warehouse_id = $2`, [branchNode, branchWh]);
+    await caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) });
+    const centralPost = await q(client, `SELECT is_posted, posted_journal_entry_id FROM sales_invoices WHERE id = $1`, [branchDoc.id]);
+    assert(centralPost.rows[0].is_posted === true && centralPost.rows[0].posted_journal_entry_id, 'center did not post the branch invoice');
+    await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'center edit' WHERE id = $1`, [branchDoc.id]), 'center editing a posted branch invoice');
+    pass('center posts the branch invoice; its content stays read-only at the center');
 
     console.log('[journal-ownership] JOURNAL OWNERSHIP ACCEPTANCE = PASS');
   } finally {

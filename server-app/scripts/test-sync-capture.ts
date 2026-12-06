@@ -182,6 +182,11 @@ async function main() {
     assert(new Set(saveChanges.map((c) => c.tx_id)).size === 1, 'save changes span more than one transaction');
     pass(`save recorded in one transaction (${saveChanges.length} changes: ${[...saveTables].sort().join(', ')})`);
 
+    // Branches save, the center posts (decision 2026-12-06): post and unpost
+    // are exercised with this database acting as the center, the warehouse
+    // still owned by a branch. The center records them for the branch.
+    await q(client, `UPDATE sync_node SET role = 'center' WHERE id = 1`);
+    await q(client, `UPDATE sync_warehouse_owners SET owner_node_id = gen_random_uuid() WHERE warehouse_id = $1`, [warehouseId]);
     const beforePost = await lastOutboxId(client);
     const posted = await caller.posting.postSalesInvoice({ invoiceId });
     const postChanges = await outboxSince(client, beforePost);
@@ -215,6 +220,10 @@ async function main() {
     pass(`unpost recorded deletions (${unpostChanges.length} changes)`);
 
     // ── 4. remote apply is not echoed ────────────────────────────────────────
+    // Back to the branch that owns the warehouse: it receives the center's
+    // posting results through the sync service, and still edits locally.
+    await q(client, `UPDATE sync_node SET role = 'branch' WHERE id = 1`);
+    await q(client, `UPDATE sync_warehouse_owners SET owner_node_id = (SELECT node_id FROM sync_node WHERE id = 1) WHERE warehouse_id = $1`, [warehouseId]);
     const beforeApply = await lastOutboxId(client);
     await q(client, 'BEGIN');
     await q(client, `SELECT set_config('onesoft.sync_applying', 'on', true)`);

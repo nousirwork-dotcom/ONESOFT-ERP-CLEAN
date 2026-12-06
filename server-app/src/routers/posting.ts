@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, and, inArray, gte, lte, sql, isNull } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { enterPostingMode } from '../services/postingMode.js';
 import {
   salesInvoices, salesInvoiceItems, purchaseInvoices,
   journalEntries, journalEntryLines,
@@ -206,6 +207,7 @@ export const postingRouter = router({
       await validateAccounts(lines.map(l => l.accountId));
 
       return db.transaction(async (tx) => {
+        await enterPostingMode(tx);
         const locked = await tx.execute(sql`
           SELECT id, is_posted AS "isPosted", status
           FROM sales_invoices
@@ -358,6 +360,7 @@ export const postingRouter = router({
       await assertWarehouseAccess(ctx.user, invoice.warehouseId);
 
       return db.transaction(async (tx) => {
+        await enterPostingMode(tx);
         const locked = await tx.execute(sql`
           SELECT id, invoice_number AS "invoiceNumber", invoice_type AS "invoiceType",
                  is_posted AS "isPosted", posted_journal_entry_id AS "postedJournalEntryId",
@@ -607,6 +610,7 @@ export const postingRouter = router({
       await validateAccounts(lines.map(l => l.accountId));
 
       return db.transaction(async (tx) => {
+        await enterPostingMode(tx);
         const locked = await tx.execute(sql`
           SELECT id, is_posted AS "isPosted"
           FROM purchase_invoices
@@ -802,6 +806,7 @@ export const postingRouter = router({
         throw new Error('إلغاء الترحيل غير مسموح به في هذا الدفتر');
 
       return db.transaction(async (tx) => {
+        await enterPostingMode(tx);
         if (invoice.postedJournalEntryId) {
           await tx.delete(journalEntryLines)
             .where(eq(journalEntryLines.entryId, invoice.postedJournalEntryId));
@@ -950,22 +955,29 @@ export const postingRouter = router({
         },
       ];
 
-      const entry = await insertJournalEntry({
-        orgId,
-        userId:          ctx.user.id,
-        date:            new Date(),
-        description:     `ترحيل المشتريات للمخزون — ${invoices.length} فاتورة — إجمالي ${totalAmount.toFixed(2)}`,
-        reference:       `INV-XFER-${Date.now()}`,
-        sourceDocType:   'purchase_to_inventory',
-        sourceDocId:     0,
-        sourceDocNumber: `PURCH-INV-${new Date().toISOString().slice(0, 10)}`,
-        lines,
-      });
+      // One posting transaction: the entry and the invoice flags land together,
+      // and the journal ownership guard sees this as posting.
+      const entry = await db.transaction(async (tx) => {
+        await enterPostingMode(tx);
+        const created = await insertJournalEntry({
+          orgId,
+          userId:          ctx.user.id,
+          date:            new Date(),
+          description:     `ترحيل المشتريات للمخزون — ${invoices.length} فاتورة — إجمالي ${totalAmount.toFixed(2)}`,
+          reference:       `INV-XFER-${Date.now()}`,
+          sourceDocType:   'purchase_to_inventory',
+          sourceDocId:     0,
+          sourceDocNumber: `PURCH-INV-${new Date().toISOString().slice(0, 10)}`,
+          lines,
+          tx,
+        });
 
-      const invoiceIds = invoices.map(inv => inv.id);
-      await db.update(purchaseInvoices)
-        .set({ inventoryPosted: true, costPostedJournalEntryId: entry.id, updatedAt: new Date() })
-        .where(and(eq(purchaseInvoices.orgId, orgId), inArray(purchaseInvoices.id, invoiceIds)));
+        const invoiceIds = invoices.map(inv => inv.id);
+        await tx.update(purchaseInvoices)
+          .set({ inventoryPosted: true, costPostedJournalEntryId: created.id, updatedAt: new Date() })
+          .where(and(eq(purchaseInvoices.orgId, orgId), inArray(purchaseInvoices.id, invoiceIds)));
+        return created;
+      });
 
       return { success: true, count: invoices.length, totalAmount: totalAmount.toFixed(4), entryNumber: entry.entryNumber };
     }),
@@ -1058,22 +1070,29 @@ export const postingRouter = router({
         },
       ];
 
-      const entry = await insertJournalEntry({
-        orgId,
-        userId:          ctx.user.id,
-        date:            new Date(),
-        description:     `ترحيل تكلفة المبيعات — ${invoices.length} فاتورة — إجمالي ${totalCost.toFixed(2)}`,
-        reference:       `COGS-${Date.now()}`,
-        sourceDocType:   'sales_cogs',
-        sourceDocId:     0,
-        sourceDocNumber: `COGS-${new Date().toISOString().slice(0, 10)}`,
-        lines,
-      });
+      // One posting transaction: the entry and the invoice flags land together,
+      // and the journal ownership guard sees this as posting.
+      const entry = await db.transaction(async (tx) => {
+        await enterPostingMode(tx);
+        const created = await insertJournalEntry({
+          orgId,
+          userId:          ctx.user.id,
+          date:            new Date(),
+          description:     `ترحيل تكلفة المبيعات — ${invoices.length} فاتورة — إجمالي ${totalCost.toFixed(2)}`,
+          reference:       `COGS-${Date.now()}`,
+          sourceDocType:   'sales_cogs',
+          sourceDocId:     0,
+          sourceDocNumber: `COGS-${new Date().toISOString().slice(0, 10)}`,
+          lines,
+          tx,
+        });
 
-      const invoiceIds = invoices.map(inv => inv.id);
-      await db.update(salesInvoices)
-        .set({ costPosted: true, costPostedJournalEntryId: entry.id, updatedAt: new Date() })
-        .where(and(eq(salesInvoices.orgId, orgId), inArray(salesInvoices.id, invoiceIds)));
+        const invoiceIds = invoices.map(inv => inv.id);
+        await tx.update(salesInvoices)
+          .set({ costPosted: true, costPostedJournalEntryId: created.id, updatedAt: new Date() })
+          .where(and(eq(salesInvoices.orgId, orgId), inArray(salesInvoices.id, invoiceIds)));
+        return created;
+      });
 
       return { success: true, count: invoices.length, totalCost: totalCost.toFixed(4), entryNumber: entry.entryNumber };
     }),
