@@ -1,0 +1,63 @@
+name: Server DB Tests
+
+# Real-PostgreSQL checks for the server: every migration on a fresh and an
+# upgraded database, the sales save/post/unpost flow, and the branch-sync
+# capture (migration 0100). PostgreSQL 16 matches the version installed for
+# customers.
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  db-tests:
+    name: Migrations, sales flow and sync capture (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_admin
+      NODE_ENV: development
+      ONESOFT_CONFIG: /tmp/onesoft-ci/none.json
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup server-app dependencies
+        uses: ./.github/actions/setup-server-app
+
+      - name: Migrations (fresh 0000 -> latest, upgrade 0051 -> latest, Golden bridge)
+        working-directory: server-app
+        run: pnpm test:migrations
+
+      - name: Sales save / post / unpost flow
+        working-directory: server-app
+        run: pnpm exec tsx scripts/test-sales-flow.ts
+
+      - name: Branch sync capture
+        working-directory: server-app
+        run: pnpm test:sync-capture

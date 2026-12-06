@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0099_document_relations_unpost_audit",
+  "schemaVersion": "0100_sync_foundation",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

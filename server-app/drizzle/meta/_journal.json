@@ -694,6 +694,13 @@
       "when": 1786945200000,
       "tag": "0099_document_relations_unpost_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1786945300000,
+      "tag": "0100_sync_foundation",
+      "breakpoints": true
     }
   ]
 }

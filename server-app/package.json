@@ -14,6 +14,7 @@
     "audit:zatca-0061": "tsx scripts/audit-zatca-0061.ts",
     "audit:zatca-0061:detail": "tsx scripts/audit-zatca-0061-detail.ts",
     "test:migrations": "tsx scripts/test-migrations.ts",
+    "test:sync-capture": "tsx scripts/test-sync-capture.ts",
     "stamp-migration": "tsx scripts/stamp-migration.ts",
     "check-fk": "tsx ../scripts/check-fk-delete-rules.ts",
     "check-fk:static": "tsx ../scripts/check-fk-delete-rules.ts --static",
