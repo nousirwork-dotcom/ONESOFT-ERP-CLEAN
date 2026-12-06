@@ -892,10 +892,18 @@ function Add-BaselineTestData {
 function Assert-LoginWorks([string]$Label) {
   $body = @{ username = $script:BaselineUser; password = $script:BaselinePassword } | ConvertTo-Json
   $ok = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/login' -Method Post -ContentType 'application/json' `
-    -Body $body -SkipHttpErrorCheck -SessionVariable loginSession -TimeoutSec 30
+    -Body $body -SkipHttpErrorCheck -TimeoutSec 30
   Log "$Label login status=$($ok.StatusCode)"
   Assert-True ($ok.StatusCode -eq 200) "$Label login with the correct password succeeds"
-  $me = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/me' -WebSession $loginSession -SkipHttpErrorCheck -TimeoutSec 30
+  # The production auth cookie is marked Secure. Chromium/Electron still send it
+  # to http://localhost, but .NET's cookie container does not, so replay the
+  # cookie pairs from Set-Cookie explicitly, as the desktop app's browser does.
+  $setCookie = @($ok.Headers['Set-Cookie'])
+  $cookiePairs = @($setCookie | ForEach-Object { ([string]$_).Split(';')[0].Trim() } | Where-Object { $_ -match '=' })
+  Assert-True ($cookiePairs.Count -gt 0) "$Label login sets a session cookie"
+  $me = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/me' -Headers @{ Cookie = ($cookiePairs -join '; ') } `
+    -SkipHttpErrorCheck -TimeoutSec 30
+  Log "$Label /api/auth/me status=$($me.StatusCode)"
   Assert-True ($me.StatusCode -eq 200 -and $me.Content -match $script:BaselineUser) "$Label session returns the logged-in user"
   $badBody = @{ username = $script:BaselineUser; password = 'wrong-password' } | ConvertTo-Json
   $bad = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/login' -Method Post -ContentType 'application/json' `
