@@ -58,6 +58,8 @@ env:
   # previous published release that every candidate must upgrade from with
   # test data and a working login. Bump it after each release.
   BASELINE_VERSION: '1.0.42'
+  # Schema the published baseline installer ships (server-app/src/schema-version.ts at that tag).
+  BASELINE_SCHEMA_VERSION: '0093_schema_compatibility_repair'
 
 permissions:
   contents: write
@@ -915,6 +917,7 @@ jobs:
             NewVersion = '${{ steps.candidate.outputs.version }}'
             ExpectedSchemaVersion = $Matches[1]
             BaselineVersion = $env:BASELINE_VERSION
+            BaselineSchemaVersion = $env:BASELINE_SCHEMA_VERSION
             ReportDir = "windows-v100-v1041-${{ matrix.scenario }}"
           }
           if ('${{ matrix.scenario }}' -eq 'stale-ledger') {

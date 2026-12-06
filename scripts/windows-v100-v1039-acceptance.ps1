@@ -29,7 +29,7 @@ param(
   [string]$NewVersion = '1.0.43',
   [string]$ExpectedSchemaVersion = '0099_document_relations_unpost_audit',
   [string]$BaselineVersion = '',
-  [string]$BaselineSchemaVersion = '0096_warehouse_branch_reconciliation',
+  [string]$BaselineSchemaVersion = '0093_schema_compatibility_repair',
   [string]$InstallDir = 'C:\Program Files\OneSoft ERP',
   [string]$DatabaseName = 'onesoft_erp',
   [string]$DatabaseUser = 'postgres',
