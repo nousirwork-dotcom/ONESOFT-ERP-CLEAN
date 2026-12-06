@@ -93,6 +93,7 @@ export const menuSections = [
     label: "الترحيل المحاسبي والمخزني",
     icon: PackageCheck,
     children: [
+      { id: "posting-center",     label: "مركز الترحيل",                     icon: Layers, path: "/accounting/posting-center" },
       { id: "posting-operations", label: "عمليات الترحيل (المرحلة الثانية)", icon: Layers, path: "/accounting/posting-ops" },
     ],
   },

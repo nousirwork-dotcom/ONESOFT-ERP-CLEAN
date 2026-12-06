@@ -14,6 +14,7 @@ import { documentTypesRouter }      from './documentTypes.js';
 import { documentSendRouter }       from './documentSend.js';
 import { postingRouter }            from './posting.js';
 import { dailyPostingRouter }       from './dailyPosting.js';
+import { syncRouter }               from './sync.js';
 import { currenciesRouter }         from './currencies.js';
 import { fieldDictionaryRouter }    from './fieldDictionary.js';
 import { appSettingsRouter }        from './appSettings.js';
@@ -110,6 +111,7 @@ const baseConfig = {
   documentSend:        documentSendRouter,
   posting:             postingRouter,
   dailyPosting:        dailyPostingRouter,
+  sync:                syncRouter,
   currencies:          currenciesRouter,
   fieldDictionary:     fieldDictionaryRouter,
   appSettings:         appSettingsRouter,

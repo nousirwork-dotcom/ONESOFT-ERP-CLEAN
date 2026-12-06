@@ -144,6 +144,7 @@ export const menuSections = [
       { id: "warehouses-config",   label: "المخازن",             status: "partial", path: "/cfg/warehouses" },
       { id: "document-journals",   label: "دفاتر المستندات",     status: "partial", path: "/cfg/document-journals" },
       { id: "posting-settings",    label: "ترحيل المستندات",     status: "partial", path: "/cfg/posting-settings" },
+      { id: "sync-branches",       label: "المزامنة والفروع",    status: "partial", path: "/cfg/sync" },
 
       { id: "license",             label: "الترخيص والتفعيل",               status: "done",    path: "/cfg/license" },
       { id: "backup",              label: "النسخ الاحتياطي",                 status: "done",    path: "/cfg/backup" },
