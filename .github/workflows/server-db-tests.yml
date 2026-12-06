@@ -70,6 +70,6 @@ jobs:
         working-directory: server-app
         run: pnpm test:cost-at-posting
 
-      - name: Daily posting (purchases then sales, save order)
+      - name: Periodic posting (by day and by type)
         working-directory: server-app
         run: pnpm test:daily-posting

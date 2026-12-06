@@ -1,5 +1,5 @@
 /**
- * Daily posting acceptance (routers/dailyPosting.ts).
+ * Periodic posting acceptance (routers/dailyPosting.ts): by day and by type.
  *
  * Opening stock 10 @ 50. Day 1: a sale is saved BEFORE the purchase; day 2:
  * purchase then sale. The daily run must post day by day, purchases first,
@@ -156,8 +156,8 @@ async function main() {
     const s2 = await saveSale('S2', 3, '2026-12-02');
 
     const preview = await caller.dailyPosting.preview({ fromDate: '2026-12-01', toDate: '2026-12-02' });
-    const order = preview.documents.map((d: any) => (d.kind === 'purchase' ? 'P' : 'S') + '@' + d.day.slice(8)).join(',');
-const saleIds = preview.documents.filter((d: any) => d.kind === 'sale').map((d: any) => d.id).join(',');
+    const order = preview.documents.map((d: any) => (d.type === 'purchase' ? 'P' : 'S') + '@' + d.day.slice(8)).join(',');
+const saleIds = preview.documents.filter((d: any) => d.type === 'sale').map((d: any) => d.id).join(',');
     assert(order === 'P@01,S@01,P@02,S@02' && saleIds === [s1, s2].join(','), `daily posting order should be P1,S1,P2,S2 (day, purchases first, save order), got ${order}`);
     pass(`preview order ${order} = P1,S1,P2,S2 (S1 was saved before P1)`);
 
@@ -176,7 +176,28 @@ const saleIds = preview.documents.filter((d: any) => d.kind === 'sale').map((d: 
     assert(again.completed && again.postedCount === 0, 'a second run should find nothing to post');
     pass('second run posts nothing');
 
-    console.log('[daily-posting] DAILY POSTING ACCEPTANCE = PASS');
+    // ── By type for a period: the whole period's purchases, then its sales ──
+    // Day 3: a sale of 2. Day 4: a purchase of 10 @ 300. Posting 03..04 by type
+    // (purchases first) posts P3 before S3, so S3 takes (22 x 125 + 10 x 300) / 32.
+    const s3 = await saveSale('S3', 2, '2026-12-03');
+    await savePurchase('P3', 10, 300, '2026-12-04');
+    const byTypeInput = { fromDate: '2026-12-03', toDate: '2026-12-04', grouping: 'by_type' as const, typeOrder: ['purchase', 'sale'] as Array<'purchase' | 'sale'> };
+    const typePreview = await caller.dailyPosting.preview(byTypeInput);
+    const typeOrder = typePreview.documents.map((d: any) => d.type + '@' + d.day.slice(8)).join(',');
+    assert(typeOrder === 'purchase@04,sale@03', `by_type order should be purchase@04,sale@03, got ${typeOrder}`);
+    const typeRun = await caller.dailyPosting.run(byTypeInput);
+    assert(typeRun.completed && typeRun.postedCount === 2, `by_type run should post 2, got ${JSON.stringify(typeRun)}`);
+    const expectedS3 = (22 * 125 + 10 * 300) / 32;
+    assert(near(await saleCost(s3), Number(expectedS3.toFixed(4))), `S3 should cost the period average ${expectedS3.toFixed(4)}, got ${await saleCost(s3)}`);
+    pass(`by_type 03..04: P3 (day 4) posted before S3 (day 3); S3 cost ${expectedS3.toFixed(4)} (by_day would give 125)`);
+
+    // A type left out of typeOrder is not posted.
+    await saveSale('S4', 1, '2026-12-05');
+    const onlyPurchases = await caller.dailyPosting.run({ fromDate: '2026-12-05', toDate: '2026-12-05', typeOrder: ['purchase'] });
+    assert(onlyPurchases.completed && onlyPurchases.postedCount === 0, 'a run limited to purchases must not post the sale');
+    pass('types left out of the order are not posted');
+
+    console.log('[daily-posting] PERIODIC POSTING ACCEPTANCE = PASS');
   } finally {
     await client.end();
     if (activePool) await activePool.end();
