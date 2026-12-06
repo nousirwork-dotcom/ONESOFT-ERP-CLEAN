@@ -57,11 +57,8 @@ BEGIN
     CROSS JOIN LATERAL jsonb_array_elements(j.payment_types_config->'types') AS type_row(value)
     LEFT JOIN document_voucher_types AS v
       ON v.org_id = j.org_id
-     AND v.id = CASE
-       WHEN (type_row.value->>'id') ~ '^[0-9]+$'
-         THEN (type_row.value->>'id')::integer
-       ELSE NULL
-     END
+     -- Text comparison: legacy Date.now() IDs overflow an integer cast.
+     AND v.id::text = (type_row.value->>'id')
     WHERE jsonb_typeof(j.payment_types_config->'types') = 'array'
       AND (
         COALESCE(type_row.value->>'id', '') !~ '^[0-9]+$'
@@ -82,11 +79,8 @@ BEGIN
     CROSS JOIN LATERAL jsonb_object_keys(j.payment_types_config->'accountLinksByType') AS link(key)
     LEFT JOIN document_voucher_types AS v
       ON v.org_id = j.org_id
-     AND v.id = CASE
-       WHEN link.key ~ '^[0-9]+$'
-         THEN link.key::integer
-       ELSE NULL
-     END
+     -- Text comparison: legacy Date.now() keys overflow an integer cast.
+     AND v.id::text = link.key
     WHERE jsonb_typeof(j.payment_types_config->'accountLinksByType') = 'object'
       AND v.id IS NULL
   LOOP

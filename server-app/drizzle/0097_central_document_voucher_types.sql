@@ -66,7 +66,9 @@ BEGIN
         SELECT id INTO voucher_type_id
         FROM document_voucher_types
         WHERE org_id = journal_row.org_id
-          AND id = old_id::integer
+          -- Compare as text: 1.0.42 and older persisted Date.now() IDs
+          -- (e.g. 1783086952559) that do not fit in an integer.
+          AND id::text = old_id
         LIMIT 1;
       END IF;
 
