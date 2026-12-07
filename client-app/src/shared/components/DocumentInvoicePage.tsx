@@ -283,8 +283,13 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   const [erpMode, setErpMode] = useState<ERPMode>("new");
   const isDirty = erpMode === "new" || erpMode === "edit";
 
-  const money = useDocumentCurrency({
+  const money: ReturnType<typeof useDocumentCurrency> = useDocumentCurrency({
     currency, exchangeRate, setCurrency, setExchangeRate,
+    branchPrice: id => {
+      const branch = warehousesQuery.data?.find(w => w.id === (config.docCategory === "sales" ? warehouseId : null));
+      const price = branch && (productsQuery.data ?? []).find(p => p.id === id)?.branchPrices[branch.id];
+      return price ? { price, currency: branch.currency ?? money.base } : null;
+    },
     onReprice: convert => setLines(prev => prev.map(line => {
       const next = { ...line, unitPrice: convert(line.unitPrice) };
       const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
@@ -794,7 +799,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         l.productId   = found.id;
         l.taxId       = (found as any).taxId ?? undefined;
         l.unit        = found.unit ?? "";
-        l.unitPrice   = money.price(found.salePrice);
+        l.unitPrice   = money.price(found.salePrice, found.id);
         const tax = activeTaxes.find(t => t.id === found.taxId);
         const isApplicableTax = tax?.valueType === "percentage"
           && tax.category === "tax"
@@ -1983,7 +1988,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                             toast.warning(`الضريبة المرتبطة بالصنف "${name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ المستند`);
                           }
                           const taxPct = isApplicableTax ? String(definition.value) : "0";
-                         const l = { ...u[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price), taxPct };
+                         const l = { ...u[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price, id), taxPct };
                         l.total = calcLineTotal(l); u[rowIdx] = l; return u;
                       });
                     }}

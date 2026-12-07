@@ -29,6 +29,8 @@ export default function PostingRulesTab() {
   const setRule = trpc.postingEngine.setRule.useMutation(options);
   const setBook = trpc.postingEngine.setBook.useMutation(options);
   const setSettings = trpc.postingEngine.setSettings.useMutation(options);
+  const setFxAccount = trpc.postingEngine.setFxAccount.useMutation(options);
+  const { data: accounts = [] } = trpc.accounts.list.useQuery();
 
   if (error) return <p className="p-3" style={{ color: "#B91C1C" }}>{error.message}</p>;
   if (!data) return <p className="p-3 text-slate-500">جاري التحميل...</p>;
@@ -119,6 +121,15 @@ export default function PostingRulesTab() {
             <span className="block text-[11px] text-slate-500">لو الرصيد المرحّل من الصنف أقل من الكمية المباعة أو المرتجعة للمورد، الترحيل يترفض.</span>
           </span>
         </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="posting-fx-account" className="font-semibold text-slate-600">حساب فروق العملة</label>
+          <select id="posting-fx-account" className={INPUT} style={{ maxWidth: 280 }} disabled={locked || setFxAccount.isPending} value={data.settings.fxAccountId ?? ""}
+            onChange={(e) => setFxAccount.mutate({ accountId: Number(e.target.value) || null })}>
+            <option value="">غير محدد</option>
+            {accounts.filter((a) => a.allowPosting && !a.isParent).map((a) => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
+          </select>
+          <span className="text-[11px] text-slate-500">لما تحصّل أو تسدد فاتورة بعملة أجنبية وسعرها اتغيّر، الفرق يتسجل فيه.</span>
+        </div>
       </div>
     </div>
   );

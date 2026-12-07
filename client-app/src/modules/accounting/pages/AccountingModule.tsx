@@ -1438,6 +1438,42 @@ function VoucherBookSelect({ docType, value, onChange }: { docType: "receipt_vou
   );
 }
 
+type VoucherMoney = { currency: string; exchangeRate: string };
+
+/** The voucher's currency: its branch's, unless another is chosen. */
+function VoucherCurrency({ docType, journalId, amount, value, onChange }: {
+  docType: "receipt_voucher" | "payment_voucher"; journalId: string; amount: string; value: VoucherMoney; onChange: (value: VoucherMoney) => void;
+}) {
+  const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType });
+  const { data: currencies = [] } = trpc.currencies.list.useQuery();
+  const base = currencies.find(c => c.isBase);
+  const branch = books.find(b => String(b.id) === journalId)?.defaultCurrency ?? base?.code ?? "";
+  const choose = (code: string) => {
+    const currency = currencies.find(c => c.code === code);
+    onChange({ currency: code, exchangeRate: currency && !currency.isBase ? String(Number(currency.exchangeRate)) : "" });
+  };
+  useEffect(() => { if (branch && currencies.length) choose(branch); }, [branch, currencies.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (currencies.length < 2) return null;
+  const isForeign = value.currency !== "" && value.currency !== base?.code;
+  return (
+    <div className="grid grid-cols-3 gap-3 items-end">
+      <label className="block text-xs">
+        العملة
+        <select className="mt-1 w-full h-8 rounded-md border border-input bg-background px-2 text-xs" value={value.currency} onChange={e => choose(e.target.value)}>
+          {currencies.filter(c => c.isActive).map(c => <option key={c.id} value={c.code}>{c.nameAr}</option>)}
+        </select>
+      </label>
+      {isForeign && <>
+        <label className="block text-xs">
+          سعر الصرف
+          <Input type="number" min="0" step="0.000001" dir="ltr" className="mt-1 h-8 text-xs" value={value.exchangeRate} onChange={e => onChange({ ...value, exchangeRate: e.target.value })} />
+        </label>
+        <span className="text-xs text-muted-foreground pb-2">= {((Number(amount) || 0) * (Number(value.exchangeRate) || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })} {base?.nameAr}</span>
+      </>}
+    </div>
+  );
+}
+
 // ─── Receipt Voucher (سند قبض) ────────────────────────────────────────────────
 function ReceiptVoucherPage() {
   const { setDirty, registerSave } = useContext(DirtyCtx);
@@ -1475,6 +1511,7 @@ function ReceiptVoucherPage() {
     bankAccount: "", checkNumber: "", description: "",
     accountId: "", contraAccountId: "", costCenterId: "", notes: "", journalId: "", party: "",
   });
+  const [money, setMoney] = useState<VoucherMoney>({ currency: "", exchangeRate: "" });
 
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
@@ -1483,6 +1520,8 @@ function ReceiptVoucherPage() {
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
       journalId: form.journalId ? parseInt(form.journalId) : undefined,
+      currency: money.currency || undefined,
+      exchangeRate: money.exchangeRate || undefined,
       ...voucherParty(form.party),
       voucherDate: new Date(form.voucherDate),
       receivedFrom: form.receivedFrom,
@@ -1559,7 +1598,7 @@ function ReceiptVoucherPage() {
                 <TableCell className="text-xs">
                   <Badge variant="outline" className="text-xs">{PAYMENT_LABELS[v.paymentMethod ?? "cash"]}</Badge>
                 </TableCell>
-                <TableCell className="text-center text-sm font-bold text-emerald-600">{parseFloat(v.amount ?? "0").toLocaleString()}</TableCell>
+                <TableCell className="text-center text-sm font-bold text-emerald-600">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
                 <TableCell><PostedBadge posted={v.isPosted} /></TableCell>
                 <TableCell className="whitespace-nowrap">
@@ -1667,6 +1706,7 @@ function ReceiptVoucherPage() {
               <Input value={form.description} onChange={e => setF("description", e.target.value)} className="h-8 text-xs" placeholder="وصف السند..." />
             </div>
             <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />
+            <VoucherCurrency docType="receipt_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
               <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
@@ -1716,6 +1756,7 @@ function PaymentVoucherPage() {
     bankAccount: "", checkNumber: "", description: "",
     accountId: "", contraAccountId: "", notes: "", journalId: "", party: "",
   });
+  const [money, setMoney] = useState<VoucherMoney>({ currency: "", exchangeRate: "" });
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
   const handleSave = () => {
@@ -1723,6 +1764,8 @@ function PaymentVoucherPage() {
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
       journalId: form.journalId ? parseInt(form.journalId) : undefined,
+      currency: money.currency || undefined,
+      exchangeRate: money.exchangeRate || undefined,
       ...voucherParty(form.party),
       voucherDate: new Date(form.voucherDate),
       paidTo: form.paidTo,
@@ -1797,7 +1840,7 @@ function PaymentVoucherPage() {
                 <TableCell className="text-xs">
                   <Badge variant="outline" className="text-xs">{PAYMENT_LABELS[v.paymentMethod ?? "cash"]}</Badge>
                 </TableCell>
-                <TableCell className="text-center text-sm font-bold text-destructive">{parseFloat(v.amount ?? "0").toLocaleString()}</TableCell>
+                <TableCell className="text-center text-sm font-bold text-destructive">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
                 <TableCell><PostedBadge posted={v.isPosted} /></TableCell>
                 <TableCell className="whitespace-nowrap">
@@ -1892,6 +1935,7 @@ function PaymentVoucherPage() {
               <Input value={form.description} onChange={e => setF("description", e.target.value)} className="h-8 text-xs" placeholder="وصف السند..." />
             </div>
             <VoucherBookSelect docType="payment_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />
+            <VoucherCurrency docType="payment_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
               <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
@@ -3991,9 +4035,13 @@ function TrialBalancePage({
   const tbCompanyName = tbOrgQuery.data?.name ?? "OneSoft ERP";
   const tbUserName = user?.name ?? "";
   const costCentersQuery = trpc.costCenters.list.useQuery();
+  const { data: tbBranches = [] } = trpc.warehouses.list.useQuery();
+  const { data: tbCurrencies = [] } = trpc.currencies.list.useQuery();
+  const [branchId, setBranchId] = useState<number | undefined>(undefined);
+  const [shownCurrency, setShownCurrency] = useState("");
 
   const tbQuery = trpc.accounting.trialBalance.useQuery(
-    { fromDate: fromDate ? new Date(fromDate) : undefined, toDate: toDate ? new Date(toDate) : undefined, costCenterId },
+    { fromDate: fromDate ? new Date(fromDate) : undefined, toDate: toDate ? new Date(toDate) : undefined, costCenterId, warehouseId: branchId, currency: shownCurrency || undefined },
     { enabled: true }
   );
 
@@ -4071,6 +4119,21 @@ function TrialBalancePage({
             </div>
           </div>
         </div>
+        {/* اختيار الفرع يعرضه بعملته؛ ويمكن تغيير عملة العرض بعدها */}
+        <select aria-label="الفرع" value={branchId ?? ""} style={{ height: 28, fontSize: 12, border: "1px solid #D1D5DB", borderRadius: 6, padding: "0 6px", background: "#fff" }}
+          onChange={e => {
+            const id = Number(e.target.value) || undefined;
+            setBranchId(id);
+            setShownCurrency(tbBranches.find(b => b.id === id)?.currency ?? "");
+          }}>
+          <option value="">كل الفروع (الميزان العام)</option>
+          {tbBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+        <select aria-label="عملة العرض" value={shownCurrency} style={{ height: 28, fontSize: 12, border: "1px solid #D1D5DB", borderRadius: 6, padding: "0 6px", background: "#fff" }}
+          onChange={e => setShownCurrency(e.target.value)}>
+          <option value="">{tbCurrencies.find(c => c.isBase)?.nameAr ?? "العملة الأساسية"} (الأساسية)</option>
+          {tbCurrencies.filter(c => !c.isBase && c.isActive).map(c => <option key={c.id} value={c.code}>{c.nameAr}</option>)}
+        </select>
         <div style={{ display: "flex", borderRadius: 6, overflow: "hidden", border: "1px solid #D1D5DB" }}>
           {(["full","simple"] as const).map(m => (
             <button key={m} onClick={() => setTbMode(m)} style={{ padding: "3px 14px", fontSize: 13, cursor: "pointer", border: "none", background: tbMode === m ? "#406B93" : "#fff", color: tbMode === m ? "#fff" : "#6B7280", fontFamily: "'Cairo',Tahoma,sans-serif" }}>

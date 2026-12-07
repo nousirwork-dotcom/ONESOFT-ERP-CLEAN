@@ -8,6 +8,7 @@ import { postAfterSave, postDocument, unpostDocument } from '../services/posting
 import {
   assertPostableAccounts, lockVoucher, nextSeriesNumber, removeLiveEffect, saveVoucherEffect, type VoucherSource,
 } from '../services/financialPosting.js';
+import { documentCurrency } from '../services/baseCurrency.js';
 
 export const vouchersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -59,6 +60,8 @@ export const vouchersRouter = router({
 const voucherFields = {
   voucherDate:     z.date(),
   amount:          z.string().refine((value) => Number(value) > 0, 'المبلغ يجب أن يكون أكبر من صفر'),
+  currency:        z.string().optional(), // the book's currency when left out
+  exchangeRate:    z.string().optional(),
   paymentMethod:   z.enum(['cash', 'bank', 'credit', 'check', 'other']).default('cash'),
   bankAccount:     z.string().optional(),
   checkNumber:     z.string().optional(),
@@ -87,6 +90,15 @@ async function voucherNumber(tx: DbClient, orgId: number, source: VoucherSource,
 async function checkAccounts(tx: DbClient, orgId: number, input: { accountId: number; contraAccountId: number }) {
   if (input.accountId === input.contraAccountId) throw new Error('الحساب المدين والحساب الدائن لازم يكونوا مختلفين');
   await assertPostableAccounts(tx, orgId, [input.accountId, input.contraAccountId]);
+}
+
+/** A voucher is in its branch's currency, which its book carries. */
+async function voucherCurrency(tx: DbClient, orgId: number, input: { currency?: string; exchangeRate?: string; journalId?: number }) {
+  const book = input.currency || !input.journalId ? null : await tx.query.documentJournals.findFirst({
+    where: and(eq(documentJournals.id, input.journalId), eq(documentJournals.orgId, orgId)), columns: { defaultCurrency: true },
+  });
+  const { currency, baseRate } = await documentCurrency(tx, orgId, { currency: input.currency ?? book?.defaultCurrency ?? undefined, exchangeRate: input.exchangeRate });
+  return { currency, baseRate };
 }
 
 /** The chosen customer's or supplier's name, checked to be this organization's. */
@@ -137,7 +149,7 @@ export const receiptVouchersRouter = router({
       const saved = await db.transaction(async (tx) => {
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(receiptVouchers).values({
-          ...input, orgId, userId, isPosted: false, status: 'unposted',
+          ...input, ...(await voucherCurrency(tx, orgId, input)), orgId, userId, isPosted: false, status: 'unposted',
           receivedFrom: await partyName(tx, orgId, input) ?? input.receivedFrom,
           voucherNumber: await voucherNumber(tx, orgId, 'receipt_voucher', input.journalId),
         }).returning();
@@ -165,7 +177,7 @@ export const paymentVouchersRouter = router({
       const saved = await db.transaction(async (tx) => {
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(paymentVouchers).values({
-          ...input, orgId, userId, isPosted: false, status: 'unposted',
+          ...input, ...(await voucherCurrency(tx, orgId, input)), orgId, userId, isPosted: false, status: 'unposted',
           paidTo: await partyName(tx, orgId, input) ?? input.paidTo,
           voucherNumber: await voucherNumber(tx, orgId, 'payment_voucher', input.journalId),
         }).returning();

@@ -601,6 +601,61 @@ async function main() {
     await refused(() => caller.purchases.create({ ...dollars, currency: 'GBP', invoiceNumber: 'GBP-P', invoiceDate: '2026-12-07', journalId: purchaseBook } as any), 'موقوفة', 'a stopped currency on a new invoice');
     await caller.currencies.delete({ id: gbp.id });
     assert(!await currency('GBP'), 'an unused currency is deleted');
+    // ── A branch in its own currency ──
+    const gulf = Number((await q(client, `INSERT INTO warehouses (org_id, code, name) VALUES ($1, '009', 'Dollar Branch') RETURNING id`, [orgId])).rows[0].id);
+    const receivable = Number((await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES ($1, '1200', 'Receivable', 'asset') RETURNING id`, [orgId])).rows[0].id);
+    const fxAccount = Number((await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES ($1, '4900', 'Exchange', 'income') RETURNING id`, [orgId])).rows[0].id);
+    const gulfSales = await createJournal('sales_invoice', 'GS', {
+      paymentTypesConfig: { types: [{ id: 'credit', codeEn: 'credit' }], accountLinks: [
+        { accountId: receivable, postingName: 'CUSTOMER_RECEIVABLE', postingSide: 'debit', description: 'AR' },
+        { accountId: acc.get('4100'), postingName: 'NETSALES', postingSide: 'credit', description: 'Sales' },
+      ] },
+      issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: salesEntryBook, inventoryDocType: 'stock_issue_items', inventoryDocBookId: issueBook },
+    });
+    const gulfReceipts = await createJournal('receipt_voucher', 'GR');
+    await q(client, 'UPDATE document_journals SET warehouse_id = $1 WHERE id = ANY($2)', [gulf, [gulfSales, gulfReceipts]]);
+    await caller.currencies.setBranches({ id: usd.id, warehouseIds: [gulf] });
+    const gulfBook = async () => (await q(client, 'SELECT default_currency FROM document_journals WHERE id = $1', [gulfReceipts])).rows[0].default_currency;
+    assert(await gulfBook() === 'USD', "the branch's books take its currency");
+    await caller.documentJournals.update({ id: gulfReceipts, name: 'Gulf receipts' } as any);
+    assert(await gulfBook() === 'USD', 'saving a book keeps its currency');
+    await refused(() => caller.currencies.setActive({ id: usd.id, isActive: false }), 'عملة', "stopping a branch's currency");
+    const service = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type) VALUES ($1, 'SRV-1', 'Service', 'pcs', 'service') RETURNING id`, [orgId])).rows[0].id);
+    const gulfCustomer = Number((await q(client, `INSERT INTO customers (org_id, code, name) VALUES ($1, 'C-GULF', 'Gulf Customer') RETURNING id`, [orgId])).rows[0].id);
+    const gulfSale = await caller.salesInvoices.create({ currency: 'USD', warehouseId: gulf, journalId: gulfSales, invoiceNumber: 'x', invoiceType: 'sale', invoiceDate: '2026-12-07',
+      customerId: gulfCustomer, customerName: 'Gulf Customer', subtotal: '100', total: '100', paidAmount: '0', remainingAmount: '100', paymentMethod: 'credit', status: 'confirmed',
+      items: [{ productId: service, productName: 'Service', unit: 'pcs', quantity: '1', unitPrice: '100', total: '100' }] } as any);
+    if (!gulfSale.isPosted) await caller.posting.postSalesInvoice({ invoiceId: gulfSale.id });
+    // The rate rises to 4 before the customer pays 60, then 40.
+    await caller.currencies.update({ id: usd.id, exchangeRate: '4' });
+    await caller.postingEngine.setRule({ kind: 'receipt_voucher', mode: 'manual', allowUnpost: true });
+    const collect = (amount: string) => caller.receiptVouchers.create({ voucherDate: new Date('2026-12-07'), amount, accountId: acc.get('1100')!, contraAccountId: receivable, customerId: gulfCustomer, journalId: gulfReceipts } as any);
+    const paid = await collect('60');
+    assert(paid.currency === 'USD' && Number(paid.baseRate) === 4, `a voucher takes its branch's currency and today's rate, got ${paid.currency} ${paid.baseRate}`);
+    await refused(() => caller.receiptVouchers.post({ id: paid.id }), 'حساب فروق العملة', 'posting a difference with no account');
+    await caller.postingEngine.setFxAccount({ accountId: fxAccount });
+    await caller.receiptVouchers.post({ id: paid.id });
+    await caller.receiptVouchers.post({ id: (await collect('40')).id });
+    const balanceOf = async (accountId: number, view: { warehouseId?: number; currency?: string }) => {
+      const row = (await caller.accounting.trialBalance(view)).find((r) => r.accountId === accountId)!;
+      return Number(((row.closingBalanceType === 'debit' ? 1 : -1) * row.closingBalance).toFixed(2));
+    };
+    const books = { warehouseId: gulf };
+    const own = { warehouseId: gulf, currency: 'USD' };
+    assert(await balanceOf(receivable, books) === 0 && await balanceOf(fxAccount, books) === -25 && await balanceOf(acc.get('1100')!, books) === 400,
+      `100 dollars sold at 3.75 and collected at 4 gain 25, got ${await balanceOf(receivable, books)} ${await balanceOf(fxAccount, books)}`);
+    assert(await balanceOf(receivable, own) === 0 && await balanceOf(fxAccount, own) === 0 && await balanceOf(acc.get('1100')!, own) === 100 && await balanceOf(acc.get('4100')!, own) === -100,
+      `the branch itself sees 100 dollars, got ${await balanceOf(acc.get('1100')!, own)} ${await balanceOf(acc.get('4100')!, own)}`);
+    assert(await balanceOf(fxAccount, { currency: 'USD' }) === -6.25, 'the whole organization can be shown in another currency');
+    const gulfStatement = (await caller.partyAccounts.balances({ kind: 'customer' })).find((r) => r.id === gulfCustomer)!;
+    assert(Math.abs(gulfStatement.balance) < 0.005, `the customer is settled, got ${gulfStatement.balance}`);
+    await caller.receiptVouchers.unpost({ id: paid.id });
+    assert(await balanceOf(fxAccount, books) === -10, 'unposting takes its difference back');
+    await caller.receiptVouchers.post({ id: paid.id });
+    await caller.products.setBranchPrice({ id: service, warehouseId: gulf, price: '30' });
+    assert((await caller.products.list()).find((p) => p.id === service)!.branchPrices[String(gulf)] === '30', 'a branch has its own price');
+    await caller.currencies.update({ id: usd.id, exchangeRate: '3.75' });
+    pass('branch currency: books, vouchers, exchange differences, trial balance, prices');
     // A new organization can still choose its base; the rates follow it.
     const freshOrg = Number((await q(client, `INSERT INTO organizations (code, name, status) VALUES ('CUR-ORG', 'Cur', 'trial') RETURNING id`)).rows[0].id);
     const fresh = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: userId, orgId: freshOrg, role: 'admin', name: 'x' } as any });

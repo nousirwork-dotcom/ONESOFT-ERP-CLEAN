@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { chartOfAccounts, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
+import { chartOfAccounts, currencies, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
 import { eq, and, asc, gte, lte } from 'drizzle-orm';
+import { branchMovements } from '../services/branchCurrency.js';
+import { baseCurrencyCode, branchCurrency } from '../services/baseCurrency.js';
 
 export const accountingRouter = router({
   trialBalance: protectedProcedure
@@ -10,10 +12,19 @@ export const accountingRouter = router({
       fromDate:     z.date().optional(),
       toDate:       z.date().optional(),
       costCenterId: z.number().optional(),
+      warehouseId:  z.number().optional(), // one branch
+      currency:     z.string().optional(), // shown in it; the base currency when left out
     }))
     .query(async ({ ctx, input }) => {
-      const { fromDate, toDate } = input;
+      const { fromDate, toDate, warehouseId } = input;
       const endOfDay = (d: Date) => new Date(d.getTime() + 86399999);
+      const orgId = ctx.user.orgId;
+      const shown = input.currency && input.currency !== await baseCurrencyCode(db, orgId)
+        ? await db.query.currencies.findFirst({ where: and(eq(currencies.orgId, orgId), eq(currencies.code, input.currency)) })
+        : undefined;
+      // A branch shown in its own currency needs no conversion: its documents are in it.
+      const native = !!warehouseId && !!shown && await branchCurrency(db, orgId, warehouseId) === shown.code;
+      const rate = shown && !native ? Number(shown.exchangeRate) : 1;
 
       const [accounts, allLines, pendingLines] = await Promise.all([
         db.select({
@@ -30,7 +41,7 @@ export const accountingRouter = router({
         }).from(chartOfAccounts)
           .where(and(eq(chartOfAccounts.orgId, ctx.user.orgId), eq(chartOfAccounts.isActive, true)))
           .orderBy(asc(chartOfAccounts.code)),
-        db.select({
+        warehouseId ? branchMovements(db, orgId, warehouseId, native) : db.select({
           accountId: journalEntryLines.accountId,
           debit:     journalEntryLines.debit,
           credit:    journalEntryLines.credit,
@@ -42,7 +53,7 @@ export const accountingRouter = router({
             eq(journalEntries.orgId, ctx.user.orgId),
           ))
           .where(eq(journalEntryLines.orgId, ctx.user.orgId)),
-        db.select({
+        warehouseId ? [] : db.select({
           accountId: pendingAccountMovements.accountId,
           debit: pendingAccountMovements.debit,
           credit: pendingAccountMovements.credit,
@@ -89,13 +100,14 @@ export const accountingRouter = router({
 
       return accounts.map(acc => {
         const a          = agg.get(acc.id);
-        const schemaOpen = parseFloat(acc.openingBalance ?? '0');
+        // Accounts' opening balances belong to the organization, not to a branch.
+        const schemaOpen = warehouseId ? 0 : parseFloat(acc.openingBalance ?? '0');
         let openD = acc.openingBalanceType === 'debit'  ? schemaOpen : 0;
         let openC = acc.openingBalanceType === 'credit' ? schemaOpen : 0;
         if (a) { openD += a.priorD; openC += a.priorC; }
-        const moveD    = a?.moveD ?? 0;
-        const moveC    = a?.moveC ?? 0;
-        const netOpen  = openD - openC;
+        const moveD    = (a?.moveD ?? 0) / rate;
+        const moveC    = (a?.moveC ?? 0) / rate;
+        const netOpen  = (openD - openC) / rate;
         const netClose = netOpen + moveD - moveC;
         return {
           accountId:          acc.id,

@@ -163,12 +163,12 @@ async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget
       FROM inventory_counts d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted AND d.posting_seq IS NOT NULL
       UNION ALL
-      SELECT 'receipt', d.id, d.voucher_number, d.voucher_date, j.warehouse_id, d.received_from, d.amount,
+      SELECT 'receipt', d.id, d.voucher_number, d.voucher_date, j.warehouse_id, d.received_from, d.amount * d.base_rate,
              NULL, d.posting_seq, j.allow_unpost, 'receipt_voucher'
       FROM receipt_vouchers d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
       UNION ALL
-      SELECT 'payment', d.id, d.voucher_number, d.voucher_date, j.warehouse_id, d.paid_to, d.amount,
+      SELECT 'payment', d.id, d.voucher_number, d.voucher_date, j.warehouse_id, d.paid_to, d.amount * d.base_rate,
              NULL, d.posting_seq, j.allow_unpost, 'payment_voucher'
       FROM payment_vouchers d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
@@ -275,11 +275,11 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
     SELECT d.*, to_char(d.date, 'YYYY-MM-DD') AS day, j.posting_rule_mode
     FROM (
       SELECT 'receipt' AS source, 'receipt_voucher' AS type, id, org_id, voucher_number AS number, voucher_date AS date, created_at,
-             status, received_from AS party, amount AS total, journal_id, true AS has_lines
+             status, received_from AS party, amount * base_rate AS total, journal_id, true AS has_lines
       FROM receipt_vouchers WHERE is_posted = false
       UNION ALL
       SELECT 'payment', 'payment_voucher', id, org_id, voucher_number, voucher_date, created_at,
-             status, paid_to, amount, journal_id, true
+             status, paid_to, amount * base_rate, journal_id, true
       FROM payment_vouchers WHERE is_posted = false
       UNION ALL
       SELECT 'entry', 'journal_entry', e.id, e.org_id, e.entry_number, e.entry_date, e.created_at,

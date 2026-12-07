@@ -280,8 +280,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── Dirty guard ───────────────────────────────────────────────────────────
   const [isDirty, setIsDirty] = useState(false);
 
-  const money = useDocumentCurrency({
+  const money: ReturnType<typeof useDocumentCurrency> = useDocumentCurrency({
     currency, exchangeRate, setCurrency, setExchangeRate,
+    branchPrice: id => {
+      const branch = warehousesQuery.data?.find(w => w.id === (journalWarehouseId ?? warehouseId));
+      const price = branch && (productsQuery.data ?? []).find(p => p.id === id)?.branchPrices[branch.id];
+      return price ? { price, currency: branch.currency ?? money.base } : null;
+    },
     onReprice: convert => setLines(prev => prev.map(line => {
       const next = { ...line, unitPrice: convert(line.unitPrice) };
       const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
@@ -964,7 +969,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         l.taxId = found.taxId ?? undefined;
         l.isStockItem = isStock;
         l.unit = found.unit ?? "";
-        l.unitPrice = money.price(found.salePrice);
+        l.unitPrice = money.price(found.salePrice, found.id);
         const tax = activeTaxes.find(t => t.id === found.taxId);
         const isApplicableTax = tax?.valueType === "percentage"
           && tax.category === "tax"
@@ -1001,7 +1006,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         taxId: (product as any).taxId ?? undefined,
         isStockItem: isStock,
         unit: product.unit ?? "",
-        unitPrice: money.price(product.salePrice),
+        unitPrice: money.price(product.salePrice, product.id),
         taxPct: (() => {
           const tax = activeTaxes.find(t => t.id === (product as any).taxId);
           const isApplicableTax = tax?.valueType === "percentage"
@@ -2402,7 +2407,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                             toast.warning(`الضريبة المرتبطة بالصنف "${name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ الفاتورة`);
                           }
                           const taxPct = isApplicableTax ? String(definition.value) : "0";
-                         const l = { ...updated[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price), taxPct, isStockItem: itemType !== "service" };
+                         const l = { ...updated[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price, id), taxPct, isStockItem: itemType !== "service" };
                         l.total = calcLineTotal(l);
                         updated[rowIdx] = l;
                         return updated;

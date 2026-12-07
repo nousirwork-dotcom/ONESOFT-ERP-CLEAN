@@ -6,6 +6,7 @@ import {
   receiptVouchers, unpostAudit,
 } from '../schema.js';
 import { enterPostingMode } from './postingMode.js';
+import { settledBaseAmount } from './branchCurrency.js';
 import { insertJournalEntry, validateAccounts, type DbClient } from './PostingEngine.js';
 import type { PostingHooks, PostingUser } from './documentPosters.js';
 
@@ -83,10 +84,35 @@ function voucherLines(source: VoucherSource, voucher: ReceiptVoucher | PaymentVo
     ? [voucher.accountId, voucher.contraAccountId]
     : [voucher.contraAccountId, voucher.accountId];
   const description = voucher.description;
+  const amount = (Number(voucher.amount) * Number(voucher.baseRate)).toFixed(4);
   return [
-    { accountId: debit, debit: voucher.amount, credit: '0', description },
-    { accountId: credit, debit: '0', credit: voucher.amount, description },
+    { accountId: debit, debit: amount, credit: '0', description },
+    { accountId: credit, debit: '0', credit: amount, description },
   ];
+}
+
+/**
+ * The voucher's lines for posting. When the rate moved since the invoices it
+ * settles, the customer or supplier is cleared at their rate and the difference
+ * goes to the exchange differences account.
+ */
+async function settlementLines(tx: DbClient, source: VoucherSource, voucher: ReceiptVoucher | PaymentVoucher) {
+  const lines = voucherLines(source, voucher);
+  const moved = Number(voucher.amount) * Number(voucher.baseRate);
+  const isReceipt = source === 'receipt_voucher';
+  const settled = await settledBaseAmount(tx, voucher.orgId, { ...voucher, kind: isReceipt ? 'receipt' : 'payment' });
+  const difference = moved - settled;
+  if (!lines.length || Math.abs(difference) < 0.005) return { lines, partyAmount: null };
+  const [settings] = (await tx.execute(sql`SELECT fx_account_id FROM posting_settings WHERE org_id = ${voucher.orgId}`)).rows;
+  const fxAccountId = Number(settings?.fx_account_id) || null;
+  if (!fxAccountId) throw new Error('سعر الصرف تغيّر عن الفاتورة. حدد «حساب فروق العملة» من مركز الترحيل ← قواعد الترحيل');
+  const partyAmount = settled.toFixed(4);
+  const partyLine = lines[isReceipt ? 1 : 0];
+  partyLine[isReceipt ? 'credit' : 'debit'] = partyAmount;
+  const value = Math.abs(moved - Number(partyAmount)).toFixed(4);
+  const isCredit = (difference > 0) === isReceipt; // more received, or less paid: a gain
+  lines.push({ accountId: fxAccountId, debit: isCredit ? '0' : value, credit: isCredit ? value : '0', description: 'فروق عملة' });
+  return { lines, partyAmount };
 }
 
 const voucherParty = (voucher: ReceiptVoucher | PaymentVoucher) => ('receivedFrom' in voucher ? voucher.receivedFrom : voucher.paidTo);
@@ -115,7 +141,7 @@ const postVoucher = (source: VoucherSource) => (user: PostingUser, input: { invo
     const { table } = VOUCHERS[source];
     const voucher = await lockVoucher(tx, source, user.orgId, input.invoiceId);
     if (voucher.isPosted) throw new Error('السند مرحَّل مسبقاً');
-    const lines = voucherLines(source, voucher);
+    const { lines, partyAmount } = await settlementLines(tx, source, voucher);
     if (!lines.length) throw new Error('حدد الحساب المدين والحساب الدائن في السند');
     await assertPostableAccounts(tx, voucher.orgId, lines.map((line) => line.accountId!));
     const accounts = await tx.query.chartOfAccounts.findMany({ where: inArray(chartOfAccounts.id, lines.map((line) => line.accountId!)) });
@@ -144,7 +170,7 @@ const postVoucher = (source: VoucherSource) => (user: PostingUser, input: { invo
       tx,
     });
     await tx.update(table as typeof receiptVouchers)
-      .set({ isPosted: true, postedAt: new Date(), status: 'posted', journalEntryId: entry.id })
+      .set({ isPosted: true, postedAt: new Date(), status: 'posted', journalEntryId: entry.id, partyAmount })
       .where(eq(table.id, voucher.id));
     await removeLiveEffect(tx, voucher.orgId, source, voucher.id);
     await hooks.done?.(tx, entry.entryNumber);
@@ -159,7 +185,7 @@ const unpostVoucher = (source: VoucherSource) => (user: PostingUser, input: { in
     const voucher = await lockVoucher(tx, source, user.orgId, input.invoiceId);
     if (!voucher.isPosted) throw new Error('السند ليس مرحَّلاً');
     await tx.update(table as typeof receiptVouchers)
-      .set({ isPosted: false, postedAt: null, status: 'unposted', journalEntryId: null })
+      .set({ isPosted: false, postedAt: null, status: 'unposted', journalEntryId: null, partyAmount: null })
       .where(eq(table.id, voucher.id));
     const deleted = voucher.journalEntryId
       ? await tx.delete(journalEntries)

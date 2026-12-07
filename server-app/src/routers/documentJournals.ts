@@ -3,6 +3,7 @@ import { eq, and, asc, inArray, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
+import { branchCurrency } from '../services/baseCurrency.js';
 import {
   documentJournals,
   zatcaCertificates,
@@ -62,7 +63,7 @@ const journalInputShape = {
   creditAccountId:  z.number().nullable().optional(),
   taxAccountId:     z.number().nullable().optional(),
   discountAccountId:z.number().nullable().optional(),
-  defaultCurrency:  z.string().default('SAR'),
+  defaultCurrency:  z.string().optional(), // the branch's currency when left out
   defaultPayMethod: z.string().default('cash'),
   allowedUserGroup: z.string().nullable().optional(),
   allowedUserId:    z.number().nullable().optional(),
@@ -418,6 +419,7 @@ export const documentJournalsRouter = router({
           const { recordPolicy: _rp, includeInFoundation: _if, ...inputData } = input;
           const [row] = await tx.insert(documentJournals).values({
             ...inputData,
+            defaultCurrency: inputData.defaultCurrency ?? await branchCurrency(tx, ctx.user.orgId, inputData.warehouseId),
             paymentTypesConfig,
             orgId: ctx.user.orgId,
             currentSeq: 0,
@@ -435,7 +437,7 @@ export const documentJournalsRouter = router({
     }),
 
   update: protectedProcedure
-    .input(z.object({ id: z.number(), ...Object.fromEntries(Object.entries(journalInputShape).map(([k, v]) => [k, (v as any).optional()])) }))
+    .input(z.object({ id: z.number(), ...Object.fromEntries(Object.entries(journalInputShape).map(([k, v]) => [k, (v instanceof z.ZodDefault ? v.unwrap() as any : v as any).optional()])) }))
     .mutation(async ({ ctx, input }) => {
       try {
         return await db.transaction(async (tx) => {

@@ -17,7 +17,7 @@ import { trpc } from "@/shared/lib/trpc";
 const EMPTY = {
   code: "", nameAr: "", nameEn: "", symbol: "", symbolIntl: "",
   exchangeRate: "", decimalPlaces: 2, isBase: false, isActive: true,
-  mainUnitAr: "", subUnitAr: "", mainUnitEn: "", subUnitEn: "",
+  mainUnitAr: "", subUnitAr: "", mainUnitEn: "", subUnitEn: "", branches: [] as number[],
 };
 type CurrencyForm = typeof EMPTY & { id?: number };
 
@@ -34,7 +34,9 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   );
 }
 
-function CurrencyWindow({ initial, baseCode, onClose }: { initial: CurrencyForm; baseCode?: string; onClose: () => void }) {
+type Branch = { id: number; name: string; currency: string | null };
+
+function CurrencyWindow({ initial, baseCode, branches, onClose }: { initial: CurrencyForm; baseCode?: string; branches: Branch[]; onClose: () => void }) {
   const utils = trpc.useUtils();
   const [form, setForm] = useState(initial);
   const savedForm = useSavedForm<CurrencyForm>();
@@ -42,8 +44,15 @@ function CurrencyWindow({ initial, baseCode, onClose }: { initial: CurrencyForm;
   // The base can only move by making another currency the base.
   const [wasBase, setWasBase] = useState(initial.isBase);
 
+  const [savedBranches, setSavedBranches] = useState(initial.branches);
+  const setBranches = trpc.currencies.setBranches.useMutation({ onError: e => { toast.error(e.message); } });
   const options = {
-    onSuccess: (row: { id: number; exchangeRate: string; isBase: boolean; isActive: boolean }) => {
+    onSuccess: async (row: { id: number; exchangeRate: string; isBase: boolean; isActive: boolean }) => {
+      if (form.branches.join() !== savedBranches.join()) {
+        await setBranches.mutateAsync({ id: row.id, warehouseIds: form.branches });
+        setSavedBranches(form.branches);
+        void Promise.all([utils.warehouses.list.invalidate(), utils.documentJournals.invalidate()]);
+      }
       const saved = { ...form, id: row.id, exchangeRate: shortRate(row.exchangeRate), isBase: row.isBase, isActive: row.isActive };
       setForm(saved);
       savedForm.mark(saved);
@@ -55,11 +64,16 @@ function CurrencyWindow({ initial, baseCode, onClose }: { initial: CurrencyForm;
   };
   const create = trpc.currencies.create.useMutation(options);
   const update = trpc.currencies.update.useMutation(options);
-  const saving = create.isPending || update.isPending;
+  const saving = create.isPending || update.isPending || setBranches.isPending;
+  // Branches already on the base currency leave it by being given another one.
+  const fixed = wasBase ? savedBranches : [];
+  const chooseBranches = (ids: number[]) => setForm(f => ({ ...f, branches: branches.filter(b => ids.includes(b.id) || fixed.includes(b.id)).map(b => b.id) }));
+  const [scope, setScope] = useState<"none" | "all" | "custom">(
+    initial.branches.length === 0 ? "none" : initial.branches.length === branches.length ? "all" : "custom");
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
-    const { id, ...fields } = form;
+    const { id, branches: _branches, ...fields } = form;
     if (id && savedForm.nothingToSave(form)) return;
     if (!wasBase && !(Number(form.exchangeRate) > 0)) { toast.error("سعر الصرف يجب أن يكون أكبر من صفر"); return; }
     const payload = { ...fields, exchangeRate: wasBase ? "1" : form.exchangeRate, symbolIntl: form.symbolIntl || null };
@@ -129,6 +143,28 @@ function CurrencyWindow({ initial, baseCode, onClose }: { initial: CurrencyForm;
               </div>
             </Section>
 
+            {branches.length > 0 && (
+              <Section title="تطبيق العملة على" note="دفاتر الفروع المختارة وفواتيرها وسنداتها تفتح بهذه العملة، والقيود تتحول للعملة الأساسية.">
+                <div className="col-span-2 flex flex-wrap gap-4 text-sm">
+                  {([["none", "بدون فروع"], ["all", "كل الفروع"], ["custom", "اختيار مخصص"]] as const).filter(([value]) => !(wasBase && value === "none")).map(([value, label]) => (
+                    <label key={value} className="flex items-center gap-2 cursor-pointer">
+                      <input type="radio" name="currency-scope" checked={scope === value}
+                        onChange={() => { setScope(value); if (value !== "custom") chooseBranches(value === "all" ? branches.map(b => b.id) : []); }} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {scope === "custom" && branches.map(branch => (
+                  <label key={branch.id} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm cursor-pointer">
+                    <input type="checkbox" checked={form.branches.includes(branch.id)} disabled={fixed.includes(branch.id)}
+                      onChange={e => chooseBranches(e.target.checked ? [...form.branches, branch.id] : form.branches.filter(id => id !== branch.id))} />
+                    {branch.name}
+                    {branch.currency && branch.currency !== form.code && <span className="text-xs text-muted-foreground">({branch.currency})</span>}
+                  </label>
+                ))}
+              </Section>
+            )}
+
             <Section title="المبلغ بالحروف">
               {field("mainUnitAr", "الوحدة الرئيسية", "ريال", { maxLength: 50 })}
               {field("subUnitAr", "الوحدة الفرعية", "هللة", { maxLength: 50 })}
@@ -153,6 +189,8 @@ export default function CurrenciesPage() {
   const canEdit = user?.role === "admin" || user?.role === "superadmin";
   const listQ = trpc.currencies.list.useQuery();
   const rows = listQ.data ?? [];
+  const { data: branches = [] } = trpc.warehouses.list.useQuery();
+  const branchesOf = (code: string, isBase: boolean) => branches.filter(b => (b.currency ? b.currency === code : isBase));
   const [editing, setEditing] = useState<CurrencyForm | null>(null);
 
   const options = {
@@ -172,6 +210,7 @@ export default function CurrenciesPage() {
     id: c.id, code: c.code, nameAr: c.nameAr, nameEn: c.nameEn, symbol: c.symbol, symbolIntl: c.symbolIntl ?? "",
     exchangeRate: shortRate(c.exchangeRate), decimalPlaces: c.decimalPlaces, isBase: c.isBase, isActive: c.isActive,
     mainUnitAr: c.mainUnitAr ?? "", subUnitAr: c.subUnitAr ?? "", mainUnitEn: c.mainUnitEn ?? "", subUnitEn: c.subUnitEn ?? "",
+    branches: branchesOf(c.code, c.isBase).map(b => b.id),
   });
 
   return (
@@ -190,13 +229,14 @@ export default function CurrenciesPage() {
               <TableHead className="text-xs text-center">الرمز</TableHead>
               <TableHead className="text-xs text-center">سعر الصرف</TableHead>
               <TableHead className="text-xs text-center">العملة الأساسية</TableHead>
+              <TableHead className="text-xs">الفروع</TableHead>
               <TableHead className="text-xs text-center">الحالة</TableHead>
               {canEdit && <TableHead className="text-xs">الإجراءات</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center text-xs text-muted-foreground py-6">{listQ.isLoading ? "جاري التحميل..." : "لا توجد عملات"}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={9} className="text-center text-xs text-muted-foreground py-6">{listQ.isLoading ? "جاري التحميل..." : "لا توجد عملات"}</TableCell></TableRow>
             )}
             {rows.map(c => (
               <TableRow key={c.id} className={c.isActive ? undefined : "bg-muted/30 text-muted-foreground"}>
@@ -207,6 +247,9 @@ export default function CurrenciesPage() {
                 <TableCell className="text-xs text-center" dir="ltr">{shortRate(c.exchangeRate)}</TableCell>
                 <TableCell className="text-center">
                   {c.isBase ? <Badge className="text-xs bg-primary/10 text-primary border-primary/20">أساسية</Badge> : <span className="text-xs text-muted-foreground">—</span>}
+                </TableCell>
+                <TableCell className="text-xs">
+                  {branches.length > 0 && branchesOf(c.code, c.isBase).length === branches.length ? "كل الفروع" : branchesOf(c.code, c.isBase).map(b => b.name).join("، ") || "—"}
                 </TableCell>
                 <TableCell className="text-center">
                   <Badge variant="secondary" className={`text-xs ${c.isActive ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>{c.isActive ? "نشطة" : "موقوفة"}</Badge>
@@ -229,7 +272,7 @@ export default function CurrenciesPage() {
           </TableBody>
         </Table>
       </Card>
-      {editing && <CurrencyWindow initial={editing} baseCode={rows.find(c => c.isBase)?.nameAr} onClose={() => setEditing(null)} />}
+      {editing && <CurrencyWindow initial={editing} branches={branches} baseCode={rows.find(c => c.isBase)?.nameAr} onClose={() => setEditing(null)} />}
     </div>
   );
 }

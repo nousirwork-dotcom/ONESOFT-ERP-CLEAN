@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { currencies, documentJournals, organizations } from '../schema.js';
-import { eq, and, sql } from 'drizzle-orm';
+import { currencies, documentJournals, organizations, warehouses } from '../schema.js';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import { assertCanUpdate, assertCanDelete } from '../lib/foundation-framework.js';
 import type { DbClient } from '../services/PostingEngine.js';
 import { baseCurrencyCode } from '../services/baseCurrency.js';
@@ -46,6 +46,8 @@ async function isUsed(client: DbClient, orgId: number, code: string): Promise<bo
   const result = await client.execute(sql`
     SELECT EXISTS (SELECT 1 FROM sales_invoices WHERE org_id = ${orgId} AND currency = ${code})
         OR EXISTS (SELECT 1 FROM purchase_invoices WHERE org_id = ${orgId} AND currency = ${code})
+        OR EXISTS (SELECT 1 FROM receipt_vouchers WHERE org_id = ${orgId} AND currency = ${code})
+        OR EXISTS (SELECT 1 FROM payment_vouchers WHERE org_id = ${orgId} AND currency = ${code})
         OR EXISTS (SELECT 1 FROM document_journals WHERE org_id = ${orgId} AND default_currency = ${code}) AS used
   `);
   return result.rows[0].used === true;
@@ -71,6 +73,8 @@ async function makeBase(tx: DbClient, orgId: number, next: typeof currencies.$in
     await tx.update(documentJournals).set({ defaultCurrency: next.code })
       .where(and(eq(documentJournals.orgId, orgId), eq(documentJournals.defaultCurrency, previous.code)));
   }
+  // A branch that used this currency now simply uses the base.
+  await tx.update(warehouses).set({ currency: null }).where(and(eq(warehouses.orgId, orgId), eq(warehouses.currency, next.code)));
   await tx.update(organizations).set({ currency: next.code }).where(eq(organizations.id, orgId));
 }
 
@@ -81,6 +85,11 @@ async function load(client: DbClient, orgId: number, id: number) {
   const row = await find(client, orgId, id);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'العملة غير موجودة' });
   return row;
+}
+
+async function assertNoBranch(client: DbClient, orgId: number, currency: typeof currencies.$inferSelect) {
+  const branch = await client.query.warehouses.findFirst({ where: and(eq(warehouses.orgId, orgId), eq(warehouses.currency, currency.code)) });
+  if (branch) throw refuse(`«${currency.nameAr}» هي عملة «${branch.name}»؛ غيّر عملة الفرع أولًا`);
 }
 
 async function assertCodeFree(client: DbClient, orgId: number, code: string) {
@@ -158,6 +167,7 @@ export const currenciesRouter = router({
       assertCanUpdate(current.recordPolicy, current.nameAr, ctx.user.role === 'superadmin');
       if (current.isBase && isBase === false) throw refuse('لازم تكون فيه عملة أساسية؛ لتغييرها اجعل عملة أخرى هي الأساسية');
       if (current.isBase && input.isActive === false) throw refuse('لا يمكن إيقاف العملة الأساسية');
+      if (input.isActive === false) await assertNoBranch(tx, orgId, current);
       if (current.isBase && input.exchangeRate !== undefined && Number(input.exchangeRate) !== 1) throw refuse('سعر صرف العملة الأساسية هو 1 دائمًا');
       if (input.code && input.code !== current.code) {
         if (await isUsed(tx, orgId, current.code)) throw refuse(`لا يمكن تغيير كود «${current.nameAr}» لأنها مستخدمة`);
@@ -177,8 +187,33 @@ export const currenciesRouter = router({
     .mutation(({ input, ctx }) => change(ctx.user.orgId, async (tx) => {
       const current = await load(tx, ctx.user.orgId, input.id);
       if (current.isBase && !input.isActive) throw refuse('لا يمكن إيقاف العملة الأساسية');
+      if (!input.isActive) await assertNoBranch(tx, ctx.user.orgId, current);
       assertCanUpdate(current.recordPolicy, current.nameAr, ctx.user.role === 'superadmin');
       await tx.update(currencies).set({ isActive: input.isActive, updatedAt: new Date() }).where(eq(currencies.id, input.id));
+      return { success: true };
+    })),
+
+  /**
+   * Chooses the branches that work in this currency; their books follow. A
+   * branch taken off it goes back to the base currency.
+   */
+  setBranches: adminProcedure
+    .input(z.object({ id: z.number(), warehouseIds: z.array(z.number().int().positive()).max(500) }))
+    .mutation(({ input, ctx }) => change(ctx.user.orgId, async (tx) => {
+      const orgId = ctx.user.orgId;
+      const current = await load(tx, orgId, input.id);
+      if (!current.isActive) throw refuse('العملة موقوفة؛ شغّلها أولًا');
+      const base = await baseCurrencyCode(tx, orgId);
+      const all = await tx.query.warehouses.findMany({ where: eq(warehouses.orgId, orgId), columns: { id: true, currency: true } });
+      const assign = async (ids: number[], code: string) => {
+        if (!ids.length) return;
+        await tx.update(warehouses).set({ currency: code === base ? null : code }).where(inArray(warehouses.id, ids));
+        await tx.update(documentJournals).set({ defaultCurrency: code, updatedAt: new Date() })
+          .where(and(eq(documentJournals.orgId, orgId), inArray(documentJournals.warehouseId, ids)));
+      };
+      const chosen = new Set(input.warehouseIds);
+      await assign(all.filter((row) => chosen.has(row.id)).map((row) => row.id), current.code);
+      if (current.code !== base) await assign(all.filter((row) => !chosen.has(row.id) && row.currency === current.code).map((row) => row.id), base);
       return { success: true };
     })),
 

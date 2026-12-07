@@ -97,6 +97,18 @@ export const postingEngineRouter = router({
       return { success: true };
     }),
 
+  /** Where the difference goes when a foreign invoice is settled at another rate. */
+  setFxAccount: adminProcedure
+    .input(z.object({ accountId: z.number().int().positive().nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.accountId) await assertPostableAccounts(db, ctx.user.orgId, [input.accountId]);
+      await db.execute(sql`
+        INSERT INTO posting_settings (org_id, fx_account_id, updated_by) VALUES (${ctx.user.orgId}, ${input.accountId}, ${ctx.user.id})
+        ON CONFLICT (org_id) DO UPDATE SET fx_account_id = EXCLUDED.fx_account_id, updated_by = EXCLUDED.updated_by, updated_at = now()
+      `);
+      return { success: true };
+    }),
+
   bookAccounts: protectedProcedure.query(async ({ ctx }) => {
     const books = rowsOf(await db.execute(sql`
       SELECT * FROM document_journals WHERE org_id = ${ctx.user.orgId} AND is_active = true ORDER BY doc_type, sort_order, code, id

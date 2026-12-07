@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { products, productGroups, taxDefinitions } from '../schema.js';
-import { eq, and, or, like, desc, asc, isNotNull, ne } from 'drizzle-orm';
+import { products, productGroups, taxDefinitions, warehouses } from '../schema.js';
+import { eq, and, or, like, desc, asc, isNotNull, ne, sql } from 'drizzle-orm';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function validateProductRequired(name: string, code?: string) {
@@ -206,6 +206,24 @@ export const productsRouter = router({
       } catch (err: any) {
         throw new Error("فشل حفظ الصنف — تحقق من البيانات المدخلة");
       }
+    }),
+
+  /** One branch's sale price, in the branch's currency; null follows the main price. */
+  setBranchPrice: protectedProcedure
+    .input(z.object({
+      id: z.number(), warehouseId: z.number(),
+      price: z.string().refine((value) => Number(value) > 0, 'السعر يجب أن يكون أكبر من صفر').nullable(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const branch = await db.query.warehouses.findFirst({ where: and(eq(warehouses.id, input.warehouseId), eq(warehouses.orgId, ctx.user.orgId)), columns: { id: true } });
+      if (!branch) throw new TRPCError({ code: 'NOT_FOUND', message: 'الفرع غير موجود' });
+      const key = String(input.warehouseId);
+      await db.update(products).set({
+        branchPrices: input.price === null
+          ? sql`${products.branchPrices} - ${key}::text`
+          : sql`${products.branchPrices} || jsonb_build_object(${key}::text, ${input.price}::text)`,
+      }).where(and(eq(products.id, input.id), eq(products.orgId, ctx.user.orgId)));
+      return { success: true };
     }),
 
   bulkImport: protectedProcedure

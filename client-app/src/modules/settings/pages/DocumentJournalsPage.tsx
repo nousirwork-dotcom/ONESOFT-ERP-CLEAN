@@ -25,7 +25,7 @@ import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 /* ──────────────── types ──────────────── */
 type JournalForm = {
   nameAr: string; nameEn: string; fixedPart: string; docType: string;
-  transferOwnership: boolean; userGroup: string; user: string; warehouse: string;
+  transferOwnership: boolean; userGroup: string; user: string; warehouse: string; currency: string;
   systemOnly: boolean; autoSerial: boolean; firstNum: string; digits: string;
   lastNum: string; printTemplate: string; printTemplate2: string;
   printOnSave: boolean; status: string; postingMethod: string;
@@ -63,6 +63,7 @@ type DBJournal = {
   warehouseId?: number | null; allowedUserGroup?: string | null; allowedUserId?: number | null;
   printTemplate?: string | null; printTemplate2?: string | null;
   resetFrequency?: string | null;
+  defaultCurrency?: string | null;
   autoSerial: boolean; printOnSave: boolean;
   isActive: boolean; sortOrder: number;
   recordPolicy?: string | null; foundationKey?: string | null; includeInFoundation?: boolean | null;
@@ -89,7 +90,7 @@ type DocComponent = {
 
 const EMPTY: JournalForm = {
   nameAr: "", nameEn: "", fixedPart: "", docType: "",
-  transferOwnership: false, userGroup: "", user: "", warehouse: "",
+  transferOwnership: false, userGroup: "", user: "", warehouse: "", currency: "",
   systemOnly: false, autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
   printOnSave: false, status: "ready", postingMethod: "normal",
@@ -659,6 +660,7 @@ function dbToForm(j: DBJournal): JournalForm {
     printOnSave:       j.printOnSave ?? false,
     status:            "ready",
     postingMethod:     "normal",
+    currency:          j.defaultCurrency ?? "",
     resetFrequency:    j.resetFrequency ?? "none",
     draftAutoSerial:   (j as any).draftAutoSerial ?? false,
     draftFixedPart:    (j as any).draftNumberPrefix ?? "DRAFT",
@@ -811,6 +813,8 @@ export default function DocumentJournalsPage() {
       });
     }
   }, [fieldDictList.length]);
+
+  const { data: currencies = [] } = trpc.currencies.list.useQuery();
 
   /* ── mutations ── */
   const createMut = trpc.documentJournals.create.useMutation({
@@ -980,6 +984,7 @@ export default function DocumentJournalsPage() {
       allowedUserId:  form.user ? parseInt(form.user) : null,
       printTemplate:  form.printTemplate || null,
       printTemplate2: form.printTemplate2 || null,
+      defaultCurrency:  form.currency || undefined,
       resetFrequency:   form.resetFrequency,
       autoSerial:       form.autoSerial,
       printOnSave:      form.printOnSave,
@@ -1382,6 +1387,13 @@ export default function DocumentJournalsPage() {
                   </R>
                   <R label="إسم إنجليزي">
                     <FI value={form.nameEn} onChange={v => set("nameEn", v)} placeholder="Journal Name in English" />
+                  </R>
+                  <R label="عملة الدفتر" >
+                    <FS id="currency" value={form.currency} onValueChange={v => set("currency", v)} previewPage="/cfg/currencies" previewLabel="العملات">
+                      {currencies.filter(c => c.isActive || c.code === form.currency).map(c => (
+                        <SelectItem key={c.code} value={c.code}>{c.nameAr}{c.isBase ? " (الأساسية)" : ` — سعر الصرف ${Number(c.exchangeRate)}`}</SelectItem>
+                      ))}
+                    </FS>
                   </R>
                   <div className="flex items-center col-span-2">
                     <CB label="نقل الملكية أوتوماتيكي" checked={form.transferOwnership} onChange={v => set("transferOwnership", v)} />

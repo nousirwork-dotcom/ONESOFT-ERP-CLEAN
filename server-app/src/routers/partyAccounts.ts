@@ -31,10 +31,10 @@ function movements(kind: Party, orgId: number) {
   const partyColumn = sql.identifier(`${kind}_id`);
   const vouchers = sql`
     SELECT ${partyColumn} AS party_id, 'receipt_voucher' AS type, id, voucher_number AS number, voucher_date AS date,
-           description AS note, 0::numeric AS debit, amount AS credit, is_posted AS posted, created_at
+           description AS note, 0::numeric AS debit, COALESCE(party_amount, amount * base_rate) AS credit, is_posted AS posted, created_at
     FROM receipt_vouchers WHERE org_id = ${orgId} AND ${partyColumn} IS NOT NULL
     UNION ALL
-    SELECT ${partyColumn}, 'payment_voucher', id, voucher_number, voucher_date, description, amount, 0, is_posted, created_at
+    SELECT ${partyColumn}, 'payment_voucher', id, voucher_number, voucher_date, description, COALESCE(party_amount, amount * base_rate), 0, is_posted, created_at
     FROM payment_vouchers WHERE org_id = ${orgId} AND ${partyColumn} IS NOT NULL`;
   const invoices = kind === 'customer' ? sql`
     SELECT customer_id, CASE invoice_type::text WHEN 'return' THEN 'sales_return' WHEN 'sale' THEN 'sales_invoice' ELSE invoice_type::text END,

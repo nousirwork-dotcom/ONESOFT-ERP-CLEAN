@@ -98,12 +98,13 @@ export async function postingRules(orgId: number, client: DbClient = db): Promis
 
 export async function postingSettings(orgId: number, client: DbClient = db) {
   const [row] = rowsOf(await client.execute(sql`
-    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock
+    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock, fx_account_id
     FROM posting_settings WHERE org_id = ${orgId}
   `));
   return {
     closedUntil: row?.closed_until ? String(row.closed_until) : null,
     requirePostedStock: row?.require_posted_stock === true,
+    fxAccountId: row?.fx_account_id ? Number(row.fx_account_id) : null,
   };
 }
 

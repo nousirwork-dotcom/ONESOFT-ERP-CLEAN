@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
-import { currencies } from '../schema.js';
+import { currencies, warehouses } from '../schema.js';
 import type { DbClient } from './PostingEngine.js';
 
 /**
@@ -16,6 +16,14 @@ export async function baseCurrencyCode(client: DbClient, orgId: number): Promise
     columns: { code: true },
   });
   return base?.code ?? 'SAR';
+}
+
+/** The currency a branch works in. */
+export async function branchCurrency(client: DbClient, orgId: number, warehouseId: number | null | undefined): Promise<string> {
+  const branch = warehouseId ? await client.query.warehouses.findFirst({
+    where: and(eq(warehouses.id, warehouseId), eq(warehouses.orgId, orgId)), columns: { currency: true },
+  }) : null;
+  return branch?.currency ?? baseCurrencyCode(client, orgId);
 }
 
 type Stored = { currency: string | null; exchangeRate: string | null; baseRate: string } | null | undefined;

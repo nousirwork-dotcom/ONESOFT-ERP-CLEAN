@@ -8,6 +8,8 @@ type Options = {
   setExchangeRate: (rate: string) => void;
   /** Reprices the lines when the document moves to another currency. */
   onReprice: (convert: (price: string) => string) => void;
+  /** Sales: the branch's own price for a product, and the currency it is in. */
+  branchPrice?: (productId: number) => { price: string; currency: string } | null;
 };
 
 /**
@@ -49,9 +51,11 @@ export function useDocumentCurrency(options: Options) {
         now.setCurrency(next);
         now.setExchangeRate(next === now.base ? "1" : String(nextRate || ""));
       },
-      /** A base-currency price, in the document's currency. */
-      price: (basePrice: string | number | null | undefined) => {
+      /** A product's price in the document's currency: the branch's own price, else the main one. */
+      price: (basePrice: string | number | null | undefined, productId?: number) => {
         const now = latest.current;
+        const own = productId ? now.branchPrice?.(productId) : null;
+        if (own && own.currency === now.currency) return own.price;
         const value = Number(basePrice);
         if (!value) return "";
         return now.currency === now.base || !now.rate ? String(basePrice) : format(value / now.rate, now.currency);
