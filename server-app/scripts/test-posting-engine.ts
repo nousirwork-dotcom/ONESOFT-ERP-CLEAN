@@ -268,6 +268,40 @@ async function main() {
     await caller.posting.postSalesInvoice({ invoiceId: s6 });
     pass('posted-stock check refuses the sale until its purchase is posted');
 
+    // ── Test only, order of entry, number range, undo, stop ──
+    await caller.postingEngine.setSettings({ closedUntil: null, requirePostedStock: false });
+    await q(client, 'DELETE FROM sales_invoice_items WHERE invoice_id = $1', [s3]); // keep S3 out of the runs below
+    const stockBefore = await stock();
+    // Sales and cost entries in one book: an invoice's own cost entry must not block its unpost.
+    await q(client, `UPDATE document_journals SET issuance_config = jsonb_set(issuance_config, '{journalBookId}', to_jsonb($2::int)) WHERE id = $1`, [issueBook, salesEntryBook]);
+    const s8 = await saveSale('S8', 2, '2026-12-09');
+    const p8 = await savePurchase('P8', 10, 200, '2026-12-08');
+    const range = { fromDate: '2026-12-08', toDate: '2026-12-09' };
+    const byEntry = await caller.dailyPosting.preview({ ...range, grouping: 'by_entry' });
+    assert(byEntry.documents.map((d) => d.id).join() === [s8, p8].join() && byEntry.documents[0].type === 'sale', 'by_entry follows the saving order');
+    const numbered = await caller.dailyPosting.preview({ ...range, fromNumber: 'P8', toNumber: 'P10' });
+    assert(numbered.count === 1 && numbered.documents[0].id === p8, `number range P8..P10, got ${JSON.stringify(numbered.documents)}`);
+    const snapshot = async () => JSON.stringify((await q(client, `SELECT (SELECT count(*) FROM journal_entries) e, (SELECT count(*) FROM stock_vouchers) v,
+      (SELECT count(*) FROM posting_log) l, (SELECT json_agg(current_seq ORDER BY id) FROM document_journals) seq, (SELECT json_agg(i ORDER BY i.id) FROM inventory i) inv`)).rows);
+    const untouched = await snapshot();
+    const tested = await caller.dailyPosting.run({ ...range, testOnly: true });
+    assert(tested.completed && tested.postedCount === 2 && tested.testOnly && await snapshot() === untouched, 'test only must succeed and leave nothing behind');
+    const real = await caller.dailyPosting.run(range);
+    assert(real.completed && real.postedCount === 2, `real run after the test, got ${JSON.stringify(real)}`);
+    const undo = await caller.dailyPosting.undo({ runId: real.runId });
+    const undoneStock = await stock();
+    assert(undo.undone === 2 && !undo.stoppedAt && near(undoneStock.avg, stockBefore.avg) && near(undoneStock.posted, stockBefore.posted), `undo restores stock and average, got ${JSON.stringify({ undo, undoneStock, stockBefore })}`);
+    const again = await caller.dailyPosting.run(range);
+    const undoOld = await caller.dailyPosting.undo({ runId: real.runId });
+    assert(undoOld.undone === 0 && (await invoice('sales_invoices', s8)).is_posted, 'undoing an old run must not touch a later posting');
+    await caller.dailyPosting.undo({ runId: again.runId });
+    const stopId = '11111111-1111-4111-8111-111111111111';
+    const stopping = caller.dailyPosting.run({ ...range, runId: stopId });
+    while (!(await caller.dailyPosting.stop({ runId: stopId })).stopping) await new Promise((r) => setTimeout(r, 1));
+    const stopped = await stopping;
+    assert(stopped.stoppedByUser && stopped.postedCount < 2 && stopped.failed.length === 0 && !stopped.completed, `stop between documents, got ${JSON.stringify(stopped)}`);
+    pass('test only leaves nothing behind; order of entry; number range; undo; stop');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

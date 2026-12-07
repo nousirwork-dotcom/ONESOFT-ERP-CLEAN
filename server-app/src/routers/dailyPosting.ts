@@ -3,7 +3,8 @@ import { sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import {
-  newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf, type PostingKind,
+  documentsPostedByRun, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
+  testDocument, unpostDocument, type PostingKind,
 } from '../services/postingPipeline.js';
 
 /**
@@ -15,13 +16,14 @@ import {
  * so nothing after it is posted out of order (default), or records the error
  * and goes on.
  *
- * Two groupings:
+ * Three groupings:
  *   by_day  — day by day; inside each day, the document types in `typeOrder`
  *             (default: purchases, purchase returns, sales, sales returns).
  *   by_type — the whole period one type at a time, in `typeOrder`
  *             (e.g. all of the month's purchases, then its purchase returns,
  *             then its sales). Sales then take the average of the whole
  *             period's purchases.
+ *   by_entry — in the order the documents were saved, whatever their type.
  * Inside a type, documents follow their date, then the order they were saved.
  *
  * Documents the center knows it will not post (drafts, types or books whose
@@ -47,7 +49,10 @@ const periodInput = z.object({
   fromDate: z.string(),
   toDate: z.string(),
   warehouseId: z.number().optional(),
-  grouping: z.enum(['by_day', 'by_type']).default('by_day'),
+  grouping: z.enum(['by_day', 'by_type', 'by_entry']).default('by_day'),
+  // Document numbers, compared naturally (S9 before S10).
+  fromNumber: z.string().trim().max(100).optional(),
+  toNumber: z.string().trim().max(100).optional(),
   // The document types to post and their order. Types left out are not posted.
   typeOrder: z.array(z.enum(POSTING_KINDS)).min(1).default(DEFAULT_TYPE_ORDER)
     .refine((types) => new Set(types).size === types.length, 'لا يمكن تكرار نوع المستند في ترتيب الترحيل'),
@@ -58,9 +63,24 @@ const runInput = periodInput.extend({
   onError: z.enum(['stop', 'continue']).default('stop'),
   // Post only these documents of the period (still in the run's order).
   only: z.array(z.object({ table: z.enum(['purchase', 'sale']), id: z.number().int().positive() })).optional(),
-  // Lets the screen follow the run in the posting log while it works.
+  // Try every document and roll it back; nothing is posted.
+  testOnly: z.boolean().default(false),
+  // Lets the screen follow, stop and undo the run.
   runId: z.string().uuid().optional(),
 });
+
+/** Runs in progress in this server process, kept a while after they end. */
+type RunState = {
+  orgId: number; total: number; posted: number; failed: number;
+  current: string | null; startedAt: number; endedAt: number | null; stopRequested: boolean;
+};
+const runs = new Map<string, RunState>();
+const RUN_KEPT_MS = 10 * 60 * 1000;
+const runOf = (orgId: number, runId: string) => {
+  const run = runs.get(runId);
+  return run?.orgId === orgId ? run : undefined;
+};
+const compareNumbers = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 
 async function periodDocuments(orgId: number, input: PeriodInput) {
   const warehouseFilter = input.warehouseId ? sql`AND d.warehouse_id = ${input.warehouseId}` : sql``;
@@ -119,8 +139,11 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
   });
   const rank = new Map(input.typeOrder.map((type, index) => [type, index]));
   const all = [...purchases.map(toDoc('purchase')), ...sales.map(toDoc('sale'))]
-    .filter(({ doc }) => rank.has(doc.type));
+    .filter(({ doc }) => rank.has(doc.type)
+      && (!input.fromNumber || compareNumbers(doc.number, input.fromNumber) >= 0)
+      && (!input.toNumber || compareNumbers(doc.number, input.toNumber) <= 0));
   all.sort((a, b) => {
+    if (input.grouping === 'by_entry') return a.savedAt - b.savedAt || a.doc.id - b.doc.id;
     const byType = rank.get(a.doc.type)! - rank.get(b.doc.type)!;
     const byDay = a.doc.day.localeCompare(b.doc.day);
     const primary = input.grouping === 'by_day' ? (byDay || byType) : (byType || byDay);
@@ -154,18 +177,36 @@ export const dailyPostingRouter = router({
       const runId = input.runId ?? newPostingRunId();
       const posted: PeriodDocument[] = [];
       const failed: FailedDocument[] = [];
+      if (runs.has(runId)) throw new Error('عملية الترحيل دي بدأت بالفعل');
+      const state: RunState = {
+        orgId: ctx.user.orgId, total: documents.length, posted: 0, failed: 0,
+        current: null, startedAt: Date.now(), endedAt: null, stopRequested: false,
+      };
+      runs.set(runId, state);
       for (const doc of documents) {
+        if (state.stopRequested) break;
+        state.current = doc.number;
+        const table = doc.table === 'purchase' ? 'purchase' : 'sales';
         try {
-          await postDocument(ctx.user, doc.table === 'purchase' ? 'purchase' : 'sales', doc.id, { trigger: 'periodic', runId });
+          if (input.testOnly) await testDocument(ctx.user, table, doc.id);
+          else await postDocument(ctx.user, table, doc.id, { trigger: 'periodic', runId });
           posted.push(doc);
+          state.posted += 1;
         } catch (error) {
+          state.failed += 1;
           failed.push({ ...doc, error: error instanceof Error ? error.message : String(error) });
           if (input.onError === 'stop') break;
         }
       }
+      state.current = null;
+      state.endedAt = Date.now();
+      setTimeout(() => runs.delete(runId), RUN_KEPT_MS).unref();
       return {
         runId,
-        completed: failed.length === 0,
+        testOnly: input.testOnly,
+        stoppedByUser: state.stopRequested && posted.length + failed.length < documents.length,
+        durationMs: state.endedAt - state.startedAt,
+        completed: posted.length === documents.length,
         total: documents.length,
         posted,
         postedCount: posted.length,
@@ -176,14 +217,47 @@ export const dailyPostingRouter = router({
       };
     }),
 
-  /** Live counters of a run in progress, from the posting log. */
+  /** Live counters of a run in progress. */
   progress: protectedProcedure
     .input(z.object({ runId: z.string().uuid() }))
-    .query(async ({ ctx, input }) => {
-      const [row] = rowsOf(await db.execute(sql`
-        SELECT count(*) FILTER (WHERE succeeded) AS posted, count(*) FILTER (WHERE NOT succeeded) AS failed
-        FROM posting_log WHERE org_id = ${ctx.user.orgId} AND run_id = ${input.runId}::uuid
-      `));
-      return { posted: Number(row?.posted ?? 0), failed: Number(row?.failed ?? 0) };
+    .query(({ ctx, input }) => {
+      const run = runOf(ctx.user.orgId, input.runId);
+      return {
+        posted: run?.posted ?? 0,
+        failed: run?.failed ?? 0,
+        current: run?.current ?? null,
+        elapsedMs: run ? (run.endedAt ?? Date.now()) - run.startedAt : 0,
+      };
+    }),
+
+  /** Stops a run after the document it is working on. What was posted stays posted. */
+  stop: protectedProcedure
+    .input(z.object({ runId: z.string().uuid() }))
+    .mutation(({ ctx, input }) => {
+      const run = runOf(ctx.user.orgId, input.runId);
+      if (run) run.stopRequested = true;
+      return { stopping: !!run && run.endedAt === null };
+    }),
+
+  /**
+   * Unposts what a run posted, last document first, through the engine (so the
+   * unpost rules apply). Stops at the first document that cannot be unposted.
+   */
+  undo: protectedProcedure
+    .input(z.object({ runId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      if (runOf(ctx.user.orgId, input.runId)?.endedAt === null) throw new Error('أوقف الترحيل الأول ثم تراجع');
+      const documents = await documentsPostedByRun(ctx.user.orgId, input.runId);
+      let undone = 0;
+      for (const doc of documents) {
+        try {
+          await unpostDocument(ctx.user, doc.table, doc.id, 'تراجع عن عملية ترحيل');
+          undone += 1;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return { undone, remaining: documents.length - undone, stoppedAt: { type: doc.type, number: doc.number, day: doc.day, error: message } };
+        }
+      }
+      return { undone, remaining: 0, stoppedAt: null };
     }),
 });

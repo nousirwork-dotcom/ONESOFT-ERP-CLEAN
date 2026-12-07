@@ -370,6 +370,8 @@ export async function unpostSalesDocument(user: PostingUser, input: { invoiceId:
           AND journal_id = ${entry.journalId}
           AND status = 'posted'
           AND id > ${entry.id}
+          -- This invoice's own entries (sales and cost) may share one book.
+          AND id NOT IN (${sql.join(allEntryIds.map((ownId) => sql`${ownId}`), sql`, `)})
         LIMIT 1
       `);
       if (newer.rows.length > 0) {

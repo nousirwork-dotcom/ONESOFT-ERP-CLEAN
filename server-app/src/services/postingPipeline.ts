@@ -157,7 +157,9 @@ async function assertPostedStock(client: DbClient, orgId: number, table: Posting
   }
 }
 
-async function checkPost(client: DbClient, orgId: number, table: PostingTable, id: number, trigger: PostingTrigger) {
+async function checkPost(
+  client: DbClient, orgId: number, table: PostingTable, id: number, trigger: PostingTrigger, testing = false,
+) {
   const doc = await loadDocument(client, orgId, table, id, true);
   if (!doc) throw new Error('المستند غير موجود');
   if (!doc.kind) throw new Error(table === 'purchase'
@@ -173,7 +175,8 @@ async function checkPost(client: DbClient, orgId: number, table: PostingTable, i
   }
   await assertCenter(client);
   await assertPeriodOpen(client, orgId, doc);
-  await assertPostedStock(client, orgId, table, doc);
+  // A test tries each document alone, so the purchases before it are not posted yet.
+  if (!testing) await assertPostedStock(client, orgId, table, doc);
 }
 
 async function checkUnpost(client: DbClient, orgId: number, table: PostingTable, id: number) {
@@ -210,6 +213,9 @@ async function logged<T>(entry: Parameters<typeof writeLog>[1], work: () => Prom
   }
 }
 
+/** Rolls a test posting back after everything in it succeeded. */
+class TestRollback extends Error {}
+
 type PostOptions = { trigger?: PostingTrigger; runId?: string };
 type SalesPosted = Awaited<ReturnType<typeof postSalesDocument>>;
 type PurchasePosted = Awaited<ReturnType<typeof postPurchaseDocument>>;
@@ -237,6 +243,50 @@ export async function postDocument(user: PostingUser, table: PostingTable, id: n
     return table === 'sales'
       ? postSalesDocument(actor, { invoiceId: id }, hooks)
       : postPurchaseDocument(actor, { invoiceId: id }, hooks);
+  });
+}
+
+/**
+ * Does the whole posting of one document, then rolls it back: nothing is saved
+ * and nothing is logged. Throws the reason when the document would be refused.
+ */
+export async function testDocument(user: PostingUser, table: PostingTable, id: number): Promise<void> {
+  const check = (client: DbClient) => checkPost(client, user.orgId, table, id, 'periodic', true);
+  const hooks = { check, done: async () => { throw new TestRollback(); } };
+  try {
+    await db.transaction(check);
+    if (table === 'sales') await postSalesDocument(user, { invoiceId: id }, hooks);
+    else await postPurchaseDocument(user, { invoiceId: id }, hooks);
+  } catch (error) {
+    if (!(error instanceof TestRollback)) throw error;
+  }
+}
+
+/**
+ * The documents a run posted that are still posted by that run, last first.
+ * A document unposted since, or posted again later, is no longer the run's.
+ */
+export async function documentsPostedByRun(orgId: number, runId: string) {
+  const rows = rowsOf(await db.execute(sql`
+    SELECT l.doc_kind, l.document_id, l.document_number, to_char(l.document_date, 'YYYY-MM-DD') AS day
+    FROM posting_log l
+    WHERE l.org_id = ${orgId} AND l.run_id = ${runId}::uuid AND l.action = 'post' AND l.succeeded
+      AND NOT EXISTS (
+        SELECT 1 FROM posting_log newer
+        WHERE newer.org_id = l.org_id AND newer.document_id = l.document_id AND newer.succeeded AND newer.id > l.id
+          AND (newer.doc_kind LIKE 'purchase%') = (l.doc_kind LIKE 'purchase%')
+      )
+    ORDER BY l.id DESC
+  `));
+  return rows.map((row) => {
+    const type = String(row.doc_kind) as PostingKind;
+    return {
+      type,
+      table: (type.startsWith('purchase') ? 'purchase' : 'sales') as PostingTable,
+      id: Number(row.document_id),
+      number: String(row.document_number ?? ''),
+      day: String(row.day ?? ''),
+    };
   });
 }
 
