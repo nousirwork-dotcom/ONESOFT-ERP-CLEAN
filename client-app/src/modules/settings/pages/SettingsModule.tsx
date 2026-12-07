@@ -380,9 +380,10 @@ function CompanyInfoPage() {
   const orgQ = trpc.orgs.currentOrg.useQuery();
   const utils = trpc.useUtils();
   const saveM = trpc.orgs.updateCurrent.useMutation({
-    onSuccess: () => {
-      toast.success("تم حفظ معلومات الشركة في قاعدة البيانات");
+    onSuccess: ({ currency }) => {
+      toast.success(currency?.changed ? `تم الحفظ، والعملة الأساسية أصبحت ${currency.currency}` : "تم الحفظ");
       void Promise.all([
+        utils.currencies.invalidate(),
         utils.orgs.currentOrg.invalidate(),
         utils.zatca.getReadiness.invalidate(),
       ]);
@@ -392,6 +393,12 @@ function CompanyInfoPage() {
   const [form, setForm] = useState<CompanyForm>(EMPTY_COMPANY_FORM);
   const savedForm = useSavedForm<CompanyForm>();
   const canEdit = meQ.data?.role === "admin" || meQ.data?.role === "superadmin";
+  const { data: countries } = trpc.currencies.countries.useQuery();
+  const country = countries?.list.find(c => c.nameAr === form.country || c.code === form.country);
+  const currencyNote = !countries || !country ? ""
+    : country.currencyCode === countries.base ? `العملة الأساسية: ${country.currencyName}`
+    : countries.locked ? `العملة الأساسية ستبقى ${countries.base}: توجد مستندات مسجلة بها`
+    : `العملة الأساسية ستصبح ${country.currencyName} عند الحفظ`;
   useEffect(() => {
     if (!orgQ.data) return;
     const cfg = (orgQ.data.zatcaConfig ?? {}) as Record<string, unknown>;
@@ -443,7 +450,19 @@ function CompanyInfoPage() {
             {COMPANY_FIELD_LABELS.map(([k, l]) => (
               <div key={k}>
                 <Label className="text-xs text-muted-foreground">{l}</Label>
-                <Input value={form[k] ?? ""} onChange={e => update(k, e.target.value)} className="h-8 text-sm mt-1" />
+                {k === "country" ? (
+                  <>
+                    <select aria-label={l} value={country?.nameAr ?? form.country} disabled={!canEdit} onChange={e => update(k, e.target.value)}
+                      className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-sm">
+                      <option value="">اختر الدولة</option>
+                      {form.country && !country && <option value={form.country}>{form.country}</option>}
+                      {countries?.list.map(c => <option key={c.code} value={c.nameAr}>{c.nameAr} — {c.currencyName}</option>)}
+                    </select>
+                    {currencyNote && <p className="mt-1 text-[11px] text-muted-foreground">{currencyNote}</p>}
+                  </>
+                ) : (
+                  <Input value={form[k] ?? ""} onChange={e => update(k, e.target.value)} className="h-8 text-sm mt-1" />
+                )}
               </div>
             ))}
           </div>

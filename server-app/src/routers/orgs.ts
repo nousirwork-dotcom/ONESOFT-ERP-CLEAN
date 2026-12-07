@@ -5,6 +5,7 @@ import { router, superAdminProcedure, protectedProcedure, adminProcedure } from 
 import { db } from '../db.js';
 import { organizations, users } from '../schema.js';
 import { hashPassword } from '../auth.js';
+import { applyCountryCurrency } from './currencies.js';
 
 export const orgsRouter = router({
   // بيانات المؤسسة الحالية للمستخدم
@@ -117,7 +118,8 @@ export const orgsRouter = router({
         email: input.email,
       };
 
-      await db.update(organizations).set({
+      const currency = await db.transaction(async (tx) => {
+      await tx.update(organizations).set({
         name: input.legalName,
         nameEn: input.englishName || null,
         taxNumber: input.vatNumber || null,
@@ -128,8 +130,11 @@ export const orgsRouter = router({
         zatcaConfig: nextConfig,
         updatedAt: new Date(),
       }).where(eq(organizations.id, ctx.user.orgId));
+      // Only choosing another country moves the base currency.
+      return input.country !== (currentConfig.country ?? '') ? applyCountryCurrency(tx, ctx.user.orgId, input.country) : null;
+      });
 
-      return { ok: true };
+      return { ok: true, currency };
     }),
 
   // قائمة المؤسسات (للمدير العام فقط)

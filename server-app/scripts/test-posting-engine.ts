@@ -608,6 +608,16 @@ async function main() {
     await fresh.currencies.update({ id: (await fresh.currencies.list()).find((c) => c.code === 'USD')!.id, isBase: true });
     const rates = Object.fromEntries((await fresh.currencies.list()).map((c) => [c.code + (c.isBase ? '*' : ''), Number(c.exchangeRate)]));
     assert(rates['USD*'] === 1 && rates.SAR === 0.266667 && rates.EUR === 1.093333, `rates follow the new base, got ${JSON.stringify(rates)}`);
+    // Choosing the country sets the currency, until amounts are recorded.
+    const uaeOrg = Number((await q(client, `INSERT INTO organizations (code, name, status) VALUES ('UAE-ORG', 'Uae', 'trial') RETURNING id`)).rows[0].id);
+    const uae = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: userId, orgId: uaeOrg, role: 'admin', name: 'x' } as any });
+    const inUae = await uae.orgs.updateCurrent({ legalName: 'Uae', country: 'الإمارات العربية المتحدة' });
+    const uaeRates = Object.fromEntries((await uae.currencies.list()).map((c) => [c.code + (c.isBase ? '*' : ''), Number(Number(c.exchangeRate).toFixed(4))]));
+    assert(inUae.currency?.changed && uaeRates['AED*'] === 1 && uaeRates.USD === 3.6725, `the UAE uses the dirham, got ${JSON.stringify(uaeRates)}`);
+    await uae.orgs.updateCurrent({ legalName: 'Uae', country: 'الكويت' });
+    assert((await uae.currencies.getBase())?.code === 'KWD' && (await uae.currencies.list()).filter((c) => c.isBase).length === 1, 'a currency not listed yet is added');
+    const moved = await caller.orgs.updateCurrent({ legalName: 'Cost Test', country: 'الكويت' });
+    assert(moved.currency?.changed === false && (await caller.currencies.getBase())?.code === 'SAR', 'recorded amounts keep their base currency');
     pass('currencies: rules, conversion in entries, cost and statements');
 
     // ── Branch server: saves, never posts ──

@@ -6,6 +6,8 @@ import { currencies, documentJournals, organizations } from '../schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { assertCanUpdate, assertCanDelete } from '../lib/foundation-framework.js';
 import type { DbClient } from '../services/PostingEngine.js';
+import { baseCurrencyCode } from '../services/baseCurrency.js';
+import { COUNTRIES, findCountry } from '../lib/countries.js';
 
 const rate = z.string().refine((value) => Number.isFinite(Number(value)) && Number(value) >= 0.000001, 'سعر الصرف يجب أن يكون أكبر من صفر');
 
@@ -86,6 +88,44 @@ async function assertCodeFree(client: DbClient, orgId: number, code: string) {
   if (taken) throw refuse(`كود العملة "${code}" موجود مسبقاً`);
 }
 
+async function seedCurrencies(client: DbClient, orgId: number): Promise<boolean> {
+  const existing = await client.select({ id: currencies.id }).from(currencies)
+    .where(eq(currencies.orgId, orgId)).limit(1);
+  if (existing.length) return false;
+
+  const defaults = [
+    { code: 'SAR', nameAr: 'ريال سعودي',   nameEn: 'Saudi Riyal',    symbol: 'ر.س', symbolIntl: 'SAR', exchangeRate: '1',    decimalPlaces: 2, isBase: true,  mainUnitAr: 'ريال',  subUnitAr: 'هللة',   mainUnitEn: 'Riyal',  subUnitEn: 'Halala',  isActive: true },
+    { code: 'USD', nameAr: 'دولار أمريكي', nameEn: 'US Dollar',       symbol: '$',   symbolIntl: 'USD', exchangeRate: '3.75', decimalPlaces: 2, isBase: false, mainUnitAr: 'دولار', subUnitAr: 'سنت',    mainUnitEn: 'Dollar', subUnitEn: 'Cent',    isActive: true },
+    { code: 'EUR', nameAr: 'يورو',          nameEn: 'Euro',            symbol: '€',   symbolIntl: 'EUR', exchangeRate: '4.10', decimalPlaces: 2, isBase: false, mainUnitAr: 'يورو',  subUnitAr: 'سنت',    mainUnitEn: 'Euro',   subUnitEn: 'Cent',    isActive: true },
+    { code: 'AED', nameAr: 'درهم إماراتي', nameEn: 'UAE Dirham',      symbol: 'د.إ', symbolIntl: 'AED', exchangeRate: '1.02', decimalPlaces: 2, isBase: false, mainUnitAr: 'درهم',  subUnitAr: 'فلس',    mainUnitEn: 'Dirham', subUnitEn: 'Fils',    isActive: true },
+    { code: 'GBP', nameAr: 'جنيه إسترليني',nameEn: 'British Pound',   symbol: '£',   symbolIntl: 'GBP', exchangeRate: '4.75', decimalPlaces: 2, isBase: false, mainUnitAr: 'جنيه',  subUnitAr: 'بنس',    mainUnitEn: 'Pound',  subUnitEn: 'Penny',   isActive: true },
+  ];
+  await client.insert(currencies).values(defaults.map(d => ({ orgId, ...d })));
+  return true;
+}
+
+/**
+ * Makes the currency of the organization's country its base currency. Once
+ * amounts are recorded the base stays, and the result says so.
+ */
+export async function applyCountryCurrency(tx: DbClient, orgId: number, value: string) {
+  const country = findCountry(value);
+  if (!country || country.currency.code === await baseCurrencyCode(tx, orgId)) return null;
+  if (await hasRecordedAmounts(tx, orgId)) return { changed: false, currency: country.currency.nameAr };
+  await seedCurrencies(tx, orgId);
+  const rows = await tx.query.currencies.findMany({ where: eq(currencies.orgId, orgId) });
+  const riyal = Number(rows.find((row) => row.code === 'SAR')?.exchangeRate ?? 1);
+  const exchangeRate = (country.rate * riyal).toFixed(6);
+  let next = rows.find((row) => row.code === country.currency.code);
+  if (!next) {
+    [next] = await tx.insert(currencies).values({ orgId, ...country.currency, symbolIntl: country.currency.code, exchangeRate }).returning();
+  } else if (country.pegged) {
+    next = { ...next, exchangeRate };
+  }
+  await makeBase(tx, orgId, next);
+  return { changed: true, currency: next.nameAr };
+}
+
 /** One change of an organization's currencies at a time. */
 const change = <T>(orgId: number, work: (tx: DbClient) => Promise<T>) => db.transaction(async (tx) => {
   await tx.execute(sql`SELECT 1 FROM organizations WHERE id = ${orgId} FOR UPDATE`);
@@ -154,22 +194,14 @@ export const currenciesRouter = router({
       return { success: true };
     })),
 
-  seedDefaults: protectedProcedure.mutation(async ({ ctx }) => {
-    const orgId = ctx.user.orgId;
-    const existing = await db.select({ id: currencies.id }).from(currencies)
-      .where(eq(currencies.orgId, orgId)).limit(1);
-    if (existing.length) return { seeded: false };
+  /** The countries to choose from, and whether the base currency can still follow one. */
+  countries: protectedProcedure.query(async ({ ctx }) => ({
+    list: COUNTRIES.map(({ code, nameAr, currency }) => ({ code, nameAr, currencyCode: currency.code, currencyName: currency.nameAr })),
+    base: await baseCurrencyCode(db, ctx.user.orgId),
+    locked: await hasRecordedAmounts(db, ctx.user.orgId),
+  })),
 
-    const defaults = [
-      { code: 'SAR', nameAr: 'ريال سعودي',   nameEn: 'Saudi Riyal',    symbol: 'ر.س', symbolIntl: 'SAR', exchangeRate: '1',    decimalPlaces: 2, isBase: true,  mainUnitAr: 'ريال',  subUnitAr: 'هللة',   mainUnitEn: 'Riyal',  subUnitEn: 'Halala',  isActive: true },
-      { code: 'USD', nameAr: 'دولار أمريكي', nameEn: 'US Dollar',       symbol: '$',   symbolIntl: 'USD', exchangeRate: '3.75', decimalPlaces: 2, isBase: false, mainUnitAr: 'دولار', subUnitAr: 'سنت',    mainUnitEn: 'Dollar', subUnitEn: 'Cent',    isActive: true },
-      { code: 'EUR', nameAr: 'يورو',          nameEn: 'Euro',            symbol: '€',   symbolIntl: 'EUR', exchangeRate: '4.10', decimalPlaces: 2, isBase: false, mainUnitAr: 'يورو',  subUnitAr: 'سنت',    mainUnitEn: 'Euro',   subUnitEn: 'Cent',    isActive: true },
-      { code: 'AED', nameAr: 'درهم إماراتي', nameEn: 'UAE Dirham',      symbol: 'د.إ', symbolIntl: 'AED', exchangeRate: '1.02', decimalPlaces: 2, isBase: false, mainUnitAr: 'درهم',  subUnitAr: 'فلس',    mainUnitEn: 'Dirham', subUnitEn: 'Fils',    isActive: true },
-      { code: 'GBP', nameAr: 'جنيه إسترليني',nameEn: 'British Pound',   symbol: '£',   symbolIntl: 'GBP', exchangeRate: '4.75', decimalPlaces: 2, isBase: false, mainUnitAr: 'جنيه',  subUnitAr: 'بنس',    mainUnitEn: 'Pound',  subUnitEn: 'Penny',   isActive: true },
-    ];
-    await db.insert(currencies).values(defaults.map(d => ({ orgId, ...d })));
-    return { seeded: true };
-  }),
+  seedDefaults: protectedProcedure.mutation(async ({ ctx }) => ({ seeded: await seedCurrencies(db, ctx.user.orgId) })),
 
   getBase: protectedProcedure.query(async ({ ctx }) => {
     const rows = await db.select().from(currencies)
