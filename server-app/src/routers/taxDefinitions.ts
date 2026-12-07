@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { router, protectedProcedure } from '../trpc.js';
+import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { purchaseInvoiceItems, products, salesInvoiceItems, taxDefinitions } from '../schema.js';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
@@ -12,7 +12,7 @@ const taxInput = z.object({
   applicationScope: z.enum(['products_sales', 'other']).default('products_sales'),
   // Fixed values are not supported by the invoice calculation engine yet.
   valueType: z.literal('percentage').default('percentage'),
-  value: z.string().trim().regex(/^\d+(\.\d{1,4})?$/, 'أدخل قيمة رقمية صحيحة'),
+  value: z.string().trim().regex(/^\d+(\.\d{1,4})?$/, 'أدخل قيمة رقمية صحيحة').refine((value) => Number(value) <= 100, 'النسبة لا تزيد عن 100%'),
   isActive: z.boolean().default(true),
   notes: z.string().optional(),
   effectiveFrom: z.string().optional(),
@@ -63,7 +63,7 @@ export const taxDefinitionsRouter = router({
       return rows.map((row, index) => ({ ...row, usage: usages[index] }));
     }),
 
-  create: protectedProcedure
+  create: adminProcedure
     .input(taxInput)
     .mutation(async ({ ctx, input }) => {
       const code = input.code.toUpperCase();
@@ -84,7 +84,7 @@ export const taxDefinitionsRouter = router({
       return row;
     }),
 
-  update: protectedProcedure
+  update: adminProcedure
     .input(taxInput.extend({ id: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => {
       const existing = await db.query.taxDefinitions.findFirst({
@@ -117,7 +117,7 @@ export const taxDefinitionsRouter = router({
       return row;
     }),
 
-  setActive: protectedProcedure
+  setActive: adminProcedure
     .input(z.object({ id: z.number().int().positive(), isActive: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
       const [row] = await db.update(taxDefinitions).set({
@@ -128,7 +128,7 @@ export const taxDefinitionsRouter = router({
       return row;
     }),
 
-  delete: protectedProcedure
+  delete: adminProcedure
     .input(z.object({ id: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => {
       const existing = await db.query.taxDefinitions.findFirst({

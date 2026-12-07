@@ -10,6 +10,8 @@ import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
 import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../services/salesPostingEffects.js';
 import { postAfterSave } from '../services/postingPipeline.js';
+import { documentCurrency } from '../services/baseCurrency.js';
+import type { DbClient } from '../services/PostingEngine.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
@@ -173,6 +175,15 @@ async function resolveInvoiceWarehouseId(
   }
 
   throw new Error('لم يتم تحديد المخزن/الفرع — يجب اختيار دفتر مرتبط بمخزن');
+}
+
+/** The invoice a return, credit note or debit note corrects. */
+async function correctedInvoice(tx: DbClient, orgId: number, type: string | undefined, sourceId: number | null | undefined) {
+  if (!sourceId || !['return', 'credit_note', 'debit_note'].includes(type ?? '')) return null;
+  return tx.query.salesInvoices.findFirst({
+    where: and(eq(salesInvoices.id, sourceId), eq(salesInvoices.orgId, orgId)),
+    columns: { currency: true, exchangeRate: true, baseRate: true },
+  });
 }
 
 export const salesRouter = router({
@@ -396,8 +407,8 @@ export const salesRouter = router({
       sellerUserId: z.number().optional(),
       warehouseId: z.number().optional(),
       journalId: z.number().optional(),
-      currency: z.string().default('SAR'),
-      exchangeRate: z.string().default('1'),
+      currency: z.string().optional(),
+      exchangeRate: z.string().optional(),
       subtotal: z.string().default('0'),
       discountPercent: z.string().default('0'),
       discountAmount: z.string().default('0'),
@@ -581,6 +592,8 @@ export const salesRouter = router({
           finalInvoiceNumber = await generateInvoiceNumberForJournal(tx, invoiceData.journalId, orgId);
         }
 
+        const currency = await documentCurrency(tx, orgId, invoiceData, null,
+          await correctedInvoice(tx, orgId, invoiceData.invoiceType, invoiceData.sourceDocumentId));
         let invoice: typeof salesInvoices.$inferSelect;
         const organization = await tx.query.organizations.findFirst({
           where: eq(organizations.id, orgId),
@@ -589,6 +602,7 @@ export const salesRouter = router({
         try {
           const [row] = await tx.insert(salesInvoices).values({
             ...invoiceData,
+            ...currency,
             warehouseId: resolvedWarehouseId,
             invoiceNumber: finalInvoiceNumber,
             draftNumber: draftNumber ?? invoiceData.draftNumber,
@@ -745,6 +759,7 @@ export const salesRouter = router({
       customerType: z.string().optional(),
       customerTaxNumber: z.string().optional(),
       currency: z.string().optional(),
+      exchangeRate: z.string().optional(),
       subtotal: z.string().optional(),
       discountAmount: z.string().optional(),
       taxAmount: z.string().optional(),
@@ -947,8 +962,13 @@ export const salesRouter = router({
                columns: { name: true, nameEn: true, taxNumber: true, commercialReg: true, zatcaConfig: true },
             })
           : null;
+        const currency = rest.currency === undefined && rest.exchangeRate === undefined
+          ? {}
+          : await documentCurrency(tx, ctx.user.orgId, rest, existing, await correctedInvoice(
+              tx, ctx.user.orgId, rest.invoiceType ?? existing?.invoiceType, rest.sourceDocumentId ?? existing?.sourceDocumentId));
         await tx.update(salesInvoices).set({
           ...rest,
+          ...currency,
           ...(invoiceDate ? { invoiceDate: new Date(invoiceDate) } : {}),
           ...(isFinalizing ? { invoiceNumber: finalInvoiceNumber, draftNumber: finalDraftNumber } : {}),
           ...(isFinalizing ? {

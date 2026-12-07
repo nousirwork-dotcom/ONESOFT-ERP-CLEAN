@@ -570,6 +570,46 @@ async function main() {
     assert(cogsAgain.count === 0 && inventoryAgain.count === 0, `phase two must find nothing to enter again, got ${cogsAgain.count}/${inventoryAgain.count}`);
     pass('phase-two screens do not enter cost or stock twice');
 
+    // ── Currencies: documents keep theirs, the books are in the base currency ──
+    await caller.currencies.seedDefaults();
+    const currency = async (code: string) => (await caller.currencies.list()).find((c) => c.code === code)!;
+    const usd = await currency('USD');
+    const sar = await currency('SAR');
+    await refused(() => caller.currencies.update({ id: usd.id, isBase: true }), 'لا يمكن تغيير العملة الأساسية', 'changing the base under recorded documents');
+    await refused(() => caller.currencies.update({ id: sar.id, isBase: false }), 'عملة أساسية', 'leaving no base currency');
+    await refused(() => caller.currencies.setActive({ id: sar.id, isActive: false }), 'لا يمكن إيقاف', 'stopping the base');
+    await refused(() => caller.currencies.update({ id: usd.id, exchangeRate: '0' }), 'أكبر من صفر', 'a zero rate');
+    await refused(() => cashier.currencies.update({ id: usd.id, exchangeRate: '9' }), '', 'a cashier changing a rate');
+    const usdItem = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type) VALUES ($1, 'USD-IT', 'Dollar Item', 'pcs', 'stock') RETURNING id`, [orgId])).rows[0].id);
+    const usdSupplier = Number((await q(client, `INSERT INTO suppliers (org_id, code, name) VALUES ($1, 'S-USD', 'Dollar Supplier') RETURNING id`, [orgId])).rows[0].id);
+    const dollars = { currency: 'USD', warehouseId, status: 'confirmed', subtotal: '100', total: '100', paidAmount: '100',
+      paymentMethod: 'cash', items: [{ productId: usdItem, productName: 'Dollar Item', unit: 'pcs', quantity: '10', unitPrice: '10', total: '100' }] };
+    const usdBuy = await caller.purchases.create({ ...dollars, invoiceNumber: 'USD-P', invoiceDate: '2026-12-07', supplierId: usdSupplier, journalId: purchaseBook } as any);
+    assert(Number(usdBuy.baseRate) === 3.75 && Number(usdBuy.total) === 100, `the listed rate is kept with the invoice, got ${usdBuy.baseRate}`);
+    if (!usdBuy.isPosted) await caller.posting.postPurchaseInvoice({ invoiceId: usdBuy.id });
+    const entryDebit = async (table: string, id: number) => Number((await q(client, `SELECT sum(l.debit) AS d FROM ${table} d JOIN journal_entry_lines l ON l.entry_id = d.posted_journal_entry_id WHERE d.id = $1`, [id])).rows[0].d);
+    const usdStock = (await q(client, 'SELECT avg_cost FROM inventory WHERE product_id = $1', [usdItem])).rows[0];
+    assert(await entryDebit('purchase_invoices', usdBuy.id) === 375 && Number(usdStock.avg_cost) === 37.5, `100 dollars are entered as 375 and cost 37.5 each, got ${usdStock.avg_cost}`);
+    const usdAccount = await caller.partyAccounts.statement({ kind: 'supplier', id: usdSupplier, includeCash: true });
+    assert(JSON.stringify(usdAccount).includes('375'), 'the supplier statement is in the base currency');
+    const usdSale = await caller.salesInvoices.create({ ...dollars, exchangeRate: '3.8', paymentBreakdown: { CASH: 100 }, invoiceNumber: 'x', invoiceType: 'sale', invoiceDate: '2026-12-07', customerId, customerName: 'Cost Customer', journalId: salesBook } as any);
+    if (!usdSale.isPosted) await caller.posting.postSalesInvoice({ invoiceId: usdSale.id });
+    assert(await entryDebit('sales_invoices', usdSale.id) === 380, 'a typed rate is the one applied');
+    await refused(() => caller.currencies.delete({ id: usd.id }), 'مستخدمة', 'deleting a used currency');
+    const gbp = await currency('GBP');
+    await caller.currencies.setActive({ id: gbp.id, isActive: false });
+    await refused(() => caller.purchases.create({ ...dollars, currency: 'GBP', invoiceNumber: 'GBP-P', invoiceDate: '2026-12-07', journalId: purchaseBook } as any), 'موقوفة', 'a stopped currency on a new invoice');
+    await caller.currencies.delete({ id: gbp.id });
+    assert(!await currency('GBP'), 'an unused currency is deleted');
+    // A new organization can still choose its base; the rates follow it.
+    const freshOrg = Number((await q(client, `INSERT INTO organizations (code, name, status) VALUES ('CUR-ORG', 'Cur', 'trial') RETURNING id`)).rows[0].id);
+    const fresh = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: userId, orgId: freshOrg, role: 'admin', name: 'x' } as any });
+    await fresh.currencies.seedDefaults();
+    await fresh.currencies.update({ id: (await fresh.currencies.list()).find((c) => c.code === 'USD')!.id, isBase: true });
+    const rates = Object.fromEntries((await fresh.currencies.list()).map((c) => [c.code + (c.isBase ? '*' : ''), Number(c.exchangeRate)]));
+    assert(rates['USD*'] === 1 && rates.SAR === 0.266667 && rates.EUR === 1.093333, `rates follow the new base, got ${JSON.stringify(rates)}`);
+    pass('currencies: rules, conversion in entries, cost and statements');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);

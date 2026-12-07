@@ -19,6 +19,7 @@ import {
   warehouseAccountLinks, paymentMethods,
 } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
+import { inBaseCurrency } from './baseCurrency.js';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Types
@@ -353,6 +354,7 @@ export async function buildSalesInvoiceLines(
   journal: typeof documentJournals.$inferSelect | null,
   orgId: number,
 ) {
+  invoice = inBaseCurrency(invoice);
   // A sales debit note increases the customer's receivable. It is not a
   // payment/settlement document, so account-links and the legacy fallback must
   // resolve its debit side as customer receivable.
@@ -598,6 +600,7 @@ export async function buildPurchaseInvoiceLines(
   } | null,
   orgId: number,
 ) {
+  invoice = inBaseCurrency(invoice);
   const accIds = [
     journal?.purchaseAccountId,
     journal?.supplierAccountId,

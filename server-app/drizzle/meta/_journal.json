@@ -750,6 +750,13 @@
       "when": 1786946000000,
       "tag": "0107_inventory_count_posting",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1787032400000,
+      "tag": "0108_base_currency",
+      "breakpoints": true
     }
   ]
 }

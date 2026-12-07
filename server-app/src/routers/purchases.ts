@@ -10,6 +10,7 @@ import {
 } from '../schema.js';
 import { buildPurchaseInvoiceLines } from '../services/PostingEngine.js';
 import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
+import { documentCurrency } from '../services/baseCurrency.js';
 import { purchaseLineNetCost, purchaseStockDirection } from '../services/costing.js';
 
 type PurchaseClient = typeof db | any;
@@ -119,7 +120,7 @@ async function syncUnpostedPurchaseEffects(
     if (!Number.isFinite(lineQuantity) || lineQuantity === 0) continue;
     const entry = combined.get(item.productId) ?? { item, quantity: 0, value: 0 };
     entry.quantity += lineQuantity;
-    entry.value += purchaseLineNetCost(item).net;
+    entry.value += purchaseLineNetCost(item).net * Number(invoice.baseRate);
     combined.set(item.productId, entry);
   }
 
@@ -332,8 +333,8 @@ export const purchasesRouter = router({
       supplierInvoiceNumber: z.string().optional(),
       warehouseId: z.number().optional(),
       journalId: z.number().optional(),
-      currency: z.string().default('SAR'),
-      exchangeRate: z.string().default('1'),
+      currency: z.string().optional(),
+      exchangeRate: z.string().optional(),
       subtotal: z.string().default('0'),
       discountPercent: z.string().default('0'),
       discountAmount: z.string().default('0'),
@@ -383,6 +384,7 @@ export const purchasesRouter = router({
       const saved = await db.transaction(async (tx) => {
         const [invoice] = await tx.insert(purchaseInvoices).values({
           ...invoiceData,
+          ...(await documentCurrency(tx, orgId, invoiceData)),
           warehouseId: resolvedWarehouseId,
           orgId,
           userId: ctx.user.id,

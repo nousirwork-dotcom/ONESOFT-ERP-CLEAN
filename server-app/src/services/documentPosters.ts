@@ -614,7 +614,7 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
       const quantity = Math.abs(Number(item.quantity));
       const unitCost = isPurchaseReturn
         ? await averageCostForPosting(tx, { ...costBase, productId: item.productId! })
-        : purchaseLineNetCost(item).unitCost;
+        : purchaseLineNetCost(item).unitCost * Number(invoice.baseRate);
       costLines.push({ productId: item.productId!, quantity, unitCost });
     }
     const effects = isPurchaseReturn

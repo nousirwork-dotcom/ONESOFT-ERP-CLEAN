@@ -141,13 +141,13 @@ async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget
   const table = KIND_TABLE[input.kind];
   const rows = rowsOf(await db.execute(sql`
     WITH posted AS (
-      SELECT 'sale' AS source, d.id, d.invoice_number AS number, d.invoice_date, d.warehouse_id, d.customer_name AS party, d.total,
+      SELECT 'sale' AS source, d.id, d.invoice_number AS number, d.invoice_date, d.warehouse_id, d.customer_name AS party, d.total * d.base_rate AS total,
              NULL::integer AS to_warehouse_id, d.posting_seq AS seq, j.allow_unpost,
              CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' ELSE 'sale' END AS type
       FROM sales_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
       UNION ALL
-      SELECT 'purchase', d.id, d.invoice_number, d.invoice_date, d.warehouse_id, d.supplier_name, d.total,
+      SELECT 'purchase', d.id, d.invoice_number, d.invoice_date, d.warehouse_id, d.supplier_name, d.total * d.base_rate,
              NULL::integer, d.posting_seq, j.allow_unpost,
              CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END
       FROM purchase_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
@@ -219,7 +219,7 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
   // Purchases: 'return' is a purchase return; orders do not post, debit notes are posted from sales.
   const purchases = rowsOf(await db.execute(sql`
     SELECT d.id, d.invoice_number AS number, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.created_at,
-           d.status::text AS status, d.supplier_name AS party, d.total, j.posting_rule_mode,
+           d.status::text AS status, d.supplier_name AS party, d.total * d.base_rate AS total, j.posting_rule_mode,
            EXISTS (SELECT 1 FROM purchase_invoice_items i WHERE i.invoice_id = d.id) AS has_lines,
            CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END AS type
     FROM purchase_invoices d
@@ -234,7 +234,7 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
   // Sales: returns and credit notes are sales returns; debit notes are sales.
   const sales = rowsOf(await db.execute(sql`
     SELECT d.id, d.invoice_number AS number, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.created_at,
-           d.status::text AS status, d.customer_name AS party, d.total, j.posting_rule_mode,
+           d.status::text AS status, d.customer_name AS party, d.total * d.base_rate AS total, j.posting_rule_mode,
            EXISTS (SELECT 1 FROM sales_invoice_items i WHERE i.invoice_id = d.id) AS has_lines,
            CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' ELSE 'sale' END AS type
     FROM sales_invoices d

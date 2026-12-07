@@ -13,7 +13,7 @@ export const dashboardRouter = router({
 
     const [todayRows, monthRows, productCountRow, pendingTransferRow] = await Promise.all([
       db.select({
-        total: sql<string>`coalesce(sum(${salesInvoices.total}), 0)`,
+        total: sql<string>`coalesce(sum(${salesInvoices.total} * ${salesInvoices.baseRate}), 0)`,
         count: sql<string>`count(*)`,
       }).from(salesInvoices).where(and(
         eq(salesInvoices.orgId, orgId),
@@ -22,7 +22,7 @@ export const dashboardRouter = router({
         sql`${salesInvoices.status} != 'cancelled'`,
       )),
       db.select({
-        total: sql<string>`coalesce(sum(${salesInvoices.total}), 0)`,
+        total: sql<string>`coalesce(sum(${salesInvoices.total} * ${salesInvoices.baseRate}), 0)`,
         count: sql<string>`count(*)`,
       }).from(salesInvoices).where(and(
         eq(salesInvoices.orgId, orgId),
@@ -54,7 +54,7 @@ export const dashboardRouter = router({
       since.setDate(since.getDate() - input.days);
       const rows = await db.select({
         date:  sql<string>`date_trunc('day', ${salesInvoices.invoiceDate})::date`,
-        total: sql<string>`coalesce(sum(${salesInvoices.total}), 0)`,
+        total: sql<string>`coalesce(sum(${salesInvoices.total} * ${salesInvoices.baseRate}), 0)`,
         count: sql<string>`count(*)`,
       }).from(salesInvoices).where(and(
         eq(salesInvoices.orgId, orgId),
@@ -78,7 +78,7 @@ export const dashboardRouter = router({
         productId:    salesInvoiceItems.productId,
         productName:  salesInvoiceItems.productName,
         totalQty:     sql<string>`sum(${salesInvoiceItems.quantity})`,
-        totalRevenue: sql<string>`sum(${salesInvoiceItems.total})`,
+        totalRevenue: sql<string>`sum(${salesInvoiceItems.total} * ${salesInvoices.baseRate})`,
       }).from(salesInvoiceItems)
         .innerJoin(salesInvoices, eq(salesInvoiceItems.invoiceId, salesInvoices.id))
         .where(and(
@@ -88,7 +88,7 @@ export const dashboardRouter = router({
           sql`${salesInvoices.status} != 'cancelled'`,
         ))
         .groupBy(salesInvoiceItems.productId, salesInvoiceItems.productName)
-        .orderBy(desc(sql`sum(${salesInvoiceItems.total})`))
+        .orderBy(desc(sql`sum(${salesInvoiceItems.total} * ${salesInvoices.baseRate})`))
         .limit(input.limit);
       return rows.map(r => ({
         productId:    r.productId,

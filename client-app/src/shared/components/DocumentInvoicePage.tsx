@@ -6,6 +6,7 @@ import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
+import { useDocumentCurrency } from "@/shared/hooks/useDocumentCurrency";
 import { trpc } from "@/shared/lib/trpc";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import ContextSelectInput from "@/shared/components/ContextSelectInput";
@@ -281,6 +282,19 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
 
   const [erpMode, setErpMode] = useState<ERPMode>("new");
   const isDirty = erpMode === "new" || erpMode === "edit";
+
+  const money = useDocumentCurrency({
+    currency, exchangeRate, setCurrency, setExchangeRate,
+    onReprice: convert => setLines(prev => prev.map(line => {
+      const next = { ...line, unitPrice: convert(line.unitPrice) };
+      const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
+      const discount = gross * (parseFloat(next.discountPct) || 0) / 100;
+      next.discountAmt = discount.toFixed(3);
+      next.taxAmt = ((gross - discount) * (parseFloat(next.taxPct) || 0) / 100).toFixed(3);
+      next.total = calcLineTotal(next);
+      return next;
+    })),
+  });
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
@@ -606,7 +620,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     if (src.customerName) setPartyName(src.customerName);
     if (src.customerId)   setPartyId(src.customerId);
     if (src.warehouseId && !journalWarehouseId) setWarehouseId(src.warehouseId ?? null);
-    if (src.currency && !(config.requireReference && sourceDocumentId)) setCurrency(src.currency);
+    if (src.currency && !(config.requireReference && sourceDocumentId)) money.choose(src.currency, true);
     if (src.notes)    setNotes(src.notes ?? "");
     if (src.items.length > 0) {
       setLines(src.items.map(i => ({
@@ -780,7 +794,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         l.productId   = found.id;
         l.taxId       = (found as any).taxId ?? undefined;
         l.unit        = found.unit ?? "";
-        l.unitPrice   = found.salePrice ? String(found.salePrice) : "";
+        l.unitPrice   = money.price(found.salePrice);
         const tax = activeTaxes.find(t => t.id === found.taxId);
         const isApplicableTax = tax?.valueType === "percentage"
           && tax.category === "tax"
@@ -864,7 +878,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           setWarehouseId(null);
         }
       }
-      if (j.defaultCurrency) setCurrency(j.defaultCurrency);
+      if (j.defaultCurrency) money.choose(j.defaultCurrency);
       if (j.defaultPayMethod) setPaymentType(j.defaultPayMethod as any);
     }
     setDocTypeId(prev => {
@@ -929,7 +943,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         ? prev
         : (filtered[0] ? String(filtered[0].id) : "");
     });
-    if (journal.defaultCurrency) setCurrency(journal.defaultCurrency);
+    if (journal.defaultCurrency) money.choose(journal.defaultCurrency);
     if (journal.defaultPayMethod) setPaymentType(journal.defaultPayMethod as any);
     setPurchaseBranchMenuOpen(false);
     setPurchaseBranchEditMode(false);
@@ -1152,7 +1166,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   const handleNew = useCallback(() => {
     setLines([EMPTY_LINE()]); setSelectedLineIdx(0);
     setPartyId(null); setPartyName(""); setSupplierInvoiceNumber("");
-     setWarehouseId(null); setBranchId(null); setPaymentType("cash");
+     setWarehouseId(null); setBranchId(null); setPaymentType("cash"); money.choose("", true);
     setBasedOnType(""); setBasedOnNum(""); setBasedOnTrigger("");
     setNotes(""); setDueDate(""); setSalesperson(""); setPaidAmountOverride("");
     setErpMode("new"); setJournalWarehouseId(null);
@@ -1546,19 +1560,16 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
               <PurchaseField label="العملة">
                 <ContextSelectInput
                   value={currency}
-                  onChange={setCurrency}
-                  options={[
-                    { value: "SAR", label: "ريال (SAR)" },
-                    { value: "USD", label: "دولار (USD)" },
-                    { value: "EUR", label: "يورو (EUR)" },
-                    { value: "AED", label: "درهم (AED)" },
-                  ]}
+                  onChange={code => money.choose(code)}
+                  options={money.choices}
                   placeholder="بدون اختيار"
                   className="classic-input w-full text-right"
                 />
               </PurchaseField>
               <PurchaseField label="سعر الصرف">
-                <input value={exchangeRate} onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
+                <input value={exchangeRate} disabled={!money.isForeign || Boolean(sourceInvoice)} aria-label="سعر الصرف"
+                  title={money.isForeign ? `المعادل: ${fmt(netTotal * money.rate)} ${money.base}` : "العملة الأساسية"}
+                  onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
               </PurchaseField>
               <PurchaseField label="نوع السند">
                 {(() => {
@@ -1793,20 +1804,19 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           <HF label="العملة">
             <select
               value={currency}
-              onChange={e => setCurrency(e.target.value)}
+              onChange={e => money.choose(e.target.value)}
               className="classic-input w-full"
               disabled={Boolean(sourceInvoice)}
               title={sourceInvoice ? "عملة الإشعار موروثة من الفاتورة الأصلية" : undefined}
             >
-              <option value="SAR">ريال (SAR)</option>
-              <option value="USD">دولار (USD)</option>
-              <option value="EUR">يورو (EUR)</option>
-              <option value="AED">درهم (AED)</option>
+              {money.choices.map(c => <option key={c.value} value={c.value}>{c.label} ({c.value})</option>)}
             </select>
           </HF>
 
           <HF label="سعر الصرف">
-            <input value={exchangeRate} onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
+            <input value={exchangeRate} disabled={!money.isForeign || Boolean(sourceInvoice)} aria-label="سعر الصرف"
+                  title={money.isForeign ? `المعادل: ${fmt(netTotal * money.rate)} ${money.base}` : "العملة الأساسية"}
+                  onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
           </HF>
 
           {/* بناءً على (sales) | رقم فاتورة المورد (purchase) */}
@@ -1973,7 +1983,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                             toast.warning(`الضريبة المرتبطة بالصنف "${name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ المستند`);
                           }
                           const taxPct = isApplicableTax ? String(definition.value) : "0";
-                         const l = { ...u[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: price, taxPct };
+                         const l = { ...u[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price), taxPct };
                         l.total = calcLineTotal(l); u[rowIdx] = l; return u;
                       });
                     }}
@@ -2076,7 +2086,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           <div className="purchase-net-total">
             <span>صافي الفاتورة</span>
             <strong>{fmt(netTotal)}</strong>
-            <small>{currency === "SAR" ? "ريال سعودي" : currency}</small>
+            <small>{money.name}{money.isForeign && ` = ${fmt(netTotal * money.rate)} ${money.base}`}</small>
           </div>
         </div>
       ) : (
@@ -2307,6 +2317,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
             discountTotal: totalDiscount,
             taxTotal: totalTax,
             grandTotal: netTotal,
+            qrRate: money.qrRate,
             paidAmount,
             remainingAmount,
             sellerName: effectiveSellerLegalName,

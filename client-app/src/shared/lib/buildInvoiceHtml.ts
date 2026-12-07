@@ -79,7 +79,9 @@ export interface InvPrintData {
   subtotal:        number;
   discountTotal:   number;
   taxTotal:        number;
-  grandTotal:      number;
+  grandTotal: number;
+  /** Turns the total and tax into riyals for the QR of a foreign-currency invoice. */
+  qrRate?: number;
   paidAmount:      number;
   remainingAmount: number;
   sellerName:          string;

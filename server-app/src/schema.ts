@@ -397,6 +397,8 @@ export const salesInvoices = pgTable('sales_invoices', {
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   currency: varchar('currency', { length: 10 }).default('SAR'),
   exchangeRate: decimal('exchange_rate', { precision: 10, scale: 4 }).default('1'),
+  // Turns the document's amounts into the base currency (services/baseCurrency.ts).
+  baseRate: decimal('base_rate', { precision: 18, scale: 6 }).notNull().default('1'),
   subtotal: decimal('subtotal', { precision: 18, scale: 4 }).default('0'),
   discountPercent: decimal('discount_percent', { precision: 5, scale: 2 }).default('0'),
   discountAmount: decimal('discount_amount', { precision: 18, scale: 4 }).default('0'),
@@ -529,6 +531,7 @@ export const purchaseInvoices = pgTable('purchase_invoices', {
   journalId: integer('journal_id'),
   currency: varchar('currency', { length: 10 }).default('SAR'),
   exchangeRate: decimal('exchange_rate', { precision: 18, scale: 6 }).default('1'),
+  baseRate: decimal('base_rate', { precision: 18, scale: 6 }).notNull().default('1'),
   subtotal: decimal('subtotal', { precision: 18, scale: 4 }).default('0'),
   discountPercent: decimal('discount_percent', { precision: 5, scale: 2 }).default('0'),
   discountAmount: decimal('discount_amount', { precision: 18, scale: 4 }).default('0'),

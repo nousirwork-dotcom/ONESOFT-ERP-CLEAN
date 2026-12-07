@@ -10,7 +10,8 @@ import { rowsOf } from '../services/postingPipeline.js';
  * An invoice shows its total on one side and what was paid with it on the
  * other, so only the part left on account moves the balance. That part follows
  * the same rule as the invoice's entry (CUSTOMER_RECEIVABLE in PostingEngine).
- * Saved, unposted documents count in the live balance.
+ * Saved, unposted documents count in the live balance. Amounts are in the base
+ * currency, like the entries.
  *
  * A customer's balance is debit - credit (they owe us); a supplier's is
  * credit - debit (we owe them). Manual journal entries name no customer or
@@ -38,16 +39,16 @@ function movements(kind: Party, orgId: number) {
   const invoices = kind === 'customer' ? sql`
     SELECT customer_id, CASE invoice_type::text WHEN 'return' THEN 'sales_return' WHEN 'sale' THEN 'sales_invoice' ELSE invoice_type::text END,
            id, invoice_number, invoice_date, notes,
-           CASE WHEN invoice_type IN ('return', 'credit_note') THEN total - ${onAccount} ELSE total END,
-           CASE WHEN invoice_type IN ('return', 'credit_note') THEN total ELSE total - ${onAccount} END,
+           base_rate * CASE WHEN invoice_type IN ('return', 'credit_note') THEN total - ${onAccount} ELSE total END,
+           base_rate * CASE WHEN invoice_type IN ('return', 'credit_note') THEN total ELSE total - ${onAccount} END,
            is_posted, created_at
     FROM sales_invoices
     WHERE org_id = ${orgId} AND customer_id IS NOT NULL AND status NOT IN ('draft', 'cancelled')
       AND invoice_type IN ('sale', 'return', 'credit_note', 'debit_note')` : sql`
     SELECT supplier_id, CASE WHEN invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase_invoice' END,
            id, invoice_number, invoice_date, notes,
-           CASE WHEN invoice_type = 'return' OR payment_method IS DISTINCT FROM 'credit' THEN total ELSE 0 END,
-           CASE WHEN invoice_type <> 'return' OR payment_method IS DISTINCT FROM 'credit' THEN total ELSE 0 END,
+           base_rate * CASE WHEN invoice_type = 'return' OR payment_method IS DISTINCT FROM 'credit' THEN total ELSE 0 END,
+           base_rate * CASE WHEN invoice_type <> 'return' OR payment_method IS DISTINCT FROM 'credit' THEN total ELSE 0 END,
            is_posted, created_at
     FROM purchase_invoices
     WHERE org_id = ${orgId} AND supplier_id IS NOT NULL AND status NOT IN ('draft', 'cancelled')

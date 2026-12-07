@@ -68,6 +68,7 @@ export default function InvoicePrintModal({
     data.customerTaxNumber ?? "",
     data.grandTotal,
     data.taxTotal,
+    data.qrRate ?? 1,
     zatcaQrCode ?? "",
     zatcaPhase2 ? "1" : "0",
   ].join("|");
@@ -87,8 +88,8 @@ export default function InvoicePrintModal({
       sellerName:      data.sellerName,
       taxNumber:       data.sellerTaxNumber || "",
       invoiceDateTime: `${data.invoiceDate}T${data.invoiceTime ?? "00:00:00"}`,
-      totalAmount:     data.grandTotal,
-      vatAmount:       data.taxTotal,
+      totalAmount:     data.grandTotal * (data.qrRate ?? 1),
+      vatAmount:       data.taxTotal * (data.qrRate ?? 1),
       invoiceNumber:   data.invoiceNumber,
       buyerName:       data.customerName,
       buyerTaxNumber:  data.customerTaxNumber,

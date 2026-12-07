@@ -12,6 +12,7 @@ import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
+import { useDocumentCurrency } from "@/shared/hooks/useDocumentCurrency";
 import { trpc } from "@/shared/lib/trpc";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useAuth } from "@/core/hooks/useAuth";
@@ -278,6 +279,19 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   // ── Dirty guard ───────────────────────────────────────────────────────────
   const [isDirty, setIsDirty] = useState(false);
+
+  const money = useDocumentCurrency({
+    currency, exchangeRate, setCurrency, setExchangeRate,
+    onReprice: convert => setLines(prev => prev.map(line => {
+      const next = { ...line, unitPrice: convert(line.unitPrice) };
+      const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
+      const discount = gross * (parseFloat(next.discountPct) || 0) / 100;
+      next.discountAmt = discount.toFixed(3);
+      next.taxAmt = ((gross - discount) * (parseFloat(next.taxPct) || 0) / 100).toFixed(3);
+      next.total = calcLineTotal(next);
+      return next;
+    })),
+  });
   const skipLinesRef  = useRef(false);
   const skipHeaderRef = useRef(false);
   const skipSaveToast = useRef(false);
@@ -486,7 +500,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     if (src.customerName) setCustomerName(src.customerName);
     if (src.customerId)   setCustomerId(src.customerId);
     if (src.warehouseId && !journalWarehouseId) setWarehouseId(src.warehouseId);
-    if (src.currency)     setCurrency(src.currency);
+    if (src.currency)     money.choose(src.currency, true);
     if (src.notes)        setNotes(src.notes ?? "");
     if (src.items.length > 0) {
       setLines(src.items.map(i => ({
@@ -719,7 +733,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         setJournalWarehouseId(null);
         setWarehouseDisplayName("");
       }
-      if (j.defaultCurrency) setCurrency(j.defaultCurrency);
+      if (j.defaultCurrency) money.choose(j.defaultCurrency);
       if (j.defaultPayMethod) setPaymentType(j.defaultPayMethod as any);
       if (j.zatcaPosUnitId) setInvoiceDate(localDateValue());
       const custJId = (j as any).customersJournal ? parseInt((j as any).customersJournal) : null;
@@ -849,7 +863,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         const j = (journalsQuery.data ?? []).find((x: any) => x.id === jId);
         if (j) {
           if (j.warehouseId) { setWarehouseId(j.warehouseId); setJournalWarehouseId(j.warehouseId); }
-          if (j.defaultCurrency) setCurrency(j.defaultCurrency);
+          if (j.defaultCurrency) money.choose(j.defaultCurrency);
           if (j.defaultPayMethod) setPaymentType(j.defaultPayMethod as any);
         }
         try {
@@ -950,7 +964,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         l.taxId = found.taxId ?? undefined;
         l.isStockItem = isStock;
         l.unit = found.unit ?? "";
-        l.unitPrice = found.salePrice ? String(found.salePrice) : "";
+        l.unitPrice = money.price(found.salePrice);
         const tax = activeTaxes.find(t => t.id === found.taxId);
         const isApplicableTax = tax?.valueType === "percentage"
           && tax.category === "tax"
@@ -987,7 +1001,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         taxId: (product as any).taxId ?? undefined,
         isStockItem: isStock,
         unit: product.unit ?? "",
-        unitPrice: product.salePrice ? String(product.salePrice) : "",
+        unitPrice: money.price(product.salePrice),
         taxPct: (() => {
           const tax = activeTaxes.find(t => t.id === (product as any).taxId);
           const isApplicableTax = tax?.valueType === "percentage"
@@ -1499,7 +1513,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setDueDate(new Date().toISOString().split("T")[0]);
     setSellerUserId(currentUser?.id ?? null);
     setPaidAmountOverride("");
-    setExchangeRate("1.000");
+    money.choose("", true);
     setErpMode("new");
     setJournalWarehouseId(null);
     setSavedInvoiceId(null);
@@ -1574,8 +1588,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           sellerName: effectiveSellerLegalName,
           taxNumber: effectiveSellerTaxNumber,
           invoiceDateTime: `${invoiceDate}T${new Date().toTimeString().slice(0,8)}`,
-          totalAmount: netTotal,
-          vatAmount: totalTax,
+          totalAmount: netTotal * money.qrRate,
+          vatAmount: totalTax * money.qrRate,
           invoiceNumber,
           buyerName: customerName,
           buyerTaxNumber: customerTaxNumber,
@@ -2044,17 +2058,17 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             <label style={compactHeaderLabelStyle}>العملة</label>
             <ContextSelectInput
               value={currency}
-              onChange={v => setCurrency(v || "SAR")}
-              options={[
-                { value: "SAR", label: "ريال سعودي", sublabel: "SAR" },
-                { value: "USD", label: "دولار أمريكي", sublabel: "USD" },
-                { value: "EUR", label: "يورو", sublabel: "EUR" },
-                { value: "AED", label: "درهم إماراتي", sublabel: "AED" },
-              ]}
+              onChange={v => money.choose(v)}
+              options={money.choices}
               menuTitle="اختر العملة"
               placeholder="العملة ⊞"
               style={{ height: "var(--work-field-h, 26px)", flex: 1, minWidth: 0, width: "100%" }}
             />
+            {money.isForeign && (
+              <input value={exchangeRate} onChange={e => setExchangeRate(e.target.value)} aria-label="سعر الصرف" dir="ltr"
+                title={`سعر الصرف — المعادل: ${fmt(netTotal * money.rate)} ${money.base}`}
+                className="classic-input text-center" style={{ height: "var(--work-field-h, 26px)", width: 62, flexShrink: 0 }} />
+            )}
           </div>
 
           {/* col 1: المخزن */}
@@ -2388,7 +2402,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                             toast.warning(`الضريبة المرتبطة بالصنف "${name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ الفاتورة`);
                           }
                           const taxPct = isApplicableTax ? String(definition.value) : "0";
-                         const l = { ...updated[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: price, taxPct, isStockItem: itemType !== "service" };
+                         const l = { ...updated[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price), taxPct, isStockItem: itemType !== "service" };
                         l.total = calcLineTotal(l);
                         updated[rowIdx] = l;
                         return updated;
@@ -2902,6 +2916,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             discountTotal: totalDiscount,
             taxTotal: totalTax,
             grandTotal: netTotal,
+            qrRate: money.qrRate,
             paidAmount,
             remainingAmount,
             sellerName: effectiveSellerLegalName,
