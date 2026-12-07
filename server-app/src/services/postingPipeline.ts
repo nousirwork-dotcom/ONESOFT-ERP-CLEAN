@@ -98,7 +98,7 @@ export async function postingRules(orgId: number, client: DbClient = db): Promis
 
 export async function postingSettings(orgId: number, client: DbClient = db) {
   const [row] = rowsOf(await client.execute(sql`
-    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock, fx_account_id, retained_account_id
+    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock, fx_account_id, retained_account_id, fiscal_start_month
     FROM posting_settings WHERE org_id = ${orgId}
   `));
   return {
@@ -106,6 +106,7 @@ export async function postingSettings(orgId: number, client: DbClient = db) {
     requirePostedStock: row?.require_posted_stock === true,
     fxAccountId: row?.fx_account_id ? Number(row.fx_account_id) : null,
     retainedAccountId: row?.retained_account_id ? Number(row.retained_account_id) : null,
+    fiscalStartMonth: Number(row?.fiscal_start_month ?? 1),
   };
 }
 

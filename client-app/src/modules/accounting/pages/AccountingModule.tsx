@@ -38,6 +38,7 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import PostingCenterPage from "./PostingCenterPage";
+import { fiscalYearOf, useFiscalStartMonth } from "@/shared/hooks/useFiscalYear";
 import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
 import { PrintEngine } from "@/shared/lib/print";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
@@ -3834,13 +3835,13 @@ type TBNode = TBRow & {
   aggCloseD: number; aggCloseC: number;
 };
 
-function tbPeriodPreset(p: string): { from: string; to: string } {
+function tbPeriodPreset(p: string, startMonth: number): { from: string; to: string } {
   const now = new Date();
   const iso = (d: Date) => d.toLocaleDateString("en-CA"); // local day: UTC would start the year on 31/12
   if (p === "today")  return { from: iso(now), to: iso(now) };
   if (p === "week")   { const d = new Date(now); d.setDate(d.getDate() - 6); return { from: iso(d), to: iso(now) }; }
   if (p === "month")  return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
-  if (p === "year")   return { from: iso(new Date(now.getFullYear(), 0, 1)), to: iso(now) };
+  if (p === "year")   return { from: fiscalYearOf(iso(now), startMonth).from, to: iso(now) };
   return { from: "", to: iso(now) };
 }
 
@@ -4017,7 +4018,8 @@ function TrialBalancePage({
 }: {
   onDrillDown?: (accountId: number, fromDate: string, toDate: string) => void;
 }) {
-  const initP = tbPeriodPreset("year");
+  const startMonth = useFiscalStartMonth();
+  const initP = tbPeriodPreset("year", startMonth);
   const [fromDate, setFromDate] = useState(initP.from);
   const [toDate,   setToDate]   = useState(initP.to);
   const [period,   setPeriod]   = useState("year");
@@ -4065,7 +4067,8 @@ function TrialBalancePage({
     }), { openD: 0, openC: 0, moveD: 0, moveC: 0, closeD: 0, closeC: 0 }),
   [tree]);
 
-  const applyPeriod = (p: string) => { setPeriod(p); const { from, to } = tbPeriodPreset(p); setFromDate(from); setToDate(to); };
+  const applyPeriod = (p: string) => { setPeriod(p); const { from, to } = tbPeriodPreset(p, startMonth); setFromDate(from); setToDate(to); };
+  useEffect(() => { if (period === "year") applyPeriod("year"); }, [startMonth]); // known only once loaded
   const toggle = (id: number) => setExpanded(prev => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
   const expandAll   = () => { const s = new Set<number>(); const go = (ns: TBNode[]) => { for (const n of ns) { s.add(n.accountId); go(n.children); } }; go(tree); setExpanded(s); };
   const collapseAll = () => setExpanded(new Set());

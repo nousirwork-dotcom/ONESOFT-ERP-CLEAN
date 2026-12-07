@@ -61,7 +61,7 @@ export const menuSections = [
       { id: "company-info",    label: "معلومات الشركة",         status: "done",    path: "/cfg/company" },
       { id: "currencies",      label: "العملات",               status: "done",    path: "/cfg/currencies" },
       { id: "taxes",           label: "الضرائب",               status: "done",    path: "/cfg/taxes" },
-      { id: "fiscal-periods",  label: "الفترات المحاسبية",     status: "done",    path: "/cfg/fiscal" },
+      { id: "fiscal-periods",  label: "الفترات المحاسبية وإقفال السنة المالية",     status: "done",    path: "/cfg/fiscal" },
       { id: "field-dictionary",label: "تعريف الحقول (Field Dictionary)", status: "done", path: "/cfg/field-dictionary" },
       { id: "payment-methods",  label: "وسائل الدفع",                      status: "done", path: "/cfg/payment-methods"  },
       { id: "system-branding",  label: "هوية النظام والألوان",             status: "done", path: "/cfg/branding"          },

@@ -88,9 +88,9 @@ export const postingEngineRouter = router({
       requirePostedStock: z.boolean(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const closedYear = (await closedYears(db, ctx.user.orgId)).at(-1)?.year;
-      if (closedYear && (input.closedUntil ?? '') < `${closedYear}-12-31`) {
-        throw new Error(`سنة ${closedYear} مقفولة؛ افتحها من شاشة الفترات المحاسبية أولًا`);
+      const closedYear = (await closedYears(db, ctx.user.orgId)).at(-1);
+      if (closedYear && (input.closedUntil ?? '') < closedYear.end) {
+        throw new Error(`سنة ${closedYear.label} مقفولة؛ افتحها من شاشة الفترات المحاسبية وإقفال السنة المالية أولًا`);
       }
       await db.execute(sql`
         INSERT INTO posting_settings (org_id, closed_until, require_posted_stock, updated_by)

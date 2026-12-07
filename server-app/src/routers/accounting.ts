@@ -104,7 +104,7 @@ export const accountingRouter = router({
       const profitAccounts = new Set(accounts.filter(a => (PROFIT_TYPES as readonly string[]).includes(a.accountType)).map(a => a.id));
       for (const ln of allLines) {
         if (ln.accountId && closings.length && ln.entryDate < fromDate! && profitAccounts.has(ln.accountId)) {
-          const closing = closings.find(c => c.year >= ln.entryDate.getUTCFullYear() && new Date(`${c.year}-12-31`) < fromDate!);
+          const closing = closings.find(c => endOfDay(new Date(c.end)) >= ln.entryDate && new Date(c.end) < fromDate!);
           if (closing) ln.accountId = closing.retainedAccountId;
         }
         if (!ln.accountId) continue;

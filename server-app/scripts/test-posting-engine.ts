@@ -754,6 +754,27 @@ async function main() {
     await fy.journal.post({ id: waitingEntry.id });
     await q(client, `UPDATE chart_of_accounts SET is_active = false WHERE org_id = $1 AND code = 'C'`, [fyOrg]);
     assert(balanceSheet(await rowsOfYear(y2), [], false).difference === 0, 'a stopped account with a balance still counts');
+
+    // ── A fiscal year from July to June ──
+    await q(client, `UPDATE chart_of_accounts SET is_active = true WHERE org_id = $1`, [fyOrg]);
+    await fy.fiscalPeriods.setStartMonth({ month: 7 });
+    const julyYears = (await fy.fiscalPeriods.list()).years;
+    const oldest = julyYears.at(-1)!;
+    assert(oldest.label === `${y1 - 1}/${y1}` && oldest.from === `${y1 - 1}-07-01` && oldest.to === `${y1}-06-30` && oldest.canClose, `July years, got ${JSON.stringify(oldest)}`);
+    await fy.fiscalPeriods.closeYear({ year: y1 - 1, retainedAccountId });
+    await refused(() => fy.fiscalPeriods.setStartMonth({ month: 1 }), 'مقفولة', 'changing the start with a closed year');
+    await refused(() => book(`${y1}-06-30`, 'E', 'C', '1'), 'الفترة مقفولة', 'saving on the last day of a closed July year');
+    await book(`${y1}-07-01`, 'E', 'C', '1');
+    const span = async (from: string, to: string) => fy.accounting.trialBalance({ fromDate: new Date(from), toDate: new Date(to), postedOnly: true });
+    const firstHalf = balanceSheet(await span(oldest.from, oldest.to), [], false);
+    const secondYear = incomeStatement(await span(`${y1}-07-01`, `${y1 + 1}-06-30`), [], false);
+    const afterClosing = balanceSheet(await span(`${y1}-07-01`, `${y1 + 1}-06-30`), [], false);
+    assert(firstHalf.difference === 0 && amountOf(firstHalf.funding, 'أرباح (خسائر) السنة') === 900, `closed July year, got ${JSON.stringify(firstHalf.funding)}`);
+    assert(secondYear.net[0] === -150 && afterClosing.difference === 0 && amountOf(afterClosing.funding, 'Retained') === 900, `next July year, got ${secondYear.net} ${JSON.stringify(afterClosing.funding)}`);
+    await refused(() => fy.postingEngine.setSettings({ closedUntil: `${y1}-06-29`, requirePostedStock: false }), 'مقفولة', 'unlocking part of a closed July year');
+    await fy.fiscalPeriods.reopenYear({ year: y1 - 1 });
+    assert((await fy.fiscalPeriods.list()).closedUntil === null, 'reopening a July year unlocks it');
+    pass('fiscal year from July to June');
     pass('income statement, balance sheet and cash flows: posted, compared, balanced');
 
     // ── Branch server: saves, never posts ──

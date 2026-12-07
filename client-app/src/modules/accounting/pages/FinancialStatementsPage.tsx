@@ -4,6 +4,7 @@ import { Button } from "@/core/ui/button";
 import { Card } from "@/core/ui/card";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
+import { fiscalYearOf, useFiscalStartMonth } from "@/shared/hooks/useFiscalYear";
 import { exportStatement } from "@/shared/utils/chartOfAccountsExport";
 import { balanceSheet, cashFlows, incomeStatement, type BalanceRow, type StatementLine } from "./financialStatements";
 
@@ -56,7 +57,11 @@ const HEADINGS = { income: "قائمة الدخل", balance: "الميزانية
 export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind: keyof typeof HEADINGS; onOpenAccount: OpenAccount }) {
   const overPeriod = kind !== "balance";
   const now = new Date();
-  const [from, setFrom] = useState(`${now.getFullYear()}-01-01`);
+  const startMonth = useFiscalStartMonth();
+  const thisYear = fiscalYearOf(iso(now), startMonth);
+  const lastYear = fiscalYearOf(iso(now), startMonth, -1);
+  const [chosenFrom, setFrom] = useState<string | null>(null);
+  const from = chosenFrom ?? thisYear.from;
   const [toDate, setToDate] = useState(iso(now));
   const [branchId, setBranchId] = useState<number | undefined>();
   const [currency, setCurrency] = useState("");
@@ -64,7 +69,7 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const [comparing, setComparing] = useState(false);
   const [withUnposted, setWithUnposted] = useState(false);
 
-  const fromDate = overPeriod ? from : `${toDate.slice(0, 4)}-01-01`;
+  const fromDate = overPeriod ? from : toDate && fiscalYearOf(toDate, startMonth).from;
   const filters = { warehouseId: branchId, currency: currency || undefined, postedOnly: !withUnposted };
   const ready = !!fromDate && !!toDate && fromDate <= toDate;
   const current = trpc.accounting.trialBalance.useQuery({ fromDate: new Date(fromDate), toDate: new Date(toDate), ...filters }, { enabled: ready, staleTime: 0 });
@@ -88,13 +93,12 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const compare: [string, string] | null = comparing ? [toDate, oldTo] : null;
   const all = single ?? [...(sheet?.assets ?? []), ...(sheet?.funding ?? [])];
   const open = (line: StatementLine) => onOpenAccount({ accountId: line.accountId!, code: line.code ?? "", name: line.label, fromDate, toDate });
-  const period = (start: Date, end: Date) => { setFrom(iso(start)); setToDate(iso(end)); };
-  const year = now.getFullYear();
+  const period = (start: string, end: string) => { setFrom(start); setToDate(end); };
   const periods: [string, () => void][] = overPeriod ? [
-    ["الشهر", () => period(new Date(year, now.getMonth(), 1), now)],
-    ["السنة", () => period(new Date(year, 0, 1), now)],
-    ["السنة السابقة", () => period(new Date(year - 1, 0, 1), new Date(year - 1, 11, 31))],
-  ] : [["اليوم", () => setToDate(iso(now))], ["آخر السنة السابقة", () => setToDate(`${year - 1}-12-31`)]];
+    ["الشهر", () => period(iso(new Date(now.getFullYear(), now.getMonth(), 1)), iso(now))],
+    ["السنة", () => period(thisYear.from, iso(now))],
+    ["السنة السابقة", () => period(lastYear.from, lastYear.to)],
+  ] : [["اليوم", () => setToDate(iso(now))], ["آخر السنة السابقة", () => setToDate(lastYear.to)]];
   const check = (label: string, value: boolean, set: (value: boolean) => void) => (
     <label className="flex cursor-pointer items-center gap-1"><input type="checkbox" checked={value} onChange={e => set(e.target.checked)} />{label}</label>
   );
