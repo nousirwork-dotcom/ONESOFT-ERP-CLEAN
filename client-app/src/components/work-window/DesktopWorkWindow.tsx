@@ -18,6 +18,7 @@
  */
 import { useEffect, useState, useCallback, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { WorkWindowTitleBar } from "./WorkWindowTitleBar";
 import { useWorkWindowSafe } from "./WorkWindowContext";
 import { ToolbarActionsProvider } from "@/components/unified-toolbar/ToolbarActionsContext";
@@ -101,6 +102,7 @@ export function DesktopWorkWindow({
   onClose,
   children,
 }: DesktopWorkWindowProps) {
+  const inFront = useIsTabInFront();
   const ctx = useWorkWindowSafe();
 
   /* ─── refs للحاوية والنافذة ─── */
@@ -148,7 +150,7 @@ export function DesktopWorkWindow({
   /* ─── حصر Tab داخل النافذة ─── */
   useEffect(() => {
     const win = windowRef.current;
-    if (!win) return;
+    if (!win || !inFront) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
@@ -172,7 +174,7 @@ export function DesktopWorkWindow({
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [inFront]);
 
   /* ─── أبلغ السياق عند الوصل والفصل ─── */
   useEffect(() => {

@@ -35,6 +35,7 @@ import { useState, useMemo, useEffect, useRef, useCallback, forwardRef } from "r
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { useWorkspaceEl } from "@/core/contexts/WorkspaceContext";
+import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
@@ -1476,6 +1477,7 @@ export default function Products() {
   const [viewTab, setViewTab] = useState<"products" | "categories">("products");
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
   const workspaceEl = useWorkspaceEl();
+  const inFront = useIsTabInFront();
   const [isMaximized, setIsMaximized] = useState(false);
   const preMaxRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const [winPos, setWinPos] = useState<{ x: number; y: number }>(() => {
@@ -1707,12 +1709,13 @@ export default function Products() {
 
   // F1 shortcut for add product
   useEffect(() => {
+    if (!inFront) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "F1") { e.preventDefault(); requestClose(openCreate); }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [requestClose]);
+  }, [requestClose, inFront]);
 
   // ─── التنقل بين الأصناف ──────────────────────────────────────────────────────
   const navigateTo = useCallback((p: any) => {
@@ -2577,6 +2580,9 @@ export default function Products() {
               bottom: TASKBAR_H,
               overflow: "hidden",
               zIndex: 9998,
+              // Drawn over the whole workspace, so it must step aside for other screens.
+              // display, not visibility: the toolbar's CSS forces itself visible.
+              display: inFront ? undefined : "none",
             }}
           >
             {/* طبقة الحجب — النقر خارج النافذة لا يغلقها؛ يلفت الانتباه بنفس نمط دفاتر المستندات */}

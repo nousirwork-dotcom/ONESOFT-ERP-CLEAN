@@ -62,6 +62,18 @@ export function useTabScopeSafe(): string | null {
   return useContext(TabScopeContext);
 }
 
+/**
+ * True while the caller's own screen is the one in front (always true outside
+ * a tab). Anything drawn outside its window, or listening to the whole
+ * keyboard, must stop when the user moves to another screen.
+ */
+export function useIsTabInFront(): boolean {
+  const manager = useTabManagerSafe();
+  const tabId = useTabScopeSafe();
+  if (!manager || !tabId) return true;
+  return tabId === manager.activeTabId && !manager.dashboardVisible;
+}
+
 export function TabScopeProvider({
   tabId,
   children,
@@ -321,6 +333,7 @@ export function TabManagerProvider({ children }: { children: ReactNode }) {
     const z = zCounter;
     setTabs(prev => prev.map(t => t.id === id ? { ...t, zIndex: z } : t));
     setActiveTabId(id);
+    setDashboardVisible(false);
   }, []);
 
   const openTab = useCallback((path: string, label: string, Icon: React.ElementType, pinned = false) => {

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import type { ToolbarActionId, ToolbarActionMap } from "./toolbar.types";
 
 export function resolveShortcutAction(event: KeyboardEvent): ToolbarActionId | null {
@@ -39,7 +40,9 @@ export function useToolbarShortcuts(
   actions: ToolbarActionMap,
   onToggleTools?: () => void,
 ) {
+  const inFront = useIsTabInFront();
   useEffect(() => {
+    if (!inFront) return;
     function handleKeyboardShortcut(event: KeyboardEvent) {
       const shortcutAction = resolveShortcutAction(event);
       if (!shortcutAction) return;
@@ -58,5 +61,5 @@ export function useToolbarShortcuts(
 
     window.addEventListener("keydown", handleKeyboardShortcut);
     return () => window.removeEventListener("keydown", handleKeyboardShortcut);
-  }, [actions, onToggleTools]);
+  }, [actions, onToggleTools, inFront]);
 }
