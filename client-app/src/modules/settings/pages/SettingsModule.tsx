@@ -8,7 +8,7 @@ import { trpc } from "@/shared/lib/trpc";
 import Warehouses from "./Warehouses";
 import DocumentJournalsPage from "./DocumentJournalsPage";
 import SyncBranchesPage from "./SyncBranchesPage";
-import PostingSettingsPage from "@/modules/accounting/pages/PostingSettingsPage";
+import { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import UsersPage from "./Users";
 import UpdatesPage from "./UpdatesPage";
 import ServiceDiagnosticsPage from "./ServiceDiagnosticsPage";
@@ -145,7 +145,7 @@ export const menuSections = [
     children: [
       { id: "warehouses-config",   label: "المخازن",             status: "partial", path: "/cfg/warehouses" },
       { id: "document-journals",   label: "دفاتر المستندات",     status: "partial", path: "/cfg/document-journals" },
-      { id: "posting-settings",    label: "ترحيل المستندات",     status: "partial", path: "/cfg/posting-settings" },
+      { id: "posting-settings",    label: "قواعد الترحيل",       status: "done", path: "/cfg/posting-settings" },
       { id: "sync-branches",       label: "المزامنة والفروع",    status: "partial", path: "/cfg/sync" },
 
       { id: "license",             label: "الترخيص والتفعيل",               status: "done",    path: "/cfg/license" },
@@ -6167,7 +6167,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     // النظام
     case "warehouses-config":    return <Warehouses />;
     case "document-journals":    return <DocumentJournalsPage />;
-    case "posting-settings":     return <PostingSettingsPage />;
+    case "posting-settings":     return <PostingRulesPage />;
     case "sync-branches":        return <SyncBranchesPage />;
 
     case "document-templates":   return <TemplatesManagerPage />;

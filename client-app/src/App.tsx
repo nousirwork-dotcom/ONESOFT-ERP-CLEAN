@@ -80,8 +80,7 @@ import SettingsModule, {
   CfgServiceManagementTab,
   CfgUpdatesTab,
 } from "@/modules/settings/pages/SettingsModule";
-import PostingSettingsPage from "@/modules/accounting/pages/PostingSettingsPage";
-import PostingCenterPage from "@/modules/accounting/pages/PostingCenterPage";
+import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
 import LoginPage from "@/core/auth/LoginPage";
@@ -278,7 +277,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/doc-types":           CfgDocTypesTab,
   "/cfg/doc-books":           CfgDocBooksTab,
   "/cfg/document-journals":   CfgDocumentJournalsTab,
-  "/cfg/posting-settings":    PostingSettingsPage,
+  "/cfg/posting-settings":    PostingRulesPage,
   "/cfg/sync":                SyncBranchesPage,
   "/accounting/posting-center": PostingCenterPage,
   "/accounting/posting-ops":  PostingOperationsPage,

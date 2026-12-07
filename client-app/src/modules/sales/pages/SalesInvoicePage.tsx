@@ -578,6 +578,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       setSavedInvoiceId(data.id ?? null);
       setNavInvoiceId(data.id ?? null);
       setIsPosted(data.isPosted ?? false);
+      if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       setInvoiceNumber(data.invoiceNumber ?? invoiceNumber);
       if ((data as any).status !== "draft") {
         setSellerLegalNameSnapshot(effectiveSellerLegalName);
@@ -621,6 +622,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   const updateMutation = trpc.salesInvoices.update.useMutation({
     onSuccess: (data) => {
+      setIsPosted(data.isPosted ?? false);
+      if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       if (skipUpdateToast.current) {
         skipUpdateToast.current = false;
         return; // شاشة الدفع تعرض رسالة النجاح بنفسها عند إتمام الدورة الكاملة

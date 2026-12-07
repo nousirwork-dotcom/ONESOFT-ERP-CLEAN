@@ -1,0 +1,305 @@
+/**
+ * Posting engine acceptance (services/postingPipeline.ts): rules per document
+ * type, book exceptions, checks, posting with saving, log, and the posting
+ * center's exclusions, selection and continue-on-error.
+ *
+ * Usage: DATABASE_URL=<admin url> pnpm test:posting-engine
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+import { fileURLToPath } from 'node:url';
+
+const { Client } = pg;
+const root = path.dirname(fileURLToPath(import.meta.url)).replace(`${path.sep}scripts`, '');
+const drizzleDir = path.join(root, 'drizzle');
+const baseSchema = fs.readFileSync(path.join(drizzleDir, 'base_schema.sql'), 'utf8');
+const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta/_journal.json'), 'utf8')) as {
+  entries: Array<{ tag: string }>;
+};
+const migrations = journal.entries.map(({ tag }) => fs.readFileSync(path.join(drizzleDir, `${tag}.sql`), 'utf8'));
+const adminUrl = process.env.DATABASE_URL;
+if (!adminUrl) throw new Error('DATABASE_URL is required');
+const testDb = `onesoft_posting_engine_${process.pid}`;
+const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const testUrl = new URL(adminUrl);
+testUrl.pathname = `/${testDb}`;
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`POSTING ENGINE FAIL: ${message}`);
+}
+const near = (a: number, b: number) => Math.abs(a - b) < 0.0002;
+function pass(message: string) {
+  console.log(`[posting-engine] ${message}: PASS`);
+}
+
+async function q(client: pg.Client, text: string, values: unknown[] = []) {
+  return client.query(text, values);
+}
+
+async function main() {
+  const admin = new Client({ connectionString: adminUrl });
+  await admin.connect();
+  await q(admin, `DROP DATABASE IF EXISTS ${quote(testDb)}`);
+  await q(admin, `CREATE DATABASE ${quote(testDb)}`);
+  await admin.end();
+
+  const client = new Client({ connectionString: testUrl.toString() });
+  let activePool: { end: () => Promise<void> } | null = null;
+  await client.connect();
+  try {
+    await q(client, baseSchema);
+    for (const migration of migrations) await q(client, migration);
+
+    const orgId = Number((await q(client, `INSERT INTO organizations (code, name, status) VALUES ('COST-TEST', 'Cost Test', 'trial') RETURNING id`)).rows[0].id);
+    const userId = Number((await q(client, `INSERT INTO users (org_id, username, password_hash, name, role) VALUES ($1, 'cost_admin', 'test', 'Cost Admin', 'admin') RETURNING id`, [orgId])).rows[0].id);
+    const warehouseId = Number((await q(client, `INSERT INTO warehouses (org_id, code, name) VALUES ($1, '001', 'فرع 1') RETURNING id`, [orgId])).rows[0].id);
+    const accounts = await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES
+      ($1, '1100', 'Cash', 'asset'), ($1, '1300', 'Inventory', 'asset'), ($1, '1400', 'VAT In', 'asset'),
+      ($1, '2200', 'VAT Out', 'liability'), ($1, '4100', 'Sales', 'income'),
+      ($1, '5000', 'Purchases', 'expense'), ($1, '5100', 'COGS', 'expense') RETURNING id, code`, [orgId]);
+    const acc = new Map(accounts.rows.map((row: { id: number; code: string }) => [row.code, Number(row.id)]));
+    const customerId = Number((await q(client, `INSERT INTO customers (org_id, code, name) VALUES ($1, 'CUS-COST', 'Cost Customer') RETURNING id`, [orgId])).rows[0].id);
+    const productId = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type, sale_price, purchase_price) VALUES ($1, 'SKU-COST', 'Cost Item', 'pcs', 'stock', '1000', '100') RETURNING id`, [orgId])).rows[0].id);
+
+    const createJournal = async (docType: string, code: string, extra: Record<string, unknown> = {}) => {
+      const result = await q(client, `INSERT INTO document_journals
+        (org_id, doc_type, code, name, warehouse_id, number_prefix, first_number, last_number, num_digits, include_year,
+         auto_serial, current_seq, payment_types_config, issuance_config, inventory_account_id, cogs_account_id,
+         purchase_account_id, cash_account_id, tax_account_id)
+        VALUES ($1,$2,$3,$3,$4,$3,1,999999,4,false,true,0,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+        [orgId, docType, code, warehouseId, JSON.stringify(extra.paymentTypesConfig ?? null),
+          JSON.stringify(extra.issuanceConfig ?? null), extra.inventoryAccountId ?? null, extra.cogsAccountId ?? null,
+          extra.purchaseAccountId ?? null, extra.cashAccountId ?? null, extra.taxAccountId ?? null]);
+      return Number(result.rows[0].id);
+    };
+    // Purchases: invoice -> purchase journal entry + stock receipt (+ its entry)
+    const purchaseEntryBook = await createJournal('journal_entry', 'PJ');
+    const receiptBook = await createJournal('stock_receipt_items', 'SR', {
+      inventoryAccountId: acc.get('1300'), purchaseAccountId: acc.get('5000'),
+    });
+    const purchaseBook = await createJournal('purchase_invoice', 'PI', {
+      purchaseAccountId: acc.get('5000'), cashAccountId: acc.get('1100'), taxAccountId: acc.get('1400'),
+      issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: purchaseEntryBook,
+        inventoryDocType: 'stock_receipt_items', inventoryDocBookId: receiptBook },
+    });
+    // Sales: invoice -> sales entry + stock issue -> COGS entry
+    const salesEntryBook = await createJournal('journal_entry', 'SJ');
+    const cogsBook = await createJournal('journal_entry', 'CG');
+    const issueBook = await createJournal('stock_issue_items', 'ST', {
+      issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: cogsBook },
+      inventoryAccountId: acc.get('1300'), cogsAccountId: acc.get('5100'),
+    });
+    const salesBook = await createJournal('sales_invoice', 'SI', {
+      paymentTypesConfig: { types: [{ id: 'cash', codeEn: 'cash' }], accountLinks: [
+        { accountId: acc.get('1100'), postingName: 'CASH_AMOUNT', postingSide: 'debit', description: 'Cash' },
+        { accountId: acc.get('4100'), postingName: 'NETSALES', postingSide: 'credit', description: 'Sales' },
+        { accountId: acc.get('2200'), postingName: 'TAX', postingSide: 'credit', description: 'VAT' },
+      ] },
+      issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: salesEntryBook,
+        inventoryDocType: 'stock_issue_items', inventoryDocBookId: issueBook },
+    });
+
+    process.env.DATABASE_URL = testUrl.toString();
+    const [{ appRouter }, { createCallerFactory }, dbModule] = await Promise.all([
+      import('../src/routers/index.js'),
+      import('../src/trpc.js'),
+      import('../src/db.js'),
+    ]);
+    activePool = dbModule.pool;
+    const caller = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: {
+      id: userId, orgId, role: 'admin', username: 'cost_admin', name: 'Cost Admin', extraPermissions: null,
+    } as any });
+
+    const savePurchase = async (number: string, quantity: number, unitPrice: number, invoiceDate: string) => {
+      const total = (quantity * unitPrice).toFixed(4);
+      const saved = await caller.purchases.create({
+        invoiceNumber: number, invoiceDate, warehouseId, journalId: purchaseBook,
+        subtotal: total, total, paidAmount: total, paymentMethod: 'cash', status: 'confirmed',
+        items: [{ productId, productName: 'Cost Item', unit: 'pcs', quantity: String(quantity),
+          unitPrice: String(unitPrice), total }],
+      } as any);
+      return Number((saved as any).id ?? (saved as any).invoice?.id);
+    };
+    const saveSale = async (number: string, quantity: number, invoiceDate: string) => {
+      const net = quantity * 1000;
+      const saved = await caller.salesInvoices.create({
+        invoiceNumber: number, invoiceType: 'sale', invoiceDate, customerId, customerName: 'Cost Customer',
+        warehouseId, journalId: salesBook, currency: 'SAR', exchangeRate: '1', subtotal: String(net),
+        discountPercent: '0', discountAmount: '0', taxAmount: '0', total: String(net), paidAmount: String(net),
+        remainingAmount: '0', paymentMethod: 'cash', paymentBreakdown: { CASH: net }, status: 'confirmed',
+        items: [{ productId, productCode: 'SKU-COST', productName: 'Cost Item', unit: 'pcs', quantity: String(quantity),
+          unitPrice: '1000', discountPercent: '0', discountAmount: '0', taxPercent: '0', taxAmount: '0', total: String(net) }],
+      } as any);
+      return Number(saved.id);
+    };
+    const stock = async () => {
+      const row = (await q(client, `SELECT quantity, unposted_quantity, avg_cost FROM inventory WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3`, [orgId, productId, warehouseId])).rows[0];
+      return { qty: Number(row.quantity), unposted: Number(row.unposted_quantity), posted: Number(row.quantity) - Number(row.unposted_quantity), avg: Number(row.avg_cost) };
+    };
+    const saleCost = async (invoiceId: number) => {
+      const row = (await q(client, `SELECT unit_cost FROM pending_stock_movements WHERE source_doc_id=$1 AND source_doc_type='sales_invoice' ORDER BY id LIMIT 1`, [invoiceId])).rows[0];
+      return Number(row.unit_cost);
+    };
+
+    const refused = async (work: () => Promise<unknown>, text: string, message: string) => {
+      const error = await work().then(() => null, (e) => e as Error);
+      assert(error && error.message.includes(text), `${message}: expected refusal with "${text}", got ${error ? error.message : 'success'}`);
+    };
+    const invoice = async (table: 'sales_invoices' | 'purchase_invoices', id: number) =>
+      (await q(client, `SELECT is_posted, posted_journal_entry_id FROM ${table} WHERE id=$1`, [id])).rows[0];
+    const lastLog = async () => (await q(client, 'SELECT * FROM posting_log ORDER BY id DESC LIMIT 1')).rows[0];
+    const logCount = async () => Number((await q(client, 'SELECT count(*) AS n FROM posting_log')).rows[0].n);
+    const callerAs = (role: string, extraPermissions: Record<string, boolean> | null) => createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: {
+      id: userId, orgId, role, username: 'cashier', name: 'Cashier', extraPermissions,
+    } as any });
+
+    await q(client, `INSERT INTO inventory (org_id, product_id, warehouse_id, quantity, avg_cost) VALUES ($1, $2, $3, '10', '50')`, [orgId, productId, warehouseId]);
+
+    // ── Default: nothing posts by itself; the document button works and is logged ──
+    const s1 = await saveSale('S1', 1, '2026-12-01');
+    assert(!(await invoice('sales_invoices', s1)).is_posted && await logCount() === 0, 'default rule must not post on save');
+    await caller.posting.postSalesInvoice({ invoiceId: s1 });
+    let log = await lastLog();
+    assert(log.succeeded && log.trigger === 'manual' && log.doc_kind === 'sale' && log.entry_number && log.user_name === 'Cost Admin', `manual post log, got ${JSON.stringify(log)}`);
+    await refused(() => caller.posting.postSalesInvoice({ invoiceId: s1 }), 'مرحَّل مسبقاً', 'posting twice');
+    log = await lastLog();
+    assert(!log.succeeded && log.error.includes('مرحَّل مسبقاً'), 'a refusal must be logged with its reason');
+    pass('default manual: save does not post; post and refusal are logged');
+
+    // ── Unpost rule ──
+    await caller.postingEngine.setRule({ kind: 'sale', mode: 'manual', allowUnpost: false });
+    await refused(() => caller.posting.unpostSalesInvoice({ invoiceId: s1 }), 'فك الترحيل ممنوع', 'unpost with the type rule off');
+    await caller.postingEngine.setRule({ kind: 'sale', mode: 'manual', allowUnpost: true });
+    await caller.postingEngine.setBook({ journalId: salesBook, mode: null, allowUnpost: false });
+    await refused(() => caller.posting.unpostSalesInvoice({ invoiceId: s1 }), 'فك الترحيل ممنوع', 'unpost with the book off');
+    await caller.postingEngine.setBook({ journalId: salesBook, mode: null, allowUnpost: true });
+    await caller.posting.unpostSalesInvoice({ invoiceId: s1 });
+    log = await lastLog();
+    assert(log.succeeded && log.action === 'unpost' && !(await invoice('sales_invoices', s1)).is_posted, 'unpost should succeed and be logged');
+    pass('unpost follows the type rule and the book');
+
+    // ── Periodic only / disabled, and a book exception ──
+    await caller.postingEngine.setRule({ kind: 'sale', mode: 'periodic', allowUnpost: true });
+    await refused(() => caller.posting.postSalesInvoice({ invoiceId: s1 }), 'مركز الترحيل فقط', 'document button on a periodic type');
+    await caller.postingEngine.setRule({ kind: 'sale', mode: 'disabled', allowUnpost: true });
+    const day1 = { fromDate: '2026-12-01', toDate: '2026-12-01' };
+    let preview = await caller.dailyPosting.preview(day1);
+    assert(preview.count === 0 && preview.excluded.length === 1 && preview.excluded[0].reason.includes('ممنوع لهذا النوع'), `disabled type is excluded with a reason, got ${JSON.stringify(preview)}`);
+    await refused(() => caller.posting.postSalesInvoice({ invoiceId: s1 }), 'الترحيل ممنوع', 'document button on a disabled type');
+    await caller.postingEngine.setBook({ journalId: salesBook, mode: 'periodic', allowUnpost: true });
+    let run = await caller.dailyPosting.run(day1);
+    assert(run.completed && run.postedCount === 1 && (await lastLog()).run_id === run.runId, `book exception lets the periodic run post, got ${JSON.stringify(run)}`);
+    await caller.postingEngine.setBook({ journalId: salesBook, mode: null, allowUnpost: true });
+    pass('periodic-only, disabled, and a book exception over the type rule');
+
+    // ── With saving ──
+    await caller.postingEngine.setRule({ kind: 'sale', mode: 'auto', allowUnpost: true });
+    await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
+    const p2 = await savePurchase('P2', 9, 100, '2026-12-02');
+    assert((await invoice('purchase_invoices', p2)).is_posted && (await lastLog()).trigger === 'auto', 'purchase should post with saving');
+    assert(near((await stock()).avg, 75), `(9 x 50 + 9 x 100) / 18 = 75, got ${(await stock()).avg}`);
+    const cashier = callerAs('user', { sales_post: false });
+    const net = 1000;
+    const saved = await cashier.salesInvoices.create({
+      invoiceNumber: 'S2', invoiceType: 'sale', invoiceDate: '2026-12-02', customerId, customerName: 'Cost Customer',
+      warehouseId, journalId: salesBook, currency: 'SAR', exchangeRate: '1', subtotal: String(net),
+      discountPercent: '0', discountAmount: '0', taxAmount: '0', total: String(net), paidAmount: String(net),
+      remainingAmount: '0', paymentMethod: 'cash', paymentBreakdown: { CASH: net }, status: 'confirmed',
+      items: [{ productId, productCode: 'SKU-COST', productName: 'Cost Item', unit: 'pcs', quantity: '1',
+        unitPrice: '1000', discountPercent: '0', discountAmount: '0', taxPercent: '0', taxAmount: '0', total: String(net) }],
+    } as any);
+    assert((saved as any).isPosted === true && (saved as any).autoPostedEntryNumber, `a cashier's sale posts by the rule, got ${JSON.stringify((saved as any).postingError)}`);
+    assert(near(await saleCost(Number(saved.id)), 75), 'the auto-posted sale costs the current average');
+    await refused(() => cashier.postingEngine.setRule({ kind: 'sale', mode: 'disabled', allowUnpost: true }), '', 'only an administrator changes rules');
+    await refused(() => cashier.posting.unpostSalesInvoice({ invoiceId: Number(saved.id) }).then(() => cashier.posting.postSalesInvoice({ invoiceId: Number(saved.id) })), 'صلاحية', 'the cashier still cannot post by hand');
+    pass('with saving: purchase and sale post at once; the cashier needs no posting permission, and gains none');
+
+    // A failed auto-post keeps the document saved, unposted, and posts nothing partial.
+    await q(client, 'UPDATE document_journals SET inventory_account_id = NULL WHERE id = $1', [issueBook]);
+    const entries = async () => Number((await q(client, 'SELECT count(*) AS n FROM journal_entries')).rows[0].n);
+    const entriesBefore = await entries();
+    const s3 = await saveSale('S3', 1, '2026-12-03');
+    log = await lastLog();
+    assert(!(await invoice('sales_invoices', s3)).is_posted && !log.succeeded && log.trigger === 'auto' && log.document_id === s3, 'a failed auto-post leaves the invoice saved and logged');
+    assert(await entries() === entriesBefore, 'a failed posting must leave no entries');
+    pass('failed posting with saving: document saved, nothing partial, reason logged');
+    await caller.postingEngine.setRule({ kind: 'sale', mode: 'manual', allowUnpost: true });
+    await caller.postingEngine.setRule({ kind: 'purchase', mode: 'manual', allowUnpost: true });
+
+    // ── Stop / continue / selected documents ──
+    const p3 = await savePurchase('P3', 1, 75, '2026-12-03');
+    const day3 = { fromDate: '2026-12-03', toDate: '2026-12-03', typeOrder: ['sale', 'purchase'] as Array<'sale' | 'purchase'> };
+    run = await caller.dailyPosting.run(day3);
+    assert(!run.completed && run.postedCount === 0 && run.remaining === 2 && run.stoppedAt?.id === s3, 'stop: nothing after the failure is posted');
+    run = await caller.dailyPosting.run({ ...day3, onError: 'continue' });
+    assert(!run.completed && run.postedCount === 1 && run.failed.length === 1 && (await invoice('purchase_invoices', p3)).is_posted, 'continue: the purchase posts after the failed sale');
+    const progress = await caller.dailyPosting.progress({ runId: run.runId });
+    assert(progress.posted === 1 && progress.failed === 1, `progress should be 1/1, got ${JSON.stringify(progress)}`);
+    await q(client, 'UPDATE document_journals SET inventory_account_id = $2 WHERE id = $1', [issueBook, acc.get('1300')]);
+    const p4 = await savePurchase('P4', 1, 75, '2026-12-03');
+    run = await caller.dailyPosting.run({ ...day3, only: [{ table: 'purchase', id: p4 }] });
+    assert(run.completed && run.total === 1 && (await invoice('purchase_invoices', p4)).is_posted && !(await invoice('sales_invoices', s3)).is_posted, 'selected documents only');
+    pass('on error stop / continue, progress counters, selected documents');
+
+    // ── Closed period, drafts and documents without lines ──
+    await caller.postingEngine.setSettings({ closedUntil: '2026-12-03', requirePostedStock: false });
+    await refused(() => caller.posting.postSalesInvoice({ invoiceId: s3 }), 'الفترة مقفولة', 'post in a closed period');
+    await refused(() => caller.posting.unpostPurchaseInvoice({ invoiceId: p4 }), 'الفترة مقفولة', 'unpost in a closed period');
+    await caller.postingEngine.setSettings({ closedUntil: null, requirePostedStock: false });
+    const broken = await saveSale('S-BROKEN', 1, '2026-12-03');
+    await q(client, 'DELETE FROM sales_invoice_items WHERE invoice_id = $1', [broken]);
+    const draft = await savePurchase('P-DRAFT', 1, 75, '2026-12-03');
+    await q(client, "UPDATE purchase_invoices SET status = 'draft' WHERE id = $1", [draft]);
+    preview = await caller.dailyPosting.preview(day3);
+    assert(preview.count === 1 && preview.documents[0].id === s3 && preview.excluded.length === 2, `broken and draft are excluded, got ${JSON.stringify(preview)}`);
+    await refused(() => caller.posting.postSalesInvoice({ invoiceId: broken }), 'بلا أي سطر', 'a document without lines');
+    await refused(() => caller.posting.postPurchaseInvoice({ invoiceId: draft }), 'مسودة', 'a draft purchase');
+    pass('closed period, drafts and documents without lines');
+
+    // ── Posted-stock check (off by default) ──
+    const before = await stock();
+    const needed = before.posted + 5;
+    const p6 = await savePurchase('P6', 50, 75, '2026-12-06');
+    const s6 = await saveSale('S6', needed, '2026-12-06');
+    await caller.postingEngine.setSettings({ closedUntil: null, requirePostedStock: true });
+    await refused(() => caller.posting.postSalesInvoice({ invoiceId: s6 }), 'الرصيد المرحّل', 'sale above posted stock');
+    await caller.posting.postPurchaseInvoice({ invoiceId: p6 });
+    await caller.posting.postSalesInvoice({ invoiceId: s6 });
+    pass('posted-stock check refuses the sale until its purchase is posted');
+
+    // ── Old phase-two entries cannot duplicate what posting already entered ──
+    const cogsAgain = await caller.posting.previewPostSalesCOGS({});
+    const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});
+    assert(cogsAgain.count === 0 && inventoryAgain.count === 0, `phase two must find nothing to enter again, got ${cogsAgain.count}/${inventoryAgain.count}`);
+    pass('phase-two screens do not enter cost or stock twice');
+
+    // ── Branch server: saves, never posts ──
+    await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
+    await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);
+    await caller.sync.setRole({ role: 'branch', centerUrl: 'http://center.test' });
+    const logsBefore = await logCount();
+    const p7 = await savePurchase('P7', 1, 75, '2026-12-07');
+    assert(!(await invoice('purchase_invoices', p7)).is_posted && await logCount() === logsBefore, 'a branch saves without trying to post');
+    await refused(() => caller.posting.postPurchaseInvoice({ invoiceId: p7 }), 'المركز فقط', 'posting on a branch');
+    pass('branch server saves only');
+
+    const history = await caller.postingEngine.log({ failedOnly: true });
+    assert(history.entries.length > 5 && history.entries.every((e) => !e.succeeded && e.error), 'the log lists refusals with reasons');
+    pass('log query');
+
+    console.log('[posting-engine] POSTING ENGINE ACCEPTANCE = PASS');
+  } finally {
+    await client.end();
+    if (activePool) await activePool.end();
+    const cleanup = new Client({ connectionString: adminUrl });
+    await cleanup.connect();
+    await q(cleanup, `DROP DATABASE IF EXISTS ${quote(testDb)}`);
+    await cleanup.end();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

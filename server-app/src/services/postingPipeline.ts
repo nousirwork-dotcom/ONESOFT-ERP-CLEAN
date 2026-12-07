@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { db } from '../db.js';
+import type { DbClient } from './PostingEngine.js';
+import {
+  postPurchaseDocument, postSalesDocument, unpostPurchaseDocument, unpostSalesDocument,
+  type PostingUser,
+} from './documentPosters.js';
+import { salesPendingSourceType } from './salesPostingEffects.js';
+
+/**
+ * The posting engine: the only way documents get posted or unposted.
+ *
+ *   rule  -> how this document type (or its book's exception) posts
+ *   check -> state, closed period, branch/center, posted stock
+ *   do    -> stock, cost and entries in one transaction (documentPosters.ts)
+ *   log   -> success commits with the posting; a refusal is logged on its own
+ *
+ * Triggers: `manual` (the document's own button), `periodic` (posting center)
+ * and `auto` (right after saving, when the rule says so).
+ */
+
+export const POSTING_KINDS = ['purchase', 'purchase_return', 'sale', 'sales_return'] as const;
+export type PostingKind = typeof POSTING_KINDS[number];
+export const POSTING_MODES = ['auto', 'manual', 'periodic', 'disabled'] as const;
+export type PostingMode = typeof POSTING_MODES[number];
+export type PostingTable = 'sales' | 'purchase';
+export type PostingTrigger = 'manual' | 'periodic' | 'auto';
+export type PostingRule = { mode: PostingMode; allowUnpost: boolean };
+
+/** The books whose documents belong to each kind. */
+export const KIND_BOOK_TYPES: Record<PostingKind, string[]> = {
+  purchase: ['purchase_invoice'],
+  purchase_return: ['purchase_return'],
+  sale: ['sales_invoice', 'debit_note'],
+  sales_return: ['sales_return', 'credit_note'],
+};
+
+export function rowsOf(result: unknown): Array<Record<string, unknown>> {
+  const value = result as { rows?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
+  return Array.isArray(value) ? value : (value.rows ?? []);
+}
+
+/** null = this document type does not post (orders, quotes...). */
+export function postingKind(table: PostingTable, invoiceType: string | null): PostingKind | null {
+  if (table === 'purchase') {
+    if ((invoiceType ?? 'invoice') === 'invoice') return 'purchase';
+    return invoiceType === 'return' ? 'purchase_return' : null;
+  }
+  if (invoiceType === 'sale' || invoiceType === 'debit_note') return 'sale';
+  return invoiceType === 'return' || invoiceType === 'credit_note' ? 'sales_return' : null;
+}
+
+export async function postingRules(orgId: number, client: DbClient = db): Promise<Record<PostingKind, PostingRule>> {
+  const rows = rowsOf(await client.execute(sql`
+    SELECT doc_kind, mode, allow_unpost FROM posting_rules WHERE org_id = ${orgId}
+  `));
+  const saved = new Map(rows.map((row) => [String(row.doc_kind), row]));
+  return Object.fromEntries(POSTING_KINDS.map((kind) => {
+    const row = saved.get(kind);
+    return [kind, {
+      mode: (row ? String(row.mode) : 'manual') as PostingMode,
+      allowUnpost: row ? row.allow_unpost === true : true,
+    }];
+  })) as Record<PostingKind, PostingRule>;
+}
+
+export async function postingSettings(orgId: number, client: DbClient = db) {
+  const [row] = rowsOf(await client.execute(sql`
+    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock
+    FROM posting_settings WHERE org_id = ${orgId}
+  `));
+  return {
+    closedUntil: row?.closed_until ? String(row.closed_until) : null,
+    requirePostedStock: row?.require_posted_stock === true,
+  };
+}
+
+async function isBranchServer(client: DbClient = db): Promise<boolean> {
+  const [node] = rowsOf(await client.execute(sql`SELECT role FROM sync_node WHERE id = 1`));
+  return node?.role === 'branch';
+}
+
+type DocumentState = {
+  id: number;
+  number: string;
+  day: string;
+  status: string;
+  isPosted: boolean;
+  hasLines: boolean;
+  invoiceType: string | null;
+  kind: PostingKind | null;
+  rule: PostingRule;
+};
+
+async function loadDocument(
+  client: DbClient, orgId: number, table: PostingTable, id: number, lock = false,
+): Promise<DocumentState | null> {
+  const source = table === 'sales' ? sql`sales_invoices` : sql`purchase_invoices`;
+  const items = table === 'sales' ? sql`sales_invoice_items` : sql`purchase_invoice_items`;
+  const [row] = rowsOf(await client.execute(sql`
+    SELECT d.id, d.invoice_number, d.invoice_type::text AS invoice_type, d.status::text AS status, d.is_posted,
+           to_char(d.invoice_date, 'YYYY-MM-DD') AS day, j.posting_rule_mode, j.allow_unpost,
+           EXISTS (SELECT 1 FROM ${items} i WHERE i.invoice_id = d.id) AS has_lines
+    FROM ${source} d
+    LEFT JOIN document_journals j ON j.id = d.journal_id AND j.org_id = d.org_id
+    WHERE d.id = ${id} AND d.org_id = ${orgId}
+    ${lock ? sql`FOR UPDATE OF d` : sql``}
+  `));
+  if (!row) return null;
+  const invoiceType = row.invoice_type ? String(row.invoice_type) : null;
+  const kind = postingKind(table, invoiceType);
+  const typeRule = kind ? (await postingRules(orgId, client))[kind] : { mode: 'disabled' as const, allowUnpost: true };
+  return {
+    id: Number(row.id),
+    number: String(row.invoice_number ?? ''),
+    day: String(row.day),
+    status: String(row.status),
+    isPosted: row.is_posted === true,
+    hasLines: row.has_lines === true,
+    invoiceType,
+    kind,
+    rule: {
+      mode: (row.posting_rule_mode ?? typeRule.mode) as PostingMode,
+      allowUnpost: typeRule.allowUnpost && row.allow_unpost !== false,
+    },
+  };
+}
+
+async function assertPeriodOpen(client: DbClient, orgId: number, doc: DocumentState) {
+  const { closedUntil } = await postingSettings(orgId, client);
+  if (closedUntil && doc.day <= closedUntil) {
+    throw new Error(`الفترة مقفولة حتى ${closedUntil}، وتاريخ المستند ${doc.day}`);
+  }
+}
+
+async function assertCenter(client: DbClient) {
+  if (await isBranchServer(client)) throw new Error('هذا الجهاز سيرفر فرع: الترحيل وفك الترحيل يتمان في المركز فقط');
+}
+
+async function assertPostedStock(client: DbClient, orgId: number, table: PostingTable, doc: DocumentState) {
+  if (!(await postingSettings(orgId, client)).requirePostedStock) return;
+  const sourceType = table === 'sales' ? salesPendingSourceType(doc.invoiceType as any) : 'purchase_invoice';
+  const [short] = rowsOf(await client.execute(sql`
+    SELECT p.name, -m.quantity AS needed, COALESCE(i.quantity - i.unposted_quantity, 0) AS available
+    FROM pending_stock_movements m
+    JOIN products p ON p.id = m.product_id
+    LEFT JOIN inventory i ON i.org_id = m.org_id AND i.product_id = m.product_id
+      AND i.warehouse_id IS NOT DISTINCT FROM m.warehouse_id
+    WHERE m.org_id = ${orgId} AND m.source_doc_type = ${sourceType} AND m.source_doc_id = ${doc.id}
+      AND m.status = 'unposted' AND m.quantity < 0
+      AND COALESCE(i.quantity - i.unposted_quantity, 0) < -m.quantity - 0.0001
+    ORDER BY m.id LIMIT 1
+  `));
+  if (short) {
+    throw new Error(`الرصيد المرحّل من الصنف "${short.name}" هو ${Number(short.available)} والمطلوب ${Number(short.needed)}. رحّل مشترياته الأول`);
+  }
+}
+
+async function checkPost(client: DbClient, orgId: number, table: PostingTable, id: number, trigger: PostingTrigger) {
+  const doc = await loadDocument(client, orgId, table, id, true);
+  if (!doc) throw new Error('المستند غير موجود');
+  if (!doc.kind) throw new Error(table === 'purchase'
+    ? 'لا يُرحَّل من المشتريات إلا فاتورة المشتريات ومردود المشتريات'
+    : 'هذا النوع من مستندات المبيعات لا يُرحَّل');
+  if (doc.isPosted) throw new Error('المستند مرحَّل مسبقاً');
+  if (doc.status === 'draft') throw new Error('لا يمكن ترحيل مسودة قبل اعتمادها');
+  if (doc.status === 'cancelled') throw new Error('لا يمكن ترحيل مستند ملغي');
+  if (!doc.hasLines) throw new Error('المستند بلا أي سطر، فلا يوجد ما يُرحَّل');
+  if (doc.rule.mode === 'disabled') throw new Error('الترحيل ممنوع لهذا النوع أو الدفتر حسب قواعد الترحيل');
+  if (doc.rule.mode === 'periodic' && trigger !== 'periodic') {
+    throw new Error('هذا النوع يُرحَّل من مركز الترحيل فقط حسب قواعد الترحيل');
+  }
+  await assertCenter(client);
+  await assertPeriodOpen(client, orgId, doc);
+  await assertPostedStock(client, orgId, table, doc);
+}
+
+async function checkUnpost(client: DbClient, orgId: number, table: PostingTable, id: number) {
+  const doc = await loadDocument(client, orgId, table, id, true);
+  if (!doc) throw new Error('المستند غير موجود');
+  if (!doc.isPosted) throw new Error('المستند ليس مرحَّلاً');
+  if (!doc.rule.allowUnpost) throw new Error('فك الترحيل ممنوع لهذا النوع أو الدفتر حسب قواعد الترحيل');
+  await assertCenter(client);
+  await assertPeriodOpen(client, orgId, doc);
+}
+
+async function writeLog(client: DbClient, entry: {
+  user: PostingUser; table: PostingTable; doc: DocumentState; action: 'post' | 'unpost'; trigger: PostingTrigger;
+  runId?: string; error?: string; entryNumber?: string | null;
+}) {
+  const { user, table, doc } = entry;
+  await client.execute(sql`
+    INSERT INTO posting_log (org_id, doc_kind, document_id, document_number, document_date, action, "trigger",
+                             succeeded, error, entry_number, run_id, user_id, user_name)
+    VALUES (${user.orgId}, ${doc.kind ?? table}, ${doc.id}, ${doc.number}, ${doc.day}::date, ${entry.action}, ${entry.trigger},
+            ${entry.error === undefined}, ${entry.error ?? null}, ${entry.entryNumber ?? null},
+            ${entry.runId ?? null}::uuid, ${user.id}, ${user.name ?? null})
+  `);
+}
+
+async function logged<T>(entry: Parameters<typeof writeLog>[1], work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // A log failure must not hide why the posting was refused.
+    await writeLog(db, { ...entry, error: message }).catch((logError) => console.error('[posting-log]', logError));
+    throw error;
+  }
+}
+
+type PostOptions = { trigger?: PostingTrigger; runId?: string };
+type SalesPosted = Awaited<ReturnType<typeof postSalesDocument>>;
+type PurchasePosted = Awaited<ReturnType<typeof postPurchaseDocument>>;
+
+export async function postDocument(user: PostingUser, table: 'sales', id: number, options?: PostOptions): Promise<SalesPosted>;
+export async function postDocument(user: PostingUser, table: 'purchase', id: number, options?: PostOptions): Promise<PurchasePosted>;
+export async function postDocument(user: PostingUser, table: PostingTable, id: number, options?: PostOptions): Promise<SalesPosted | PurchasePosted>;
+export async function postDocument(user: PostingUser, table: PostingTable, id: number, options: PostOptions = {}) {
+  const trigger = options.trigger ?? 'manual';
+  const doc = await loadDocument(db, user.orgId, table, id);
+  if (!doc) throw new Error('المستند غير موجود');
+  const entry = { user, table, doc, action: 'post' as const, trigger, runId: options.runId };
+  // Posting with saving is the administrator's rule, not the cashier's act, so
+  // it does not need the cashier to hold the posting permission.
+  const actor = trigger === 'auto' ? { ...user, role: 'admin' } : user;
+  return logged(entry, async () => {
+    // The rules first, so their reason is reported before any account setup
+    // error; again inside the posting transaction, where the row stays locked.
+    const check = (client: DbClient) => checkPost(client, user.orgId, table, id, trigger);
+    await db.transaction(check);
+    const hooks = {
+      check,
+      done: (tx: DbClient, entryNumber: string | null) => writeLog(tx, { ...entry, entryNumber }),
+    };
+    return table === 'sales'
+      ? postSalesDocument(actor, { invoiceId: id }, hooks)
+      : postPurchaseDocument(actor, { invoiceId: id }, hooks);
+  });
+}
+
+export async function unpostDocument(user: PostingUser, table: PostingTable, id: number, reason?: string) {
+  const doc = await loadDocument(db, user.orgId, table, id);
+  if (!doc) throw new Error('المستند غير موجود');
+  const entry = { user, table, doc, action: 'unpost' as const, trigger: 'manual' as const };
+  return logged(entry, async () => {
+    const check = (client: DbClient) => checkUnpost(client, user.orgId, table, id);
+    await db.transaction(check);
+    const hooks = { check, done: (tx: DbClient) => writeLog(tx, entry) };
+    return table === 'sales'
+      ? unpostSalesDocument(user, { invoiceId: id, reason }, hooks)
+      : unpostPurchaseDocument(user, { invoiceId: id }, hooks);
+  });
+}
+
+/**
+ * Called after a document's save has committed. Posts it when its rule is
+ * `auto`. A refusal never undoes the save: the document stays saved and
+ * unposted, the reason goes to the log and back to the screen, and the posting
+ * center picks it up. A branch server only saves; the center posts.
+ */
+export async function postAfterSave(user: PostingUser, table: PostingTable, id: number): Promise<{
+  isPosted: boolean; autoPostedEntryNumber?: string; postingError?: string;
+}> {
+  try {
+    const doc = await loadDocument(db, user.orgId, table, id);
+    if (!doc?.kind || doc.rule.mode !== 'auto' || doc.isPosted) return { isPosted: doc?.isPosted ?? false };
+    if (doc.status === 'draft' || doc.status === 'cancelled' || await isBranchServer()) return { isPosted: false };
+    const result = await postDocument(user, table, id, { trigger: 'auto' });
+    return { isPosted: true, autoPostedEntryNumber: result.entryNumber };
+  } catch (error) {
+    return { isPosted: false, postingError: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export const newPostingRunId = () => randomUUID();

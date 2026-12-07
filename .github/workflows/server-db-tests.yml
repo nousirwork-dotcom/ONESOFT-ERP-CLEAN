@@ -77,3 +77,7 @@ jobs:
       - name: Cost by document type (net price, returns, orders, manual receipt)
         working-directory: server-app
         run: pnpm test:cost-documents
+
+      - name: Posting engine (rules, checks, posting with saving, log)
+        working-directory: server-app
+        run: pnpm test:posting-engine

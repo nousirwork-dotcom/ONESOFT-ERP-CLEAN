@@ -37,7 +37,6 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import PostingCenterPage from "./PostingCenterPage";
-import PostingOperationsPage from "./PostingOperationsPage";
 import { PrintEngine } from "@/shared/lib/print";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
@@ -96,7 +95,6 @@ export const menuSections = [
     icon: PackageCheck,
     children: [
       { id: "posting-center",     label: "مركز الترحيل",                     icon: Layers, path: "/accounting/posting-center" },
-      { id: "posting-operations", label: "عمليات الترحيل (المرحلة الثانية)", icon: Layers, path: "/accounting/posting-ops" },
     ],
   },
 ];
@@ -4598,7 +4596,6 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     case "balance-sheet":      return <BalanceSheetPage />;
     case "cash-flow":          return <CashFlowPage />;
     case "posting-center":     return <PostingCenterPage />;
-    case "posting-operations": return <PostingOperationsPage />;
     default:                   return <AccountingOverview onSelect={onSelect} />;
   }
 }

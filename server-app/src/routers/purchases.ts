@@ -3,11 +3,12 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
+import { postAfterSave } from '../services/postingPipeline.js';
 import {
   purchaseInvoices, purchaseInvoiceItems, documentJournals, warehouses,
   pendingAccountMovements, pendingStockMovements, inventory, products,
 } from '../schema.js';
-import { buildPurchaseInvoiceLines } from './posting.js';
+import { buildPurchaseInvoiceLines } from '../services/PostingEngine.js';
 import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { purchaseLineNetCost, purchaseStockDirection } from '../services/costing.js';
 
@@ -379,7 +380,7 @@ export const purchasesRouter = router({
         invoiceData.journalId,
         orgId,
       );
-      return db.transaction(async (tx) => {
+      const saved = await db.transaction(async (tx) => {
         const [invoice] = await tx.insert(purchaseInvoices).values({
           ...invoiceData,
           warehouseId: resolvedWarehouseId,
@@ -404,6 +405,7 @@ export const purchasesRouter = router({
         await syncUnpostedPurchaseEffects(tx, invoice, savedItems, orgId);
         return invoice;
       });
+      return { ...saved, ...(await postAfterSave(ctx.user, 'purchase', saved.id)) };
     }),
 
   // تعديل مستند
@@ -466,7 +468,7 @@ export const purchasesRouter = router({
         rest.journalId ?? existing?.journalId,
         ctx.user.orgId,
       );
-      return db.transaction(async (tx) => {
+      await db.transaction(async (tx) => {
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
         await tx.update(purchaseInvoices).set({
           ...rest,
@@ -495,8 +497,8 @@ export const purchasesRouter = router({
           where: eq(purchaseInvoiceItems.invoiceId, id),
         });
         await syncUnpostedPurchaseEffects(tx, updated, updatedItems, ctx.user.orgId);
-        return { success: true };
       });
+      return { success: true, ...(await postAfterSave(ctx.user, 'purchase', id)) };
     }),
 
   // حذف مستند

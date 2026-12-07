@@ -50,6 +50,7 @@ import { dashboardRouter }          from './dashboard.js';
 import { reportsRouter }            from './reports.js';
 import { vouchersRouter, receiptVouchersRouter, paymentVouchersRouter } from './vouchers.js';
 import { accountingRouter }         from './accounting.js';
+import { postingEngineRouter }      from './postingEngine.js';
 import { documentToolsRouter }      from './documentTools.js';
 import {
   userGroupsRouter, userCategoriesRouter, groupMembersRouter,
@@ -111,6 +112,7 @@ const baseConfig = {
   documentSend:        documentSendRouter,
   posting:             postingRouter,
   dailyPosting:        dailyPostingRouter,
+  postingEngine:       postingEngineRouter,
   sync:                syncRouter,
   currencies:          currenciesRouter,
   fieldDictionary:     fieldDictionaryRouter,

@@ -19,6 +19,7 @@
     "test:cost-at-posting": "tsx scripts/test-cost-at-posting.ts",
     "test:daily-posting": "tsx scripts/test-daily-posting.ts",
     "test:cost-documents": "tsx scripts/test-cost-documents.ts",
+    "test:posting-engine": "tsx scripts/test-posting-engine.ts",
     "stamp-migration": "tsx scripts/stamp-migration.ts",
     "check-fk": "tsx ../scripts/check-fk-delete-rules.ts",
     "check-fk:static": "tsx ../scripts/check-fk-delete-rules.ts --static",

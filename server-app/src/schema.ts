@@ -925,6 +925,8 @@ export const documentJournals = pgTable('document_journals', {
   customersJournal: varchar('customers_journal', { length: 50 }),
   suppliersJournal: varchar('suppliers_journal', { length: 50 }),
   postingMode:      varchar('posting_mode', { length: 20 }).default('manual'),
+  // Exception to the document type's posting rule (0103); null follows the type.
+  postingRuleMode:  varchar('posting_rule_mode', { length: 20 }),
   allowUnpost:      boolean('allow_unpost').notNull().default(true),
   allowEditAfterPost: boolean('allow_edit_after_post').notNull().default(false),
   paymentTypesConfig: jsonb('payment_types_config'),

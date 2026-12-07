@@ -625,6 +625,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   const salesCreateMutation = trpc.salesInvoices.create.useMutation({
     onSuccess: (data) => {
       const autoPosted = (data as any).isPosted === true;
+      if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       toast.success(`✓ تم حفظ المستند ${data.invoiceNumber} بنجاح`, {
         description: autoPosted
           ? `الإجمالي: ${fmt(netTotal)} ${currency} — تم الترحيل المحاسبي تلقائياً ✓`
@@ -656,12 +657,13 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   const purchaseCreateMutation = trpc.purchases.create.useMutation({
     onSuccess: (data) => {
       toast.success(`✓ تم حفظ المستند ${data.invoiceNumber} بنجاح`, {
-        description: `الإجمالي: ${fmt(netTotal)} ${currency}`,
+        description: `الإجمالي: ${fmt(netTotal)} ${currency}${data.isPosted ? " — تم الترحيل تلقائياً ✓" : ""}`,
         duration: 5000,
       });
+      if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       setSavedInvoiceId(data.id);
       setDocumentStatus(((data as any).status as "draft" | "confirmed" | "paid" | "cancelled") ?? "confirmed");
-      setIsPosted(false);
+      setIsPosted(data.isPosted ?? false);
       setErpMode("view");
       pendingNavRef.current?.();
       pendingNavRef.current = null;

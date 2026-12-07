@@ -9,6 +9,7 @@ import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.js';
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
 import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../services/salesPostingEffects.js';
+import { postAfterSave } from '../services/postingPipeline.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
@@ -725,7 +726,7 @@ export const salesRouter = router({
       return {
         ...invoice,
         invoiceNumber: finalInvoiceNumber,
-        isPosted: false,
+        ...(await postAfterSave(ctx.user, 'sales', invoice.id)),
       };
     }),
 
@@ -1086,7 +1087,7 @@ export const salesRouter = router({
         };
       });
 
-      return { success: true, invoiceNumber: isFinalizing ? finalInvoiceNumber : undefined, isPosted: false };
+      return { success: true, invoiceNumber: isFinalizing ? finalInvoiceNumber : undefined, ...(await postAfterSave(ctx.user, 'sales', id)) };
     }),
 
   // جلب بيانات السداد المحفوظة لفاتورة معينة
