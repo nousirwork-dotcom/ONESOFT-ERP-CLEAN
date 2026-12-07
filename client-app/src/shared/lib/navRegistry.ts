@@ -88,6 +88,28 @@ function flatten(
   return out;
 }
 
+const MODULE_MENUS: Record<string, unknown> = {
+  "/sales-module": salesMenu, "/purchases-module": purchasesMenu, "/inventory-module": inventoryMenu,
+  "/manufacturing-module": manufacturingMenu, "/accounting-module": accountingMenu, "/hr-module": hrMenu,
+  "/assets-module": assetsMenu, "/help-services-module": helpServicesMenu, "/settings": settingsMenu,
+};
+
+/** A module's sections and their screens, as its own menu lists them. */
+export function moduleSections(modulePath: string, user?: { role?: string; extraPermissions?: Record<string, boolean> | null } | null): RawSection[] {
+  const allowed = (path?: string) => !path || !HS_PATH_PERM[path] || canViewHsScreen(user as any, HS_PATH_PERM[path] as any);
+  return ((MODULE_MENUS[modulePath] ?? []) as RawSection[])
+    .map(section => ({ ...section, children: section.children?.filter(child => allowed(child.path)) }))
+    .filter(section => section.children ? section.children.length > 0 : allowed(section.path));
+}
+
+/** The module a screen belongs to. */
+export function moduleOfPath(path: string): AppModule | null {
+  const modulePath = APP_MODULES.some(m => m.path === path) ? path
+    : getAllScreens().find(s => s.path === path)?.modulePath
+      ?? (path.startsWith("/cfg/") ? "/settings" : path.startsWith("/hs/") ? "/help-services-module" : null);
+  return APP_MODULES.find(m => m.path === modulePath) ?? null;
+}
+
 let screensCache: AppScreen[] | null = null;
 
 export function getAllScreens(): AppScreen[] {

@@ -1,3 +1,4 @@
+import ModuleTopBar, { useTopBarModule } from "@/shared/components/ModuleTopBar";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { Avatar, AvatarFallback } from "@/core/ui/avatar";
 import { Badge } from "@/core/ui/badge";
@@ -499,6 +500,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isMobile = useIsMobile();
   const { openTab, showDashboard, isPosWorkspaceActive } = useTabManager();
   const { lang, toggleLang, dir, isAr } = useLang();
+  const topBarModule = useTopBarModule();
   const isResizing = useRef(false);
   const startX = useRef(0);
   const startWidth = useRef(0);
@@ -555,6 +557,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     warehouse_manager: t(lang, "roleWarehouseManager"),
   };
 
+  const moduleBar = (
+    <ModuleTopBar>
+          <UserMenu
+            user={user}
+            userInitials={userInitials}
+            lang={lang}
+            openTab={openTab}
+            setShowChangePassword={setShowChangePassword}
+            logout={logout}
+          />
+    </ModuleTopBar>
+  );
+
   /* ================================================
      APPS LAYOUT RENDER (شاشة تطبيقات مركزية)
   ================================================ */
@@ -563,7 +578,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <>
       <div className="flex flex-col h-screen overflow-hidden bg-background" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive ? 'none' : undefined }}>
+        {!isPosWorkspaceActive && moduleBar}
+        <header className="sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive || topBarModule ? 'none' : undefined }}>
           <div className="flex items-center gap-3 px-4 h-10" dir={dir}>
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center">
@@ -625,7 +641,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <>
       <div className="flex flex-col h-screen overflow-hidden bg-background" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive ? 'none' : undefined }}>
+        {!isPosWorkspaceActive && moduleBar}
+        <header className="sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive || topBarModule ? 'none' : undefined }}>
           {/* Row 1: Logo + User */}
           <div className="flex items-center gap-3 px-4 h-10 border-b border-[#C8C1B8] dark:border-slate-700" dir={dir}>
             <div className="flex items-center gap-2">

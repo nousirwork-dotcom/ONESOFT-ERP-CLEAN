@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { Minus, Square, X } from "lucide-react";
 import { useTabManager, AppTab, TabScopeProvider } from "@/core/contexts/TabManagerContext";
+import { useModuleTopBar } from "@/core/contexts/UiPrefsContext";
 import { useWorkspaceEl } from "@/core/contexts/WorkspaceContext";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
 import { ToolbarActionsProvider } from "@/components/unified-toolbar/ToolbarActionsContext";
@@ -18,7 +19,7 @@ interface AppWindowProps {
 export default function AppWindow({ tab, children, showToolbar = true }: AppWindowProps) {
   const {
     closeTab, minimizeWindow, toggleMaximize,
-    bringToFront, activeTabId, isPosWorkspaceActive,
+    bringToFront, activeTabId, isPosWorkspaceActive, dashboardVisible,
   } = useTabManager();
 
   const workspaceEl = useWorkspaceEl();
@@ -40,7 +41,10 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
 
   const isActive = tab.id === activeTabId;
   const isMin    = tab.windowState === "minimized";
-  const isMax    = tab.windowState === "maximized";
+  // Horizontal module view: a screen fills the page under the module bar, with
+  // no frame of its own; the taskbar switches and closes it.
+  const isPage   = useModuleTopBar();
+  const isMax    = isPage || tab.windowState === "maximized";
   const vw = window.innerWidth;
   const vh = window.innerHeight;
 
@@ -49,6 +53,7 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
      entire viewport with no title bar and no MDI frame border. */
   const isPosTab      = tab.path === '/sales/pos';
   const isPosFullMode = isPosTab && isPosWorkspaceActive;
+  const isFrameless   = isPosFullMode || isPage;
 
   let style: React.CSSProperties;
 
@@ -93,6 +98,10 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
     }
   }
 
+  // Only the screen in front shows, and none over the home page; the others
+  // keep their place and scroll.
+  if (isPage && (!isActive || dashboardVisible)) style.visibility = "hidden";
+
   /* ─── Double-click / double-tap title bar = maximize/restore ─── */
   const onTitleDblClick = () => toggleMaximize(tab.id);
 
@@ -127,10 +136,10 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
-          border: isPosFullMode ? "none" : isActive
+          border: isFrameless ? "none" : isActive
             ? "1px solid rgba(99,132,199,0.55)"
             : "1px solid rgba(0,0,0,0.18)",
-          boxShadow: isPosFullMode ? "none" : isActive
+          boxShadow: isFrameless ? "none" : isActive
             ? "0 8px 32px rgba(0,0,0,0.28), 0 2px 8px rgba(0,0,0,0.16)"
             : "0 4px 16px rgba(0,0,0,0.18)",
           background: "var(--background)",
@@ -138,7 +147,7 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
         }}>
 
           {/* ── Title bar — hidden in POS full mode ── */}
-          {!isPosFullMode && (
+          {!isFrameless && (
             <div
               onDoubleClick={onTitleDblClick}
               onTouchEnd={onTitleTouchEnd}

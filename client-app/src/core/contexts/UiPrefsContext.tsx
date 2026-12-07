@@ -59,6 +59,16 @@ export function useUiPrefs() {
   return ctx;
 }
 
+/**
+ * Horizontal module view: the module's branches take the page header's place.
+ * With the side list as the home view there is no page header to replace, and
+ * the module shows its own bar instead.
+ */
+export function useModuleTopBar() {
+  const prefs = useContext(UiPrefsContext);
+  return prefs?.moduleLayoutMode === "horizontal" && prefs.layoutMode !== "vertical";
+}
+
 export function UiPrefsProvider({ children }: { children: ReactNode }) {
   // عرض فوري من مفتاح الجهاز — يُستبدل بقيمة المستخدم/الخادم فور توفرها
   const [layoutMode, setLayoutModeState] = useState<LayoutMode>(() => loadMode(DEVICE_MODE_KEY) ?? "apps");

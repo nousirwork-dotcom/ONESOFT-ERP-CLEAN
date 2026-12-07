@@ -1,14 +1,14 @@
 import { useState, type ElementType, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, Grid3x3, LayoutGrid, PanelRight } from "lucide-react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
-import { useUiPrefs, type LayoutMode } from "@/core/contexts/UiPrefsContext";
+import { useModuleTopBar, useUiPrefs, type LayoutMode } from "@/core/contexts/UiPrefsContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/core/ui/dropdown-menu";
 
 /**
  * A module's frame: its branches and the open screen. The user chooses how the
  * branches show (kept per user, apart from the home page's own view mode):
  *   vertical   — side list
- *   horizontal — top bar, one drop-down per section
+ *   horizontal — top bar, one drop-down per section (ModuleTopBar, across the page)
  *   apps       — icons in the middle of the page
  */
 
@@ -66,6 +66,7 @@ export default function ModuleShell({
 }: Props) {
   const { moduleLayoutMode: mode } = useUiPrefs();
   const { openTab } = useTabManager();
+  const pageBar = useModuleTopBar();
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => Object.fromEntries(openSections.map((id) => [id, true])));
   // Centered view: the icons, or a screen opened from them.
   const [showScreen, setShowScreen] = useState(false);
@@ -121,6 +122,23 @@ export default function ModuleShell({
             </div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (pageBar) {
+    const screen = homeId && activeId !== homeId
+      ? sections.flatMap((s) => [s as Item, ...(s.children ?? [])]).find((item) => item.id === activeId)
+      : undefined;
+    return (
+      <div className="flex flex-col h-full min-h-0" dir="rtl">
+        {screen && (
+          <div className="flex items-center gap-2 px-5 py-2 border-b border-border bg-card/50 text-sm">
+            <button type="button" onClick={() => onSelect(homeId!)} className="text-primary font-semibold hover:underline">{title}</button>
+            <span className="text-muted-foreground">/</span><span>{screen.label}</span>
+          </div>
+        )}
+        <div className={`flex-1 min-h-0 ${contentClassName}`}>{children}</div>
       </div>
     );
   }
