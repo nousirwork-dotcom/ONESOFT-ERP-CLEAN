@@ -213,6 +213,13 @@ export default function PostingRunTab() {
     setPicked(next);
   };
 
+  // The real sequence for the chosen method and type order.
+  const names = typeOrder.map((type) => KIND_LABELS[type]).join(" ← ");
+  const sequence = !typeOrder.length ? "" : grouping === "by_day"
+    ? `${fromDate}: ${names}، وبعدين اليوم اللي بعده بنفس الترتيب، لحد ${toDate}.`
+    : grouping === "by_type"
+      ? `من ${fromDate} إلى ${toDate}: ${names}. كل نوع يخلص للفترة كلها قبل اللي بعده.`
+      : "اللي اتحفظ الأول يترحّل الأول، مهما كان نوعه أو تاريخه.";
   const busy = run.isPending || undo.isPending;
   const cell = "px-2 py-1 text-right";
   const done = (progress?.posted ?? 0) + (progress?.failed ?? 0);
@@ -234,9 +241,9 @@ export default function PostingRunTab() {
             </Field>
             <Field label="طريقة الترحيل">
               <select className={`${INPUT} w-full`} value={grouping} onChange={(e) => { setGrouping(e.target.value as Grouping); changed(); }}>
-                <option value="by_day">يومي: يوم ورا يوم</option>
-                <option value="by_type">حسب النوع: كل نوع للفترة كلها</option>
-                <option value="by_entry">بترتيب الإدخال: زي ما اتحفظت</option>
+                <option value="by_day">يوم بيوم: مشتريات اليوم ثم مبيعاته</option>
+                <option value="by_type">الفترة كلها: كل المشتريات ثم كل المبيعات</option>
+                <option value="by_entry">بترتيب الإدخال: حسب وقت الحفظ</option>
               </select>
             </Field>
             <Field label="من تاريخ"><input type="date" className={`${INPUT} w-full`} value={fromDate} onChange={(e) => { setFromDate(e.target.value); changed(); }} /></Field>
@@ -260,6 +267,7 @@ export default function PostingRunTab() {
                 </div>
               ))}
             </div>
+            {sequence && <p className="col-span-2 px-2 py-1 rounded text-[11px] text-slate-700" style={{ background: "#F7F4EC" }}><strong>هيترحّل كده:</strong> {sequence}</p>}
             <Field label="عند حدوث خطأ">
               <select className={`${INPUT} w-full`} value={onError} onChange={(e) => setOnError(e.target.value as OnError)}>
                 <option value="stop">توقف عند حدوث خطأ</option>
