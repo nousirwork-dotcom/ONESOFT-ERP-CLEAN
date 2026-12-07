@@ -158,7 +158,34 @@ const emptyForm: ProductForm = {
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
 };
 
-export function productToForm(p: any): ProductForm {
+/**
+ * The server keeps the fields that have no column of their own as JSON in
+ * `notes`, below the description and a "---" line, and every save rewrites all
+ * of it, so the form has to load it back first.
+ */
+function readProductNotes(notes: unknown): Record<string, unknown> {
+  const text = typeof notes === "string" ? notes : "";
+  const divider = "\n---\n";
+  const mark = text.lastIndexOf(divider);
+  try {
+    const extra = JSON.parse(mark >= 0 ? text.slice(mark + divider.length) : text);
+    if (extra && typeof extra === "object" && !Array.isArray(extra)) {
+      return { ...extra, description: mark >= 0 ? text.slice(0, mark) : "" };
+    }
+  } catch { /* plain text */ }
+  return { description: text };
+}
+
+/** Rows saved by the units and categories tables (only when there are several). */
+function readSavedRows<T>(json: string): T[] | null {
+  try {
+    const rows = JSON.parse(json);
+    return Array.isArray(rows) && rows.length > 0 ? rows : null;
+  } catch { return null; }
+}
+
+export function productToForm(record: any): ProductForm {
+  const p = record && { ...record, ...readProductNotes(record.notes) };
   return {
     ...emptyForm,
     name: p?.name ?? "",
@@ -210,7 +237,8 @@ export function productToForm(p: any): ProductForm {
     extDesc5: p?.extDesc5 ?? "", extVal5: p?.extVal5 ?? "",
     extDesc6: p?.extDesc6 ?? "", extVal6: p?.extVal6 ?? "",
     purchasePrice: p?.purchasePrice ?? "0",
-    costPrice: p?.costPrice ?? "0",
+    // Both are stored in one column, and the server takes costPrice first.
+    costPrice: p?.costPrice ?? p?.purchasePrice ?? "0",
     salePrice: p?.salePrice ?? "0",
     salePrice2: p?.salePrice2 ?? "0",
     salePrice3: p?.salePrice3 ?? "0",
@@ -371,6 +399,8 @@ export function ProductCard({
 
   type UnitRow = { unit: string; conv: string; barcode: string };
   const [unitRows, setUnitRows] = useState<UnitRow[]>(() => {
+    const saved = readSavedRows<UnitRow>(form.unitsJson);
+    if (saved) return saved;
     const rows: UnitRow[] = [{ unit: form.unit || "", conv: "1", barcode: form.barcode || "" }];
     if (form.unit2) rows.push({ unit: form.unit2, conv: form.convFactor2 || "1", barcode: form.barcode2 || "" });
     if (form.unit3) rows.push({ unit: form.unit3, conv: form.convFactor3 || "1", barcode: form.barcode3 || "" });
@@ -420,6 +450,8 @@ export function ProductCard({
   // ── Categories dynamic rows ───────────────────────────────────────────────
   const createCatMutation = trpc.categories.create.useMutation();
   const [catRows, setCatRows] = useState<string[]>(() => {
+    const saved = readSavedRows<string>(form.catsJson);
+    if (saved) return saved;
     const rows: string[] = [form.category1 || ""];
     if (form.category2) rows.push(form.category2);
     if (form.category3) rows.push(form.category3);
@@ -1461,6 +1493,8 @@ export default function Products() {
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [isOpen, setIsOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
+  // Remounts the card per loaded record: its unit and category rows start from the form.
+  const [loadCount, setLoadCount] = useState(0);
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [fieldErrors, setFieldErrors] = useState<{ sku?: boolean; name?: boolean }>({});
   const skuRef = useRef<HTMLInputElement>(null);
@@ -1723,153 +1757,15 @@ export default function Products() {
     skipFormRef.current = true;
     setIsDirty(false);
     setEditId(p.id);
-    setForm(({
-      name: p.name ?? "",
-      name2: p.name2 ?? "",
-      sku: p.code ?? p.sku ?? "",
-      itemType: p.itemType ?? "مخزون",
-      groupId: p.groupId ? String(p.groupId) : "",
-      categoryId: p.categoryId ? String(p.categoryId) : "",
-      parentItem: p.parentItem ? String(p.parentItem) : "",
-      unit: p.unit ?? "قطعة",
-      unit2: p.unit2 ?? "",
-      unit3: p.unit3 ?? "",
-      conversionFactor: p.conversionFactor ?? "1",
-      convFactor2: p.convFactor2 ?? "1",
-      convFactor3: p.convFactor3 ?? "1",
-      barcode: p.barcode ?? "",
-      barcode2: p.barcode2 ?? "",
-      barcode3: p.barcode3 ?? "",
-      nameEn: p.nameEn ?? "",
-      brand: p.brand ?? "",
-      model: p.model ?? "",
-      description: p.description ?? "",
-      hasColors: p.hasColors ?? false,
-      hasSizes: p.hasSizes ?? false,
-      hasSerialNo: p.hasSerialNo ?? false,
-      hasExpiry: p.hasExpiry ?? false,
-      canSell: p.canSell ?? true,
-      canBuy: p.canBuy ?? true,
-      canReturn: p.canReturn ?? true,
-      taxable: p.taxable ?? false,
-      taxId: p.taxId ? String(p.taxId) : "",
-      taxRate: p.taxRate ?? "15",
-      allowNegative: p.allowNegative ?? false,
-      isActive: p.isActive ?? true,
-      unitsJson: p.unitsJson ?? "",
-      catsJson: p.catsJson ?? "",
-      hasBOM: p.hasBOM ?? false,
-      extDesc1: p.extDesc1 ?? "", extVal1: p.extVal1 ?? "",
-      extDesc2: p.extDesc2 ?? "", extVal2: p.extVal2 ?? "",
-      extDesc3: p.extDesc3 ?? "", extVal3: p.extVal3 ?? "",
-      extDesc4: p.extDesc4 ?? "", extVal4: p.extVal4 ?? "",
-      extDesc5: p.extDesc5 ?? "", extVal5: p.extVal5 ?? "",
-      extDesc6: p.extDesc6 ?? "", extVal6: p.extVal6 ?? "",
-      purchasePrice: p.purchasePrice ?? "0",
-      costPrice: p.costPrice ?? "0",
-      salePrice: p.salePrice ?? "0",
-      salePrice2: p.salePrice2 ?? "0",
-      salePrice3: p.salePrice3 ?? "0",
-      salePrice4: p.salePrice4 ?? "0",
-      salePrice5: p.salePrice5 ?? "0",
-      wholesalePrice: p.wholesalePrice ?? "0",
-      minSalePrice: p.minSalePrice ?? "0",
-      priceIncludesTax: p.priceIncludesTax ?? false,
-      price1Tax: p.price1Tax ?? false,
-      price2Tax: p.price2Tax ?? false,
-      price3Tax: p.price3Tax ?? false,
-      price4Tax: p.price4Tax ?? false,
-      price5Tax: p.price5Tax ?? false,
-      wholesaleTax: p.wholesaleTax ?? false,
-      pricingPlan: p.pricingPlan ?? "",
-      stdCost: p.stdCost ?? "0",
-      defaultSupplier: p.defaultSupplier ?? "",
-      lastSupplier1: p.lastSupplier1 ?? "",
-      lastSupplier2: p.lastSupplier2 ?? "",
-      defaultOrderQty: p.defaultOrderQty ?? "0",
-    } as unknown as ProductForm));
+    setForm(productToForm(p));
+    setLoadCount(count => count + 1);
+    setFieldErrors({});
   }, []);
 
   const openEdit = useCallback((p: any) => {
-    skipFormRef.current = true;
-    setIsDirty(false);
-    setEditId(p.id);
-    setForm(({
-      name: p.name ?? "",
-      name2: p.name2 ?? "",
-      sku: p.code ?? p.sku ?? "",
-      itemType: p.itemType ?? "مخزون",
-      groupId: p.groupId ? String(p.groupId) : "",
-      categoryId: p.categoryId ? String(p.categoryId) : "",
-      parentItem: p.parentItem ? String(p.parentItem) : "",
-      unit: p.unit ?? "قطعة",
-      unit2: p.unit2 ?? "",
-      unit3: p.unit3 ?? "",
-      conversionFactor: p.conversionFactor ?? "1",
-      convFactor2: p.convFactor2 ?? "1",
-      convFactor3: p.convFactor3 ?? "1",
-      barcode: p.barcode ?? "",
-      barcode2: p.barcode2 ?? "",
-      barcode3: p.barcode3 ?? "",
-      category1: p.category1 ?? "",
-      category2: p.category2 ?? "",
-      category3: p.category3 ?? "",
-      distinguishNo: p.distinguishNo ?? "",
-      weight: p.weight ?? "",
-      size: p.size ?? "",
-      colorCode: p.colorCode ?? "",
-      itemSize: p.itemSize ?? "",
-      taxType: p.taxType ?? "",
-      taxable: p.taxable ?? true,
-      taxId: p.taxId ? String(p.taxId) : "",
-      vatRate: p.vatRate ?? "15",
-      nameEn: p.nameEn ?? "",
-      brand: p.brand ?? "",
-      model: p.model ?? "",
-      description: p.description ?? "",
-      purchaseUnit: p.purchaseUnit ?? "",
-      saleUnit: p.saleUnit ?? "",
-      minStock: String(p.minStock ?? 0),
-      maxStock: String(p.maxStock ?? 0),
-      reorderPoint: String(p.reorderPoint ?? 0),
-      trackBatch: p.trackBatch ?? false,
-      trackSerial: p.trackSerial ?? false,
-      hasBOM: p.hasBOM ?? false,
-      extDesc1: p.extDesc1 ?? "", extVal1: p.extVal1 ?? "",
-      extDesc2: p.extDesc2 ?? "", extVal2: p.extVal2 ?? "",
-      extDesc3: p.extDesc3 ?? "", extVal3: p.extVal3 ?? "",
-      extDesc4: p.extDesc4 ?? "", extVal4: p.extVal4 ?? "",
-      extDesc5: p.extDesc5 ?? "", extVal5: p.extVal5 ?? "",
-      extDesc6: p.extDesc6 ?? "", extVal6: p.extVal6 ?? "",
-      purchasePrice: p.purchasePrice ?? "0",
-      costPrice: p.costPrice ?? "0",
-      salePrice: p.salePrice ?? "0",
-      salePrice2: p.salePrice2 ?? "0",
-      salePrice3: p.salePrice3 ?? "0",
-      salePrice4: p.salePrice4 ?? "0",
-      salePrice5: p.salePrice5 ?? "0",
-      wholesalePrice: p.wholesalePrice ?? "0",
-      minSalePrice: p.minSalePrice ?? "0",
-      priceIncludesTax: p.priceIncludesTax ?? false,
-      price1Tax: p.price1Tax ?? false,
-      price2Tax: p.price2Tax ?? false,
-      price3Tax: p.price3Tax ?? false,
-      price4Tax: p.price4Tax ?? false,
-      price5Tax: p.price5Tax ?? false,
-      wholesaleTax: p.wholesaleTax ?? false,
-      pricingPlan: p.pricingPlan ?? "",
-      stdCost: p.stdCost ?? "0",
-      defaultSupplier: p.defaultSupplier ?? "",
-      lastSupplier1: p.lastSupplier1 ?? "",
-      lastSupplier2: p.lastSupplier2 ?? "",
-      defaultOrderQty: p.defaultOrderQty ?? "0",
-      recordPolicy: p.recordPolicy ?? "flexible",
-      foundationKey: p.foundationKey ?? "",
-      includeInFoundation: p.includeInFoundation ?? false,
-    } as unknown as ProductForm));
-    setFieldErrors({});
+    navigateTo(p);
     setIsOpen(true);
-  }, []);
+  }, [navigateTo]);
 
   const handleSubmit = async () => {
     const trimmedSku = form.sku.trim();
@@ -2875,7 +2771,7 @@ export default function Products() {
                 }}
               >
                 <ProductCard
-                  key={editId ?? "new"}
+                  key={`${editId ?? "new"}-${loadCount}`}
                   form={form}
                   setForm={setForm}
                   categories={categories}
