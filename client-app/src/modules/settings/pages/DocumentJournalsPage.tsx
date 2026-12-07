@@ -1194,11 +1194,7 @@ export default function DocumentJournalsPage() {
     recordNavigation.isLoading,
     recordNavigation.isSaving,
   ]);
-  // في وضع القائمة: سجّل الإجراءات في السياق الخارجي
-  // في وضع النموذج: فرّغ السياق الخارجي — الإجراءات تُسجَّل داخل نافذة العمل عبر DJPFormToolbarRegistrar
-  // نستخدم useMemo لإرجاع كائن ثابت في وضع النموذج — أي كائن حرفي {} جديد سيولّد حلقة لا نهائية
-  const [emptyActions] = React.useState<Parameters<typeof useToolbarActions>[0]>({});
-  useToolbarActions(view === "list" ? toolbarActions : emptyActions);
+  // القائمة بدون شريط أوامر؛ يظهر داخل نافذة الدفتر عبر DJPFormToolbarRegistrar
 
   /* ──────────────── RENDER ──────────────── */
   return (
