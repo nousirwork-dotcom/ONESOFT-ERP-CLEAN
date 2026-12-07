@@ -8,6 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
+import { is } from 'drizzle-orm';
+import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
 import { fileURLToPath } from 'node:url';
 
 const { Client } = pg;
@@ -155,6 +157,16 @@ async function main() {
     } as any });
 
     await q(client, `INSERT INTO inventory (org_id, product_id, warehouse_id, quantity, avg_cost) VALUES ($1, $2, $3, '10', '50')`, [orgId, productId, warehouseId]);
+
+    // ── The migrations create every column the server reads ──
+    const columns = new Set((await q(client, "SELECT table_name || '.' || column_name AS name FROM information_schema.columns WHERE table_schema = 'public'")).rows.map((r) => r.name));
+    const missing = Object.values(await import('../src/schema.js')).filter((value) => is(value, PgTable)).flatMap((table) => {
+      const config = getTableConfig(table as PgTable);
+      return config.columns.map((column) => `${config.name}.${column.name}`).filter((name) => !columns.has(name));
+    });
+    assert(!missing.length, `columns missing from a new database: ${missing.join(', ')}`);
+    assert(Array.isArray(await caller.customers.list()), 'the customers list reads');
+    pass('a new database has every column the server reads');
 
     // ── Default: nothing posts by itself; the document button works and is logged ──
     const s1 = await saveSale('S1', 1, '2026-12-01');
@@ -470,6 +482,44 @@ async function main() {
     assert(finalDraft.id === draftEntry.id && /^JE-\d{4}$/.test(finalDraft.entryNumber), `finishing a draft gives it a JE number, got ${finalDraft.entryNumber}`);
     await caller.journal.delete({ id: draftEntry.id });
     pass('receipts, payments and manual entries save, post, unpost, edit and delete; generated entries are protected');
+
+    // ── Customer and supplier statements ──
+    const buyer = Number((await q(client, `INSERT INTO customers (org_id, code, name) VALUES ($1, 'C9', 'Buyer') RETURNING id`, [orgId])).rows[0].id);
+    const vendor = Number((await q(client, `INSERT INTO suppliers (org_id, code, name) VALUES ($1, 'V9', 'Vendor') RETURNING id`, [orgId])).rows[0].id);
+    const sale = (type: string, date: string, total: number, method: string, breakdown: unknown, postedSale: boolean) => q(client, `INSERT INTO sales_invoices
+      (org_id, invoice_number, invoice_type, invoice_date, customer_id, total, payment_method, payment_breakdown, status, is_posted)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'confirmed', $9)`, [orgId, `ST-${type}-${total}`, type, date, buyer, total, method, breakdown ? JSON.stringify(breakdown) : null, postedSale]);
+    await caller.partyAccounts.setOpeningBalance({ kind: 'customer', id: buyer, amount: 50 });
+    await sale('sale', '2026-11-01', 1000, 'credit', null, true);
+    await sale('sale', '2026-12-01', 300, 'cash', { CASH: 100, ACCOUNT: 200 }, false);
+    await sale('sale', '2026-12-02', 77, 'cash', { CASH: 77 }, true);
+    await sale('return', '2026-12-03', 150, 'credit', null, true);
+    await sale('debit_note', '2026-12-03', 10, 'cash', null, true);
+    await sale('quote', '2026-12-03', 9999, 'credit', null, false);
+    await refused(() => receive('5', { customerId: buyer, supplierId: vendor }), 'وليس الاثنين', 'a voucher for two parties');
+    const settled = await receive('400', { customerId: buyer, receivedFrom: 'typed', voucherDate: new Date('2026-12-04') });
+    assert(settled.receivedFrom === 'Buyer', 'the voucher takes the customer name');
+    const account = await caller.partyAccounts.statement({ kind: 'customer', id: buyer, fromDate: '2026-12-01' });
+    assert(near(account.opening, 1050) && account.lines.map((l) => l.balance).join() === '1250,1100,1110,710' && near(account.closing, 710),
+      `customer statement: 50 + 1000, +200 on account, -150, +10, -400, got ${JSON.stringify(account)}`);
+    const withCash = await caller.partyAccounts.statement({ kind: 'customer', id: buyer, includeCash: true });
+    assert(withCash.lines.length === 6 && near(withCash.closing, 710), 'cash invoices can be shown and do not change the balance');
+    const customerRow = (await caller.partyAccounts.balances({ kind: 'customer' })).find((r) => r.id === buyer)!;
+    // The receipt voucher rule is manual at this point, so it is not posted either.
+    assert(near(customerRow.balance, 710) && near(customerRow.unposted, -200), `balance list 710, of which 200 - 400 unposted, got ${JSON.stringify(customerRow)}`);
+    const postedRow = (await caller.partyAccounts.balances({ kind: 'customer', postedOnly: true })).find((r) => r.id === buyer)!;
+    assert(near(postedRow.balance, 910), `posted balance 50 + 1000 - 150 + 10, got ${postedRow.balance}`);
+
+    const bill = (type: string, total: number, method: string) => q(client, `INSERT INTO purchase_invoices
+      (org_id, invoice_number, invoice_type, invoice_date, supplier_id, total, payment_method, status) VALUES ($1, $2, $3, '2026-12-01', $4, $5, $6, 'confirmed')`, [orgId, `SP-${type}-${total}`, type, vendor, total, method]);
+    await bill('invoice', 500, 'credit');
+    await bill('invoice', 60, 'cash');
+    await bill('return', 100, 'credit');
+    await caller.paymentVouchers.create({ voucherDate: new Date('2026-12-05'), amount: '150', accountId: cash, contraAccountId: expense, supplierId: vendor } as any);
+    const owed = await caller.partyAccounts.statement({ kind: 'supplier', id: vendor });
+    assert(owed.lines.map((l) => l.balance).join() === '500,400,250' && near(owed.closing, 250), `supplier statement 500 - 100 - 150, got ${JSON.stringify(owed)}`);
+    await q(client, "DELETE FROM sales_invoices WHERE invoice_number LIKE 'ST-%'");
+    pass('customer and supplier statements: opening, part paid, returns, vouchers, posted and live balances');
 
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});

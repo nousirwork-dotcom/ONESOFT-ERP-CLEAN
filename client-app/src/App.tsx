@@ -80,6 +80,7 @@ import SettingsModule, {
   CfgServiceManagementTab,
   CfgUpdatesTab,
 } from "@/modules/settings/pages/SettingsModule";
+import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
@@ -155,6 +156,8 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/hs/re-units":      ReUnitsPage,
   "/purchases/suppliers":         PurchaseSuppliersPage,
   "/purchases/supplier-groups":  PurchaseSupplierGroupsPage,
+  "/purchases/supplier-balances":  SupplierBalancesPage,
+  "/purchases/supplier-statement": SupplierStatementPage,
   "/purchases/orders":           PurchaseOrdersPage,
   "/purchases/invoices":     PurchaseInvoicesPage,
   "/purchases/returns":      PurchaseReturnsPage,

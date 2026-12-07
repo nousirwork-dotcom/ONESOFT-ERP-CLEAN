@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { vouchers, receiptVouchers, paymentVouchers, documentJournals } from '../schema.js';
+import { vouchers, receiptVouchers, paymentVouchers, documentJournals, customers, suppliers } from '../schema.js';
 import { eq, and, desc } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
@@ -66,6 +66,8 @@ const voucherFields = {
   accountId:       z.number({ message: 'اختر الحساب المدين والحساب الدائن' }),
   contraAccountId: z.number({ message: 'اختر الحساب المدين والحساب الدائن' }),
   notes:           z.string().optional(),
+  customerId:      z.number().optional(), // whose statement it goes to; not both
+  supplierId:      z.number().optional(),
   journalId:       z.number().optional(), // the voucher's book; numbers come from it
 };
 
@@ -85,6 +87,17 @@ async function voucherNumber(tx: DbClient, orgId: number, source: VoucherSource,
 async function checkAccounts(tx: DbClient, orgId: number, input: { accountId: number; contraAccountId: number }) {
   if (input.accountId === input.contraAccountId) throw new Error('الحساب المدين والحساب الدائن لازم يكونوا مختلفين');
   await assertPostableAccounts(tx, orgId, [input.accountId, input.contraAccountId]);
+}
+
+/** The chosen customer's or supplier's name, checked to be this organization's. */
+async function partyName(tx: DbClient, orgId: number, input: { customerId?: number; supplierId?: number }) {
+  if (input.customerId && input.supplierId) throw new Error('اختر عميلًا أو موردًا، وليس الاثنين');
+  if (!input.customerId && !input.supplierId) return null;
+  const found = input.customerId
+    ? await tx.query.customers.findFirst({ where: and(eq(customers.id, input.customerId), eq(customers.orgId, orgId)), columns: { name: true } })
+    : await tx.query.suppliers.findFirst({ where: and(eq(suppliers.id, input.supplierId!), eq(suppliers.orgId, orgId)), columns: { name: true } });
+  if (!found) throw new Error('العميل أو المورد غير موجود');
+  return found.name;
 }
 
 /** Posting, unposting and deleting are the same for both kinds of voucher. */
@@ -125,6 +138,7 @@ export const receiptVouchersRouter = router({
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(receiptVouchers).values({
           ...input, orgId, userId, isPosted: false, status: 'unposted',
+          receivedFrom: await partyName(tx, orgId, input) ?? input.receivedFrom,
           voucherNumber: await voucherNumber(tx, orgId, 'receipt_voucher', input.journalId),
         }).returning();
         await saveVoucherEffect(tx, 'receipt_voucher', voucher);
@@ -152,6 +166,7 @@ export const paymentVouchersRouter = router({
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(paymentVouchers).values({
           ...input, orgId, userId, isPosted: false, status: 'unposted',
+          paidTo: await partyName(tx, orgId, input) ?? input.paidTo,
           voucherNumber: await voucherNumber(tx, orgId, 'payment_voucher', input.journalId),
         }).returning();
         await saveVoucherEffect(tx, 'payment_voucher', voucher);

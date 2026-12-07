@@ -31,6 +31,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
+import { CustomerBalancesPage, CustomerStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, Legend,
@@ -2663,8 +2664,8 @@ function SalesContent({ activeId, onSelect, settings, onSettingsChange }: {
     case "pos-screen":            return <LivePOSPage />;
     case "add-customer":
     case "customer-groups":
-    case "customer-balances":
-    case "customer-statement":    return <CustomersPage />;
+    case "customer-balances":     return <CustomerBalancesPage />;
+    case "customer-statement":    return <CustomerStatementPage />;
     case "customer-reports":      return <ComingSoon title="تقارير العملاء" />;
     case "sales-totals-reports":   return <SalesTotalsReports />;
     case "sales-invoices-report":  return <SalesInvoicesReport />;
@@ -2685,8 +2686,8 @@ export function SalesDeliveryTab()      { return <div className="h-full overflow
 export function SalesPosTab()           { return <div className="h-full flex flex-col overflow-hidden"><LivePOSPage /></div>; }
 export function SalesCustomersTab()     { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomersPage /></div>; }
 export function SalesCustomerGroupsTab()    { return <div className="h-full overflow-auto p-5" dir="rtl"><ComingSoon title="مجموعات العملاء" /></div>; }
-export function SalesCustomerBalancesTab()  { return <div className="h-full overflow-auto p-5" dir="rtl"><ComingSoon title="أرصدة العملاء" /></div>; }
-export function SalesCustomerStatementTab() { return <div className="h-full overflow-auto p-5" dir="rtl"><ComingSoon title="كشف حساب عميل" /></div>; }
+export function SalesCustomerBalancesTab()  { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerBalancesPage /></div>; }
+export function SalesCustomerStatementTab() { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerStatementPage /></div>; }
 export function SalesCustomerReportsTab()   { return <div className="h-full overflow-auto p-5" dir="rtl"><ComingSoon title="تقارير العملاء" /></div>; }
 export function SalesTotalsReportsTab()    { return <div className="h-full overflow-auto p-5" dir="rtl"><SalesTotalsReports /></div>; }
 export function SalesInvoicesReportTab()   { return <div className="h-full overflow-auto p-5" dir="rtl"><SalesInvoicesReport /></div>; }

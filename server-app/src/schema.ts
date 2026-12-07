@@ -311,6 +311,7 @@ export const customers = pgTable('customers', {
   city: varchar('city', { length: 100 }),
   creditLimit: decimal('credit_limit', { precision: 18, scale: 4 }).default('0'),
   balance: decimal('balance', { precision: 18, scale: 4 }).default('0'),
+  openingBalance: decimal('opening_balance', { precision: 18, scale: 4 }).notNull().default('0'),
   // ─── التسعير والضوابط ─────────────────────────────────────────────────────
   priceLevel:       integer('price_level').notNull().default(1),
   maxDiscountPct:   decimal('max_discount_pct', { precision: 5, scale: 2 }).notNull().default('0'),
@@ -343,6 +344,7 @@ export const suppliers = pgTable('suppliers', {
   taxNumber: varchar('tax_number', { length: 50 }),
   registrationNumber: varchar('registration_number', { length: 100 }),
   balance: decimal('balance', { precision: 18, scale: 4 }).default('0'),
+  openingBalance: decimal('opening_balance', { precision: 18, scale: 4 }).notNull().default('0'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   recordPolicy:              varchar('record_policy', { length: 20 }).notNull().default('flexible'),
@@ -698,6 +700,9 @@ export const receiptVouchers = pgTable('receipt_vouchers', {
   isPosted: boolean('is_posted').notNull().default(true),
   postedAt: timestamp('posted_at'),
   journalId: integer('journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
+  // The customer or supplier it settles, for their statement (0106).
+  customerId: integer('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+  supplierId: integer('supplier_id').references(() => suppliers.id, { onDelete: 'set null' }),
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
@@ -723,6 +728,9 @@ export const paymentVouchers = pgTable('payment_vouchers', {
   isPosted: boolean('is_posted').notNull().default(true),
   postedAt: timestamp('posted_at'),
   journalId: integer('journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
+  // The customer or supplier it settles, for their statement (0106).
+  customerId: integer('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+  supplierId: integer('supplier_id').references(() => suppliers.id, { onDelete: 'set null' }),
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });

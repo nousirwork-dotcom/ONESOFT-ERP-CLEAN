@@ -28,6 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui/tabs";
 import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
+import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import SupplierFormDialog from "@/shared/components/SupplierFormDialog";
 
 type MenuId = string;
@@ -1082,8 +1083,8 @@ function PurchasesContent({ activeId, onSelect }: { activeId: MenuId; onSelect: 
     case "purchase-orders":    return <PurchaseOrderPage />;
     case "suppliers-list":     return <SupplierDirectoryPage />;
     case "supplier-groups":    return <SupplierGroupsPage />;
-    case "supplier-balances":  return <ComingSoon label="أرصدة الموردين" />;
-    case "supplier-statement": return <ComingSoon label="كشف حساب المورد" />;
+    case "supplier-balances":  return <SupplierBalancesPage />;
+    case "supplier-statement": return <SupplierStatementPage />;
     case "rpt-by-supplier":    return <ReportBySupplier />;
     case "rpt-totals":         return <ComingSoon label="تقارير إجماليات المشتريات" />;
     case "rpt-by-item":        return <ComingSoon label="تقارير أصناف المشتريات" />;

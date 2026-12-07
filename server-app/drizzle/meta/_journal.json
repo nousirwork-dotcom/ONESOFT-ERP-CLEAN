@@ -736,6 +736,13 @@
       "when": 1786945800000,
       "tag": "0105_financial_document_posting",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1786945900000,
+      "tag": "0106_party_accounts",
+      "breakpoints": true
     }
   ]
 }

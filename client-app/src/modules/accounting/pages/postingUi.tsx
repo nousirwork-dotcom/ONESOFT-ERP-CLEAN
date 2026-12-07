@@ -15,7 +15,7 @@ export const duration = (ms: number) => {
 };
 
 /** Prints a report through a hidden frame, so only the report is printed. */
-export function printReport(title: string, summary: string, rows: string[][]) {
+export function printTable(title: string, summary: string, headers: string[], rows: string[][]) {
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;width:0;height:0;border:0";
   document.body.appendChild(frame);
@@ -32,7 +32,7 @@ export function printReport(title: string, summary: string, rows: string[][]) {
   add(doc.body, "p", summary);
   const table = add(doc.body, "table");
   const head = add(add(table, "thead"), "tr");
-  ["نوع المستند", "رقم المستند", "التاريخ", "النتيجة", "شرح الخطأ"].forEach((text) => add(head, "th", text));
+  headers.forEach((text) => add(head, "th", text));
   const body = add(table, "tbody");
   rows.forEach((values) => {
     const line = add(body, "tr");
@@ -42,6 +42,10 @@ export function printReport(title: string, summary: string, rows: string[][]) {
   frame.contentWindow!.focus();
   frame.contentWindow!.print();
 }
+
+/** The result of a posting or unposting run. */
+export const printReport = (title: string, summary: string, rows: string[][]) =>
+  printTable(title, summary, ["نوع المستند", "رقم المستند", "التاريخ", "النتيجة", "شرح الخطأ"], rows);
 
 export function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (

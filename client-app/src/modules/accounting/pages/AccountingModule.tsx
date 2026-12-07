@@ -1445,6 +1445,29 @@ function VoucherPostingButtons({ voucher, router, onChanged }: {
   </>;
 }
 
+/** "customer:5" or "supplier:3"; empty when the name is only typed. */
+const voucherParty = (party: string) => {
+  const [kind, id] = party.split(":");
+  return kind === "customer" ? { customerId: Number(id) } : kind === "supplier" ? { supplierId: Number(id) } : {};
+};
+
+/** A customer or supplier (so the voucher reaches their statement), or any typed name. */
+function VoucherPartyInput({ name, party, placeholder, onChange }: { name: string; party: string; placeholder: string; onChange: (party: string, name: string) => void }) {
+  const { data: customers = [] } = trpc.customers.list.useQuery();
+  const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
+  return (
+    <div className="space-y-1">
+      <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs" aria-label="العميل أو المورد" value={party}
+        onChange={e => onChange(e.target.value, e.target.value ? e.target.selectedOptions[0].text : "")}>
+        <option value="">جهة أخرى (اكتب الاسم)</option>
+        <optgroup label="العملاء">{customers.map(c => <option key={c.id} value={`customer:${c.id}`}>{c.name}</option>)}</optgroup>
+        <optgroup label="الموردين">{(suppliers as { id: number; name: string }[]).map(s => <option key={s.id} value={`supplier:${s.id}`}>{s.name}</option>)}</optgroup>
+      </select>
+      {!party && <Input value={name} onChange={e => onChange("", e.target.value)} className="h-8 text-xs" placeholder={placeholder} />}
+    </div>
+  );
+}
+
 function VoucherBookSelect({ docType, value, onChange }: { docType: "receipt_voucher" | "payment_voucher"; value: string; onChange: (value: string) => void }) {
   const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType });
   if (!books.length) return null;
@@ -1476,6 +1499,7 @@ function ReceiptVoucherPage() {
         toast.success(`تم حفظ سند القبض ${data.voucherNumber}${data.isPosted ? ` وترحيله بالقيد ${data.autoPostedEntryNumber}` : ""}`);
       listQuery.refetch();
       setShowForm(false);
+      setForm(p => ({ ...p, party: "", receivedFrom: "", amount: "", description: "", checkNumber: "", notes: "" }));
       setDirty(false);
       saveResolveRef.current?.(true);
       saveResolveRef.current = null;
@@ -1493,7 +1517,7 @@ function ReceiptVoucherPage() {
     voucherDate: new Date().toISOString().split("T")[0],
     receivedFrom: "", amount: "", paymentMethod: "cash" as const,
     bankAccount: "", checkNumber: "", description: "",
-    accountId: "", contraAccountId: "", costCenterId: "", notes: "", journalId: "",
+    accountId: "", contraAccountId: "", costCenterId: "", notes: "", journalId: "", party: "",
   });
 
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
@@ -1503,6 +1527,7 @@ function ReceiptVoucherPage() {
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
       journalId: form.journalId ? parseInt(form.journalId) : undefined,
+      ...voucherParty(form.party),
       voucherDate: new Date(form.voucherDate),
       receivedFrom: form.receivedFrom,
       amount: form.amount,
@@ -1626,7 +1651,7 @@ function ReceiptVoucherPage() {
               </div>
               <div>
                 <Label className="text-xs">المستلم من</Label>
-                <Input value={form.receivedFrom} onChange={e => setF("receivedFrom", e.target.value)} className="h-8 text-xs" placeholder="اسم العميل أو الجهة..." />
+                <VoucherPartyInput name={form.receivedFrom} party={form.party} placeholder="اسم الجهة..." onChange={(party, name) => setForm(p => ({ ...p, party, receivedFrom: name }))} />
               </div>
               <div>
                 <Label className="text-xs">المبلغ</Label>
@@ -1715,6 +1740,7 @@ function PaymentVoucherPage() {
         toast.success(`تم حفظ سند الصرف ${data.voucherNumber}${data.isPosted ? ` وترحيله بالقيد ${data.autoPostedEntryNumber}` : ""}`);
       listQuery.refetch();
       setShowForm(false);
+      setForm(p => ({ ...p, party: "", paidTo: "", amount: "", description: "", checkNumber: "", notes: "" }));
       setDirty(false);
       saveResolveRef.current?.(true);
       saveResolveRef.current = null;
@@ -1732,7 +1758,7 @@ function PaymentVoucherPage() {
     voucherDate: new Date().toISOString().split("T")[0],
     paidTo: "", amount: "", paymentMethod: "cash" as const,
     bankAccount: "", checkNumber: "", description: "",
-    accountId: "", contraAccountId: "", notes: "", journalId: "",
+    accountId: "", contraAccountId: "", notes: "", journalId: "", party: "",
   });
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
@@ -1741,6 +1767,7 @@ function PaymentVoucherPage() {
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
       journalId: form.journalId ? parseInt(form.journalId) : undefined,
+      ...voucherParty(form.party),
       voucherDate: new Date(form.voucherDate),
       paidTo: form.paidTo,
       amount: form.amount,
@@ -1861,7 +1888,7 @@ function PaymentVoucherPage() {
               </div>
               <div>
                 <Label className="text-xs">المدفوع لـ</Label>
-                <Input value={form.paidTo} onChange={e => setF("paidTo", e.target.value)} className="h-8 text-xs" placeholder="اسم المورد أو الجهة..." />
+                <VoucherPartyInput name={form.paidTo} party={form.party} placeholder="اسم الجهة..." onChange={(party, name) => setForm(p => ({ ...p, party, paidTo: name }))} />
               </div>
               <div>
                 <Label className="text-xs">المبلغ</Label>
