@@ -2,12 +2,24 @@ import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { chartOfAccounts, currencies, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
-import { eq, and, asc, gte, lte } from 'drizzle-orm';
+import { eq, and, asc, gte, lte, sql } from 'drizzle-orm';
 import { closedYears, PROFIT_TYPES, YEAR_CLOSING } from '../services/fiscalYears.js';
 import { branchMovements } from '../services/branchCurrency.js';
 import { baseCurrencyCode, branchCurrency } from '../services/baseCurrency.js';
 
 export const accountingRouter = router({
+  /** Saved documents whose entries are not posted yet. */
+  unpostedCount: protectedProcedure
+    .input(z.object({ fromDate: z.date().optional(), toDate: z.date() }))
+    .query(async ({ ctx, input }) => {
+      const p = pendingAccountMovements;
+      const [row] = await db.select({ count: sql<number>`count(DISTINCT (${p.sourceDocType}, ${p.sourceDocId}))::int` }).from(p).where(and(
+        eq(p.orgId, ctx.user.orgId), eq(p.status, 'unposted'), lte(p.movementDate, new Date(input.toDate.getTime() + 86399999)),
+        input.fromDate ? gte(p.movementDate, input.fromDate) : undefined,
+      ));
+      return row.count;
+    }),
+
   trialBalance: protectedProcedure
     .input(z.object({
       fromDate:     z.date().optional(),
@@ -15,6 +27,7 @@ export const accountingRouter = router({
       costCenterId: z.number().optional(),
       warehouseId:  z.number().optional(), // one branch
       currency:     z.string().optional(), // shown in it; the base currency when left out
+      postedOnly:   z.boolean().optional(),
     }))
     .query(async ({ ctx, input }) => {
       const { fromDate, toDate, warehouseId } = input;
@@ -39,10 +52,11 @@ export const accountingRouter = router({
           accountType:        chartOfAccounts.accountType,
           openingBalance:     chartOfAccounts.openingBalance,
           openingBalanceType: chartOfAccounts.openingBalanceType,
+          isActive:           chartOfAccounts.isActive,
         }).from(chartOfAccounts)
-          .where(and(eq(chartOfAccounts.orgId, ctx.user.orgId), eq(chartOfAccounts.isActive, true)))
+          .where(eq(chartOfAccounts.orgId, ctx.user.orgId))
           .orderBy(asc(chartOfAccounts.code)),
-        warehouseId ? branchMovements(db, orgId, warehouseId, native) : db.select({
+        warehouseId ? branchMovements(db, orgId, warehouseId, native, input.postedOnly) : db.select({
           accountId: journalEntryLines.accountId,
           debit:     journalEntryLines.debit,
           credit:    journalEntryLines.credit,
@@ -55,7 +69,7 @@ export const accountingRouter = router({
             eq(journalEntries.orgId, ctx.user.orgId),
           ))
           .where(eq(journalEntryLines.orgId, ctx.user.orgId)),
-        warehouseId ? [] : db.select({
+        warehouseId || input.postedOnly ? [] : db.select({
           accountId: pendingAccountMovements.accountId,
           debit: pendingAccountMovements.debit,
           credit: pendingAccountMovements.credit,
@@ -111,7 +125,8 @@ export const accountingRouter = router({
         else if (isInPeriod) { a.moveD += d; a.moveC += cr; }
       }
 
-      return accounts.map(acc => {
+      // A stopped account still shows while it has amounts.
+      return accounts.filter(acc => acc.isActive || agg.has(acc.id) || (!warehouseId && Number(acc.openingBalance))).map(acc => {
         const a          = agg.get(acc.id);
         // Accounts' opening balances belong to the organization, not to a branch.
         const schemaOpen = warehouseId ? 0 : parseFloat(acc.openingBalance ?? '0');

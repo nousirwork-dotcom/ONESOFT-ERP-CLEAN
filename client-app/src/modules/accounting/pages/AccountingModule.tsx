@@ -38,6 +38,7 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import PostingCenterPage from "./PostingCenterPage";
+import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
 import { PrintEngine } from "@/shared/lib/print";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
@@ -85,7 +86,7 @@ export const menuSections = [
     icon: BarChart3,
     children: [
       { id: "trial-balance",    label: "ميزان مراجعة الأستاذ العام", icon: Scale,    path: "/accounting/trial-balance" },
-      { id: "income-statement", label: "قائمة الأرباح والخسائر",     icon: TrendingUp,path: "/accounting/income-statement" },
+      { id: "income-statement", label: "قائمة الدخل", icon: TrendingUp,path: "/accounting/income-statement" },
       { id: "balance-sheet",    label: "الميزانية العمومية",          icon: BarChart3, path: "/accounting/balance-sheet" },
       { id: "cash-flow",        label: "قائمة التدفقات النقدية",      icon: Wallet,    path: "/accounting/cash-flow" },
     ],
@@ -3835,7 +3836,7 @@ type TBNode = TBRow & {
 
 function tbPeriodPreset(p: string): { from: string; to: string } {
   const now = new Date();
-  const iso = (d: Date) => d.toISOString().split("T")[0];
+  const iso = (d: Date) => d.toLocaleDateString("en-CA"); // local day: UTC would start the year on 31/12
   if (p === "today")  return { from: iso(now), to: iso(now) };
   if (p === "week")   { const d = new Date(now); d.setDate(d.getDate() - 6); return { from: iso(d), to: iso(now) }; }
   if (p === "month")  return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
@@ -4475,117 +4476,21 @@ function TrialBalancePage({
 }
 
 // ─── Income Statement ──────────────────────────────────────────────────────────
-function IncomeStatementPage() {
-  const revenue = 328000;
-  const cogs = 215000;
-  const grossProfit = revenue - cogs;
-  const operatingExpenses = 18000;
-  const netProfit = grossProfit - operatingExpenses;
-
+/** The statements, with an account's statement opened over them. */
+function StatementsPage({ kind }: { kind: "income" | "balance" }) {
+  const [ledger, setLedger] = useState<Parameters<OpenAccount>[0] | null>(null);
   return (
-    <div className="space-y-4 max-w-2xl">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">قائمة الأرباح والخسائر</h3>
-        <Button variant="outline" className="h-8 text-xs" onClick={() => toast.info("جاري التصدير...")}>تصدير PDF</Button>
-      </div>
-      <Card className="border-border/50">
-        <CardContent className="p-6 space-y-4">
-          <div className="text-center border-b border-border pb-4">
-            <h2 className="font-bold text-lg">قائمة الأرباح والخسائر</h2>
-            <p className="text-muted-foreground text-sm">للفترة المنتهية في 31 مايو 2026</p>
+    <>
+      <FinancialStatementsPage kind={kind} onOpenAccount={setLedger} />
+      <Dialog open={!!ledger} onOpenChange={open => { if (!open) setLedger(null); }}>
+        <DialogContent dir="rtl" className="flex max-h-[85vh] w-[960px] max-w-[calc(100vw-32px)] flex-col">
+          <DialogHeader className="px-4 pt-4"><DialogTitle className="text-right text-sm">كشف حساب: {ledger?.code} - {ledger?.name}</DialogTitle></DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {ledger && <LedgerDialogBody accountId={ledger.accountId} accountCode={ledger.code} accountName={ledger.name} fromDate={ledger.fromDate} toDate={ledger.toDate} />}
           </div>
-          {[
-            { label: "إيرادات المبيعات",           value: revenue,           bold: false, color: "" },
-            { label: "تكلفة البضاعة المباعة",       value: -cogs,             bold: false, color: "text-destructive" },
-            { label: "مجمل الربح",                  value: grossProfit,       bold: true,  color: grossProfit >= 0 ? "text-emerald-500" : "text-destructive" },
-            { label: "المصروفات التشغيلية",         value: -operatingExpenses,bold: false, color: "text-destructive" },
-            { label: "صافي الربح (الخسارة)",        value: netProfit,         bold: true,  color: netProfit >= 0 ? "text-emerald-500" : "text-destructive" },
-          ].map((row, i) => (
-            <div key={i} className={`flex justify-between items-center py-1.5 ${row.bold ? "border-t border-border font-bold" : ""}`}>
-              <span className={`text-sm ${row.bold ? "font-bold" : "text-muted-foreground"}`}>{row.label}</span>
-              <span className={`text-sm font-semibold ${row.color}`}>
-                {row.value < 0 ? `(${Math.abs(row.value).toLocaleString()})` : row.value.toLocaleString()}
-              </span>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Balance Sheet ─────────────────────────────────────────────────────────────
-function BalanceSheetPage() {
-  const assets = [
-    { name: "الأصول المتداولة", items: [
-      { name: "الصندوق والبنك", value: 102500 },
-      { name: "الذمم المدينة",  value: 45000 },
-      { name: "المخزون",        value: 78000 },
-    ]},
-    { name: "الأصول الثابتة", items: [
-      { name: "الأصول الثابتة (صافي)", value: 150000 },
-    ]},
-  ];
-  const liabilities = [
-    { name: "الخصوم المتداولة", items: [
-      { name: "الذمم الدائنة",    value: 23400 },
-      { name: "قروض قصيرة الأجل", value: 15000 },
-    ]},
-    { name: "حقوق الملكية", items: [
-      { name: "رأس المال",         value: 300000 },
-      { name: "الأرباح المحتجزة",  value: 37100 },
-    ]},
-  ];
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">الميزانية العمومية</h3>
-        <Button variant="outline" className="h-8 text-xs" onClick={() => toast.info("جاري التصدير...")}>تصدير PDF</Button>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="border-border/50">
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-emerald-500">الأصول</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            {assets.map(group => (
-              <div key={group.name}>
-                <p className="text-xs font-semibold text-muted-foreground mb-2">{group.name}</p>
-                {group.items.map(item => (
-                  <div key={item.name} className="flex justify-between py-1 border-b border-border/30">
-                    <span className="text-sm text-muted-foreground">{item.name}</span>
-                    <span className="text-sm font-semibold">{item.value.toLocaleString()}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-            <div className="flex justify-between pt-2 border-t border-border font-bold">
-              <span>إجمالي الأصول</span>
-              <span className="text-emerald-500">375,500</span>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-border/50">
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-blue-500">الخصوم وحقوق الملكية</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            {liabilities.map(group => (
-              <div key={group.name}>
-                <p className="text-xs font-semibold text-muted-foreground mb-2">{group.name}</p>
-                {group.items.map(item => (
-                  <div key={item.name} className="flex justify-between py-1 border-b border-border/30">
-                    <span className="text-sm text-muted-foreground">{item.name}</span>
-                    <span className="text-sm font-semibold">{item.value.toLocaleString()}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-            <div className="flex justify-between pt-2 border-t border-border font-bold">
-              <span>إجمالي الخصوم وحقوق الملكية</span>
-              <span className="text-blue-500">375,500</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -4726,8 +4631,8 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
         }}
       />
     );
-    case "income-statement":   return <IncomeStatementPage />;
-    case "balance-sheet":      return <BalanceSheetPage />;
+    case "income-statement":   return <StatementsPage kind="income" />;
+    case "balance-sheet":      return <StatementsPage kind="balance" />;
     case "cash-flow":          return <CashFlowPage />;
     case "posting-center":     return <PostingCenterPage />;
     default:                   return <AccountingOverview onSelect={onSelect} />;

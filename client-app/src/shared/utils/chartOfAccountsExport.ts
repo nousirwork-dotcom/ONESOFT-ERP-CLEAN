@@ -568,6 +568,46 @@ ${autoPrint ? `<script>window.onload=function(){setTimeout(function(){window.pri
   if (win) setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+// ── Income statement and balance sheet → Print / Excel ────────────────────────
+export function exportStatement(
+  to: "print" | "excel",
+  lines: { label: string; code?: string; kind: string; depth: number; value?: number; previous?: number }[],
+  title: string, subtitle: string, companyName: string, compare: [string, string] | null,
+) {
+  if (to === "excel") {
+    const round = (value?: number) => value === undefined ? null : Math.round(value * 100) / 100;
+    const ws = XLSX.utils.aoa_to_sheet([
+      [companyName], [title], [subtitle], [],
+      ["كود", "البيان", ...(compare ?? ["المبلغ"])],
+      ...lines.map(l => [l.code ?? "", "  ".repeat(l.depth) + l.label, round(l.value), ...(compare ? [round(l.previous)] : [])]),
+    ]);
+    ws["!cols"] = [{ wch: 14 }, { wch: 44 }, { wch: 18 }, { wch: 18 }];
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, title);
+    XLSX.writeFile(wb, `${title.replace(/ /g, "-")}-${ts()}.xlsx`);
+    return;
+  }
+  const money = (value?: number) => {
+    if (value === undefined) return "";
+    const text = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return value <= -0.005 ? `(${text})` : text;
+  };
+  const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${esc(title)} — ${esc(companyName)}</title><style>
+body{font-family:Tahoma,Arial,sans-serif;color:#1e293b;font-size:10.5pt;margin:24px;}
+h1,h2,p{text-align:center;margin:4px 0;}h1{font-size:16pt;}h2{font-size:13pt;color:#2D5F85;}p{font-size:9pt;color:#64748b;margin-bottom:14px;}
+table{width:100%;border-collapse:collapse;}td,th{padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:right;}
+.n{text-align:left;direction:ltr;white-space:nowrap;width:130px;}small{color:#94a3b8;margin-right:8px;}
+.title td{font-weight:700;color:#2D5F85;padding-top:12px;}.total td{font-weight:700;}.result td{font-weight:700;background:#E8E4DA;border-top:2px solid #C8C3B8;}
+button{display:block;margin:18px auto;padding:7px 22px;font:600 11pt Tahoma;}tr{break-inside:avoid;}@media print{button{display:none;}@page{size:A4;margin:1.5cm;}}
+</style></head><body><h1>${esc(companyName)}</h1><h2>${esc(title)}</h2><p>${esc(subtitle)}</p><table>
+${compare ? `<tr><th></th>${compare.map(c => `<th class="n">${esc(c)}</th>`).join("")}</tr>` : ""}
+${lines.map(l => `<tr class="${l.kind}"><td style="padding-right:${8 + l.depth * 16}px">${esc(l.label)}${l.code ? `<small>${esc(l.code)}</small>` : ""}</td><td class="n">${money(l.value)}</td>${compare ? `<td class="n">${money(l.previous)}</td>` : ""}</tr>`).join("\n")}
+</table><button onclick="window.print()">طباعة / PDF</button></body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+  if (window.open(url, "_blank", "width=900,height=820,scrollbars=yes")) setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function esc(s: string) {
   return s

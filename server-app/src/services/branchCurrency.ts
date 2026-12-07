@@ -11,9 +11,9 @@ type Row = Record<string, unknown>;
  * currency (`native`), documents come back at the rate they were entered with,
  * so they show their own amounts, and anything else uses the listed rate.
  * Vouchers are then read from the voucher itself: an exchange difference exists
- * only in the organization's books.
+ * only in the organization's books. `postedOnly` leaves out unposted documents.
  */
-export async function branchMovements(client: DbClient, orgId: number, warehouseId: number, native: boolean) {
+export async function branchMovements(client: DbClient, orgId: number, warehouseId: number, native: boolean, postedOnly = false) {
   const result = await client.execute(sql`
     WITH branch AS (
       SELECT w.currency, COALESCE(c.exchange_rate, 1) AS rate
@@ -27,7 +27,7 @@ export async function branchMovements(client: DbClient, orgId: number, warehouse
       SELECT p.account_id, p.movement_date, p.debit, p.credit, p.source_doc_type, p.source_doc_id, e.journal_id
       FROM pending_account_movements p
       LEFT JOIN journal_entries e ON p.source_doc_type = 'journal_entry' AND e.id = p.source_doc_id
-      WHERE p.org_id = ${orgId} AND p.status = 'unposted'
+      WHERE p.org_id = ${orgId} AND p.status = 'unposted' AND NOT ${postedOnly}
     ), resolved AS (
       SELECT m.account_id, m.date, m.debit, m.credit,
              COALESCE(s.warehouse_id, p.warehouse_id, v.warehouse_id, n.warehouse_id, vb.warehouse_id, b.warehouse_id) AS warehouse_id,
@@ -49,10 +49,10 @@ export async function branchMovements(client: DbClient, orgId: number, warehouse
       WHERE NOT (${native} AND COALESCE(m.type, '') IN ('receipt_voucher', 'payment_voucher'))
     ), vouchers AS (
       SELECT d.voucher_date AS date, d.account_id AS debit_id, d.contra_account_id AS credit_id, d.amount, d.currency, d.base_rate, d.journal_id
-      FROM receipt_vouchers d WHERE d.org_id = ${orgId}
+      FROM receipt_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR NOT ${postedOnly})
       UNION ALL
       SELECT d.voucher_date, d.contra_account_id, d.account_id, d.amount, d.currency, d.base_rate, d.journal_id
-      FROM payment_vouchers d WHERE d.org_id = ${orgId}
+      FROM payment_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR NOT ${postedOnly})
     )
     SELECT r.account_id, r.date, r.debit / x.rate AS debit, r.credit / x.rate AS credit
     FROM resolved r CROSS JOIN branch

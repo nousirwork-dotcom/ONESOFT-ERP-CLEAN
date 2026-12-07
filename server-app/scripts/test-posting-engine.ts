@@ -728,6 +728,28 @@ async function main() {
     assert(corrected.Q === '-450/-450' && corrected.C === '450/750', `correcting a reopened year corrects the next one, got ${JSON.stringify(corrected)}`);
     pass('fiscal years: checks, months, closing entry, carried balances, reopening');
 
+    // ── Income statement and balance sheet ──
+    const { balanceSheet, incomeStatement } = await import('../../client-app/src/modules/accounting/pages/financialStatements.js');
+    const rowsOfYear = (value: number, postedOnly = true) => fy.accounting.trialBalance({ fromDate: new Date(`${value}-01-01`), toDate: new Date(`${value}-12-31`), postedOnly });
+    const amountOf = (lines: Array<{ label: string; value?: number }>, label: string) => lines.find((l) => l.label === label)?.value;
+    const waitingEntry = await book(`${y2}-08-01`, 'E', 'C', '20');
+    const [closedRows, openRows] = [await rowsOfYear(y1), await rowsOfYear(y2)];
+    const compared = incomeStatement(openRows, closedRows, true);
+    assert(compared.net[0] === 300 && compared.net[1] === 450, `net profit and the year before, got ${compared.net}`);
+    assert(incomeStatement(await rowsOfYear(y2, false), [], false).net[0] === 280, 'unposted documents count only when asked for');
+    assert(await fy.accounting.unpostedCount({ toDate: new Date(`${y2}-12-31`) }) === 1, 'unposted documents are counted');
+    const atClosed = balanceSheet(closedRows, [], false);
+    assert(atClosed.difference === 0 && amountOf(atClosed.funding, 'أرباح (خسائر) السنة') === 450, `a closed year balances with its own profit, got ${JSON.stringify(atClosed)}`);
+    const atOpen = balanceSheet(openRows, [], false);
+    assert(atOpen.difference === 0 && amountOf(atOpen.assets, 'إجمالي الأصول') === 750 && amountOf(atOpen.funding, 'Retained') === 450, `the next year carries it, got ${JSON.stringify(atOpen)}`);
+    await fy.fiscalPeriods.reopenYear({ year: y1 });
+    const unclosed = balanceSheet(await rowsOfYear(y2), [], false);
+    assert(unclosed.difference === 0 && amountOf(unclosed.funding, 'أرباح (خسائر) سنوات لم تُقفل') === 450, 'profit of a year not closed yet is shown apart');
+    await fy.journal.post({ id: waitingEntry.id });
+    await q(client, `UPDATE chart_of_accounts SET is_active = false WHERE org_id = $1 AND code = 'C'`, [fyOrg]);
+    assert(balanceSheet(await rowsOfYear(y2), [], false).difference === 0, 'a stopped account with a balance still counts');
+    pass('income statement and balance sheet: posted, compared, balanced');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);
