@@ -1493,7 +1493,8 @@ export default function Products() {
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [isOpen, setIsOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
-  // Remounts the card per loaded record: its unit and category rows start from the form.
+  // Remounts the card per loaded record: its unit and category rows start from the
+  // form. Saving a new product keeps the card, so the window stays where it was.
   const [loadCount, setLoadCount] = useState(0);
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [fieldErrors, setFieldErrors] = useState<{ sku?: boolean; name?: boolean }>({});
@@ -1612,8 +1613,7 @@ export default function Products() {
   const createProduct = trpc.products.create.useMutation({
     onSuccess: () => {
       utils.products.list.invalidate();
-      toast.success("تم إضافة الصنف بنجاح");
-      setIsOpen(false);
+      toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -1702,8 +1702,7 @@ export default function Products() {
   const updateProduct = trpc.products.update.useMutation({
     onSuccess: () => {
       utils.products.list.invalidate();
-      toast.success("تم تحديث الصنف بنجاح");
-      setIsOpen(false);
+      toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -1720,12 +1719,13 @@ export default function Products() {
     skipFormRef.current = true;
     setIsDirty(false);
     setEditId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm });
+    setLoadCount(count => count + 1);
     setFieldErrors({});
     setIsOpen(true);
   }, []);
 
-  const { requestClose } = useUnsavedChangesGuard({ isDirty });
+  const { requestClose, confirmOpen, confirmSave, confirmDiscard, confirmCancel } = useUnsavedChangesGuard({ isDirty });
 
   const handleProductBackdropMouseDown = useCallback(() => {
     if (isShaking) return;
@@ -1740,6 +1740,8 @@ export default function Products() {
     if (skipFormRef.current) { skipFormRef.current = false; return; }
     if (isOpen) setIsDirty(true);
   }, [form]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (!isOpen) setIsDirty(false); }, [isOpen]);
 
   // F1 shortcut for add product
   useEffect(() => {
@@ -1767,7 +1769,14 @@ export default function Products() {
     setIsOpen(true);
   }, [navigateTo]);
 
+  const formRef = useRef(form);
+  formRef.current = form;
+
   const handleSubmit = async () => {
+    if (editId && !isDirty) {
+      toast.info("لا توجد تعديلات لحفظها");
+      return;
+    }
     const trimmedSku = form.sku.trim();
     const trimmedName = form.name.trim();
     const errors: { sku?: boolean; name?: boolean } = {};
@@ -1825,14 +1834,14 @@ export default function Products() {
       foundationKey:      form.foundationKey || undefined,
     };
 
-    console.log("[handleSubmit] data:", data);
-
     if (editId) {
       await updateProduct.mutateAsync({ id: editId, ...data } as any);
     } else {
-      await createProduct.mutateAsync(data as any);
+      const created = await createProduct.mutateAsync(data as any);
+      setEditId(created.id);
     }
-    setIsDirty(false);
+    // Anything typed while the save was running is still unsaved.
+    if (formRef.current === form) setIsDirty(false);
   };
 
   const formatCurrency = (val: string | number | null) =>
@@ -1875,7 +1884,6 @@ export default function Products() {
     onRecordLoaded: (record) => navigateTo(record),
     activeTab: viewTab,
     isDirty,
-    isEmpty: () => !editId,
     saveCurrentRecord: async () => {
       try {
         await handleSubmit();
@@ -1911,7 +1919,14 @@ export default function Products() {
       onClick: () => {
         if (!editId) return;
         setEditId(null);
-        setForm(current => ({ ...current, sku: "", barcode: "", barcode2: "", barcode3: "" }));
+        setForm(current => {
+          const units = readSavedRows<{ barcode: string }>(current.unitsJson);
+          return {
+            ...current, sku: "", barcode: "", barcode2: "", barcode3: "",
+            unitsJson: units ? JSON.stringify(units.map(unit => ({ ...unit, barcode: "" }))) : "",
+          };
+        });
+        setLoadCount(count => count + 1);
         setIsDirty(true);
         toast.info("تم إنشاء نسخة — عدّل الرقم واحفظ");
       },
@@ -2771,7 +2786,7 @@ export default function Products() {
                 }}
               >
                 <ProductCard
-                  key={`${editId ?? "new"}-${loadCount}`}
+                  key={loadCount}
                   form={form}
                   setForm={setForm}
                   categories={categories}
@@ -2797,6 +2812,13 @@ export default function Products() {
         workspaceEl
       )}
 
+      {/* جديد / F1 / إغلاق الشاشة وفيها تعديلات غير محفوظة */}
+      <UnsavedChangesDialog
+        open={confirmOpen}
+        onSave={() => { void confirmSave(handleSubmit); }}
+        onDiscard={confirmDiscard}
+        onCancel={confirmCancel}
+      />
       <UnsavedChangesDialog
         open={centralNavigation.showUnsavedDialog}
         onSave={centralNavigation.unsavedDialogActions.onSave}
