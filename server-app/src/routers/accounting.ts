@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { chartOfAccounts, currencies, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
+import { chartOfAccounts, currencies, documentJournals, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
 import { eq, and, asc, gte, lte, sql } from 'drizzle-orm';
 import { closedYears, PROFIT_TYPES, YEAR_CLOSING } from '../services/fiscalYears.js';
+import { cashAccountIds } from '../services/cashAccounts.js';
 import { branchMovements } from '../services/branchCurrency.js';
 import { baseCurrencyCode, branchCurrency } from '../services/baseCurrency.js';
 
@@ -40,7 +41,7 @@ export const accountingRouter = router({
       const native = !!warehouseId && !!shown && await branchCurrency(db, orgId, warehouseId) === shown.code;
       const rate = shown && !native ? Number(shown.exchangeRate) : 1;
 
-      const [accounts, allLines, pendingLines] = await Promise.all([
+      const [accounts, allLines, pendingLines, books] = await Promise.all([
         db.select({
           id:                 chartOfAccounts.id,
           code:               chartOfAccounts.code,
@@ -57,6 +58,7 @@ export const accountingRouter = router({
           .where(eq(chartOfAccounts.orgId, ctx.user.orgId))
           .orderBy(asc(chartOfAccounts.code)),
         warehouseId ? branchMovements(db, orgId, warehouseId, native, input.postedOnly) : db.select({
+          entryKey:  sql<string>`'e' || ${journalEntries.id}`,
           accountId: journalEntryLines.accountId,
           debit:     journalEntryLines.debit,
           credit:    journalEntryLines.credit,
@@ -70,6 +72,7 @@ export const accountingRouter = router({
           ))
           .where(eq(journalEntryLines.orgId, ctx.user.orgId)),
         warehouseId || input.postedOnly ? [] : db.select({
+          entryKey: sql<string>`${pendingAccountMovements.sourceDocType} || ${pendingAccountMovements.sourceDocId}`,
           accountId: pendingAccountMovements.accountId,
           debit: pendingAccountMovements.debit,
           credit: pendingAccountMovements.credit,
@@ -78,7 +81,19 @@ export const accountingRouter = router({
           eq(pendingAccountMovements.orgId, ctx.user.orgId),
           eq(pendingAccountMovements.status, 'unposted'),
         )),
+        db.select({ cashAccountId: documentJournals.cashAccountId }).from(documentJournals).where(eq(documentJournals.orgId, ctx.user.orgId)),
       ]);
+
+      // What each account brought into cash (or took out of it): the other side
+      // of the period's entries that touch a safe or a bank.
+      const cashIds = cashAccountIds(accounts, books.flatMap(b => b.cashAccountId ?? []));
+      const inPeriod = [...allLines, ...pendingLines].filter(l => (!fromDate || l.entryDate >= fromDate) && (!toDate || l.entryDate <= endOfDay(toDate)));
+      const cashEntries = new Set(inPeriod.filter(l => l.accountId && cashIds.has(l.accountId)).map(l => l.entryKey));
+      const cashFlow = new Map<number, number>();
+      for (const l of inPeriod) {
+        if (!l.accountId || cashIds.has(l.accountId) || !cashEntries.has(l.entryKey)) continue;
+        cashFlow.set(l.accountId, (cashFlow.get(l.accountId) ?? 0) + Number(l.credit ?? 0) - Number(l.debit ?? 0));
+      }
 
       type Agg = { priorD: number; priorC: number; moveD: number; moveC: number };
       const agg = new Map<number, Agg>();
@@ -152,6 +167,8 @@ export const accountingRouter = router({
           movementCredit:     moveC,
           closingBalance:     Math.abs(netClose),
           closingBalanceType: netClose >= 0 ? 'debit' : 'credit',
+          isCash:             cashIds.has(acc.id),
+          cashFlow:           (cashFlow.get(acc.id) ?? 0) / rate,
         };
       });
     }),

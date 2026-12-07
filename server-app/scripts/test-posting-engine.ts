@@ -742,13 +742,19 @@ async function main() {
     assert(atClosed.difference === 0 && amountOf(atClosed.funding, 'أرباح (خسائر) السنة') === 450, `a closed year balances with its own profit, got ${JSON.stringify(atClosed)}`);
     const atOpen = balanceSheet(openRows, [], false);
     assert(atOpen.difference === 0 && amountOf(atOpen.assets, 'إجمالي الأصول') === 750 && amountOf(atOpen.funding, 'Retained') === 450, `the next year carries it, got ${JSON.stringify(atOpen)}`);
+    const { cashFlows } = await import('../../client-app/src/modules/accounting/pages/financialStatements.js');
+    const flowLines = cashFlows(openRows, closedRows, true).lines;
+    const cashOf = (label: string) => { const line = flowLines.find((l) => l.label === label); return line && `${line.value}/${line.previous}`; };
+    assert(cashOf('المحصّل من العملاء والمبيعات') === '300/1000' && cashOf('المصروفات المدفوعة') === '0/-550'
+      && cashOf('صافي التغير في النقدية') === '300/450' && cashOf('رصيد النقدية أول الفترة') === '450/0' && cashOf('رصيد النقدية آخر الفترة') === '750/450'
+      && !flowLines.some((l) => l.label.startsWith('قيود')), `cash flows, got ${JSON.stringify(flowLines.map((l) => [l.label, l.value, l.previous]))}`);
     await fy.fiscalPeriods.reopenYear({ year: y1 });
     const unclosed = balanceSheet(await rowsOfYear(y2), [], false);
     assert(unclosed.difference === 0 && amountOf(unclosed.funding, 'أرباح (خسائر) سنوات لم تُقفل') === 450, 'profit of a year not closed yet is shown apart');
     await fy.journal.post({ id: waitingEntry.id });
     await q(client, `UPDATE chart_of_accounts SET is_active = false WHERE org_id = $1 AND code = 'C'`, [fyOrg]);
     assert(balanceSheet(await rowsOfYear(y2), [], false).difference === 0, 'a stopped account with a balance still counts');
-    pass('income statement and balance sheet: posted, compared, balanced');
+    pass('income statement, balance sheet and cash flows: posted, compared, balanced');
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });

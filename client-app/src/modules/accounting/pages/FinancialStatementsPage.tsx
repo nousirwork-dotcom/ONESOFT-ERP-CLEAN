@@ -5,7 +5,7 @@ import { Card } from "@/core/ui/card";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
 import { exportStatement } from "@/shared/utils/chartOfAccountsExport";
-import { balanceSheet, incomeStatement, type BalanceRow, type StatementLine } from "./financialStatements";
+import { balanceSheet, cashFlows, incomeStatement, type BalanceRow, type StatementLine } from "./financialStatements";
 
 export type OpenAccount = (account: { accountId: number; code: string; name: string; fromDate: string; toDate: string }) => void;
 
@@ -50,9 +50,11 @@ function Lines({ lines, compare, onOpen }: { lines: StatementLine[]; compare: [s
   );
 }
 
-/** Both statements: the same filters over the trial balance, laid out differently. */
-export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind: "income" | "balance"; onOpenAccount: OpenAccount }) {
-  const isIncome = kind === "income";
+const HEADINGS = { income: "قائمة الدخل", balance: "الميزانية العمومية", cash: "قائمة التدفقات النقدية" };
+
+/** The three statements: the same filters over the trial balance, laid out differently. */
+export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind: keyof typeof HEADINGS; onOpenAccount: OpenAccount }) {
+  const overPeriod = kind !== "balance";
   const now = new Date();
   const [from, setFrom] = useState(`${now.getFullYear()}-01-01`);
   const [toDate, setToDate] = useState(iso(now));
@@ -62,33 +64,33 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const [comparing, setComparing] = useState(false);
   const [withUnposted, setWithUnposted] = useState(false);
 
-  const fromDate = isIncome ? from : `${toDate.slice(0, 4)}-01-01`;
+  const fromDate = overPeriod ? from : `${toDate.slice(0, 4)}-01-01`;
   const filters = { warehouseId: branchId, currency: currency || undefined, postedOnly: !withUnposted };
   const ready = !!fromDate && !!toDate && fromDate <= toDate;
   const current = trpc.accounting.trialBalance.useQuery({ fromDate: new Date(fromDate), toDate: new Date(toDate), ...filters }, { enabled: ready, staleTime: 0 });
   const oldFrom = ready ? yearBefore(fromDate) : "";
   const oldTo = ready ? yearBefore(toDate) : "";
   const older = trpc.accounting.trialBalance.useQuery({ fromDate: new Date(oldFrom), toDate: new Date(oldTo), ...filters }, { enabled: ready && comparing, staleTime: 0 });
-  const { data: unposted } = trpc.accounting.unpostedCount.useQuery({ fromDate: isIncome ? new Date(fromDate) : undefined, toDate: new Date(toDate) }, { enabled: ready, staleTime: 0 });
+  const { data: unposted } = trpc.accounting.unpostedCount.useQuery({ fromDate: overPeriod ? new Date(fromDate) : undefined, toDate: new Date(toDate) }, { enabled: ready, staleTime: 0 });
   const { data: branches = [] } = trpc.warehouses.list.useQuery();
   const { data: currencies = [] } = trpc.currencies.list.useQuery();
   const { data: org } = trpc.orgs.currentOrg.useQuery();
 
   const rows = current.data as BalanceRow[] | undefined;
   const previous = (comparing && older.data as BalanceRow[] | undefined) || [];
-  const income = useMemo(() => rows && isIncome ? incomeStatement(rows, previous, detailed) : null, [rows, previous, detailed, isIncome]);
-  const sheet = useMemo(() => rows && !isIncome ? balanceSheet(rows, previous, detailed) : null, [rows, previous, detailed, isIncome]);
+  const single = useMemo(() => !rows || kind === "balance" ? null : (kind === "income" ? incomeStatement : cashFlows)(rows, previous, detailed).lines, [rows, previous, detailed, kind]);
+  const sheet = useMemo(() => rows && kind === "balance" ? balanceSheet(rows, previous, detailed) : null, [rows, previous, detailed, kind]);
 
-  const heading = isIncome ? "قائمة الدخل" : "الميزانية العمومية";
+  const heading = HEADINGS[kind];
   const branch = branches.find(b => b.id === branchId);
   const shown = currencies.find(c => currency ? c.code === currency : c.isBase);
-  const subtitle = [isIncome ? `من ${fromDate} إلى ${toDate}` : `في ${toDate}`, branch?.name ?? "كل الفروع", shown?.nameAr, withUnposted ? "يشمل غير المرحّل" : "المرحّل فقط"].filter(Boolean).join(" · ");
+  const subtitle = [overPeriod ? `من ${fromDate} إلى ${toDate}` : `في ${toDate}`, branch?.name ?? "كل الفروع", shown?.nameAr, withUnposted ? "يشمل غير المرحّل" : "المرحّل فقط"].filter(Boolean).join(" · ");
   const compare: [string, string] | null = comparing ? [toDate, oldTo] : null;
-  const all = income?.lines ?? [...(sheet?.assets ?? []), ...(sheet?.funding ?? [])];
+  const all = single ?? [...(sheet?.assets ?? []), ...(sheet?.funding ?? [])];
   const open = (line: StatementLine) => onOpenAccount({ accountId: line.accountId!, code: line.code ?? "", name: line.label, fromDate, toDate });
   const period = (start: Date, end: Date) => { setFrom(iso(start)); setToDate(iso(end)); };
   const year = now.getFullYear();
-  const periods: [string, () => void][] = isIncome ? [
+  const periods: [string, () => void][] = overPeriod ? [
     ["الشهر", () => period(new Date(year, now.getMonth(), 1), now)],
     ["السنة", () => period(new Date(year, 0, 1), now)],
     ["السنة السابقة", () => period(new Date(year - 1, 0, 1), new Date(year - 1, 11, 31))],
@@ -103,8 +105,8 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <h3 className="ml-2 text-sm font-semibold">{heading}</h3>
         {periods.map(([label, apply]) => <Button key={label} variant="outline" className="h-8 px-3 text-xs" onClick={apply}>{label}</Button>)}
-        {isIncome && <><span>من</span><DateSegmentInput value={from} onChange={setFrom} standalone style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} /></>}
-        <span>{isIncome ? "إلى" : "في تاريخ"}</span>
+        {overPeriod && <><span>من</span><DateSegmentInput value={from} onChange={setFrom} standalone style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} /></>}
+        <span>{overPeriod ? "إلى" : "في تاريخ"}</span>
         <DateSegmentInput value={toDate} onChange={setToDate} standalone style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} />
         <select aria-label="الفرع" className={SELECT} value={branchId ?? ""} onChange={e => {
           const id = Number(e.target.value) || undefined;
@@ -126,13 +128,14 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
         {check("مقارنة بالسنة السابقة", comparing, setComparing)}
         {check("أضف غير المرحّل", withUnposted, setWithUnposted)}
         {!!unposted && <span className="text-amber-800">{withUnposted
-          ? `يشمل ${unposted} مستند غير مرحّل. تكلفة البيع بتتسجل مع الترحيل، فالربح هنا تقديري.`
+          ? `يشمل ${unposted} مستند غير مرحّل.${kind === "cash" ? "" : " تكلفة البيع بتتسجل مع الترحيل، فالربح هنا تقديري."}`
           : `${unposted} مستند لم يُرحَّل، مش محسوب هنا.`}</span>}
       </div>
       {error && <p className="text-sm text-destructive">{error.message}</p>}
       {!ready && <p className="text-sm text-destructive">راجع التاريخ: البداية لازم تكون قبل النهاية.</p>}
       {ready && !rows && !error && <p className="text-sm text-muted-foreground">جاري التحميل...</p>}
-      {income && <Card className="max-w-4xl overflow-hidden border-border/50 p-0"><Lines lines={income.lines} compare={compare} onOpen={open} /></Card>}
+      {kind === "cash" && rows && !rows.some(row => row.isCash) && <p className="text-sm text-amber-800">مفيش حساب صندوق أو بنك في دليل الحسابات.</p>}
+      {single && <Card className="max-w-4xl overflow-hidden border-border/50 p-0"><Lines lines={single} compare={compare} onOpen={open} /></Card>}
       {sheet && <>
         {sheet.difference !== 0 && (
           <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">

@@ -4477,7 +4477,7 @@ function TrialBalancePage({
 
 // ─── Income Statement ──────────────────────────────────────────────────────────
 /** The statements, with an account's statement opened over them. */
-function StatementsPage({ kind }: { kind: "income" | "balance" }) {
+function StatementsPage({ kind }: { kind: "income" | "balance" | "cash" }) {
   const [ledger, setLedger] = useState<Parameters<OpenAccount>[0] | null>(null);
   return (
     <>
@@ -4491,98 +4491,6 @@ function StatementsPage({ kind }: { kind: "income" | "balance" }) {
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-// ─── Cash Flow (قائمة التدفقات النقدية) ───────────────────────────────────────
-function CashFlowPage() {
-  const receiptQuery = trpc.receiptVouchers.list.useQuery();
-  const paymentQuery = trpc.paymentVouchers.list.useQuery();
-
-  const totalReceipts = receiptQuery.data?.reduce((s, v) => s + parseFloat(v.amount ?? "0"), 0) ?? 0;
-  const totalPayments = paymentQuery.data?.reduce((s, v) => s + parseFloat(v.amount ?? "0"), 0) ?? 0;
-  const netCashFlow = totalReceipts - totalPayments;
-
-  return (
-    <div className="space-y-4 max-w-2xl">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">قائمة التدفقات النقدية</h3>
-        <Button variant="outline" className="h-8 text-xs" onClick={() => toast.info("جاري التصدير...")}>تصدير PDF</Button>
-      </div>
-      <Card className="border-border/50">
-        <CardContent className="p-6 space-y-4">
-          <div className="text-center border-b border-border pb-4">
-            <h2 className="font-bold text-lg">قائمة التدفقات النقدية</h2>
-            <p className="text-muted-foreground text-sm">للفترة المنتهية في 31 مايو 2026</p>
-          </div>
-
-          {/* Operating Activities */}
-          <div>
-            <h4 className="font-bold text-sm mb-3 text-primary">أولاً: التدفقات من الأنشطة التشغيلية</h4>
-            <div className="space-y-2 mr-4">
-              <div className="flex justify-between py-1 border-b border-border/30">
-                <span className="text-sm text-muted-foreground">المقبوضات من العملاء (سندات القبض)</span>
-                <span className="text-sm font-semibold text-emerald-600">{totalReceipts.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-border/30">
-                <span className="text-sm text-muted-foreground">المدفوعات للموردين (سندات الصرف)</span>
-                <span className="text-sm font-semibold text-destructive">({totalPayments.toLocaleString()})</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-border/30">
-                <span className="text-sm text-muted-foreground">المدفوعات للموظفين</span>
-                <span className="text-sm font-semibold text-destructive">(0)</span>
-              </div>
-            </div>
-            <div className="flex justify-between pt-2 font-bold">
-              <span className="text-sm">صافي التدفقات التشغيلية</span>
-              <span className={`text-sm ${netCashFlow >= 0 ? "text-emerald-500" : "text-destructive"}`}>
-                {netCashFlow < 0 ? `(${Math.abs(netCashFlow).toLocaleString()})` : netCashFlow.toLocaleString()}
-              </span>
-            </div>
-          </div>
-
-          {/* Investing Activities */}
-          <div>
-            <h4 className="font-bold text-sm mb-3 text-primary">ثانياً: التدفقات من الأنشطة الاستثمارية</h4>
-            <div className="space-y-2 mr-4">
-              <div className="flex justify-between py-1 border-b border-border/30">
-                <span className="text-sm text-muted-foreground">شراء أصول ثابتة</span>
-                <span className="text-sm font-semibold">-</span>
-              </div>
-            </div>
-            <div className="flex justify-between pt-2 font-bold">
-              <span className="text-sm">صافي التدفقات الاستثمارية</span>
-              <span className="text-sm">0</span>
-            </div>
-          </div>
-
-          {/* Financing Activities */}
-          <div>
-            <h4 className="font-bold text-sm mb-3 text-primary">ثالثاً: التدفقات من الأنشطة التمويلية</h4>
-            <div className="space-y-2 mr-4">
-              <div className="flex justify-between py-1 border-b border-border/30">
-                <span className="text-sm text-muted-foreground">قروض بنكية</span>
-                <span className="text-sm font-semibold">-</span>
-              </div>
-            </div>
-            <div className="flex justify-between pt-2 font-bold">
-              <span className="text-sm">صافي التدفقات التمويلية</span>
-              <span className="text-sm">0</span>
-            </div>
-          </div>
-
-          {/* Net */}
-          <div className="border-t-2 border-primary/30 pt-3">
-            <div className="flex justify-between font-bold">
-              <span className="text-base">صافي التغير في النقدية</span>
-              <span className={`text-base ${netCashFlow >= 0 ? "text-emerald-500" : "text-destructive"}`}>
-                {netCashFlow < 0 ? `(${Math.abs(netCashFlow).toLocaleString()})` : netCashFlow.toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
   );
 }
 
@@ -4633,7 +4541,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     );
     case "income-statement":   return <StatementsPage kind="income" />;
     case "balance-sheet":      return <StatementsPage kind="balance" />;
-    case "cash-flow":          return <CashFlowPage />;
+    case "cash-flow":          return <StatementsPage kind="cash" />;
     case "posting-center":     return <PostingCenterPage />;
     default:                   return <AccountingOverview onSelect={onSelect} />;
   }

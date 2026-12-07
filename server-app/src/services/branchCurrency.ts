@@ -20,16 +20,16 @@ export async function branchMovements(client: DbClient, orgId: number, warehouse
       FROM warehouses w LEFT JOIN currencies c ON c.org_id = w.org_id AND c.code = w.currency
       WHERE w.id = ${warehouseId} AND w.org_id = ${orgId}
     ), movements AS (
-      SELECT l.account_id, e.entry_date AS date, l.debit, l.credit, e.source_doc_type AS type, e.source_doc_id AS id, e.journal_id
+      SELECT 'e' || e.id AS entry_key, l.account_id, e.entry_date AS date, l.debit, l.credit, e.source_doc_type AS type, e.source_doc_id AS id, e.journal_id
       FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id
       WHERE e.org_id = ${orgId} AND e.status = 'posted'
       UNION ALL
-      SELECT p.account_id, p.movement_date, p.debit, p.credit, p.source_doc_type, p.source_doc_id, e.journal_id
+      SELECT p.source_doc_type || p.source_doc_id, p.account_id, p.movement_date, p.debit, p.credit, p.source_doc_type, p.source_doc_id, e.journal_id
       FROM pending_account_movements p
       LEFT JOIN journal_entries e ON p.source_doc_type = 'journal_entry' AND e.id = p.source_doc_id
       WHERE p.org_id = ${orgId} AND p.status = 'unposted' AND NOT ${postedOnly}
     ), resolved AS (
-      SELECT m.account_id, m.date, m.debit, m.credit,
+      SELECT m.entry_key, m.account_id, m.date, m.debit, m.credit,
              COALESCE(s.warehouse_id, p.warehouse_id, v.warehouse_id, n.warehouse_id, vb.warehouse_id, b.warehouse_id) AS warehouse_id,
              COALESCE(s.currency, p.currency) AS currency, COALESCE(s.base_rate, p.base_rate) AS base_rate
       FROM movements m
@@ -48,24 +48,25 @@ export async function branchMovements(client: DbClient, orgId: number, warehouse
       LEFT JOIN document_journals b ON b.id = m.journal_id AND b.org_id = ${orgId} AND rv.id IS NULL AND pv.id IS NULL
       WHERE NOT (${native} AND COALESCE(m.type, '') IN ('receipt_voucher', 'payment_voucher'))
     ), vouchers AS (
-      SELECT d.voucher_date AS date, d.account_id AS debit_id, d.contra_account_id AS credit_id, d.amount, d.currency, d.base_rate, d.journal_id
+      SELECT 'receipt' || d.id AS entry_key, d.voucher_date AS date, d.account_id AS debit_id, d.contra_account_id AS credit_id, d.amount, d.currency, d.base_rate, d.journal_id
       FROM receipt_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR NOT ${postedOnly})
       UNION ALL
-      SELECT d.voucher_date, d.contra_account_id, d.account_id, d.amount, d.currency, d.base_rate, d.journal_id
+      SELECT 'payment' || d.id, d.voucher_date, d.contra_account_id, d.account_id, d.amount, d.currency, d.base_rate, d.journal_id
       FROM payment_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR NOT ${postedOnly})
     )
-    SELECT r.account_id, r.date, r.debit / x.rate AS debit, r.credit / x.rate AS credit
+    SELECT r.entry_key, r.account_id, r.date, r.debit / x.rate AS debit, r.credit / x.rate AS credit
     FROM resolved r CROSS JOIN branch
     CROSS JOIN LATERAL (SELECT CASE WHEN NOT ${native} OR branch.currency IS NULL THEN 1 WHEN r.currency = branch.currency THEN r.base_rate ELSE branch.rate END AS rate) x
     WHERE r.warehouse_id = ${warehouseId}
     UNION ALL
-    SELECT side.account_id, v.date, side.debit * x.factor, side.credit * x.factor
+    SELECT v.entry_key, side.account_id, v.date, side.debit * x.factor, side.credit * x.factor
     FROM vouchers v JOIN document_journals b ON b.id = v.journal_id AND b.warehouse_id = ${warehouseId} CROSS JOIN branch
     CROSS JOIN LATERAL (SELECT CASE WHEN v.currency = branch.currency THEN 1 ELSE v.base_rate / branch.rate END AS factor) x
     CROSS JOIN LATERAL (VALUES (v.debit_id, v.amount, 0::numeric), (v.credit_id, 0::numeric, v.amount)) side(account_id, debit, credit)
     WHERE ${native}
   `);
   return (result.rows as Row[]).map((row) => ({
+    entryKey: String(row.entry_key),
     accountId: row.account_id === null ? null : Number(row.account_id),
     debit: String(row.debit ?? 0), credit: String(row.credit ?? 0),
     entryDate: new Date(row.date as string | Date),
