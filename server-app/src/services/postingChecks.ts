@@ -1,6 +1,8 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db.js';
+import { stockVoucherItems, stockVouchers } from '../schema.js';
 import { rowsOf, type PostingTable } from './postingPipeline.js';
+import { stockVoucherAccounts } from './stockVoucherPosting.js';
 
 /**
  * What is missing or doubtful in saved documents, found before posting: a
@@ -12,7 +14,7 @@ const MAX_NAMES = 5;
 const listed = (names: string[]) =>
   names.slice(0, MAX_NAMES).join('، ') + (names.length > MAX_NAMES ? ` و${names.length - MAX_NAMES} أصناف أخرى` : '');
 
-export async function documentWarnings(orgId: number, table: PostingTable, ids: number[]): Promise<Map<number, string[]>> {
+export async function documentWarnings(orgId: number, table: Exclude<PostingTable, 'stock'>, ids: number[]): Promise<Map<number, string[]>> {
   const warnings = new Map<number, string[]>();
   if (!ids.length) return warnings;
   const idList = sql.join(ids.map((id) => sql`${id}`), sql`, `);
@@ -75,6 +77,30 @@ export async function documentWarnings(orgId: number, table: PostingTable, ids: 
       const names = [...new Set(documentLines.filter(isProblem).map((line) => String(line.product_name)))];
       if (names.length) add(id, `${text}: ${listed(names)}`);
     }
+  }
+  return warnings;
+}
+
+export async function stockVoucherWarnings(orgId: number, ids: number[]): Promise<Map<number, string[]>> {
+  const warnings = new Map<number, string[]>();
+  for (const id of ids) {
+    const voucher = await db.query.stockVouchers.findFirst({ where: and(eq(stockVouchers.id, id), eq(stockVouchers.orgId, orgId)) });
+    if (!voucher) continue;
+    const items = await db.query.stockVoucherItems.findMany({ where: eq(stockVoucherItems.voucherId, id) });
+    const found: string[] = [];
+    if (voucher.type === 'issue' && !voucher.reason?.trim() && !voucher.notes?.trim()) found.push('سبب الصرف غير مكتوب');
+    if (!voucher.sourceJournalId) found.push('السند بدون دفتر');
+    // A half-done account setup is an error of the posting itself.
+    if (voucher.type !== 'transfer' && !(await stockVoucherAccounts(db, voucher).catch(() => true))) {
+      found.push('دفتر السند بدون حسابات، فلن يتولّد قيد');
+    }
+    const named = (text: string, isProblem: (item: typeof items[number]) => boolean) => {
+      const names = [...new Set(items.filter(isProblem).map((item) => item.productName))];
+      if (names.length) found.push(`${text}: ${listed(names)}`);
+    };
+    named('سطر بدون وحدة', (item) => !item.unit?.trim());
+    if (voucher.type === 'receipt') named('تكلفة صفر، فهتقلل متوسط التكلفة', (item) => Number(item.unitCost) <= 0);
+    if (found.length) warnings.set(id, found);
   }
   return warnings;
 }

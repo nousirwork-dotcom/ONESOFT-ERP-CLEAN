@@ -1,22 +1,35 @@
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { stockVouchers, stockVoucherItems, inventory, inventoryCounts, inventoryCountItems, products, documentJournals } from '../schema.js';
+import { stockVouchers, stockVoucherItems, inventory, inventoryCounts, inventoryCountItems, products, documentJournals, warehouses } from '../schema.js';
 import { TRPCError } from '@trpc/server';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
-import { applyReceiptsOnPost } from '../services/costing.js';
+import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
+import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
+
+const voucherType = z.enum(['receipt', 'issue', 'transfer']);
+
+/**
+ * The warehouse's book for manual vouchers of a type. Never one that
+ * invoices issue their generated vouchers into: its accounts are set for them.
+ */
+async function manualVoucherBook(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>) {
+  const docTypes = type === 'transfer' ? ['stock_transfer'] : [`stock_${type}_items`, `stock_${type}`];
+  const books = await client.query.documentJournals.findMany({
+    where: and(eq(documentJournals.orgId, orgId), eq(documentJournals.isActive, true)),
+    orderBy: (book, { asc }) => [asc(book.sortOrder), asc(book.code), asc(book.id)],
+  });
+  const generated = new Set(books.map((book) => Number((book.issuanceConfig as { inventoryDocBookId?: unknown } | null)?.inventoryDocBookId)));
+  return books.find((book) => book.warehouseId === warehouseId && docTypes.includes(book.docType) && !generated.has(book.id)) ?? null;
+}
 
 export const stockVouchersRouter = router({
   reserveNumber: protectedProcedure
-    .input(z.object({ warehouseId: z.number(), type: z.enum(['receipt', 'issue', 'transfer']).default('receipt') }))
+    .input(z.object({ warehouseId: z.number(), type: voucherType.default('receipt') }))
     .mutation(async ({ ctx, input }) => {
-      const [journal] = await db.select().from(documentJournals).where(and(
-        eq(documentJournals.orgId, ctx.user.orgId),
-        eq(documentJournals.warehouseId, input.warehouseId),
-        eq(documentJournals.docType, input.type === 'receipt' ? 'stock_receipt' : input.type === 'issue' ? 'stock_issue' : 'stock_transfer'),
-        eq(documentJournals.isActive, true),
-      )).limit(1);
-      if (!journal) throw new Error('لا يوجد دفتر سند مرتبط بالمخزن المحدد');
+      const journal = await manualVoucherBook(db, ctx.user.orgId, input.warehouseId, input.type);
+      if (!journal) throw new Error('لا يوجد دفتر سندات يدوي مرتبط بالمخزن المحدد. أضفه من الإعدادات ← دفاتر المستندات');
       const [updated] = await db.update(documentJournals).set({
         currentSeq: sql`LEAST(
           CASE WHEN ${documentJournals.currentSeq} = 0
@@ -61,9 +74,10 @@ export const stockVouchersRouter = router({
 
   create: protectedProcedure
     .input(z.object({
-      type:        z.enum(['receipt', 'issue', 'transfer']),
+      type:        voucherType,
       warehouseId: z.number(),
-      branchId:    z.number(),
+      toWarehouseId: z.number().optional(), // transfers: the receiving warehouse
+      branchId:    z.number().optional(),
       supplierId:  z.number().optional(),
       reason:      z.string().optional(),
       notes:       z.string().optional(),
@@ -91,7 +105,18 @@ export const stockVouchersRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'أضف صنفًا واحدًا على الأقل' });
       }
 
-      return db.transaction(async (tx) => {
+      if (rest.type === 'transfer' && (!rest.toWarehouseId || rest.toWarehouseId === rest.warehouseId)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'اختر مخزنًا مستلمًا مختلفًا عن المخزن المحوِّل' });
+      }
+
+      const saved = await db.transaction(async (tx) => {
+        const warehouseIds = [rest.warehouseId, ...(rest.type === 'transfer' ? [rest.toWarehouseId!] : [])];
+        const warehouseRows = await tx.query.warehouses.findMany({
+          where: and(eq(warehouses.orgId, ctx.user.orgId), inArray(warehouses.id, warehouseIds)),
+        });
+        if (warehouseRows.length !== warehouseIds.length) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'المخزن غير موجود' });
+        }
         const productIds = [...new Set(items.map(item => item.productId))];
         const productRows = await tx.query.products.findMany({
           where: and(
@@ -134,16 +159,32 @@ export const stockVouchersRouter = router({
         });
         const totalCost = validatedItems.reduce((sum, item) => sum + Number(item.totalCost), 0).toFixed(4);
 
-        const last = await tx.query.stockVouchers.findFirst({
-          where: eq(stockVouchers.orgId, ctx.user.orgId),
-          orderBy: [desc(stockVouchers.id)],
-        });
-        const num = last ? parseInt(last.voucherNumber.replace(/\D/g, '') || '0') + 1 : 1;
-        const prefix = rest.type === 'receipt' ? 'SV-IN' : rest.type === 'issue' ? 'SV-OUT' : 'SV-TR';
-        const voucherNumber = rest.voucherNumber ?? `${prefix}-${String(num).padStart(4, '0')}`;
+        // The receipt screen has already reserved its number; the others get
+        // theirs here, from the warehouse's book when it has one.
+        let voucherNumber = rest.voucherNumber;
+        let sourceJournalId = rest.sourceJournalId ?? null;
+        if (!voucherNumber) {
+          const book = await manualVoucherBook(tx, ctx.user.orgId, rest.warehouseId, rest.type);
+          if (book) {
+            voucherNumber = (await reserveDocumentNumber(book.id, ctx.user.orgId, tx)).number;
+            sourceJournalId = book.id;
+          } else {
+            const last = await tx.query.stockVouchers.findFirst({
+              where: eq(stockVouchers.orgId, ctx.user.orgId),
+              orderBy: [desc(stockVouchers.id)],
+            });
+            const num = last ? parseInt(last.voucherNumber.replace(/\D/g, '') || '0') + 1 : 1;
+            const prefix = rest.type === 'receipt' ? 'SV-IN' : rest.type === 'issue' ? 'SV-OUT' : 'SV-TR';
+            voucherNumber = `${prefix}-${String(num).padStart(4, '0')}`;
+          }
+        }
 
         const [v] = await tx.insert(stockVouchers).values({
           ...rest,
+          sourceJournalId,
+          toWarehouseId: rest.type === 'transfer' ? rest.toWarehouseId : null,
+          branchId: rest.branchId ?? warehouseRows.find((row) => row.id === rest.warehouseId)?.branchId ?? null,
+          isPosted: false,
           voucherDate: rest.voucherDate ? new Date(rest.voucherDate) : undefined,
           orgId: ctx.user.orgId,
           userId: ctx.user.id,
@@ -152,52 +193,35 @@ export const stockVouchersRouter = router({
           status: 'confirmed',
         }).returning();
 
-        // A manual receipt is posted at once: it moves the warehouse average with
-        // the same formula as a posted purchase (before its quantity is added),
-        // instead of leaving the average as it was.
-        const effects = rest.type === 'receipt'
-          ? await applyReceiptsOnPost(tx, { orgId: ctx.user.orgId, warehouseId: rest.warehouseId ?? null },
-              validatedItems.map((item) => ({ productId: item.productId, quantity: Number(item.quantity), unitCost: Number(item.unitCost) })))
-          : validatedItems.map(() => null);
-        const newAverage = new Map<number, number>();
-        effects.forEach((effect, i) => { if (effect) newAverage.set(validatedItems[i].productId, effect.avgCostAfter); });
-
-        await tx.insert(stockVoucherItems).values(
-          validatedItems.map((item, i) => ({
-            ...item, voucherId: v.id, orgId: ctx.user.orgId, sortOrder: i,
-            avgCostBefore: effects[i] ? effects[i]!.avgCostBefore.toFixed(4) : null,
-            avgCostAfter: effects[i] ? effects[i]!.avgCostAfter.toFixed(4) : null,
-            postedQtyBefore: effects[i] ? effects[i]!.postedQtyBefore.toFixed(4) : null,
-          })),
-        );
-
-        for (const item of validatedItems) {
-          const existing = await tx.query.inventory.findFirst({
-            where: and(
-              eq(inventory.orgId, ctx.user.orgId),
-              eq(inventory.productId, item.productId),
-              eq(inventory.warehouseId, rest.warehouseId),
-            ),
-          });
-          const qty = Number(item.quantity);
-          const diff = rest.type === 'receipt' ? qty : -qty;
-          if (existing) {
-            await tx.update(inventory)
-              .set({ quantity: String(Number(existing.quantity) + diff), updatedAt: new Date() })
-              .where(eq(inventory.id, existing.id));
-          } else {
-            await tx.insert(inventory).values({
-              orgId: ctx.user.orgId,
-              productId: item.productId,
-              warehouseId: rest.warehouseId,
-              quantity: String(Math.max(0, diff)),
-              avgCost: (newAverage.get(item.productId) ?? Number(item.unitCost)).toFixed(4),
-            });
-          }
-        }
+        const savedItems = await tx.insert(stockVoucherItems).values(
+          validatedItems.map((item, i) => ({ ...item, voucherId: v.id, orgId: ctx.user.orgId, sortOrder: i })),
+        ).returning();
+        await saveStockVoucherEffects(tx, v, savedItems);
         return v;
       });
+      return { ...saved, ...(await postAfterSave(ctx.user, 'stock', saved.id)) };
     }),
+
+  post: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => postDocument(ctx.user, 'stock', input.id)),
+
+  unpost: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => unpostDocument(ctx.user, 'stock', input.id)),
+
+  /** Deletes a manual voucher that is not posted, and takes back its live quantity. */
+  delete: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => db.transaction(async (tx) => {
+      const [voucher] = await tx.select().from(stockVouchers)
+        .where(and(eq(stockVouchers.id, input.id), eq(stockVouchers.orgId, ctx.user.orgId))).for('update');
+      if (!voucher || voucher.sourceDocId !== null) throw new Error('السند غير موجود');
+      if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
+      await removeStockVoucherEffects(tx, voucher);
+      await tx.delete(stockVouchers).where(eq(stockVouchers.id, voucher.id));
+      return { success: true };
+    })),
 });
 
 export const inventoryCountRouter = router({

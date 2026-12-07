@@ -6,7 +6,7 @@ import {
   documentsOfRun, KIND_TABLE, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
   testDocument, unpostDocument, type PostingKind,
 } from '../services/postingPipeline.js';
-import { documentWarnings } from '../services/postingChecks.js';
+import { documentWarnings, stockVoucherWarnings } from '../services/postingChecks.js';
 
 /**
  * Posting center runs (decision 2026-12-06: branches save, the center posts).
@@ -19,7 +19,7 @@ import { documentWarnings } from '../services/postingChecks.js';
  *
  * Three groupings:
  *   by_day  — day by day; inside each day, the document types in `typeOrder`
- *             (default: purchases, purchase returns, sales, sales returns).
+ *             (default: POSTING_KINDS, what brings stock in first).
  *   by_type — the whole period one type at a time, in `typeOrder`
  *             (e.g. all of the month's purchases, then its purchase returns,
  *             then its sales). Sales then take the average of the whole
@@ -36,7 +36,7 @@ const DEFAULT_TYPE_ORDER: PostingKind[] = [...POSTING_KINDS];
 
 type PeriodDocument = {
   type: PostingKind;
-  table: 'purchase' | 'sale';
+  table: 'purchase' | 'sale' | 'stock';
   id: number;
   number: string;
   day: string;
@@ -62,7 +62,7 @@ type PeriodInput = z.infer<typeof periodInput>;
 const runInput = periodInput.extend({
   onError: z.enum(['stop', 'continue']).default('stop'),
   // Post only these documents of the period (still in the run's order).
-  only: z.array(z.object({ table: z.enum(['purchase', 'sale']), id: z.number().int().positive() })).optional(),
+  only: z.array(z.object({ table: z.enum(['purchase', 'sale', 'stock']), id: z.number().int().positive() })).optional(),
   // Check the documents: try each one and roll it back (nothing is posted), and list what is missing in it.
   testOnly: z.boolean().default(false),
   // Lets the screen follow, stop and undo the run.
@@ -120,46 +120,61 @@ async function executeRun<T extends { number: string }>(
   };
 }
 
+/** The engine's name for a document's table. */
+const engineTable = (table: PeriodDocument['table']) => (table === 'sale' ? 'sales' : table);
+
 const unpostTarget = z.object({
   kind: z.enum(POSTING_KINDS),
   number: z.string().trim().min(1).max(100),
-  // false = every branch's later documents, not only the target's warehouse.
+  // false = every branch's later documents, not only those of the target's
+  // warehouse (and of the warehouses later transfers connect it to).
   sameWarehouse: z.boolean().default(true),
 });
 
 /**
  * What to unpost to get back to before a document was posted: everything
- * posted after it, then the document itself, last posted first. A posting's
- * order is its journal entry's id, which only grows.
+ * posted after it, then the document itself, last posted first.
  */
 async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget>) {
   const table = KIND_TABLE[input.kind];
   const rows = rowsOf(await db.execute(sql`
     WITH posted AS (
       SELECT 'sale' AS source, d.id, d.invoice_number AS number, d.invoice_date, d.warehouse_id, d.customer_name AS party, d.total,
-             COALESCE(d.posted_journal_entry_id, 0) AS seq, j.allow_unpost,
+             NULL::integer AS to_warehouse_id, d.posting_seq AS seq, j.allow_unpost,
              CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' ELSE 'sale' END AS type
       FROM sales_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
       UNION ALL
       SELECT 'purchase', d.id, d.invoice_number, d.invoice_date, d.warehouse_id, d.supplier_name, d.total,
-             COALESCE(d.posted_journal_entry_id, 0), j.allow_unpost,
+             NULL::integer, d.posting_seq, j.allow_unpost,
              CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END
       FROM purchase_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
+      UNION ALL
+      SELECT 'stock', d.id, d.voucher_number, d.voucher_date, d.warehouse_id, d.reason, d.total_cost,
+             d.to_warehouse_id, d.posting_seq, j.allow_unpost, 'stock_' || d.type::text
+      FROM stock_vouchers d LEFT JOIN document_journals j ON j.id = d.source_journal_id
+      WHERE d.org_id = ${orgId} AND d.is_posted AND d.source_doc_id IS NULL AND d.posting_seq IS NOT NULL
     ), target AS (
-      SELECT * FROM posted WHERE source = ${table === 'sales' ? 'sale' : 'purchase'} AND type = ${input.kind} AND number = ${input.number}
-      ORDER BY seq DESC LIMIT 1
+      SELECT * FROM posted WHERE source = ${table === 'sales' ? 'sale' : table} AND type = ${input.kind} AND number = ${input.number}
+      ORDER BY seq DESC NULLS LAST LIMIT 1
     )
     SELECT p.*, to_char(p.invoice_date, 'YYYY-MM-DD') AS day
     FROM posted p, target t
-    WHERE (p.seq > t.seq OR (p.source = t.source AND p.id = t.id))
-      ${input.sameWarehouse ? sql`AND p.warehouse_id IS NOT DISTINCT FROM t.warehouse_id` : sql``}
-    ORDER BY p.seq DESC, p.id DESC
+    WHERE p.seq > t.seq OR (p.source = t.source AND p.id = t.id)
+    ORDER BY p.seq, p.id
   `));
   if (!rows.length) throw new Error('لا يوجد مستند مرحّل بهذا النوع والرقم');
+  // Oldest first: a transfer ties its two warehouses together from then on.
+  const tied = new Set<unknown>();
+  const affected = !input.sameWarehouse ? rows : rows.filter((row, index) => {
+    const own = [row.warehouse_id, ...(row.to_warehouse_id ? [row.to_warehouse_id] : [])];
+    if (index > 0 && !own.some((id) => tied.has(id))) return false;
+    own.forEach((id) => tied.add(id));
+    return true;
+  });
   const [rules, { closedUntil }] = await Promise.all([postingRules(orgId), postingSettings(orgId)]);
-  return rows.map((row) => {
+  return affected.reverse().map((row) => {
     const type = String(row.type) as PostingKind;
     const day = String(row.day);
     return {
@@ -209,6 +224,21 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
       AND d.invoice_date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date
       ${warehouseFilter}
   `));
+  // Vouchers generated by posting an invoice are part of that invoice.
+  const vouchers = rowsOf(await db.execute(sql`
+    SELECT d.id, d.voucher_number AS number, to_char(d.voucher_date, 'YYYY-MM-DD') AS day, d.created_at,
+           d.status, d.reason AS party, d.total_cost AS total, j.posting_rule_mode,
+           EXISTS (SELECT 1 FROM stock_voucher_items i WHERE i.voucher_id = d.id) AS has_lines,
+           'stock_' || d.type::text AS type
+    FROM stock_vouchers d
+    LEFT JOIN document_journals j ON j.id = d.source_journal_id
+    WHERE d.org_id = ${orgId}
+      AND d.is_posted = false
+      AND d.source_doc_id IS NULL
+      AND d.status <> 'cancelled'
+      AND d.voucher_date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date
+      ${warehouseFilter}
+  `));
   const [rules, { closedUntil }] = await Promise.all([postingRules(orgId), postingSettings(orgId)]);
   const excludedReason = (row: Record<string, unknown>): string | null => {
     const bookMode = row.posting_rule_mode;
@@ -233,7 +263,7 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
     savedAt: new Date(String(row.created_at)).getTime(),
   });
   const rank = new Map(input.typeOrder.map((type, index) => [type, index]));
-  const all = [...purchases.map(toDoc('purchase')), ...sales.map(toDoc('sale'))]
+  const all = [...purchases.map(toDoc('purchase')), ...sales.map(toDoc('sale')), ...vouchers.map(toDoc('stock'))]
     .filter(({ doc }) => rank.has(doc.type)
       && (!input.fromNumber || compareNumbers(doc.number, input.fromNumber) >= 0)
       && (!input.toNumber || compareNumbers(doc.number, input.toNumber) <= 0));
@@ -271,7 +301,7 @@ export const dailyPostingRouter = router({
       const documents = only ? waiting.filter((doc) => only.has(`${doc.table}:${doc.id}`)) : waiting;
       const runId = input.runId ?? newPostingRunId();
       const outcome = await executeRun(ctx.user.orgId, runId, documents, input.onError === 'stop', (doc) => {
-        const table = doc.table === 'purchase' ? 'purchase' : 'sales';
+        const table = engineTable(doc.table);
         return input.testOnly
           ? testDocument(ctx.user, table, doc.id)
           : postDocument(ctx.user, table, doc.id, { trigger: 'periodic', runId });
@@ -281,13 +311,14 @@ export const dailyPostingRouter = router({
       if (input.testOnly) {
         const reached = [...posted, ...failed.map(({ error: _error, ...doc }) => doc)];
         const idsOf = (table: PeriodDocument['table']) => reached.filter((doc) => doc.table === table).map((doc) => doc.id);
-        const [sales, purchases] = await Promise.all([
-          documentWarnings(ctx.user.orgId, 'sales', idsOf('sale')),
-          documentWarnings(ctx.user.orgId, 'purchase', idsOf('purchase')),
-        ]);
+        const found = {
+          sale: await documentWarnings(ctx.user.orgId, 'sales', idsOf('sale')),
+          purchase: await documentWarnings(ctx.user.orgId, 'purchase', idsOf('purchase')),
+          stock: await stockVoucherWarnings(ctx.user.orgId, idsOf('stock')),
+        };
         for (const doc of reached) {
-          const found = (doc.table === 'sale' ? sales : purchases).get(doc.id);
-          if (found) warnings.push({ ...doc, warnings: found });
+          const own = found[doc.table].get(doc.id);
+          if (own) warnings.push({ ...doc, warnings: own });
         }
       }
       return {
@@ -365,7 +396,7 @@ export const dailyPostingRouter = router({
       const blocked = documents.find((doc) => doc.blocked);
       if (blocked) throw new Error(`${blocked.number}: ${blocked.blocked}`);
       return executeRun(ctx.user.orgId, input.runId, documents, true, (doc) =>
-        unpostDocument(ctx.user, doc.table === 'purchase' ? 'purchase' : 'sales', doc.id, `إلغاء ترحيل حتى ${input.number}`, input.runId));
+        unpostDocument(ctx.user, engineTable(doc.table), doc.id, `إلغاء ترحيل حتى ${input.number}`, input.runId));
     }),
 
   /** Posts again what an unpost run unposted, in the original posting order. */

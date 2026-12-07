@@ -1,19 +1,25 @@
 /** Labels shared by the posting center's tabs. */
-export type PostingKind = "purchase" | "purchase_return" | "sale" | "sales_return";
+export type PostingKind = "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "sale" | "sales_return" | "stock_issue";
 export type PostingMode = "auto" | "manual" | "periodic" | "disabled";
 
 export const KIND_LABELS: Record<PostingKind, string> = {
   purchase: "فواتير المشتريات",
+  stock_receipt: "سندات التوريد",
+  stock_transfer: "سندات التحويل",
   purchase_return: "مردودات المشتريات",
   sale: "فواتير المبيعات",
   sales_return: "مردودات المبيعات",
+  stock_issue: "سندات الصرف",
 };
 
 export const KIND_COLORS: Record<PostingKind, string> = {
   purchase: "#1D4ED8",
+  stock_receipt: "#0F766E",
+  stock_transfer: "#4D7C0F",
   purchase_return: "#7C3AED",
   sale: "#15803D",
   sales_return: "#C2410C",
+  stock_issue: "#BE123C",
 };
 
 export const MODE_LABELS: Record<PostingMode, string> = {

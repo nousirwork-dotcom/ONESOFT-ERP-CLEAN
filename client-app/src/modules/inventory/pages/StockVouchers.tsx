@@ -2,322 +2,156 @@ import { useRef, useState } from "react";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
-import { Input } from "@/core/ui/input";
-import { Label } from "@/core/ui/label";
-import { Badge } from "@/core/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/core/ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/core/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
-import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
-import { Plus, ArrowDownCircle, ArrowUpCircle, Trash2, Eye } from "lucide-react";
+import { Plus } from "lucide-react";
 import SupplyReceiptDialog from "./SupplyReceiptDialog";
+import StockIssueDialog from "./StockIssueDialog";
 import { DesktopWorkWindow } from "@/components/work-window";
-import ProductLookupCell from "@/shared/components/ProductLookupCell";
 
-type VoucherItem = { productId: number; productName: string; quantity: string; unitCost: string; totalCost: string; };
+type VoucherType = "receipt" | "issue" | "transfer";
+const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل" };
 
-export default function StockVouchers({ initialTab = "receipt" }: { initialTab?: "receipt" | "issue" }) {
+function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => void }) {
+  const { data, error } = trpc.stockVouchers.get.useQuery({ id: voucher.id });
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogHeader><DialogTitle>{TYPES[voucher.type as VoucherType]} {voucher.voucherNumber}</DialogTitle></DialogHeader>
+        {(voucher.reason || voucher.notes) && <p className="text-sm">{[voucher.reason, voucher.notes].filter(Boolean).join(" — ")}</p>}
+        {error && <p className="text-sm text-destructive">{error.message}</p>}
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="text-right">الصنف</TableHead><TableHead className="text-right">الوحدة</TableHead><TableHead className="text-right">الكمية</TableHead>
+              <TableHead className="text-right">تكلفة الوحدة</TableHead><TableHead className="text-right">الإجمالي</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {(data?.items ?? []).map((item) => (
+              <TableRow key={item.id}>
+                <TableCell>{item.productName}</TableCell><TableCell>{item.unit}</TableCell>
+                <TableCell className="font-mono">{Number(item.quantity)}</TableCell>
+                <TableCell className="font-mono">{Number(item.unitCost).toFixed(3)}</TableCell>
+                <TableCell className="font-mono">{Number(item.totalCost).toFixed(3)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {!voucher.isPosted && voucher.type !== "receipt" && <p className="text-xs text-muted-foreground">التكلفة هتظهر بعد الترحيل.</p>}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function StockVouchers({ initialTab = "receipt" }: { initialTab?: VoucherType }) {
   const utils = trpc.useUtils();
-  const [activeTab, setActiveTab] = useState<"receipt" | "issue">(initialTab);
-  const { data: vouchers = [], isLoading } = trpc.stockVouchers.list.useQuery({ type: activeTab });
+  const [type, setType] = useState<VoucherType>(initialTab);
+  const { data: vouchers = [], isLoading, error } = trpc.stockVouchers.list.useQuery({ type });
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
-  const { data: branches = [] } = trpc.branches.list.useQuery();
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
   const { data: products = [] } = trpc.products.list.useQuery();
+  const [creating, setCreating] = useState(false);
+  const [details, setDetails] = useState<any>(null);
+  const closeReceiptRef = useRef<() => void>(() => setCreating(false));
 
-  const createMutation = trpc.stockVouchers.create.useMutation({
-    onSuccess: () => {
-      utils.stockVouchers.list.invalidate();
-      toast.success(`تم إنشاء سند ${activeTab === "receipt" ? "التوريد" : "الصرف"} بنجاح`);
-      setShowDialog(false);
-      resetForm();
-    },
-    onError: (e) => toast.error(e.message),
+  const done = (message: string) => ({
+    onSuccess: () => { toast.success(message); },
+    onError: (e: { message: string }) => { toast.error(e.message, { duration: 10000 }); },
+    onSettled: () => { void utils.stockVouchers.list.invalidate(); },
   });
-
-  const [showDialog, setShowDialog] = useState(false);
-  const [showDetails, setShowDetails] = useState<any>(null);
-  const [searchProduct, setSearchProduct] = useState("");
-  const [form, setForm] = useState({
-    warehouseId: "", branchId: "", supplierId: "", reason: "", notes: "",
-  });
-  const [items, setItems] = useState<VoucherItem[]>([]);
-  const receiptCloseRequestRef = useRef<() => void>(() => {
-    setShowDialog(false);
-    resetForm();
-  });
-
-  const resetForm = () => {
-    setForm({ warehouseId: "", branchId: "", supplierId: "", reason: "", notes: "" });
-    setItems([]);
-    setSearchProduct("");
+  const post = trpc.stockVouchers.post.useMutation(done("تم ترحيل السند"));
+  const unpost = trpc.stockVouchers.unpost.useMutation(done("تم فك ترحيل السند"));
+  const remove = trpc.stockVouchers.delete.useMutation(done("تم حذف السند"));
+  const busy = post.isPending || unpost.isPending || remove.isPending;
+  const warehouseName = (id: number | null) => (warehouses as any[]).find((w) => w.id === id)?.name ?? "—";
+  const saved = (voucher: { voucherNumber: string; isPosted: boolean; postingError?: string }) => {
+    setCreating(false);
+    void utils.stockVouchers.list.invalidate();
+    if (voucher.postingError) toast.warning(`السند ${voucher.voucherNumber} اتحفظ، لكن الترحيل لم يتم`, { description: voucher.postingError, duration: 10000 });
+    else toast.success(`تم حفظ السند ${voucher.voucherNumber}${voucher.isPosted ? " وترحيله" : ""}`);
   };
-
-  const addItem = (product: any) => {
-    setItems(prev => [...prev, {
-      productId: product.id,
-      productName: product.name,
-      quantity: "1",
-      unitCost: product.costPrice ?? "0",
-      totalCost: product.costPrice ?? "0",
-    }]);
-  };
-
-  const updateItem = (idx: number, field: keyof VoucherItem, value: string) => {
-    setItems(prev => prev.map((item, i) => {
-      if (i !== idx) return item;
-      const updated = { ...item, [field]: value };
-      if (field === "quantity" || field === "unitCost") {
-        updated.totalCost = (Number(updated.quantity) * Number(updated.unitCost)).toFixed(3);
-      }
-      return updated;
-    }));
-  };
-
-  const removeItem = (idx: number) => setItems(prev => prev.filter((_, i) => i !== idx));
-
-  const totalCost = items.reduce((s, i) => s + Number(i.totalCost), 0);
-
-  const handleSubmit = () => {
-    if (!form.warehouseId) return toast.error("اختر المخزن");
-    if (!form.branchId) return toast.error("اختر الفرع");
-    if (items.length === 0) return toast.error("أضف صنفاً واحداً على الأقل");
-    createMutation.mutate({
-      type: activeTab,
-      warehouseId: Number(form.warehouseId),
-      branchId: Number(form.branchId),
-      supplierId: form.supplierId ? Number(form.supplierId) : undefined,
-      reason: form.reason || undefined,
-      notes: form.notes || undefined,
-      items,
-    });
-  };
-
-  const statusColor = (type: string) => type === "receipt"
-    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-    : "bg-red-500/10 text-red-600 border-red-500/20";
 
   return (
-    <div className="erp-standard-ui space-y-4">
+    <div className="erp-standard-ui space-y-4" dir="rtl">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ArrowDownCircle className="w-5 h-5 text-primary" />
-          <h2 className="text-lg font-bold">سندات المخزن</h2>
+        <div role="tablist" className="flex gap-1">
+          {(Object.keys(TYPES) as VoucherType[]).map((t) => (
+            <Button key={t} role="tab" aria-selected={type === t} size="sm" variant={type === t ? "default" : "outline"} onClick={() => setType(t)}>{TYPES[t]}</Button>
+          ))}
         </div>
-        <Button onClick={() => setShowDialog(true)} size="sm" className="gap-2">
-          <Plus className="w-4 h-4" />
-          سند جديد
-        </Button>
+        <Button onClick={() => setCreating(true)} size="sm" className="gap-2"><Plus className="w-4 h-4" />{TYPES[type]} جديد</Button>
+      </div>
+      {error && <p className="text-sm text-destructive">{error.message}</p>}
+      <div className="border border-border rounded-xl overflow-x-auto bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/30">
+              <TableHead className="text-right">رقم السند</TableHead>
+              <TableHead className="text-right">التاريخ</TableHead>
+              <TableHead className="text-right">{type === "transfer" ? "من ← إلى" : "المخزن"}</TableHead>
+              <TableHead className="text-right">السبب / المصدر</TableHead>
+              <TableHead className="text-right">إجمالي التكلفة</TableHead>
+              <TableHead className="text-right">الحالة</TableHead>
+              <TableHead className="text-right">الإجراءات</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!vouchers.length && (
+              <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground">{isLoading ? "جاري التحميل..." : "لا توجد سندات بعد"}</TableCell></TableRow>
+            )}
+            {vouchers.map((v) => {
+              // Made by posting an invoice: it is posted and unposted with that invoice.
+              const generated = v.sourceDocId !== null;
+              return (
+                <TableRow key={v.id}>
+                  <TableCell className="font-mono text-sm">{v.voucherNumber}</TableCell>
+                  <TableCell className="text-sm">{fmtDate(v.voucherDate)}</TableCell>
+                  <TableCell className="text-sm">{warehouseName(v.warehouseId)}{v.type === "transfer" && ` ← ${warehouseName(v.toWarehouseId)}`}</TableCell>
+                  <TableCell className="text-sm">{v.reason ?? v.sourceDocNumber}</TableCell>
+                  <TableCell className="font-mono">{Number(v.totalCost).toFixed(3)}</TableCell>
+                  <TableCell className={`text-sm font-semibold ${v.isPosted ? "text-emerald-700" : "text-amber-700"}`}>{v.isPosted ? "مرحّل" : "غير مرحّل"}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1">
+                      <Button size="sm" variant="outline" className="h-7" onClick={() => setDetails(v)}>عرض</Button>
+                      {!generated && !v.isPosted && (
+                        <>
+                          <Button size="sm" className="h-7" disabled={busy} onClick={() => post.mutate({ id: v.id })}>ترحيل</Button>
+                          <Button size="sm" variant="outline" className="h-7 text-destructive" disabled={busy}
+                            onClick={() => { if (window.confirm(`حذف السند ${v.voucherNumber}؟ كميته هترجع زي ما كانت.`)) remove.mutate({ id: v.id }); }}>حذف</Button>
+                        </>
+                      )}
+                      {!generated && v.isPosted && (
+                        <Button size="sm" variant="outline" className="h-7" disabled={busy}
+                          onClick={() => { if (window.confirm(`فك ترحيل السند ${v.voucherNumber}؟`)) unpost.mutate({ id: v.id }); }}>فك الترحيل</Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
       </div>
 
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)}>
-        <TabsList className="grid w-full max-w-xs grid-cols-2">
-          <TabsTrigger value="receipt" className="gap-2">
-            <ArrowDownCircle className="w-4 h-4 text-emerald-500" />
-            سند توريد
-          </TabsTrigger>
-          <TabsTrigger value="issue" className="gap-2">
-            <ArrowUpCircle className="w-4 h-4 text-red-500" />
-            سند صرف
-          </TabsTrigger>
-        </TabsList>
-
-        {(["receipt", "issue"] as const).map(tab => (
-          <TabsContent key={tab} value={tab}>
-            <div className="border border-border rounded-xl overflow-hidden bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/30">
-                    <TableHead className="text-right">رقم السند</TableHead>
-                    <TableHead className="text-right">النوع</TableHead>
-                    <TableHead className="text-right">المخزن</TableHead>
-                    <TableHead className="text-right">إجمالي التكلفة</TableHead>
-                    <TableHead className="text-right">التاريخ</TableHead>
-                    <TableHead className="text-right">الإجراءات</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <TableRow key={i}>{Array.from({ length: 6 }).map((_, j) => <TableCell key={j}><div className="h-4 bg-muted rounded animate-pulse" /></TableCell>)}</TableRow>
-                    ))
-                  ) : vouchers.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
-                        {tab === "receipt" ? <ArrowDownCircle className="w-10 h-10 mx-auto mb-2 opacity-20" /> : <ArrowUpCircle className="w-10 h-10 mx-auto mb-2 opacity-20" />}
-                        لا توجد سندات {tab === "receipt" ? "توريد" : "صرف"} بعد
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    (vouchers as any[]).map((v: any) => (
-                      <TableRow key={v.id} className="hover:bg-muted/20">
-                        <TableCell className="font-mono text-sm font-medium">{v.voucherNumber}</TableCell>
-                        <TableCell>
-                          <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${statusColor(v.type)}`}>
-                            {v.type === "receipt" ? "توريد" : "صرف"}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-sm">
-                          {(warehouses as any[]).find(w => w.id === v.warehouseId)?.name ?? `#${v.warehouseId}`}
-                        </TableCell>
-                        <TableCell className="font-mono font-bold">{Number(v.totalCost).toFixed(3)}</TableCell>
-                        <TableCell className="text-muted-foreground text-sm">
-                          {fmtDate(v.createdAt)}
-                        </TableCell>
-                        <TableCell>
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowDetails(v)}>
-                            <Eye className="w-3.5 h-3.5" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </TabsContent>
-        ))}
-      </Tabs>
-
-      {/* Dialog إنشاء سند */}
-      {showDialog && activeTab === "receipt" && (
-        <DesktopWorkWindow
-          title="سند توريد مخزني"
-          preset="wide"
-          placement="top-right"
-          onClose={() => receiptCloseRequestRef.current()}
-        >
+      {creating && type === "receipt" && (
+        <DesktopWorkWindow title="سند توريد مخزني" preset="wide" placement="top-right" onClose={() => closeReceiptRef.current()}>
           <SupplyReceiptDialog
             open
-            onClose={() => { setShowDialog(false); resetForm(); }}
-            branches={branches as any}
+            onClose={() => setCreating(false)}
             warehouses={warehouses as any}
             suppliers={suppliers as any}
             products={products as any}
-            onSaved={() => { setShowDialog(false); resetForm(); }}
-            registerClose={(requestClose) => { receiptCloseRequestRef.current = requestClose; }}
+            onSaved={saved}
+            registerClose={(requestClose) => { closeReceiptRef.current = requestClose; }}
           />
         </DesktopWorkWindow>
       )}
-      <Dialog open={showDialog && activeTab === "issue"} onOpenChange={(o) => { setShowDialog(o); if (!o) resetForm(); }}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {activeTab === "receipt"
-                ? <><ArrowDownCircle className="w-5 h-5 text-emerald-500" />سند توريد جديد</>
-                : <><ArrowUpCircle className="w-5 h-5 text-red-500" />سند صرف جديد</>
-              }
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            {/* بيانات السند */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>المخزن *</Label>
-                <Select value={form.warehouseId} onValueChange={v => setForm(p => ({ ...p, warehouseId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="اختر المخزن" /></SelectTrigger>
-                  <SelectContent>{(warehouses as any[]).map(w => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>الفرع *</Label>
-                <Select value={form.branchId} onValueChange={v => setForm(p => ({ ...p, branchId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="اختر الفرع" /></SelectTrigger>
-                  <SelectContent>{(branches as any[]).map(b => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              {activeTab === "receipt" && (
-                <div className="space-y-1.5">
-                  <Label>المورد</Label>
-                  <Select value={form.supplierId} onValueChange={v => setForm(p => ({ ...p, supplierId: v }))}>
-                    <SelectTrigger><SelectValue placeholder="اختر المورد (اختياري)" /></SelectTrigger>
-                    <SelectContent>{(suppliers as any[]).map(s => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                </div>
-              )}
-              <div className="space-y-1.5">
-                <Label>السبب</Label>
-                <Input value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))} placeholder="سبب السند" />
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label>ملاحظات</Label>
-                <Textarea value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder="ملاحظات إضافية" />
-              </div>
-            </div>
-
-            {/* بحث وإضافة أصناف */}
-            <div className="border border-border rounded-lg p-3 space-y-3">
-              <Label className="font-semibold">إضافة أصناف</Label>
-              <div className="relative">
-                <ProductLookupCell
-                  value={searchProduct}
-                  placeholder="ابحث بالكود أو الاسم أو الباركود..."
-                  products={products as any[]}
-                  onChange={setSearchProduct}
-                  onSelect={product => { addItem(product); setSearchProduct(""); }}
-                  onNavigate={() => {}}
-                  onInvalid={() => toast.error("الصنف غير موجود")}
-                  className="pr-9"
-                />
-              </div>
-            </div>
-
-            {/* جدول الأصناف المضافة */}
-            {items.length > 0 && (
-              <div className="border border-border rounded-lg overflow-hidden">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="bg-muted/30">
-                      <TableHead className="text-right">الصنف</TableHead>
-                      <TableHead className="text-right w-24">الكمية</TableHead>
-                      <TableHead className="text-right w-28">سعر الوحدة</TableHead>
-                      <TableHead className="text-right w-28">الإجمالي</TableHead>
-                      <TableHead className="w-10" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {items.map((item, idx) => (
-                      <TableRow key={idx}>
-                        <TableCell className="font-medium text-sm">{item.productName}</TableCell>
-                        <TableCell>
-                          <Input type="number" min="0.001" step="0.001" value={item.quantity}
-                            onChange={e => updateItem(idx, "quantity", e.target.value)}
-                            className="h-8 w-20 text-center font-mono text-sm" />
-                        </TableCell>
-                        <TableCell>
-                          <Input type="number" min="0" step="0.001" value={item.unitCost}
-                            onChange={e => updateItem(idx, "unitCost", e.target.value)}
-                            className="h-8 w-24 text-center font-mono text-sm" />
-                        </TableCell>
-                        <TableCell className="font-mono font-bold text-sm">{Number(item.totalCost).toFixed(3)}</TableCell>
-                        <TableCell>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => removeItem(idx)}>
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-                <div className="p-3 bg-muted/20 border-t border-border flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">{items.length} صنف</span>
-                  <span className="font-bold text-lg">{totalCost.toFixed(3)}</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowDialog(false); resetForm(); }}>إلغاء</Button>
-            <Button onClick={handleSubmit} disabled={createMutation.isPending || items.length === 0}>
-              {createMutation.isPending ? "جاري الحفظ..." : `حفظ سند ${activeTab === "receipt" ? "التوريد" : "الصرف"}`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {creating && type !== "receipt" && (
+        <StockIssueDialog type={type} warehouses={warehouses as any} products={products as any[]} onClose={() => setCreating(false)} onSaved={saved} />
+      )}
+      {details && <VoucherDetails voucher={details} onClose={() => setDetails(null)} />}
     </div>
   );
 }

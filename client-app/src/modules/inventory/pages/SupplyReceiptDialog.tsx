@@ -19,7 +19,6 @@ import "./SupplyReceiptDialog.css";
 
 type Product = ProductLookupOption & { itemType?: string | null };
 type Warehouse = { id: number; name: string; branchId?: number | null };
-type Branch = { id: number; name: string };
 type Supplier = { id: number; name: string };
 type User = { id: number; name: string; username?: string };
 type Line = {
@@ -27,8 +26,8 @@ type Line = {
   quantity: string; unitCost: string; batchNumber: string; expiryDate: string;
 };
 type Props = {
-  open: boolean; onClose: () => void; branches: Branch[]; warehouses: Warehouse[];
-  suppliers: Supplier[]; products: Product[]; onSaved: () => void;
+  open: boolean; onClose: () => void; warehouses: Warehouse[];
+  suppliers: Supplier[]; products: Product[]; onSaved: (saved: { voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
   registerClose?: (closeRequest: () => void) => void;
 };
 
@@ -38,8 +37,8 @@ const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchN
 type GridColumnKey = typeof editableColumns[number];
 type GridCell = { rowId: number; columnKey: GridColumnKey };
 
-export default function SupplyReceiptDialog({ open, onClose, branches, warehouses, suppliers, products, onSaved, registerClose }: Props) {
-  const [branchId, setBranchId] = useState("");
+export default function SupplyReceiptDialog({ open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
+  const [warehouseId, setWarehouseId] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [receiverUserId, setReceiverUserId] = useState("");
   const [issueDate, setIssueDate] = useState(today());
@@ -62,15 +61,13 @@ export default function SupplyReceiptDialog({ open, onClose, branches, warehouse
   const usersQ = trpc.users.listBasic.useQuery(undefined, { enabled: open });
   const reserveNumber = trpc.stockVouchers.reserveNumber.useMutation();
   const create = trpc.stockVouchers.create.useMutation({
-    onSuccess: () => {
+    onSuccess: saved => {
       setIsDirty(false);
-      utils.stockVouchers.list.invalidate();
-      toast.success("تم حفظ سند التوريد المخزني");
-      onSaved();
+      onSaved(saved);
     },
     onError: e => toast.error(e.message),
   });
-  const warehouse = warehouses.find(w => w.branchId === Number(branchId));
+  const warehouse = warehouses.find(w => w.id === Number(warehouseId));
   const users = (usersQ.data ?? []) as User[];
   const completedLines = lines.filter(line =>
     line.productId &&
@@ -81,7 +78,7 @@ export default function SupplyReceiptDialog({ open, onClose, branches, warehouse
   const totalValue = completedLines.reduce((sum, line) => sum + Math.max(0, Number(line.quantity) || 0) * Math.max(0, Number(line.unitCost) || 0), 0);
 
   const reset = () => {
-    setBranchId(""); setSupplierId(""); setReceiverUserId(""); setIssueDate(today());
+    setWarehouseId(""); setSupplierId(""); setReceiverUserId(""); setIssueDate(today());
     setBasedOn(""); setSourceNumber(""); setSupplierDoc(""); setSupplierDocDate("");
     setNotes(""); setDocumentNumber(""); setJournalId(null); setLines([emptyLine()]);
     setSelectedCell(null); setEditingCell(null); setIsDirty(false);
@@ -124,13 +121,12 @@ export default function SupplyReceiptDialog({ open, onClose, branches, warehouse
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, [editingCell, onClose, open, requestClose]);
-  const chooseBranch = async (value: string) => {
-    setBranchId(value); setDocumentNumber(""); setJournalId(null); setIsDirty(true);
-    const selected = warehouses.find(w => w.branchId === Number(value));
-    if (!selected) { toast.error("لا يوجد مخزن مرتبط بالفرع المحدد"); return; }
+  const chooseWarehouse = async (value: string) => {
+    setWarehouseId(value); setDocumentNumber(""); setJournalId(null); setIsDirty(true);
+    if (!value) return;
     setReserving(true);
     try {
-      const reserved = await reserveNumber.mutateAsync({ warehouseId: selected.id, type: "receipt" });
+      const reserved = await reserveNumber.mutateAsync({ warehouseId: Number(value), type: "receipt" });
       setDocumentNumber(reserved.voucherNumber); setJournalId(reserved.journalId);
     } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حجز رقم السند"); }
     finally { setReserving(false); }
@@ -238,7 +234,7 @@ export default function SupplyReceiptDialog({ open, onClose, branches, warehouse
     return () => document.removeEventListener("keydown", onGridShortcut, true);
   }, [deleteLine, insertLine, lines.length, open]);
   const save = async () => {
-    if (!branchId || !warehouse) throw new Error("اختر فرعًا مرتبطًا بمخزن");
+    if (!warehouse) throw new Error("اختر المخزن المستلم");
     if (!documentNumber || !journalId) throw new Error("انتظر توليد رقم السند");
     const partial = lines.findIndex(line => !line.productId && lineHasContent(line));
     if (partial >= 0) throw new Error(`أكمل أو امسح بيانات السطر ${partial + 1}`);
@@ -251,7 +247,7 @@ export default function SupplyReceiptDialog({ open, onClose, branches, warehouse
     );
     if (bad >= 0) throw new Error(`تحقق من الكمية والسعر في السطر ${bad + 1}`);
     await create.mutateAsync({
-      type: "receipt", warehouseId: warehouse.id, branchId: Number(branchId),
+      type: "receipt", warehouseId: warehouse.id,
       voucherNumber: documentNumber, sourceJournalId: journalId,
       supplierId: supplierId ? Number(supplierId) : undefined,
       receiverUserId: receiverUserId ? Number(receiverUserId) : undefined,
@@ -390,9 +386,8 @@ export default function SupplyReceiptDialog({ open, onClose, branches, warehouse
             </div>
             <div className="supply-receipt-header-side">
               <div className="supply-receipt-card">
-              <Field label="الفرع" required><select value={branchId} onChange={e => void chooseBranch(e.target.value)}><option value="">اختر الفرع</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
+              <Field label="المخزن المستلم" required><select value={warehouseId} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
               <Field label="رقم المستند"><input readOnly value={reserving ? "جارٍ حجز الرقم..." : documentNumber || "يظهر بعد اختيار الفرع"} /></Field>
-              <Field label="المخزن المستلم"><input readOnly value={warehouse?.name ?? ""} placeholder="يحدد تلقائيًا من الفرع" /></Field>
               <Field label="تاريخ التحرير" required><DateSegmentInput className="supply-receipt-date-field" standalone value={issueDate} onChange={v => { setIssueDate(v); setIsDirty(true); }} /></Field>
               <Field label="بناءً على"><select value={basedOn} onChange={e => { setBasedOn(e.target.value); setIsDirty(true); }}><option value="">بدون</option><option value="purchase_order">أمر شراء</option><option value="purchase_invoice">فاتورة مشتريات</option></select></Field>
                <Field label="رقم المستند"><input value={sourceNumber} disabled={!basedOn} onChange={e => { setSourceNumber(e.target.value); setIsDirty(true); }} placeholder={basedOn ? "رقم المستند" : "اختر النوع أولًا"} /></Field>

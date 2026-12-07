@@ -24,7 +24,6 @@ import InventoryReports from "./InventoryReports";
 // استيراد الصفحات الموجودة
 import Products from "./Products";
 
-import Transfers from "./Transfers";
 
 type MenuChild = {
   id: string;
@@ -59,7 +58,7 @@ export const menuSections: MenuSection[] = [
     label: "السندات",
     icon: FileText,
     children: [
-      { id: "transfer-voucher", label: "سند تحويل بين الفروع", icon: ArrowLeftRight, path: "/inv/transfer" },
+      { id: "transfer-voucher", label: "سند تحويل بين المخازن", icon: ArrowLeftRight, path: "/inv/transfer" },
       { id: "receipt-voucher",  label: "سند توريد",              icon: ArrowDownCircle,path: "/inv/receipt" },
       { id: "issue-voucher",    label: "سند صرف",                icon: ArrowUpCircle,  path: "/inv/issue" },
     ],
@@ -212,7 +211,7 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "categories": return <CategoryTree />;
     case "auto-pricing": return <AutoPricing />;
     case "free-products": return <FreeProducts />;
-    case "transfer-voucher": return <Transfers />;
+    case "transfer-voucher": return <StockVouchers initialTab="transfer" />;
     case "receipt-voucher": return <StockVouchers initialTab="receipt" />;
     case "issue-voucher": return <StockVouchers initialTab="issue" />;
     case "inventory-count": return <InventoryCount />;

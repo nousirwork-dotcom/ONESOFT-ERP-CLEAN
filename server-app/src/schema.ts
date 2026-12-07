@@ -755,6 +755,10 @@ export const stockVouchers = pgTable('stock_vouchers', {
   sourceDocNumber: varchar('source_doc_number', { length: 100 }),
   sourceJournalId: integer('source_journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
   generatedJournalEntryId: integer('generated_journal_entry_id'),
+  // Manual vouchers are saved unposted (0104); generated ones are always posted.
+  isPosted: boolean('is_posted').notNull().default(true),
+  postedAt: timestamp('posted_at'),
+  toWarehouseId: integer('to_warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 

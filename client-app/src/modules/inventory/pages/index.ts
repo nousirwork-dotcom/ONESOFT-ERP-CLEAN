@@ -8,5 +8,4 @@ export * from "./Inventory";
 export * from "./ProductGroups";
 export * from "./Products";
 export * from "./StockVouchers";
-export * from "./Transfers";
 export * from "./Units";

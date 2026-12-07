@@ -352,6 +352,62 @@ async function main() {
     assert(reposted.done.map((d) => d.id).join() === [p11, s11, p12].join() && near(after.avg, posted.avg) && near(after.posted, posted.posted), `posting again gives the same stock, got ${JSON.stringify({ after, posted })}`);
     pass('unpost back to a document (last first), blocked and stale previews refused, post again in order');
 
+    // ── Stock vouchers: receipt, issue, transfer ──
+    const wh2 = Number((await q(client, `INSERT INTO warehouses (org_id, code, name) VALUES ($1, '002', 'فرع 2') RETURNING id`, [orgId])).rows[0].id);
+    const item2 = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type) VALUES ($1, 'SKU-V', 'Voucher Item', 'pcs', 'stock') RETURNING id`, [orgId])).rows[0].id);
+    const at = async (warehouse: number) => {
+      const row = (await q(client, 'SELECT quantity, unposted_quantity, avg_cost FROM inventory WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item2, warehouse])).rows[0];
+      return row ? { qty: Number(row.quantity), posted: Number(row.quantity) - Number(row.unposted_quantity), avg: Number(row.avg_cost) } : { qty: 0, posted: 0, avg: 0 };
+    };
+    const same = async (warehouse: number, qty: number, postedQty: number, avg: number, message: string) => {
+      const s = await at(warehouse);
+      assert(near(s.qty, qty) && near(s.posted, postedQty) && near(s.avg, avg), `${message}: expected ${qty}/${postedQty} @ ${avg}, got ${JSON.stringify(s)}`);
+    };
+    const voucher = (type: 'receipt' | 'issue' | 'transfer', quantity: number, unitCost: number, extra: Record<string, unknown> = {}) => caller.stockVouchers.create({
+      type, warehouseId, voucherDate: '2026-12-20', reason: 'test', ...extra,
+      items: [{ productId: item2, quantity: String(quantity), unitCost: String(unitCost), totalCost: '0' }],
+    } as any);
+    const entryOf = async (id: number) => (await q(client, `SELECT l.account_id, l.debit, l.credit FROM stock_vouchers v JOIN journal_entry_lines l ON l.entry_id = v.generated_journal_entry_id WHERE v.id = $1 ORDER BY l.id`, [id])).rows;
+
+    const manualBook = await createJournal('stock_receipt_items', 'MR', { inventoryAccountId: acc.get('1300'), purchaseAccountId: acc.get('5000') });
+    await createJournal('stock_issue_items', 'MI', { inventoryAccountId: acc.get('1300'), cogsAccountId: acc.get('5100') });
+    const r1 = await voucher('receipt', 10, 100);
+    assert(r1.isPosted === true && r1.sourceJournalId === manualBook && r1.voucherNumber === 'MR0001', `default rule posts a receipt with saving, in the manual book, got ${JSON.stringify(r1)}`);
+    await same(warehouseId, 10, 10, 100, 'receipt 10 @ 100');
+    const receiptEntry = await entryOf(r1.id);
+    assert(receiptEntry.length === 2 && Number(receiptEntry[0].debit) === 1000 && receiptEntry[0].account_id === acc.get('1300') && receiptEntry[1].account_id === acc.get('5000'), 'receipt entry: inventory debit, purchases credit');
+
+    for (const kind of ['stock_receipt', 'stock_issue', 'stock_transfer'] as const) await caller.postingEngine.setRule({ kind, mode: 'manual', allowUnpost: true });
+    const r2 = await voucher('receipt', 10, 200);
+    await same(warehouseId, 20, 10, 100, 'an unposted receipt moves the live quantity only');
+    const t1 = await voucher('transfer', 5, 999, { toWarehouseId: wh2 });
+    const i1 = await voucher('issue', 3, 999);
+    await same(warehouseId, 12, 10, 100, 'unposted transfer and issue');
+    await same(wh2, 5, 0, 100, 'the transfer shows in the receiving warehouse');
+    await refused(() => voucher('issue', 13, 0), 'أقل من المطلوب', 'issue above the live quantity');
+    await refused(() => voucher('transfer', 1, 0, { toWarehouseId: warehouseId }), 'مختلفًا', 'transfer to the same warehouse');
+    const stockRun = await caller.dailyPosting.run({ fromDate: '2026-12-20', toDate: '2026-12-20' });
+    assert(stockRun.completed && stockRun.posted.map((d) => d.type).join() === 'stock_receipt,stock_transfer,stock_issue', `posting center posts vouchers in order, got ${JSON.stringify(stockRun)}`);
+    await same(warehouseId, 12, 12, 150, 'posted: 20 @ 150, then 5 and 3 out at the average');
+    await same(wh2, 5, 5, 150, 'the transfer arrives at the source average, not the typed cost');
+    const issueEntry = await entryOf(i1.id);
+    assert(issueEntry.length === 2 && Number(issueEntry[0].debit) === 450 && issueEntry[0].account_id === acc.get('5100'), `issue entry at the average: 3 x 150, got ${JSON.stringify(issueEntry)}`);
+    await refused(() => caller.stockVouchers.unpost({ id: r2.id }), 'حركات لاحقة', 'a receipt with later postings');
+    await refused(() => caller.stockVouchers.delete({ id: i1.id }), 'يجب فك الترحيل', 'deleting a posted voucher');
+
+    const later2 = await voucher('issue', 1, 0, { warehouseId: wh2 });
+    await caller.stockVouchers.post({ id: later2.id });
+    const backVouchers = await caller.dailyPosting.unpostPreview({ kind: 'stock_receipt', number: r2.voucherNumber });
+    assert(backVouchers.documents.map((d) => d.id).join() === [later2.id, i1.id, t1.id, r2.id].join(), `a transfer ties both warehouses, got ${JSON.stringify(backVouchers.documents)}`);
+    const backRun = await caller.dailyPosting.unpostRun({ kind: 'stock_receipt', number: r2.voucherNumber, expected: 4, runId: '44444444-4444-4444-8444-444444444444' });
+    assert(backRun.done.length === 4, `unposting vouchers back, got ${JSON.stringify(backRun)}`);
+    await same(warehouseId, 12, 10, 100, 'unposted back to the first receipt');
+    await same(wh2, 4, 0, 100, 'the receiving warehouse is provisional again');
+    for (const id of [later2.id, i1.id, t1.id, r2.id]) await caller.stockVouchers.delete({ id });
+    await same(warehouseId, 10, 10, 100, 'deleting the vouchers takes back their quantity');
+    assert((await at(wh2)).qty === 0, 'nothing left in the receiving warehouse');
+    pass('stock vouchers: receipt, issue and transfer save, post, unpost and delete');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

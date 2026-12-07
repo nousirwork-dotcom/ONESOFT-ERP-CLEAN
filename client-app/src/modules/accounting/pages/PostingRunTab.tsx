@@ -8,7 +8,7 @@ import { ACTION, CELL as cell, Counters, duration, Field, keyOf, MAX_ROWS, money
 
 type Grouping = "by_day" | "by_type" | "by_entry";
 type OnError = "stop" | "continue";
-type PeriodDocument = { type: PostingKind; table: "purchase" | "sale"; id: number; number: string; day: string; party: string; total: number };
+type PeriodDocument = { type: PostingKind; table: "purchase" | "sale" | "stock"; id: number; number: string; day: string; party: string; total: number };
 type Preview = { documents: PeriodDocument[]; excluded: Array<PeriodDocument & { reason: string }> };
 type RunResult = {
   runId: string;
@@ -56,12 +56,7 @@ export default function PostingRunTab() {
   const [toNumber, setToNumber] = useState("");
   const [pickDocuments, setPickDocuments] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [order, setOrder] = useState<Array<{ type: PostingKind; included: boolean }>>([
-    { type: "purchase", included: true },
-    { type: "purchase_return", included: true },
-    { type: "sale", included: true },
-    { type: "sales_return", included: true },
-  ]);
+  const [order, setOrder] = useState(() => (Object.keys(KIND_LABELS) as PostingKind[]).map((type) => ({ type, included: true })));
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [active, setActive] = useState<{ runId: string; total: number } | null>(null);
@@ -266,7 +261,7 @@ export default function PostingRunTab() {
                           onChange={() => setPicked(picked.size === documents.length ? new Set() : new Set(documents.map(keyOf)))} /></th>
                       )}
                       <th className="w-8 text-center">#</th><th className={cell}>نوع المستند</th><th className={cell}>رقم المستند</th>
-                      <th className={cell}>التاريخ</th><th className={cell}>العميل / المورد</th><th className="px-2 py-1 text-left">الإجمالي</th>
+                      <th className={cell}>التاريخ</th><th className={cell}>العميل / المورد / السبب</th><th className="px-2 py-1 text-left">الإجمالي</th>
                     </tr>
                   </thead>
                   <tbody>
