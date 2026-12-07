@@ -782,6 +782,19 @@ async function main() {
     await fy.fiscalPeriods.reopenYear({ year: y1 - 1 });
     assert((await fy.fiscalPeriods.list()).closedUntil === null, 'reopening a July year unlocks it');
     pass('fiscal year from July to June');
+    const openingBook = Number((await q(client, `INSERT INTO document_journals (org_id, code, name, doc_type, number_prefix) VALUES ($1, 'OP', 'Opening', 'opening_entry', 'OP-') RETURNING id`, [fyOrg])).rows[0].id);
+    const openingEntry = await fy.journal.create({ journalId: openingBook, entryDate: `${y2}-12-01`, totalDebit: '70', totalCredit: '70', status: 'posted',
+      lines: [{ accountId: fyAccounts.get('C')!, debit: '70' }, { accountId: fyAccounts.get('Q')!, credit: '70' }] });
+    const cashRows = async () => (await fy.accounting.accountStatement({ accountId: fyAccounts.get('C')!, fromDate: new Date(`${y2}-01-01`), toDate: new Date(`${y2}-12-31`) }));
+    const unpostedRows = await cashRows();
+    await fy.journal.post({ id: openingEntry.id });
+    const cashClosing = (await rowsOfYear(y2, false)).find((r) => r.code === 'C')!.closingBalance;
+    for (const rows of [unpostedRows, await cashRows()]) {
+      assert(openingEntry.entryNumber.startsWith('OP-') && rows[0].voucherType === 'رصيد أول المدة' && Number(rows[0].debit) === 449
+        && rows[1].voucherType === 'قيد افتتاحي' && Number(rows[1].debit) === 70, `opening first, got ${JSON.stringify(rows.slice(0, 3))}`);
+      assert(rows.reduce((sum, r) => sum + Number(r.debit) - Number(r.credit), 0) === cashClosing, `the statement ends at the trial balance, got ${cashClosing}`);
+    }
+    pass('account statement: balance brought forward, opening entries first');
     pass('income statement, balance sheet and cash flows: posted, compared, balanced');
 
     // ── Branch server: saves, never posts ──

@@ -173,6 +173,7 @@ export const accountingRouter = router({
       });
     }),
 
+  /** The balance brought forward, then opening entries, then the rest by date. */
   accountStatement: protectedProcedure
     .input(z.object({
       accountId: z.number(),
@@ -201,11 +202,13 @@ export const accountingRouter = router({
         lineDesc:      journalEntryLines.description,
         debit:         journalEntryLines.debit,
         credit:        journalEntryLines.credit,
+        bookType:      documentJournals.docType,
       }).from(journalEntryLines)
         .innerJoin(journalEntries, and(
           eq(journalEntries.id, journalEntryLines.entryId),
           eq(journalEntries.orgId, ctx.user.orgId),
         ))
+        .leftJoin(documentJournals, eq(documentJournals.id, journalEntries.journalId))
         .where(and(...conds))
         .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id));
 
@@ -224,7 +227,22 @@ export const accountingRouter = router({
         description: pendingAccountMovements.description,
         debit: pendingAccountMovements.debit,
         credit: pendingAccountMovements.credit,
-      }).from(pendingAccountMovements).where(and(...pendingConds));
+        bookType: documentJournals.docType,
+      }).from(pendingAccountMovements)
+        .leftJoin(journalEntries, and(eq(pendingAccountMovements.sourceDocType, 'journal_entry'), eq(journalEntries.id, pendingAccountMovements.sourceDocId)))
+        .leftJoin(documentJournals, eq(documentJournals.id, journalEntries.journalId))
+        .where(and(...pendingConds));
+
+      const before = fromDate?.toISOString() ?? '-infinity';
+      const { rows: [brought] } = await db.execute(sql`
+        SELECT (CASE WHEN a.opening_balance_type = 'credit' THEN -1 ELSE 1 END) * COALESCE(a.opening_balance, 0)
+          + COALESCE((SELECT sum(l.debit - l.credit) FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id
+              WHERE l.account_id = a.id AND e.org_id = a.org_id AND e.status = 'posted' AND e.entry_date < ${before}::timestamp), 0)
+          + COALESCE((SELECT sum(p.debit - p.credit) FROM pending_account_movements p
+              WHERE p.account_id = a.id AND p.org_id = a.org_id AND p.status = 'unposted' AND p.movement_date < ${before}::timestamp), 0) AS balance
+        FROM chart_of_accounts a WHERE a.id = ${accountId} AND a.org_id = ${ctx.user.orgId}
+      `);
+      const balance = Number(Number(brought?.balance ?? 0).toFixed(4));
 
       const docTypeLabel = (src: string | null) => {
         switch (src) {
@@ -239,29 +257,38 @@ export const accountingRouter = router({
         }
       };
 
-      return [
+      const isOpening = (l: { bookType: string | null }) => l.bookType === 'opening_entry';
+      const rows = [
         ...lines.map(l => ({
+          isOpening: isOpening(l),
           entryId:     l.entryId,
           entryDate:   l.entryDate,
           entryNumber: l.entryNumber,
           reference:   l.reference,
-          voucherType: docTypeLabel(l.sourceDocType),
+          voucherType: isOpening(l) ? 'قيد افتتاحي' : docTypeLabel(l.sourceDocType),
           description: l.lineDesc ?? l.description,
           debit:       l.debit,
           credit:      l.credit,
           status:      'posted' as const,
         })),
         ...pending.map(l => ({
+          isOpening: isOpening(l),
           entryId:     null,
           entryDate:   l.entryDate,
           entryNumber: null,
           reference:   l.reference,
-          voucherType: docTypeLabel(l.sourceDocType),
+          voucherType: isOpening(l) ? 'قيد افتتاحي' : docTypeLabel(l.sourceDocType),
           description: l.description ?? `${docTypeLabel(l.sourceDocType)} ${l.reference}`,
           debit:       l.debit,
           credit:      l.credit,
           status:      'unposted' as const,
         })),
-      ].sort((a, b) => a.entryDate.getTime() - b.entryDate.getTime());
+      ].sort((a, b) => Number(b.isOpening) - Number(a.isOpening) || a.entryDate.getTime() - b.entryDate.getTime());
+      if (!balance) return rows;
+      const firstDay = rows.reduce((first, row) => row.entryDate < first ? row.entryDate : first, new Date());
+      return [{
+        isOpening: true, entryId: null, entryDate: fromDate ?? firstDay, entryNumber: null, reference: null, voucherType: 'رصيد أول المدة',
+        description: null, debit: balance > 0 ? balance.toFixed(4) : '0', credit: balance < 0 ? (-balance).toFixed(4) : '0', status: 'posted' as const,
+      }, ...rows];
     }),
 });

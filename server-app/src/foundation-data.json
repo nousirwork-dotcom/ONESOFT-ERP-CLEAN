@@ -11872,6 +11872,179 @@
       "_warehouseId_fk": "wh.004"
     },
     {
+      "docType": "opening_entry",
+      "code": "OP.",
+      "name": "قيد افتتاحى",
+      "name2": "Opening Journal",
+      "description": null,
+      "numberPrefix": "OP.",
+      "firstNumber": 1,
+      "lastNumber": 999999,
+      "increment": 1,
+      "numDigits": 6,
+      "includeYear": false,
+      "currentSeq": 0,
+      "warehouseId": null,
+      "salesAccountId": null,
+      "cashAccountId": null,
+      "creditAccountId": null,
+      "taxAccountId": null,
+      "discountAccountId": null,
+      "defaultCurrency": "SAR",
+      "defaultPayMethod": "cash",
+      "allowedUserGroup": null,
+      "allowedUserId": null,
+      "printTemplate": null,
+      "notes": null,
+      "isActive": true,
+      "sortOrder": 0,
+      "printTemplate2": null,
+      "resetFrequency": "none",
+      "autoSerial": true,
+      "printOnSave": false,
+      "postingMode": "manual",
+      "allowUnpost": true,
+      "allowEditAfterPost": false,
+      "purchaseAccountId": null,
+      "supplierAccountId": null,
+      "inventoryAccountId": null,
+      "cogsAccountId": null,
+      "entityType": "both",
+      "customersJournal": null,
+      "suppliersJournal": null,
+      "paymentTypesConfig": {
+        "types": [
+          {
+            "id": "1",
+            "codeAr": "نقدا",
+            "codeEn": "cash",
+            "nameAr": "نقدا",
+            "nameEn": "نقدا"
+          },
+          {
+            "id": "2",
+            "codeAr": "آجل",
+            "codeEn": "cridt",
+            "nameAr": "آجل",
+            "nameEn": "آجل"
+          }
+        ],
+        "accountLinks": [
+          {
+            "id": "default-1",
+            "accountId": null,
+            "description": "الصندوق / النقد",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-2",
+            "accountId": null,
+            "description": "صافي المبيعات",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-3",
+            "accountId": null,
+            "description": "الضريبة (VAT)",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-4",
+            "accountId": null,
+            "description": "السلعة / التكلفة",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-5",
+            "accountId": null,
+            "description": "ذمم العملاء (آجل)",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-6",
+            "accountId": null,
+            "description": "الخصم الممنوح",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-7",
+            "accountId": null,
+            "description": "مردود المبيعات",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-8",
+            "accountId": null,
+            "description": "مصاريف أخرى",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-9",
+            "accountId": null,
+            "description": "بند إضافي (1)",
+            "postingName": "",
+            "postingSide": ""
+          },
+          {
+            "id": "default-10",
+            "accountId": null,
+            "description": "بند إضافي (2)",
+            "postingName": "",
+            "postingSide": ""
+          }
+        ]
+      },
+      "issuanceConfig": null,
+      "optionsConfig": {
+        "noTax": false,
+        "itemStats": false,
+        "requireNote": false,
+        "showUnitCol": true,
+        "colWidthUnit": "12",
+        "thermalPrint": false,
+        "thermalWidth": "80mm",
+        "editItemNames": false,
+        "maxUnitsCount": "3",
+        "printPageSize": "A4",
+        "salesmanStats": false,
+        "trackQuantity": false,
+        "allowOverdraft": false,
+        "autoCalcPrices": false,
+        "colWidthAccount": "25",
+        "colWidthItemCode": "0",
+        "colWidthItemName": "32",
+        "editServiceNames": false,
+        "returnPeriodDays": "0",
+        "showWarehouseCol": true,
+        "currentQtyDisplay": "show",
+        "usePriceUnitsOnly": false,
+        "documentComponents": [],
+        "suggestedSalesUnit": "",
+        "availableQtyDisplay": "show",
+        "preventEditIfLinked": false,
+        "requireCustomerCode": false,
+        "requireEmployeeCode": false,
+        "suggestLastBuyPrice": false,
+        "allowForeignCurrency": false,
+        "customerSupplierStats": false,
+        "preventNegativeInventory": false,
+        "suggestLastPurchaseOrder": false
+      },
+      "recordPolicy": "editable",
+      "foundationKey": "dj.opening_entry.op",
+      "includeInFoundation": true,
+      "recordOrigin": "user",
+      "foundationTemplateVersion": null
+    },
+    {
       "docType": "receipt_voucher",
       "code": "CR01.",
       "name": "سند قبض فرع 1",
@@ -12393,5 +12566,5 @@
   "documentTemplates": [],
   "postingDefinitions": [],
   "exportedAt": "2026-07-24T00:54:42.579Z",
-  "totalRecords": 76
+  "totalRecords": 77
 }
