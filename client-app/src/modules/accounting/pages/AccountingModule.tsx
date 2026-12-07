@@ -452,7 +452,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   const costCentersQuery = trpc.costCenters.list.useQuery();
   const journalListQuery = trpc.journal.list.useQuery();
   const nextNumberQuery  = trpc.journal.nextNumber.useQuery();
-  const jeBooksQuery     = trpc.documentJournals.list.useQuery({ docType: "journal_entry" });
+  const jeBooksQuery     = trpc.documentJournals.list.useQuery({ docTypes: ["journal_entry", "opening_entry"] });
+  // Opening entries use their own books; the entry books until one is added.
+  const openingBooks     = (jeBooksQuery.data ?? []).filter(b => b.docType === "opening_entry");
+  const jeBooks          = voucherType === "opening" && openingBooks.length ? openingBooks : (jeBooksQuery.data ?? []).filter(b => b.docType === "journal_entry");
 
   const createMutation = trpc.journal.create.useMutation({
     onSuccess: (data) => {
@@ -1003,7 +1006,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
         <CardContent className="p-3">
           {/* Row 1: قيد # (dropdown) | تاريخ التحرير */}
           {(() => {
-            const selBook = (jeBooksQuery.data ?? []).find(j => j.id === jeJournalId);
+            const selBook = jeBooks.find(j => j.id === jeJournalId);
             const nextSerial = savedEntryNumber || (selBook
               ? `${selBook.numberPrefix}${selBook.includeYear ? `${new Date().getFullYear()}-` : ""}${String((selBook.currentSeq ?? 0) + (selBook.increment ?? 1)).padStart(selBook.numDigits ?? 4, '0')}`
               : nextNumberQuery.data || "...");
@@ -1020,7 +1023,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">— اختر الدفتر —</SelectItem>
-                      {(jeBooksQuery.data ?? []).map(j => (
+                      {jeBooks.map(j => (
                         <SelectItem key={j.id} value={j.id.toString()}>
                           <span className="font-mono text-xs text-muted-foreground ml-2">{j.code}</span> {j.name}
                         </SelectItem>

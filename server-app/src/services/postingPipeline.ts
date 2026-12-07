@@ -58,7 +58,7 @@ export const KIND_BOOK_TYPES: Record<PostingKind, string[]> = {
   stock_transfer: ['stock_transfer'],
   receipt_voucher: ['receipt_voucher'],
   payment_voucher: ['payment_voucher'],
-  journal_entry: ['journal_entry'],
+  journal_entry: ['journal_entry', 'opening_entry'],
   inventory_count: ['inventory_count'],
 };
 

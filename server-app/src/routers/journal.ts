@@ -5,7 +5,7 @@ import { db } from '../db.js';
 import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
-import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertOpenDays, KIND_BOOK_TYPES, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { lockManualEntry, removeLiveEffect, saveEntryEffect } from '../services/financialPosting.js';
 
 export const journalRouter = router({
@@ -102,7 +102,7 @@ export const journalRouter = router({
           entryNumber = `DRAFT-${Date.now()}`;
         } else if (!entryNumber && bookId) {
           const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, bookId), eq(documentJournals.orgId, orgId)) });
-          if (book?.docType !== 'journal_entry') throw new TRPCError({ code: 'BAD_REQUEST', message: 'دفتر القيد غير صحيح' });
+          if (!book || !KIND_BOOK_TYPES.journal_entry.includes(book.docType)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'دفتر القيد غير صحيح' });
           entryNumber = (await reserveDocumentNumber(bookId, orgId, tx)).number;
         } else if (!entryNumber) {
           await tx.execute(sql`SELECT pg_advisory_xact_lock(${orgId}::bigint)`);
