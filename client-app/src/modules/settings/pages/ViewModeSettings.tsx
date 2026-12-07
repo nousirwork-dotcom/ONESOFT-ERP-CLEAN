@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/core/ui/card';
 import { Check, LayoutPanelLeft, Volume2 } from 'lucide-react';
 import { Switch } from '@/core/ui/switch';
 import { useAuth } from '@/core/hooks/useAuth';
+import { ModuleLayoutToggle } from '@/shared/components/ModuleShell';
 import { useUiPrefs, type LayoutMode } from '@/core/contexts/UiPrefsContext';
 
 // ─── إعداد "طريقة عرض واجهة النظام" ──────────────────────────────────────────
@@ -95,6 +96,15 @@ export default function ViewModeSettings() {
               </button>
             );
           })}
+        </div>
+
+        {/* ── أفرع الوحدات ── */}
+        <div className="border-t border-border pt-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold">طريقة عرض أفرع الوحدات</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">بعد ما تفتح وحدة زي المشتريات: أفرعها تظهر رأسي على الجانب، أو أفقي فوق، أو مركزي كأيقونات</p>
+          </div>
+          <ModuleLayoutToggle />
         </div>
 
         {/* ── إعداد أصوات التنبيه ───────────────────────────────────────────── */}

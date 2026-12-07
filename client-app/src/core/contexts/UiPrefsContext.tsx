@@ -13,6 +13,7 @@ export type RecentItem = { path: string; label: string; ts: number };
 
 const DEVICE_MODE_KEY = "erp-layout-mode";           // مفتاح جهاز قديم — عرض فوري فقط
 const MODE_KEY = "erp-layout-mode";
+const MODULE_MODE_KEY = "erp-module-layout-mode";    // طريقة عرض أفرع الوحدة
 const FAVORITES_KEY = "erp-ui-favorites";
 const RECENTS_KEY = "erp-ui-recents";
 
@@ -38,6 +39,8 @@ function loadMode(key: string): LayoutMode | null {
 type UiPrefsContextType = {
   layoutMode: LayoutMode;
   setLayoutMode: (m: LayoutMode) => void;
+  moduleLayoutMode: LayoutMode;
+  setModuleLayoutMode: (m: LayoutMode) => void;
   favorites: FavoriteItem[];
   isFavorite: (path: string) => boolean;
   toggleFavorite: (path: string, label: string) => void;
@@ -59,6 +62,7 @@ export function useUiPrefs() {
 export function UiPrefsProvider({ children }: { children: ReactNode }) {
   // عرض فوري من مفتاح الجهاز — يُستبدل بقيمة المستخدم/الخادم فور توفرها
   const [layoutMode, setLayoutModeState] = useState<LayoutMode>(() => loadMode(DEVICE_MODE_KEY) ?? "apps");
+  const [moduleLayoutMode, setModuleLayoutModeState] = useState<LayoutMode>(() => loadMode(MODULE_MODE_KEY) ?? "vertical");
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [recents, setRecents] = useState<RecentItem[]>([]);
   const [orgDefault, setOrgDefault] = useState<LayoutMode | null>(null);
@@ -72,7 +76,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   const serverApplied = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSave = useRef<Partial<{
-    layoutMode: LayoutMode; favorites: FavoriteItem[]; recents: RecentItem[];
+    layoutMode: LayoutMode; moduleLayoutMode: LayoutMode; favorites: FavoriteItem[]; recents: RecentItem[];
     modalAlertSound: boolean;
   }> | null>(null);
   const knownTabIds = useRef<Set<string>>(new Set());
@@ -97,6 +101,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
     localApplied.current = true;
     const m = loadMode(scoped(MODE_KEY, userId));
     if (m) setLayoutModeState(m);
+    setModuleLayoutModeState(loadMode(scoped(MODULE_MODE_KEY, userId)) ?? "vertical");
     setFavorites(loadJson<FavoriteItem[]>(scoped(FAVORITES_KEY, userId), []));
     setRecents(loadJson<RecentItem[]>(scoped(RECENTS_KEY, userId), []));
   }, [userId]);
@@ -117,6 +122,12 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
     setLayoutModeState(resolved);
     localStorage.setItem(scoped(MODE_KEY, userId), resolved);
     localStorage.setItem(DEVICE_MODE_KEY, resolved);
+
+    if (prefs.moduleLayoutMode) {
+      setModuleLayoutModeState(prefs.moduleLayoutMode);
+      localStorage.setItem(scoped(MODULE_MODE_KEY, userId), prefs.moduleLayoutMode);
+      localStorage.setItem(MODULE_MODE_KEY, prefs.moduleLayoutMode);
+    }
 
     if (prefs.favorites) {
       setFavorites(prefs.favorites);
@@ -144,7 +155,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
 
   // ── حفظ مؤجَّل إلى الخادم ────────────────────────────────────────────────
   const scheduleSave = useCallback((payload: Partial<{
-    layoutMode: LayoutMode; favorites: FavoriteItem[]; recents: RecentItem[];
+    layoutMode: LayoutMode; moduleLayoutMode: LayoutMode; favorites: FavoriteItem[]; recents: RecentItem[];
     modalAlertSound: boolean;
   }>) => {
     pendingSave.current = { ...(pendingSave.current ?? {}), ...payload };
@@ -161,6 +172,13 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(DEVICE_MODE_KEY, m);
     if (userId) localStorage.setItem(scoped(MODE_KEY, userId), m);
     scheduleSave({ layoutMode: m });
+  }, [scheduleSave, userId]);
+
+  const setModuleLayoutMode = useCallback((m: LayoutMode) => {
+    setModuleLayoutModeState(m);
+    localStorage.setItem(MODULE_MODE_KEY, m);
+    if (userId) localStorage.setItem(scoped(MODULE_MODE_KEY, userId), m);
+    scheduleSave({ moduleLayoutMode: m });
   }, [scheduleSave, userId]);
 
   const isFavorite = useCallback(
@@ -213,6 +231,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   return (
     <UiPrefsContext.Provider value={{
       layoutMode, setLayoutMode,
+      moduleLayoutMode, setModuleLayoutMode,
       favorites, isFavorite, toggleFavorite,
       recents,
       orgDefaultLayoutMode: orgDefault,

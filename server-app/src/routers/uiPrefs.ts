@@ -13,6 +13,8 @@ const LAYOUT_MODES = ['vertical', 'horizontal', 'apps'] as const;
 
 const uiPrefsSchema = z.object({
   layoutMode: z.enum(LAYOUT_MODES).optional(),
+  // How a module shows its branches once opened.
+  moduleLayoutMode: z.enum(LAYOUT_MODES).optional(),
   favorites: z.array(z.object({
     path: z.string().max(200),
     label: z.string().max(200),

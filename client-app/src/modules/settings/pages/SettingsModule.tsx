@@ -1,3 +1,4 @@
+import ModuleShell, { ModuleLayoutToggle } from "@/shared/components/ModuleShell";
 import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from "react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
@@ -8,6 +9,8 @@ import { trpc } from "@/shared/lib/trpc";
 import Warehouses from "./Warehouses";
 import DocumentJournalsPage from "./DocumentJournalsPage";
 import SyncBranchesPage from "./SyncBranchesPage";
+import BrandingSettingsPage from "@/modules/settings/pages/BrandingSettingsPage";
+import LicenseActivationPage from "@/modules/license/pages/LicenseActivationPage";
 import { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import UsersPage from "./Users";
 import UpdatesPage from "./UpdatesPage";
@@ -238,6 +241,7 @@ function SettingsMenu({ activeId, onSelect }: { activeId: MenuId; onSelect: (id:
           </button>
         </div>
       </div>
+      {!collapsed && <div className="px-3 pt-2"><ModuleLayoutToggle /></div>}
       {!collapsed && <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {menuSections.map(section => (
           <div key={section.id}>
@@ -6169,6 +6173,8 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "document-journals":    return <DocumentJournalsPage />;
     case "posting-settings":     return <PostingRulesPage />;
     case "sync-branches":        return <SyncBranchesPage />;
+    case "system-branding":      return <BrandingSettingsPage />;
+    case "license":              return <LicenseActivationPage />;
 
     case "document-templates":   return <TemplatesManagerPage />;
     case "electronic-invoicing-center": return <ElectronicInvoicingCenter />;
@@ -6248,12 +6254,12 @@ export default function SettingsModule() {
   }, [activeId]);
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden" dir="rtl">
-      <SettingsMenu activeId={activeId} onSelect={setActiveId} />
-      <div ref={contentRef} className="min-w-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-5 bg-background">
+    <ModuleShell title="الإعدادات" icon={Settings} sections={menuSections} activeId={activeId} onSelect={setActiveId} homeId="overview" inline
+      sideMenu={<SettingsMenu activeId={activeId} onSelect={setActiveId} />} contentClassName="overflow-hidden">
+      <div ref={contentRef} className="h-full overflow-y-auto overflow-x-hidden p-5 bg-background">
         <SettingsContent activeId={activeId} onSelect={setActiveId} />
       </div>
-    </div>
+    </ModuleShell>
   );
 }
 

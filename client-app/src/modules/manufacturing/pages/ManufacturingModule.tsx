@@ -1,3 +1,4 @@
+import ModuleShell from "@/shared/components/ModuleShell";
 import { useState } from "react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import {
@@ -69,48 +70,6 @@ export const menuSections = [
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 
-function ManufacturingMenu({ activeId, onSelect }: { activeId: MenuId; onSelect: (id: MenuId) => void }) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ production: true });
-  const toggle = (id: string) => setExpanded(p => ({ ...p, [id]: !p[id] }));
-  const { openTab } = useTabManager();
-
-  return (
-    <nav className="w-56 shrink-0 border-l border-border bg-card/50 overflow-y-auto flex flex-col">
-      <div className="p-3 border-b border-border">
-        <button onClick={() => onSelect("overview")}
-          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm font-bold transition-colors ${activeId === "overview" ? "bg-primary/10 text-primary" : "text-foreground hover:bg-accent/30"}`}>
-          <Factory className="w-4 h-4 text-primary" />
-          التصنيع
-        </button>
-      </div>
-      <div className="py-2 flex-1">
-        {menuSections.map(section => (
-          <div key={section.id}>
-            <button onClick={() => toggle(section.id)}
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent/30 transition-colors">
-              <section.icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="flex-1 text-right">{section.label}</span>
-              {expanded[section.id] ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-            </button>
-            {expanded[section.id] && (
-              <div className="mr-3 border-r border-border/40 mb-1">
-                {section.children.map(child => (
-                  <button key={child.id} onClick={() => { onSelect(child.id); openTab(child.path, child.label, child.icon); }}
-                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                      activeId === child.id ? "bg-primary/10 text-primary font-semibold border-r-2 border-primary" : "text-muted-foreground hover:text-foreground hover:bg-accent/20"
-                    }`}>
-                    <child.icon className="w-3 h-3 shrink-0" />
-                    <span className="text-right leading-tight">{child.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </nav>
-  );
-}
 
 // ─── Overview ─────────────────────────────────────────────────────────────────
 
@@ -367,12 +326,9 @@ function ManufacturingContent({ activeId, onSelect }: { activeId: MenuId; onSele
 export default function ManufacturingModule() {
   const [activeId, setActiveId] = useState<MenuId>("overview");
   return (
-    <div className="flex h-full" dir="rtl">
-      <ManufacturingMenu activeId={activeId} onSelect={setActiveId} />
-      <div className="flex-1 overflow-auto p-5">
-        <ManufacturingContent activeId={activeId} onSelect={setActiveId} />
-      </div>
-    </div>
+    <ModuleShell title="التصنيع" icon={Factory} sections={menuSections} activeId={activeId} onSelect={setActiveId} homeId="overview" openSections={["production"]}>
+      <ManufacturingContent activeId={activeId} onSelect={setActiveId} />
+    </ModuleShell>
   );
 }
 
