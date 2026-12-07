@@ -14,7 +14,7 @@ const MODE_HELP: Record<PostingMode, string> = {
 };
 
 /** Not in the engine yet: they take effect when saved, as before. */
-const LATER = ["سندات القبض والصرف المالية", "القيود اليومية", "الجرد"];
+const LATER = ["الجرد"];
 
 export default function PostingRulesTab() {
   const utils = trpc.useUtils();

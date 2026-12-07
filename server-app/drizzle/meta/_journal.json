@@ -729,6 +729,13 @@
       "when": 1786945700000,
       "tag": "0104_stock_voucher_posting",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1786945800000,
+      "tag": "0105_financial_document_posting",
+      "breakpoints": true
     }
   ]
 }

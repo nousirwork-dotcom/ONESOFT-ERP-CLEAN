@@ -1,15 +1,19 @@
 /** Labels shared by the posting center's tabs. */
-export type PostingKind = "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "sale" | "sales_return" | "stock_issue";
+export type PostingKind = "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "sale" | "sales_return" | "stock_issue"
+  | "receipt_voucher" | "payment_voucher" | "journal_entry";
 export type PostingMode = "auto" | "manual" | "periodic" | "disabled";
 
 export const KIND_LABELS: Record<PostingKind, string> = {
   purchase: "فواتير المشتريات",
-  stock_receipt: "سندات التوريد",
-  stock_transfer: "سندات التحويل",
+  stock_receipt: "سندات توريد المخزون",
+  stock_transfer: "سندات تحويل المخزون",
   purchase_return: "مردودات المشتريات",
   sale: "فواتير المبيعات",
   sales_return: "مردودات المبيعات",
-  stock_issue: "سندات الصرف",
+  stock_issue: "سندات صرف المخزون",
+  receipt_voucher: "سندات القبض",
+  payment_voucher: "سندات الصرف المالية",
+  journal_entry: "القيود اليدوية",
 };
 
 export const KIND_COLORS: Record<PostingKind, string> = {
@@ -20,6 +24,9 @@ export const KIND_COLORS: Record<PostingKind, string> = {
   sale: "#15803D",
   sales_return: "#C2410C",
   stock_issue: "#BE123C",
+  receipt_voucher: "#047857",
+  payment_voucher: "#9F1239",
+  journal_entry: "#334155",
 };
 
 export const MODE_LABELS: Record<PostingMode, string> = {

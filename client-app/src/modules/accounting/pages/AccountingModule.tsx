@@ -496,11 +496,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
 
   const createMutation = trpc.journal.create.useMutation({
     onSuccess: (data) => {
-      const isDraft = data.status === "draft";
-      toast.success(isDraft ? "تم حفظ المسودة" : "تم حفظ القيد بنجاح ✓");
+      const postingError = "postingError" in data ? data.postingError : undefined;
+      if (postingError) toast.warning(`القيد ${data.entryNumber} اتحفظ، لكن الترحيل لم يتم`, { description: postingError, duration: 10000 });
+      else toast.success(data.status === "draft" ? "تم حفظ المسودة" : `تم حفظ القيد ${data.entryNumber}${data.isPosted ? " وترحيله" : ""}`);
+      setIsDirty(false);
       setSavedEntryId(data.id);
       setSavedEntryNumber(data.entryNumber);
-      setEntryStatus(isDraft ? "draft" : "posted");
+      setEntryStatus(data.status);
       localStorage.removeItem(DRAFT_KEY);
       journalListQuery.refetch();
       nextNumberQuery.refetch();
@@ -523,6 +525,14 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     onError: (e) => toast.error(e.message),
   });
 
+  const postingOptions = (status: "posted" | "unposted", message: string) => ({
+    onSuccess: () => { toast.success(message); setEntryStatus(status); },
+    onError: (e: { message: string }) => { toast.error(e.message, { duration: 10000 }); },
+    onSettled: () => { void journalListQuery.refetch(); },
+  });
+  const postMutation = trpc.journal.post.useMutation(postingOptions("posted", "تم ترحيل القيد"));
+  const unpostMutation = trpc.journal.unpost.useMutation(postingOptions("unposted", "تم فك ترحيل القيد، ويمكن تعديله"));
+
   const titleMap: Record<string, string> = {
     journal: "سند قيد", opening: "سند قيد افتتاحي", receipt: "سند قبض", payment: "سند صرف",
   };
@@ -532,7 +542,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   // ── Saved entry tracking ───────────────────────────────────────────────────
   const [savedEntryId,     setSavedEntryId]     = useState<number | null>(null);
   const [savedEntryNumber, setSavedEntryNumber] = useState<string>("");
-  const [entryStatus,      setEntryStatus]      = useState<"new"|"draft"|"posted"|"cancelled">("new");
+  const [entryStatus,      setEntryStatus]      = useState<"new"|"draft"|"unposted"|"posted"|"cancelled">("new");
 
   // ── Form state ─────────────────────────────────────────────────────────────
   const [entryDate,     setEntryDate]     = useState(new Date().toISOString().split("T")[0]);
@@ -569,6 +579,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   const applyLoadedEntry = useCallback((e: NonNullable<typeof entryQuery.data>) => {
     justLoadedRef.current = true;
     loadedRef.current = e.id;
+    setIsDirty(false);
     setEntryDate(new Date(e.entryDate).toISOString().split("T")[0]);
     setDescription(e.description ?? "");
     setBasedOn(e.reference ?? "");
@@ -578,7 +589,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     setEntryType((e.entryType as "manual" | "auto") ?? "manual");
     setSavedEntryId(e.id);
     setSavedEntryNumber(e.entryNumber);
-    setEntryStatus(e.status as "posted"|"cancelled"|"draft");
+    setEntryStatus(e.status);
+    setJeJournalId(e.journalId ?? null);
     setLines(e.lines.length > 0
       ? e.lines.map(l => ({
           accountId: l.accountId?.toString() ?? "",
@@ -626,7 +638,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   }, []);
 
   useEffect(() => {
-    if (entryStatus !== "posted" && entryStatus !== "cancelled") {
+    if (entryStatus === "new" || entryStatus === "draft") {
       const hasDraft = lines.some(l => l.accountId || l.debit || l.credit);
       if (hasDraft) {
         localStorage.setItem(DRAFT_KEY, JSON.stringify({ lines, description, entryDate, basedOn }));
@@ -648,6 +660,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
 
   const handleNew = useCallback(() => {
     justLoadedRef.current = true;
+    setIsDirty(false);
     setLines([emptyLine(), emptyLine()]);
     setDescription(""); setAnalyticCode(""); setBasedOn(""); setBasedOnDocType("");
     setJeJournalId(null);
@@ -664,6 +677,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   }, [lines, description, basedOn]);
 
   const handleSave = useCallback(() => {
+    if (entryStatus === "posted" || entryStatus === "cancelled") return toast.error("لا يمكن حفظ قيد مرحّل أو ملغي — فك الترحيل أولاً");
     if (!balanced) return toast.error("القيد غير متوازن — المدين ≠ الدائن");
     const badLines = lines.filter(l => {
       const hasAmount = parseFloat(l.debit || "0") > 0 || parseFloat(l.credit || "0") > 0;
@@ -678,7 +692,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
       reference: basedOn || undefined,
       totalDebit: totalDebit.toFixed(3),
       totalCredit: totalCredit.toFixed(3),
-      entryType: "manual",
+      id: savedEntryId ?? undefined,
+      journalId: jeJournalId ?? undefined,
       lines: lines
         .filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0))
         .map((l, i) => ({
@@ -690,7 +705,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
           credit: l.credit || "0",
         })),
     });
-  }, [balanced, entryDate, description, basedOn, totalDebit, totalCredit, lines, createMutation]);
+  }, [balanced, entryDate, description, basedOn, totalDebit, totalCredit, lines, createMutation, entryStatus, savedEntryId, jeJournalId]);
 
   const recordNavigation = useCentralRecordNavigation({
     records: navList,
@@ -719,7 +734,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
       reference: basedOn || undefined,
       totalDebit: totalDebit.toFixed(3),
       totalCredit: totalCredit.toFixed(3),
-      entryType: "manual",
+      id: savedEntryId ?? undefined,
+      journalId: jeJournalId ?? undefined,
       status: "draft",
       lines: validLines.map((l, i) => ({
         sortOrder: i + 1,
@@ -730,7 +746,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
         credit: l.credit || "0",
       })),
     });
-  }, [entryDate, description, basedOn, totalDebit, totalCredit, lines, createMutation]);
+  }, [entryDate, description, basedOn, totalDebit, totalCredit, lines, createMutation, savedEntryId, jeJournalId]);
 
   const handleDuplicate = useCallback(() => {
     setSavedEntryId(null); setSavedEntryNumber(""); setEntryStatus("new");
@@ -861,6 +877,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     const map: Record<string, { label: string; cls: string }> = {
       new:       { label: "جديد",      cls: "bg-sky-50 text-sky-600 border-sky-200" },
       draft:     { label: "مسودة",     cls: "bg-amber-50 text-amber-600 border-amber-200" },
+      unposted:  { label: "غير مرحّل", cls: "bg-orange-50 text-orange-700 border-orange-200" },
       posted:    { label: "مرحّل",     cls: "bg-emerald-50 text-emerald-600 border-emerald-200" },
       cancelled: { label: "ملغي",      cls: "bg-rose-50 text-rose-600 border-rose-200" },
     };
@@ -915,7 +932,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
         </Button>
         <Button variant="ghost" size="sm"
           className={`h-7 text-xs gap-1 px-2 ${balanced ? "hover:bg-emerald-50 hover:text-emerald-700" : "opacity-50"}`}
-          disabled={!balanced || createMutation.isPending || entryStatus === "posted"}
+          disabled={!balanced || createMutation.isPending || entryStatus === "posted" || entryStatus === "cancelled"}
           onClick={handleSave} title="Ctrl+S">
           <Check className="w-3.5 h-3.5" /> حفظ
         </Button>
@@ -946,9 +963,25 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
 
         <div className="w-px h-5 bg-border/60 mx-1" />
 
+        {/* Group: Posting (a generated entry is posted and unposted with its document) */}
+        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2"
+          disabled={entryStatus !== "unposted" || isDirty || postMutation.isPending}
+          title={isDirty ? "احفظ التعديلات أولاً" : undefined}
+          onClick={() => savedEntryId && postMutation.mutate({ id: savedEntryId })}>
+          <Check className="w-3.5 h-3.5" /> ترحيل
+        </Button>
+        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2"
+          disabled={entryStatus !== "posted" || entryType === "auto" || unpostMutation.isPending}
+          onClick={() => { if (savedEntryId && confirm(`فك ترحيل القيد ${savedEntryNumber}؟`)) unpostMutation.mutate({ id: savedEntryId }); }}>
+          <RefreshCw className="w-3.5 h-3.5" /> فك الترحيل
+        </Button>
+
+        <div className="w-px h-5 bg-border/60 mx-1" />
+
         {/* Group: Delete */}
         <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-rose-50 hover:text-rose-700"
-          onClick={handleDelete} disabled={!savedEntryId || entryStatus === "cancelled"}>
+          onClick={handleDelete} disabled={!savedEntryId || entryStatus === "cancelled" || entryStatus === "posted"}
+          title={entryStatus === "posted" ? "فك الترحيل أولاً" : undefined}>
           <Trash2 className="w-3.5 h-3.5" /> حذف
         </Button>
 
@@ -1011,14 +1044,14 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
           {/* Row 1: قيد # (dropdown) | تاريخ التحرير */}
           {(() => {
             const selBook = (jeBooksQuery.data ?? []).find(j => j.id === jeJournalId);
-            const nextSerial = selBook
-              ? `${selBook.numberPrefix}-${String((selBook.currentSeq ?? 0) + 1).padStart(selBook.numDigits ?? 4, '0')}`
-              : savedEntryNumber || nextNumberQuery.data || "...";
+            const nextSerial = savedEntryNumber || (selBook
+              ? `${selBook.numberPrefix}${selBook.includeYear ? `${new Date().getFullYear()}-` : ""}${String((selBook.currentSeq ?? 0) + (selBook.increment ?? 1)).padStart(selBook.numDigits ?? 4, '0')}`
+              : nextNumberQuery.data || "...");
             return (
               <div className="grid grid-cols-3 gap-3 mb-3">
                 <div className="col-span-2">
                   <Label className="text-xs text-muted-foreground">قيد #</Label>
-                  <Select value={jeJournalId ? jeJournalId.toString() : "none"} onValueChange={v => setJeJournalId(v === "none" ? null : parseInt(v))} disabled={entryType === "auto"}>
+                  <Select value={jeJournalId ? jeJournalId.toString() : "none"} onValueChange={v => setJeJournalId(v === "none" ? null : parseInt(v))} disabled={entryType === "auto" || (entryStatus !== "new" && entryStatus !== "draft")}>
                     <SelectTrigger className="h-7 text-xs w-full font-mono">
                       {jeJournalId && selBook
                         ? <span className="font-mono text-xs">{nextSerial} — {selBook.code} {selBook.name}</span>
@@ -1248,7 +1281,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
             </div>
             <Button size="sm"
               className={`h-7 text-xs gap-1 ${balanced ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
-              disabled={!balanced || createMutation.isPending || entryStatus === "posted"}
+              disabled={!balanced || createMutation.isPending || entryStatus === "posted" || entryStatus === "cancelled"}
               onClick={handleSave}>
               <Check className="w-3 h-3" />
               {createMutation.isPending ? "جاري الحفظ..." : "حفظ القيد"}
@@ -1381,6 +1414,51 @@ function VoucherPrintModal({ data, docType, onClose }: {
   );
 }
 
+// ─── Shared by receipt and payment vouchers ───────────────────────────────────
+const PAYMENT_LABELS: Record<string, string> = { cash: "نقدي", check: "شيك", bank: "تحويل بنكي", credit: "آجل", other: "بطاقة / أخرى" };
+
+function PostedBadge({ posted }: { posted: boolean }) {
+  return <span className={`text-xs font-semibold ${posted ? "text-emerald-700" : "text-amber-700"}`}>{posted ? "مرحّل" : "غير مرحّل"}</span>;
+}
+
+function VoucherPostingButtons({ voucher, router, onChanged }: {
+  voucher: { id: number; voucherNumber: string; isPosted: boolean };
+  router: typeof trpc.receiptVouchers | typeof trpc.paymentVouchers;
+  onChanged: () => void;
+}) {
+  const done = (message: string) => ({
+    onSuccess: () => { toast.success(message); },
+    onError: (e: { message: string }) => { toast.error(e.message, { duration: 10000 }); },
+    onSettled: onChanged,
+  });
+  const post = router.post.useMutation(done("تم ترحيل السند"));
+  const unpost = router.unpost.useMutation(done("تم فك ترحيل السند"));
+  const remove = router.delete.useMutation(done("تم حذف السند"));
+  const busy = post.isPending || unpost.isPending || remove.isPending;
+  const button = (label: string, onClick: () => void) => (
+    <Button variant="outline" size="sm" className="h-6 text-xs ml-1" disabled={busy} onClick={onClick}>{label}</Button>
+  );
+  if (voucher.isPosted) return button("فك الترحيل", () => { if (confirm(`فك ترحيل السند ${voucher.voucherNumber}؟`)) unpost.mutate({ id: voucher.id }); });
+  return <>
+    {button("ترحيل", () => post.mutate({ id: voucher.id }))}
+    {button("حذف", () => { if (confirm(`حذف السند ${voucher.voucherNumber}؟`)) remove.mutate({ id: voucher.id }); })}
+  </>;
+}
+
+function VoucherBookSelect({ docType, value, onChange }: { docType: "receipt_voucher" | "payment_voucher"; value: string; onChange: (value: string) => void }) {
+  const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType });
+  if (!books.length) return null;
+  return (
+    <label className="block text-xs">
+      الدفتر
+      <select className="mt-1 w-full h-8 rounded-md border border-input bg-background px-2 text-xs" value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">بدون دفتر (ترقيم عام)</option>
+        {books.map(b => <option key={b.id} value={b.id}>{b.code} {b.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 // ─── Receipt Voucher (سند قبض) ────────────────────────────────────────────────
 function ReceiptVoucherPage() {
   const { setDirty, registerSave } = useContext(DirtyCtx);
@@ -1392,10 +1470,10 @@ function ReceiptVoucherPage() {
   const listQuery = trpc.receiptVouchers.list.useQuery();
   const createMutation = trpc.receiptVouchers.create.useMutation({
     onSuccess: (data) => {
-      if (data.journalEntryNumber)
-        toast.success(`تم حفظ سند القبض وإنشاء القيد ${data.journalEntryNumber} تلقائياً ✓`);
+      if (data.postingError)
+        toast.warning(`سند القبض ${data.voucherNumber} اتحفظ، لكن الترحيل لم يتم`, { description: data.postingError, duration: 10000 });
       else
-        toast.success("تم حفظ سند القبض");
+        toast.success(`تم حفظ سند القبض ${data.voucherNumber}${data.isPosted ? ` وترحيله بالقيد ${data.autoPostedEntryNumber}` : ""}`);
       listQuery.refetch();
       setShowForm(false);
       setDirty(false);
@@ -1415,15 +1493,16 @@ function ReceiptVoucherPage() {
     voucherDate: new Date().toISOString().split("T")[0],
     receivedFrom: "", amount: "", paymentMethod: "cash" as const,
     bankAccount: "", checkNumber: "", description: "",
-    accountId: "", contraAccountId: "", costCenterId: "", notes: "",
+    accountId: "", contraAccountId: "", costCenterId: "", notes: "", journalId: "",
   });
 
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
   const handleSave = () => {
     if (!form.amount || parseFloat(form.amount) <= 0) return toast.error("أدخل المبلغ");
+    if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
-      voucherNumber: `RCV-${Date.now()}`,
+      journalId: form.journalId ? parseInt(form.journalId) : undefined,
       voucherDate: new Date(form.voucherDate),
       receivedFrom: form.receivedFrom,
       amount: form.amount,
@@ -1431,8 +1510,8 @@ function ReceiptVoucherPage() {
       bankAccount: form.bankAccount || undefined,
       checkNumber: form.checkNumber || undefined,
       description: form.description,
-      accountId: form.accountId ? parseInt(form.accountId) : undefined,
-      contraAccountId: form.contraAccountId ? parseInt(form.contraAccountId) : undefined,
+      accountId: parseInt(form.accountId),
+      contraAccountId: parseInt(form.contraAccountId),
       costCenterId: form.costCenterId ? parseInt(form.costCenterId) : undefined,
       notes: form.notes,
     });
@@ -1483,12 +1562,13 @@ function ReceiptVoucherPage() {
               <TableHead className="text-xs">طريقة الدفع</TableHead>
               <TableHead className="text-xs text-center">المبلغ</TableHead>
               <TableHead className="text-xs">البيان</TableHead>
+              <TableHead className="text-xs">الحالة</TableHead>
               <TableHead className="text-xs">إجراءات</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {listQuery.data?.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">لا توجد سندات قبض</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} className="text-center text-xs text-muted-foreground py-8">لا توجد سندات قبض</TableCell></TableRow>
             )}
             {listQuery.data?.map(v => (
               <TableRow key={v.id} className="hover:bg-muted/10">
@@ -1496,11 +1576,13 @@ function ReceiptVoucherPage() {
                 <TableCell className="text-xs">{fmtDate(v.voucherDate)}</TableCell>
                 <TableCell className="text-xs">{v.receivedFrom ?? "-"}</TableCell>
                 <TableCell className="text-xs">
-                  <Badge variant="outline" className="text-xs">{(v.paymentMethod as string) === "cash" ? "نقدي" : (v.paymentMethod as string) === "check" ? "شيك" : (v.paymentMethod as string) === "transfer" ? "تحويل" : "بطاقة"}</Badge>
+                  <Badge variant="outline" className="text-xs">{PAYMENT_LABELS[v.paymentMethod ?? "cash"]}</Badge>
                 </TableCell>
                 <TableCell className="text-center text-sm font-bold text-emerald-600">{parseFloat(v.amount ?? "0").toLocaleString()}</TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell>
+                <TableCell><PostedBadge posted={v.isPosted} /></TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => {
                     setPrintVoucher({
                       voucherNumber: v.voucherNumber,
@@ -1559,15 +1641,15 @@ function ReceiptVoucherPage() {
                   <SelectContent>
                     <SelectItem value="cash">نقدي</SelectItem>
                     <SelectItem value="check">شيك</SelectItem>
-                    <SelectItem value="transfer">تحويل بنكي</SelectItem>
-                    <SelectItem value="card">بطاقة</SelectItem>
+                    <SelectItem value="bank">تحويل بنكي</SelectItem>
+                    <SelectItem value="other">بطاقة / أخرى</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label className="text-xs">الحساب المدين</Label>
                 <Select value={form.accountId} onValueChange={v => setF("accountId", v)}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
                   <SelectContent>
                     {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
                       <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
@@ -1575,10 +1657,10 @@ function ReceiptVoucherPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label className="text-xs">الحساب الدائن (المقابل)</Label>
                 <Select value={form.contraAccountId} onValueChange={v => setF("contraAccountId", v)}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
                   <SelectContent>
                     {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
                       <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
@@ -1603,6 +1685,7 @@ function ReceiptVoucherPage() {
               <Label className="text-xs">البيان</Label>
               <Input value={form.description} onChange={e => setF("description", e.target.value)} className="h-8 text-xs" placeholder="وصف السند..." />
             </div>
+            <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
               <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
@@ -1626,10 +1709,10 @@ function PaymentVoucherPage() {
   const listQuery = trpc.paymentVouchers.list.useQuery();
   const createMutation = trpc.paymentVouchers.create.useMutation({
     onSuccess: (data) => {
-      if (data.journalEntryNumber)
-        toast.success(`تم حفظ سند الصرف وإنشاء القيد ${data.journalEntryNumber} تلقائياً ✓`);
+      if (data.postingError)
+        toast.warning(`سند الصرف ${data.voucherNumber} اتحفظ، لكن الترحيل لم يتم`, { description: data.postingError, duration: 10000 });
       else
-        toast.success("تم حفظ سند الصرف");
+        toast.success(`تم حفظ سند الصرف ${data.voucherNumber}${data.isPosted ? ` وترحيله بالقيد ${data.autoPostedEntryNumber}` : ""}`);
       listQuery.refetch();
       setShowForm(false);
       setDirty(false);
@@ -1649,14 +1732,15 @@ function PaymentVoucherPage() {
     voucherDate: new Date().toISOString().split("T")[0],
     paidTo: "", amount: "", paymentMethod: "cash" as const,
     bankAccount: "", checkNumber: "", description: "",
-    accountId: "", contraAccountId: "", notes: "",
+    accountId: "", contraAccountId: "", notes: "", journalId: "",
   });
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
   const handleSave = () => {
     if (!form.amount || parseFloat(form.amount) <= 0) return toast.error("أدخل المبلغ");
+    if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
-      voucherNumber: `PAY-${Date.now()}`,
+      journalId: form.journalId ? parseInt(form.journalId) : undefined,
       voucherDate: new Date(form.voucherDate),
       paidTo: form.paidTo,
       amount: form.amount,
@@ -1664,8 +1748,8 @@ function PaymentVoucherPage() {
       bankAccount: form.bankAccount || undefined,
       checkNumber: form.checkNumber || undefined,
       description: form.description,
-      accountId: form.accountId ? parseInt(form.accountId) : undefined,
-      contraAccountId: form.contraAccountId ? parseInt(form.contraAccountId) : undefined,
+      accountId: parseInt(form.accountId),
+      contraAccountId: parseInt(form.contraAccountId),
       notes: form.notes,
     });
   };
@@ -1714,12 +1798,13 @@ function PaymentVoucherPage() {
               <TableHead className="text-xs">طريقة الدفع</TableHead>
               <TableHead className="text-xs text-center">المبلغ</TableHead>
               <TableHead className="text-xs">البيان</TableHead>
+              <TableHead className="text-xs">الحالة</TableHead>
               <TableHead className="text-xs">إجراءات</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {listQuery.data?.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">لا توجد سندات صرف</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} className="text-center text-xs text-muted-foreground py-8">لا توجد سندات صرف</TableCell></TableRow>
             )}
             {listQuery.data?.map(v => (
               <TableRow key={v.id} className="hover:bg-muted/10">
@@ -1727,11 +1812,13 @@ function PaymentVoucherPage() {
                 <TableCell className="text-xs">{fmtDate(v.voucherDate)}</TableCell>
                 <TableCell className="text-xs">{v.paidTo ?? "-"}</TableCell>
                 <TableCell className="text-xs">
-                  <Badge variant="outline" className="text-xs">{v.paymentMethod === "cash" ? "نقدي" : v.paymentMethod === "check" ? "شيك" : "تحويل"}</Badge>
+                  <Badge variant="outline" className="text-xs">{PAYMENT_LABELS[v.paymentMethod ?? "cash"]}</Badge>
                 </TableCell>
                 <TableCell className="text-center text-sm font-bold text-destructive">{parseFloat(v.amount ?? "0").toLocaleString()}</TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell>
+                <TableCell><PostedBadge posted={v.isPosted} /></TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <VoucherPostingButtons voucher={v} router={trpc.paymentVouchers} onChanged={() => listQuery.refetch()} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => {
                     setPrintVoucher({
                       voucherNumber: v.voucherNumber,
@@ -1789,15 +1876,15 @@ function PaymentVoucherPage() {
                   <SelectContent>
                     <SelectItem value="cash">نقدي</SelectItem>
                     <SelectItem value="check">شيك</SelectItem>
-                    <SelectItem value="transfer">تحويل بنكي</SelectItem>
-                    <SelectItem value="card">بطاقة</SelectItem>
+                    <SelectItem value="bank">تحويل بنكي</SelectItem>
+                    <SelectItem value="other">بطاقة / أخرى</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label className="text-xs">الحساب الدائن (الخزينة)</Label>
                 <Select value={form.accountId} onValueChange={v => setF("accountId", v)}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
                   <SelectContent>
                     {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
                       <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
@@ -1805,10 +1892,10 @@ function PaymentVoucherPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label className="text-xs">الحساب المدين (المقابل)</Label>
                 <Select value={form.contraAccountId} onValueChange={v => setF("contraAccountId", v)}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
                   <SelectContent>
                     {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
                       <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
@@ -1821,6 +1908,7 @@ function PaymentVoucherPage() {
               <Label className="text-xs">البيان</Label>
               <Input value={form.description} onChange={e => setF("description", e.target.value)} className="h-8 text-xs" placeholder="وصف السند..." />
             </div>
+            <VoucherBookSelect docType="payment_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
               <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
@@ -3822,7 +3910,7 @@ function LedgerDialogBody({
             <div>
               <Label className="text-xs">الحساب</Label>
               <Select value={accountId.toString()} onValueChange={v => setAccountId(parseInt(v))}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
+                <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
                 <SelectContent>
                   {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
                     <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>

@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0104_stock_voucher_posting',
+    schemaVersion: '0105_financial_document_posting',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

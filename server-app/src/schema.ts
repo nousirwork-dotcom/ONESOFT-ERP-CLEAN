@@ -8,7 +8,7 @@ export const invoiceTypeEnum = pgEnum('invoice_type', ['sale', 'return', 'quote'
 export const invoiceStatusEnum = pgEnum('invoice_status', ['draft', 'confirmed', 'cancelled', 'paid']);
 export const paymentMethodEnum = pgEnum('payment_method', ['cash', 'bank', 'credit', 'check', 'other']);
 export const voucherTypeEnum = pgEnum('voucher_type', ['receipt', 'payment']);
-export const journalStatusEnum = pgEnum('journal_status', ['draft', 'posted', 'cancelled']);
+export const journalStatusEnum = pgEnum('journal_status', ['draft', 'posted', 'cancelled', 'unposted']);
 export const pendingMovementStatusEnum = pgEnum('pending_movement_status', ['unposted', 'linked', 'cancelled']);
 
 // ─── Organizations ────────────────────────────────────────────────────────────
@@ -694,6 +694,10 @@ export const receiptVouchers = pgTable('receipt_vouchers', {
   notes: text('notes'),
   journalEntryId: integer('journal_entry_id'),
   status: varchar('status', { length: 20 }).notNull().default('posted'),
+  // Saved unposted, then posted by the posting engine (0105).
+  isPosted: boolean('is_posted').notNull().default(true),
+  postedAt: timestamp('posted_at'),
+  journalId: integer('journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
@@ -715,6 +719,10 @@ export const paymentVouchers = pgTable('payment_vouchers', {
   notes: text('notes'),
   journalEntryId: integer('journal_entry_id'),
   status: varchar('status', { length: 20 }).notNull().default('posted'),
+  // Saved unposted, then posted by the posting engine (0105).
+  isPosted: boolean('is_posted').notNull().default(true),
+  postedAt: timestamp('posted_at'),
+  journalId: integer('journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });

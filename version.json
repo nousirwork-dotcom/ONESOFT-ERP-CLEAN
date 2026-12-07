@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0104_stock_voucher_posting",
+  "schemaVersion": "0105_financial_document_posting",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

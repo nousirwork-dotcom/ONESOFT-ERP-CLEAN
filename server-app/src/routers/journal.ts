@@ -2,8 +2,11 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { journalEntries, journalEntryLines, chartOfAccounts } from '../schema.js';
-import { eq, and, desc, asc, inArray, sql } from 'drizzle-orm';
+import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals } from '../schema.js';
+import { eq, and, desc, inArray, sql } from 'drizzle-orm';
+import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
+import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { lockManualEntry, removeLiveEffect, saveEntryEffect } from '../services/financialPosting.js';
 
 export const journalRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -28,28 +31,19 @@ export const journalRouter = router({
       return { ...entry, lines };
     }),
 
-  nextNumber: protectedProcedure.query(async ({ ctx }) => {
-    const last = await db.query.journalEntries.findFirst({
-      where: eq(journalEntries.orgId, ctx.user.orgId),
-      orderBy: [desc(journalEntries.id)],
-    });
-    const raw = last ? parseInt(last.entryNumber.replace(/\D/g, '') || '0') : 0;
-    const num = raw > 9_000_000 ? 1 : raw + 1;
-    return `JE-${String(num).padStart(4, '0')}`;
-  }),
+  nextNumber: protectedProcedure.query(({ ctx }) => nextEntryNumber(ctx.user.orgId)),
 
+  /** Saves a new manual entry, or with `id` replaces one that is not posted. */
   create: protectedProcedure
     .input(z.object({
+      id:              z.number().optional(),
+      journalId:       z.number().optional(), // the entry's book; its number comes from it
       entryDate:       z.string(),
       description:     z.string().optional(),
       reference:       z.string().optional(),
       totalDebit:      z.string(),
       totalCredit:     z.string(),
-      sourceDocType:   z.string().optional(),
-      sourceDocId:     z.number().optional(),
-      sourceDocNumber: z.string().optional(),
-      entryType:       z.enum(['manual', 'auto']).optional(),
-      status:          z.enum(['draft', 'posted', 'cancelled']).optional(),
+      status:          z.enum(['draft', 'posted']).optional(), // 'posted' = final: the posting rules decide when it posts
       lines: z.array(z.object({
         accountId:   z.number().optional(),
         accountCode: z.string().optional(),
@@ -61,7 +55,7 @@ export const journalRouter = router({
       })),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { lines, entryDate, ...rest } = input;
+      const { lines, entryDate, id: replacedId, journalId, status, ...rest } = input;
 
       // 1) المدين = الدائن
       const totalD = lines.reduce((s, l) => s + parseFloat(l.debit  ?? '0'), 0);
@@ -72,7 +66,7 @@ export const journalRouter = router({
       // 2) التحقق من سلامة الحسابات
       const accountIds = lines.map(l => l.accountId).filter((id): id is number => !!id);
       if (accountIds.length > 0) {
-        const accs = await db.query.chartOfAccounts.findMany({ where: inArray(chartOfAccounts.id, accountIds) });
+        const accs = await db.query.chartOfAccounts.findMany({ where: and(eq(chartOfAccounts.orgId, ctx.user.orgId), inArray(chartOfAccounts.id, accountIds)) });
         const accMap = new Map(accs.map(a => [a.id, a]));
         for (const l of lines) {
           if (!l.accountId) continue;
@@ -91,48 +85,70 @@ export const journalRouter = router({
       // 3) توليد الرقم التسلسلي ذرياً مع advisory lock لمنع race conditions
       // المسودة لا تستهلك الرقم الرسمي من مسلسل القيود.
       const orgId = ctx.user.orgId;
-      const isDraft = rest.status === 'draft';
+      const isDraft = status === 'draft';
       const entry = await db.transaction(async (tx) => {
-        let entryNumber: string;
-        if (isDraft) {
-          entryNumber = `DRAFT-${Date.now()}`;
-        } else {
-          await tx.execute(sql`SELECT pg_advisory_xact_lock(${orgId}::bigint)`);
-          const lastEntry = await tx.query.journalEntries.findFirst({
-            where: eq(journalEntries.orgId, orgId),
-            orderBy: [desc(journalEntries.id)],
-          });
-          const lastNum = lastEntry ? parseInt(lastEntry.entryNumber.replace(/\D/g, '') || '0') : 0;
-          const safeLastNum = lastNum > 9_000_000 ? 0 : lastNum;
-          entryNumber = `JE-${String(safeLastNum + 1).padStart(4, '0')}`;
+        const replaced = replacedId ? await lockManualEntry(tx, orgId, replacedId) : null;
+        if (replaced && replaced.status !== 'draft' && replaced.status !== 'unposted') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن تعديل قيد مرحَّل أو ملغي — يجب فك الترحيل أولاً' });
         }
-        const [newEntry] = await tx.insert(journalEntries).values({
+        if (replaced?.status === 'unposted' && isDraft) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'القيد محفوظ برقمه، فلا يرجع مسودة. احفظه عادي أو احذفه' });
+        }
+        // A saved entry keeps its number; a draft gets one when it is saved for good.
+        let entryNumber = replaced && (replaced.status === 'unposted' || isDraft) ? replaced.entryNumber : null;
+        let bookId = replaced?.status === 'unposted' ? replaced.journalId : journalId ?? null;
+        if (!entryNumber && isDraft) {
+          entryNumber = `DRAFT-${Date.now()}`;
+        } else if (!entryNumber && bookId) {
+          const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, bookId), eq(documentJournals.orgId, orgId)) });
+          if (book?.docType !== 'journal_entry') throw new TRPCError({ code: 'BAD_REQUEST', message: 'دفتر القيد غير صحيح' });
+          entryNumber = (await reserveDocumentNumber(bookId, orgId, tx)).number;
+        } else if (!entryNumber) {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(${orgId}::bigint)`);
+          entryNumber = await nextEntryNumber(orgId, tx);
+        }
+        const values = {
           ...rest,
           entryNumber,
-          entryType: rest.entryType ?? 'manual',
-          orgId,
-          userId: ctx.user.id,
+          journalId: bookId,
           entryDate: new Date(entryDate),
-          status: isDraft ? 'draft' : 'posted',
-        }).returning();
+          status: isDraft ? 'draft' as const : 'unposted' as const,
+        };
+        const [newEntry] = replaced
+          ? await tx.update(journalEntries).set(values).where(eq(journalEntries.id, replaced.id)).returning()
+          : await tx.insert(journalEntries).values({ ...values, entryType: 'manual', orgId, userId: ctx.user.id }).returning();
+        if (replaced) await tx.delete(journalEntryLines).where(eq(journalEntryLines.entryId, replaced.id));
         if (lines.length > 0) {
           await tx.insert(journalEntryLines).values(
             lines.map((l, i) => ({ ...l, entryId: newEntry.id, orgId, sortOrder: l.sortOrder ?? i }))
           );
         }
+        if (!isDraft) await saveEntryEffect(tx, newEntry);
         return newEntry;
       });
-      return entry;
+      if (isDraft) return { ...entry, isPosted: false };
+      const posting: Awaited<ReturnType<typeof postAfterSave>> = await postAfterSave(ctx.user, 'entry', entry.id);
+      return { ...entry, ...posting, status: posting.isPosted ? 'posted' as const : entry.status };
     }),
 
+  post: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => postDocument(ctx.user, 'entry', input.id)),
+
+  unpost: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => unpostDocument(ctx.user, 'entry', input.id)),
+
+  /** Cancels a manual entry that is not posted. Generated entries go with their document. */
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      await db.update(journalEntries)
-        .set({ status: 'cancelled' })
-        .where(and(eq(journalEntries.id, input.id), eq(journalEntries.orgId, ctx.user.orgId)));
+    .mutation(({ ctx, input }) => db.transaction(async (tx) => {
+      const entry = await lockManualEntry(tx, ctx.user.orgId, input.id);
+      if (entry.status === 'posted') throw new Error('لا يمكن حذف قيد مرحَّل — يجب فك الترحيل أولاً');
+      await removeLiveEffect(tx, ctx.user.orgId, 'journal_entry', entry.id);
+      await tx.update(journalEntries).set({ status: 'cancelled' }).where(eq(journalEntries.id, entry.id));
       return { success: true };
-    }),
+    })),
 
   getByNumber: protectedProcedure
     .input(z.object({ entryNumber: z.string() }))

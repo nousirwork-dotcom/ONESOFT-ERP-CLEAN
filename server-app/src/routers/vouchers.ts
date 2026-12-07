@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { vouchers, receiptVouchers, paymentVouchers, chartOfAccounts } from '../schema.js';
+import { vouchers, receiptVouchers, paymentVouchers, documentJournals } from '../schema.js';
 import { eq, and, desc } from 'drizzle-orm';
-import { insertJournalEntry } from '../services/PostingEngine.js';
+import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
+import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import {
+  assertPostableAccounts, lockVoucher, nextSeriesNumber, removeLiveEffect, saveVoucherEffect, type VoucherSource,
+} from '../services/financialPosting.js';
 
 export const vouchersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -52,6 +56,59 @@ export const vouchersRouter = router({
     }),
 });
 
+const voucherFields = {
+  voucherDate:     z.date(),
+  amount:          z.string().refine((value) => Number(value) > 0, 'المبلغ يجب أن يكون أكبر من صفر'),
+  paymentMethod:   z.enum(['cash', 'bank', 'credit', 'check', 'other']).default('cash'),
+  bankAccount:     z.string().optional(),
+  checkNumber:     z.string().optional(),
+  description:     z.string().optional(),
+  accountId:       z.number({ message: 'اختر الحساب المدين والحساب الدائن' }),
+  contraAccountId: z.number({ message: 'اختر الحساب المدين والحساب الدائن' }),
+  notes:           z.string().optional(),
+  journalId:       z.number().optional(), // the voucher's book; numbers come from it
+};
+
+async function voucherNumber(tx: DbClient, orgId: number, source: VoucherSource, journalId?: number) {
+  if (!journalId) {
+    return source === 'receipt_voucher'
+      ? nextSeriesNumber(tx, orgId, 'receipt_vouchers', 'RV')
+      : nextSeriesNumber(tx, orgId, 'payment_vouchers', 'PV');
+  }
+  const book = await tx.query.documentJournals.findFirst({
+    where: and(eq(documentJournals.id, journalId), eq(documentJournals.orgId, orgId)),
+  });
+  if (book?.docType !== source) throw new Error('دفتر السند غير صحيح');
+  return (await reserveDocumentNumber(journalId, orgId, tx)).number;
+}
+
+async function checkAccounts(tx: DbClient, orgId: number, input: { accountId: number; contraAccountId: number }) {
+  if (input.accountId === input.contraAccountId) throw new Error('الحساب المدين والحساب الدائن لازم يكونوا مختلفين');
+  await assertPostableAccounts(tx, orgId, [input.accountId, input.contraAccountId]);
+}
+
+/** Posting, unposting and deleting are the same for both kinds of voucher. */
+const voucherActions = (source: VoucherSource, engineTable: 'receipt' | 'payment') => ({
+  post: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => postDocument(ctx.user, engineTable, input.id)),
+
+  unpost: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => unpostDocument(ctx.user, engineTable, input.id)),
+
+  delete: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(({ ctx, input }) => db.transaction(async (tx) => {
+      const voucher = await lockVoucher(tx, source, ctx.user.orgId, input.id);
+      if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
+      await removeLiveEffect(tx, ctx.user.orgId, source, voucher.id);
+      const table = source === 'receipt_voucher' ? receiptVouchers : paymentVouchers;
+      await tx.delete(table).where(eq(table.id, voucher.id));
+      return { success: true };
+    })),
+});
+
 export const receiptVouchersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     return db.select().from(receiptVouchers)
@@ -61,67 +118,22 @@ export const receiptVouchersRouter = router({
   }),
 
   create: protectedProcedure
-    .input(z.object({
-      voucherNumber:   z.string(),
-      voucherDate:     z.date(),
-      receivedFrom:    z.string().optional(),
-      amount:          z.string(),
-      paymentMethod:   z.enum(['cash', 'bank', 'credit', 'check', 'other']).default('cash'),
-      bankAccount:     z.string().optional(),
-      checkNumber:     z.string().optional(),
-      description:     z.string().optional(),
-      accountId:       z.number().optional(),
-      contraAccountId: z.number().optional(),
-      costCenterId:    z.number().optional(),
-      notes:           z.string().optional(),
-    }))
+    .input(z.object({ ...voucherFields, receivedFrom: z.string().optional(), costCenterId: z.number().optional() }))
     .mutation(async ({ ctx, input }) => {
-      let journalEntryId: number | undefined;
-      let journalEntryNumber: string | undefined;
-
-      if (input.accountId && input.contraAccountId) {
-        const [accDebit, accCredit] = await Promise.all([
-          db.query.chartOfAccounts.findFirst({ where: eq(chartOfAccounts.id, input.accountId) }),
-          db.query.chartOfAccounts.findFirst({ where: eq(chartOfAccounts.id, input.contraAccountId) }),
-        ]);
-        const entry = await insertJournalEntry({
-          orgId:           ctx.user.orgId,
-          userId:          ctx.user.id,
-          date:            input.voucherDate,
-          description:     `سند قبض رقم ${input.voucherNumber}${input.receivedFrom ? ` - ${input.receivedFrom}` : ""}`,
-          reference:       input.voucherNumber,
-          sourceDocType:   'receipt_voucher',
-          sourceDocId:     0,
-          sourceDocNumber: input.voucherNumber,
-          lines: [
-            { accountId: input.accountId,       accountCode: accDebit?.code  ?? '---', accountName: accDebit?.name  ?? '', debit: input.amount, credit: '0',          description: input.description ?? '' },
-            { accountId: input.contraAccountId, accountCode: accCredit?.code ?? '---', accountName: accCredit?.name ?? '', debit: '0',          credit: input.amount, description: input.description ?? '' },
-          ],
-        });
-        journalEntryId     = entry.id;
-        journalEntryNumber = entry.entryNumber;
-      }
-
-      const [v] = await db.insert(receiptVouchers).values({
-        orgId:           ctx.user.orgId,
-        userId:          ctx.user.id,
-        voucherNumber:   input.voucherNumber,
-        voucherDate:     input.voucherDate,
-        receivedFrom:    input.receivedFrom,
-        amount:          input.amount,
-        paymentMethod:   input.paymentMethod,
-        bankAccount:     input.bankAccount,
-        checkNumber:     input.checkNumber,
-        description:     input.description,
-        accountId:       input.accountId,
-        contraAccountId: input.contraAccountId,
-        costCenterId:    input.costCenterId,
-        notes:           input.notes,
-        journalEntryId,
-        status:          'posted',
-      }).returning();
-      return { ...v, journalEntryNumber };
+      const { id: userId, orgId } = ctx.user;
+      const saved = await db.transaction(async (tx) => {
+        await checkAccounts(tx, orgId, input);
+        const [voucher] = await tx.insert(receiptVouchers).values({
+          ...input, orgId, userId, isPosted: false, status: 'unposted',
+          voucherNumber: await voucherNumber(tx, orgId, 'receipt_voucher', input.journalId),
+        }).returning();
+        await saveVoucherEffect(tx, 'receipt_voucher', voucher);
+        return voucher;
+      });
+      return { ...saved, ...(await postAfterSave(ctx.user, 'receipt', saved.id)) };
     }),
+
+  ...voucherActions('receipt_voucher', 'receipt'),
 });
 
 export const paymentVouchersRouter = router({
@@ -133,63 +145,20 @@ export const paymentVouchersRouter = router({
   }),
 
   create: protectedProcedure
-    .input(z.object({
-      voucherNumber:   z.string(),
-      voucherDate:     z.date(),
-      paidTo:          z.string().optional(),
-      amount:          z.string(),
-      paymentMethod:   z.enum(['cash', 'bank', 'credit', 'check', 'other']).default('cash'),
-      bankAccount:     z.string().optional(),
-      checkNumber:     z.string().optional(),
-      description:     z.string().optional(),
-      accountId:       z.number().optional(),
-      contraAccountId: z.number().optional(),
-      notes:           z.string().optional(),
-    }))
+    .input(z.object({ ...voucherFields, paidTo: z.string().optional() }))
     .mutation(async ({ ctx, input }) => {
-      let journalEntryId: number | undefined;
-      let journalEntryNumber: string | undefined;
-
-      if (input.accountId && input.contraAccountId) {
-        const [accDebit, accCredit] = await Promise.all([
-          db.query.chartOfAccounts.findFirst({ where: eq(chartOfAccounts.id, input.contraAccountId) }),
-          db.query.chartOfAccounts.findFirst({ where: eq(chartOfAccounts.id, input.accountId) }),
-        ]);
-        const entry = await insertJournalEntry({
-          orgId:           ctx.user.orgId,
-          userId:          ctx.user.id,
-          date:            input.voucherDate,
-          description:     `سند صرف رقم ${input.voucherNumber}${input.paidTo ? ` - ${input.paidTo}` : ""}`,
-          reference:       input.voucherNumber,
-          sourceDocType:   'payment_voucher',
-          sourceDocId:     0,
-          sourceDocNumber: input.voucherNumber,
-          lines: [
-            { accountId: input.contraAccountId, accountCode: accDebit?.code  ?? '---', accountName: accDebit?.name  ?? '', debit: input.amount, credit: '0',          description: input.description ?? '' },
-            { accountId: input.accountId,       accountCode: accCredit?.code ?? '---', accountName: accCredit?.name ?? '', debit: '0',          credit: input.amount, description: input.description ?? '' },
-          ],
-        });
-        journalEntryId     = entry.id;
-        journalEntryNumber = entry.entryNumber;
-      }
-
-      const [v] = await db.insert(paymentVouchers).values({
-        orgId:           ctx.user.orgId,
-        userId:          ctx.user.id,
-        voucherNumber:   input.voucherNumber,
-        voucherDate:     input.voucherDate,
-        paidTo:          input.paidTo,
-        amount:          input.amount,
-        paymentMethod:   input.paymentMethod,
-        bankAccount:     input.bankAccount,
-        checkNumber:     input.checkNumber,
-        description:     input.description,
-        accountId:       input.accountId,
-        contraAccountId: input.contraAccountId,
-        notes:           input.notes,
-        journalEntryId,
-        status:          'posted',
-      }).returning();
-      return { ...v, journalEntryNumber };
+      const { id: userId, orgId } = ctx.user;
+      const saved = await db.transaction(async (tx) => {
+        await checkAccounts(tx, orgId, input);
+        const [voucher] = await tx.insert(paymentVouchers).values({
+          ...input, orgId, userId, isPosted: false, status: 'unposted',
+          voucherNumber: await voucherNumber(tx, orgId, 'payment_voucher', input.journalId),
+        }).returning();
+        await saveVoucherEffect(tx, 'payment_voucher', voucher);
+        return voucher;
+      });
+      return { ...saved, ...(await postAfterSave(ctx.user, 'payment', saved.id)) };
     }),
+
+  ...voucherActions('payment_voucher', 'payment'),
 });

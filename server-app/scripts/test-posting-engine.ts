@@ -408,6 +408,69 @@ async function main() {
     assert((await at(wh2)).qty === 0, 'nothing left in the receiving warehouse');
     pass('stock vouchers: receipt, issue and transfer save, post, unpost and delete');
 
+    // ── Receipt vouchers, payment vouchers and manual entries ──
+    const cash = acc.get('1100')!, expense = acc.get('5000')!, income = acc.get('4100')!;
+    const balance = async (accountId: number) => {
+      const lines = await caller.accounting.accountStatement({ accountId });
+      const total = (status: string) => lines.filter((l) => l.status === status).reduce((t, l) => t + Number(l.debit) - Number(l.credit), 0);
+      return { posted: total('posted'), live: total('posted') + total('unposted') };
+    };
+    const start = await balance(cash);
+    const cashIs = async (postedChange: number, liveChange: number, message: string) => {
+      const now = await balance(cash);
+      assert(near(now.posted - start.posted, postedChange) && near(now.live - start.live, liveChange), `${message}: expected ${postedChange}/${liveChange}, got ${now.posted - start.posted}/${now.live - start.live}`);
+    };
+    const receive = (amount: string, extra: Record<string, unknown> = {}) => caller.receiptVouchers.create({
+      voucherDate: new Date('2026-12-25'), amount, accountId: cash, contraAccountId: income, receivedFrom: 'Customer', description: 'test', ...extra } as any);
+    const pay = (amount: string) => caller.paymentVouchers.create({
+      voucherDate: new Date('2026-12-25'), amount, accountId: cash, contraAccountId: expense, paidTo: 'Supplier', description: 'test' } as any);
+    const write = (amount: string, extra: Record<string, unknown> = {}) => caller.journal.create({
+      entryDate: '2026-12-25', description: 'test', totalDebit: amount, totalCredit: amount,
+      lines: [{ accountId: expense, debit: amount, credit: '0' }, { accountId: cash, debit: '0', credit: amount }], ...extra } as any);
+
+    const rv1 = await receive('500');
+    assert(rv1.isPosted && rv1.voucherNumber === 'RV-0001' && rv1.autoPostedEntryNumber, `a receipt posts with saving by default, got ${JSON.stringify(rv1)}`);
+    await cashIs(500, 500, 'receipt 500 posted');
+    await refused(() => receive('0'), 'أكبر من صفر', 'a zero receipt');
+    await refused(() => receive('5', { contraAccountId: cash }), 'مختلفين', 'the same account twice');
+    const generated = Number((await q(client, 'SELECT journal_entry_id FROM receipt_vouchers WHERE id = $1', [rv1.id])).rows[0].journal_entry_id);
+    await refused(() => caller.journal.delete({ id: generated }), 'متولّد من المستند', 'cancelling a generated entry');
+    await refused(async () => caller.journal.delete({ id: Number((await q(client, "SELECT id FROM journal_entries WHERE source_doc_type = 'sales_invoice' AND status = 'posted' LIMIT 1")).rows[0].id) }), 'متولّد من المستند', 'cancelling an invoice entry');
+
+    for (const kind of ['receipt_voucher', 'payment_voucher', 'journal_entry'] as const) await caller.postingEngine.setRule({ kind, mode: 'manual', allowUnpost: true });
+    const rv2 = await receive('100', { journalId: await createJournal('receipt_voucher', 'CR') });
+    assert(rv2.voucherNumber === 'CR0001' && !rv2.isPosted, 'a voucher takes its number from its book');
+    const pv1 = await pay('30');
+    const je1 = await write('20', { journalId: await createJournal('journal_entry', 'MJ') });
+    assert(je1.entryNumber === 'MJ0001' && je1.status === 'unposted', `an entry takes its number from its book, got ${JSON.stringify(je1)}`);
+    await cashIs(500, 550, 'unposted vouchers and entry change the live balance only');
+    const draftEntry = await write('999', { status: 'draft' });
+    await cashIs(500, 550, 'a draft changes nothing');
+    const edited = await write('25', { id: je1.id });
+    assert(edited.id === je1.id && edited.entryNumber === 'MJ0001', 'editing keeps the entry and its number');
+    await cashIs(500, 545, 'the edited entry replaces its live effect');
+
+    const financialDay = { fromDate: '2026-12-25', toDate: '2026-12-25' };
+    const financialPreview = await caller.dailyPosting.preview(financialDay);
+    assert(financialPreview.excluded.length === 1 && financialPreview.excluded[0].id === draftEntry.id, 'the draft entry is excluded');
+    const financialRun = await caller.dailyPosting.run(financialDay);
+    assert(financialRun.completed && financialRun.posted.map((d) => d.type).join() === 'receipt_voucher,payment_voucher,journal_entry', `the posting center posts them, got ${JSON.stringify(financialRun)}`);
+    await cashIs(545, 545, 'all posted');
+    await refused(() => write('1', { id: je1.id }), 'يجب فك الترحيل', 'editing a posted entry');
+    await refused(() => caller.journal.delete({ id: je1.id }), 'يجب فك الترحيل', 'deleting a posted entry');
+    await refused(() => caller.paymentVouchers.delete({ id: pv1.id }), 'يجب فك الترحيل', 'deleting a posted payment');
+    const undoFinancial = await caller.dailyPosting.undo({ runId: financialRun.runId });
+    assert(undoFinancial.undone === 3, `undo, got ${JSON.stringify(undoFinancial)}`);
+    await cashIs(500, 545, 'unposted again, live balance unchanged');
+    await caller.receiptVouchers.delete({ id: rv2.id });
+    await caller.paymentVouchers.delete({ id: pv1.id });
+    await caller.journal.delete({ id: je1.id });
+    await cashIs(500, 500, 'deleting removes the live effect');
+    const finalDraft = await write('7', { id: draftEntry.id });
+    assert(finalDraft.id === draftEntry.id && /^JE-\d{4}$/.test(finalDraft.entryNumber), `finishing a draft gives it a JE number, got ${finalDraft.entryNumber}`);
+    await caller.journal.delete({ id: draftEntry.id });
+    pass('receipts, payments and manual entries save, post, unpost, edit and delete; generated entries are protected');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

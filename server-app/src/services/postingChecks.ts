@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { stockVoucherItems, stockVouchers } from '../schema.js';
-import { rowsOf, type PostingTable } from './postingPipeline.js';
+import { rowsOf } from './postingPipeline.js';
 import { stockVoucherAccounts } from './stockVoucherPosting.js';
 
 /**
@@ -14,7 +14,7 @@ const MAX_NAMES = 5;
 const listed = (names: string[]) =>
   names.slice(0, MAX_NAMES).join('، ') + (names.length > MAX_NAMES ? ` و${names.length - MAX_NAMES} أصناف أخرى` : '');
 
-export async function documentWarnings(orgId: number, table: Exclude<PostingTable, 'stock'>, ids: number[]): Promise<Map<number, string[]>> {
+export async function documentWarnings(orgId: number, table: 'sales' | 'purchase', ids: number[]): Promise<Map<number, string[]>> {
   const warnings = new Map<number, string[]>();
   if (!ids.length) return warnings;
   const idList = sql.join(ids.map((id) => sql`${id}`), sql`, `);
@@ -101,6 +101,26 @@ export async function stockVoucherWarnings(orgId: number, ids: number[]): Promis
     named('سطر بدون وحدة', (item) => !item.unit?.trim());
     if (voucher.type === 'receipt') named('تكلفة صفر، فهتقلل متوسط التكلفة', (item) => Number(item.unitCost) <= 0);
     if (found.length) warnings.set(id, found);
+  }
+  return warnings;
+}
+
+export async function financialWarnings(orgId: number, table: 'receipt' | 'payment' | 'entry', ids: number[]): Promise<Map<number, string[]>> {
+  const warnings = new Map<number, string[]>();
+  if (!ids.length) return warnings;
+  const idList = sql.join(ids.map((id) => sql`${id}`), sql`, `);
+  const rows = rowsOf(await db.execute({
+    receipt: sql`SELECT id, description, received_from AS party, payment_method::text AS method, check_number FROM receipt_vouchers WHERE org_id = ${orgId} AND id IN (${idList})`,
+    payment: sql`SELECT id, description, paid_to AS party, payment_method::text AS method, check_number FROM payment_vouchers WHERE org_id = ${orgId} AND id IN (${idList})`,
+    entry: sql`SELECT id, description, NULL AS party, NULL AS method, NULL AS check_number FROM journal_entries WHERE org_id = ${orgId} AND id IN (${idList})`,
+  }[table]));
+  const blank = (value: unknown) => !String(value ?? '').trim();
+  for (const row of rows) {
+    const found: string[] = [];
+    if (blank(row.description)) found.push('البيان غير مكتوب');
+    if (table !== 'entry' && blank(row.party)) found.push(table === 'receipt' ? 'المستلم منه غير مكتوب' : 'المدفوع له غير مكتوب');
+    if (row.method === 'check' && blank(row.check_number)) found.push('رقم الشيك غير مكتوب');
+    if (found.length) warnings.set(Number(row.id), found);
   }
   return warnings;
 }

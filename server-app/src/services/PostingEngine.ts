@@ -197,12 +197,13 @@ export async function validateAccounts(accountIds: (number | null)[], tx: DbClie
 
 export async function nextEntryNumber(orgId: number, tx?: DbClient): Promise<string> {
   const client = tx ?? db;
-  const last = await client.query.journalEntries.findFirst({
-    where: eq(journalEntries.orgId, orgId),
-    orderBy: [desc(journalEntries.id)],
-  });
-  const n = last ? parseInt(last.entryNumber.replace(/\D/g, '') || '0') + 1 : 1;
-  return `JE-${String(n).padStart(4, '0')}`;
+  // The JE series only: the last row may be numbered by a document book, and
+  // following its digits would jump the series or repeat a used number.
+  const result = await client.execute(sql`
+    SELECT COALESCE(max(substring(entry_number FROM '^JE-([0-9]{1,7})$')::bigint), 0) + 1 AS next
+    FROM journal_entries WHERE org_id = ${orgId}
+  `);
+  return `JE-${String(result.rows[0].next).padStart(4, '0')}`;
 }
 
 export async function reserveDocumentNumber(

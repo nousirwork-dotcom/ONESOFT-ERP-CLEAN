@@ -8,7 +8,7 @@ import { ACTION, CELL as cell, Counters, duration, Field, keyOf, MAX_ROWS, money
 
 type Grouping = "by_day" | "by_type" | "by_entry";
 type OnError = "stop" | "continue";
-type PeriodDocument = { type: PostingKind; table: "purchase" | "sale" | "stock"; id: number; number: string; day: string; party: string; total: number };
+type PeriodDocument = { type: PostingKind; table: "purchase" | "sale" | "stock" | "receipt" | "payment" | "entry"; id: number; number: string; day: string; party: string; total: number };
 type Preview = { documents: PeriodDocument[]; excluded: Array<PeriodDocument & { reason: string }> };
 type RunResult = {
   runId: string;
