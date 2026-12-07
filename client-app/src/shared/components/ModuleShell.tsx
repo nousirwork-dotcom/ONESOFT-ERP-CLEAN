@@ -2,7 +2,8 @@ import { useState, type ElementType, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, Grid3x3, LayoutGrid, PanelRight } from "lucide-react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { useModuleTopBar, useUiPrefs, type LayoutMode } from "@/core/contexts/UiPrefsContext";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/core/ui/dropdown-menu";
+import HoverMenu, { useHoverMenus } from "@/shared/components/HoverMenu";
+import { DropdownMenuItem } from "@/core/ui/dropdown-menu";
 
 /**
  * A module's frame: its branches and the open screen. The user chooses how the
@@ -67,6 +68,7 @@ export default function ModuleShell({
   const { moduleLayoutMode: mode } = useUiPrefs();
   const { openTab } = useTabManager();
   const pageBar = useModuleTopBar();
+  const menus = useHoverMenus();
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => Object.fromEntries(openSections.map((id) => [id, true])));
   // Centered view: the icons, or a screen opened from them.
   const [showScreen, setShowScreen] = useState(false);
@@ -100,7 +102,6 @@ export default function ModuleShell({
             : <h2 className="flex items-center gap-2 text-sm font-bold"><TitleIcon className="w-4 h-4 text-primary" />{title}</h2>}
           <div className="flex-1" />
           {homeId && !showScreen && <button type="button" className="text-xs text-muted-foreground hover:text-foreground underline" onClick={() => { onSelect(homeId); setShowScreen(true); }}>الملخص</button>}
-          <ModuleLayoutToggle />
         </div>
         {showScreen ? <div className={`flex-1 min-h-0 ${contentClassName}`}>{children}</div> : (
           <div className="flex-1 min-h-0 overflow-y-auto">
@@ -153,21 +154,17 @@ export default function ModuleShell({
               ? <button type="button" className={`${tab(activeId === homeId)} text-sm`} onClick={() => onSelect(homeId)}><TitleIcon className="w-4 h-4 text-primary" />{title}</button>
               : <span className="flex items-center gap-1.5 px-3 text-sm font-bold"><TitleIcon className="w-4 h-4 text-primary" />{title}</span>}
             {sections.map((section) => section.children ? (
-              <DropdownMenu key={section.id}>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className={tab(section.children.some((c) => c.id === activeId))}>{iconOf(section)}{section.label}<ChevronDown className="w-3 h-3 opacity-60" /></button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-52 max-h-[70vh] overflow-y-auto" style={{ direction: "rtl" }}>
+              <HoverMenu key={section.id} id={section.id} menus={menus} dir="rtl" className="min-w-52 max-h-[70vh] overflow-y-auto" trigger={
+                <button type="button" className={tab(section.children.some((c) => c.id === activeId))}>{iconOf(section)}{section.label}<ChevronDown className="w-3 h-3 opacity-60" /></button>
+              }>
                   {section.children.map((item) => (
                     <DropdownMenuItem key={item.id} onClick={() => open(item, section)} className={`gap-2 text-xs ${activeId === item.id ? "bg-accent font-semibold" : ""}`}>
                       {iconOf(item, section)}{item.label}
                     </DropdownMenuItem>
                   ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              </HoverMenu>
             ) : <button key={section.id} type="button" className={tab(activeId === section.id)} onClick={() => open(section)}>{iconOf(section)}{section.label}</button>)}
           </div>
-          <ModuleLayoutToggle />
         </nav>
         <div className={`flex-1 min-h-0 ${contentClassName}`}>{children}</div>
       </div>
@@ -186,7 +183,6 @@ export default function ModuleShell({
                   <TitleIcon className="w-4 h-4 text-primary" />{title}
                 </button>
               : <h2 className="font-bold text-sm flex items-center gap-2"><TitleIcon className="w-4 h-4 text-primary" />{title}</h2>}
-            <ModuleLayoutToggle />
           </div>
           <div className="py-2 flex-1">
             {sections.map((section) => section.children ? (

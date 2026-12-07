@@ -4,9 +4,9 @@ import { useAuth } from "@/core/hooks/useAuth";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { useModuleTopBar } from "@/core/contexts/UiPrefsContext";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/core/ui/dropdown-menu";
+import HoverMenu, { useHoverMenus } from "@/shared/components/HoverMenu";
+import { DropdownMenuItem, DropdownMenuLabel } from "@/core/ui/dropdown-menu";
 import { moduleLabel, moduleOfPath, moduleSections } from "@/shared/lib/navRegistry";
-import { ModuleLayoutToggle } from "@/shared/components/ModuleShell";
 
 /**
  * The horizontal module view: one coloured bar across the top, in place of the
@@ -27,6 +27,7 @@ export function useTopBarModule() {
 /** Sections beyond these go under «المزيد», so the bar never runs out of room. */
 const MAX_SECTIONS = 5;
 
+const LIST = "min-w-56 max-h-[75vh] overflow-y-auto rounded-t-none";
 const ITEM = "h-full shrink-0 flex items-center gap-1.5 px-3.5 text-[13px] whitespace-nowrap border-l border-white/15 outline-none hover:bg-white/10 focus-visible:bg-white/20 data-[state=open]:bg-white/15";
 
 export default function ModuleTopBar({ children }: { children: ReactNode }) {
@@ -34,6 +35,7 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { lang, dir } = useLang();
   const { openTab, showDashboard } = useTabManager();
+  const menus = useHoverMenus();
   if (!current) return null;
   const { module, path } = current;
   const label = moduleLabel(lang, module);
@@ -51,32 +53,26 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
       <nav aria-label={label} className="flex items-stretch flex-1 min-w-0 overflow-x-auto scrollbar-none">
         <button type="button" onClick={() => openTab(module.path, label, module.icon)} className={`${ITEM} text-[15px] font-bold ${path === module.path ? "bg-white/15" : ""}`}>{label}</button>
         {shown.map((section) => section.children?.length ? (
-          <DropdownMenu key={section.label}>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className={`${ITEM} ${section.children.some((c) => c.path === path) ? "bg-white/15 font-semibold" : ""}`}>{section.label}<ChevronDown className="w-3 h-3 opacity-70" /></button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" sideOffset={0} className="min-w-56 max-h-[75vh] overflow-y-auto rounded-t-none" style={{ direction: dir }}>
+          <HoverMenu key={section.label} id={section.label ?? ""} menus={menus} dir={dir} sideOffset={0} className={LIST} trigger={
+            <button type="button" className={`${ITEM} ${section.children.some((c) => c.path === path) ? "bg-white/15 font-semibold" : ""}`}>{section.label}<ChevronDown className="w-3 h-3 opacity-70" /></button>
+          }>
               {section.children.map(entry)}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          </HoverMenu>
         ) : <button key={section.label} type="button" onClick={() => open(section as any)} className={`${ITEM} ${section.path === path ? "bg-white/15 font-semibold" : ""}`}>{section.label}</button>)}
         {more.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className={`${ITEM} ${more.some((s) => s.children?.some((c) => c.path === path)) ? "bg-white/15 font-semibold" : ""}`}>المزيد<ChevronDown className="w-3 h-3 opacity-70" /></button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" sideOffset={0} className="min-w-56 max-h-[75vh] overflow-y-auto rounded-t-none" style={{ direction: dir }}>
+          <HoverMenu id="more" menus={menus} dir={dir} sideOffset={0} className={LIST} trigger={
+            <button type="button" className={`${ITEM} ${more.some((s) => s.children?.some((c) => c.path === path)) ? "bg-white/15 font-semibold" : ""}`}>المزيد<ChevronDown className="w-3 h-3 opacity-70" /></button>
+          }>
               {more.map((section) => (
                 <div key={section.label}>
                   <DropdownMenuLabel className="text-[11px] text-muted-foreground">{section.label}</DropdownMenuLabel>
                   {(section.children ?? [section as { label: string; path?: string }]).map(entry)}
                 </div>
               ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          </HoverMenu>
         )}
       </nav>
-      <div className="flex items-center gap-2 px-3 text-foreground"><ModuleLayoutToggle /><div className="[&_button:hover]:bg-white/10 [&_button>span]:text-white [&_button>svg]:text-white">{children}</div></div>
+      <div className="flex items-center gap-2 px-3 [&_button:hover]:bg-white/10 [&_button>span]:text-white [&_button>svg]:text-white">{children}</div>
     </div>
   );
 }

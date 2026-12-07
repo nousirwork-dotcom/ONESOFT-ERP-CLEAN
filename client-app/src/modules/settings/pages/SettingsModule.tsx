@@ -1,4 +1,4 @@
-import ModuleShell, { ModuleLayoutToggle } from "@/shared/components/ModuleShell";
+import ModuleShell from "@/shared/components/ModuleShell";
 import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from "react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
@@ -241,7 +241,6 @@ function SettingsMenu({ activeId, onSelect }: { activeId: MenuId; onSelect: (id:
           </button>
         </div>
       </div>
-      {!collapsed && <div className="px-3 pt-2"><ModuleLayoutToggle /></div>}
       {!collapsed && <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {menuSections.map(section => (
           <div key={section.id}>

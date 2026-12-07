@@ -231,6 +231,7 @@ function LayoutToggleBtn({
     apps:       { icon: Grid3x3,    label: isAr ? "مركزية" : "Centered" },
   };
   const CurrentIcon = modeMeta[layoutMode]?.icon ?? PanelRight;
+  const { moduleLayoutMode, setModuleLayoutMode } = useUiPrefs();
 
   return (
     <DropdownMenu>
@@ -247,24 +248,36 @@ function LayoutToggleBtn({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-44"
+        className="w-80 p-2"
         style={{ direction: isAr ? "rtl" : "ltr" }}
       >
-        {(Object.keys(modeMeta) as LayoutMode[]).map((mode) => {
-          const Icon = modeMeta[mode].icon;
-          return (
-            <DropdownMenuItem
-              key={mode}
-              onClick={() => setLayoutMode(mode)}
-              className={layoutMode === mode ? "bg-accent font-semibold" : ""}
-              data-testid={`menu-layout-${mode}`}
-            >
-              <Icon className="w-4 h-4 ml-2" />
-              {modeMeta[mode].label}
-              {layoutMode === mode && <Check className="w-3.5 h-3.5 mr-auto text-primary" />}
-            </DropdownMenuItem>
-          );
-        })}
+        {/* نصفان: الشاشة الأولى (الوحدات) والتفرعات (داخل الوحدة) */}
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { id: "home", title: isAr ? "الشاشة الأولى" : "Home screen", value: layoutMode, set: setLayoutMode },
+            { id: "branches", title: isAr ? "التفرعات" : "Branches", value: moduleLayoutMode, set: setModuleLayoutMode },
+          ].map((half, index) => (
+            <div key={half.id} className={index ? "border-s border-border ps-2" : ""}>
+              <DropdownMenuLabel className="text-center text-xs">{half.title}</DropdownMenuLabel>
+              {(Object.keys(modeMeta) as LayoutMode[]).map((mode) => {
+                const Icon = modeMeta[mode].icon;
+                return (
+                  <DropdownMenuItem
+                    key={mode}
+                    // تبقى القائمة مفتوحة لاختيار النصفين معًا
+                    onSelect={(e) => { e.preventDefault(); half.set(mode); }}
+                    className={`gap-2 ${half.value === mode ? "bg-accent font-semibold" : ""}`}
+                    data-testid={`menu-layout-${half.id}-${mode}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {modeMeta[mode].label}
+                    {half.value === mode && <Check className="w-3.5 h-3.5 ms-auto text-primary" />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -559,6 +572,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const moduleBar = (
     <ModuleTopBar>
+      <LayoutToggleBtn layoutMode={layoutMode} setLayoutMode={setLayoutMode} isAr={isAr} />
           <UserMenu
             user={user}
             userInitials={userInitials}
