@@ -4,7 +4,7 @@ import { db } from '../db.js';
 import { vouchers, receiptVouchers, paymentVouchers, documentJournals, customers, suppliers } from '../schema.js';
 import { eq, and, desc } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
-import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import {
   assertPostableAccounts, lockVoucher, nextSeriesNumber, removeLiveEffect, saveVoucherEffect, type VoucherSource,
 } from '../services/financialPosting.js';
@@ -127,6 +127,7 @@ const voucherActions = (source: VoucherSource, engineTable: 'receipt' | 'payment
     .mutation(({ ctx, input }) => db.transaction(async (tx) => {
       const voucher = await lockVoucher(tx, source, ctx.user.orgId, input.id);
       if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
+      await assertOpenDays(tx, ctx.user.orgId, voucher.voucherDate);
       await removeLiveEffect(tx, ctx.user.orgId, source, voucher.id);
       const table = source === 'receipt_voucher' ? receiptVouchers : paymentVouchers;
       await tx.delete(table).where(eq(table.id, voucher.id));
@@ -147,6 +148,7 @@ export const receiptVouchersRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { id: userId, orgId } = ctx.user;
       const saved = await db.transaction(async (tx) => {
+        await assertOpenDays(tx, orgId, input.voucherDate);
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(receiptVouchers).values({
           ...input, ...(await voucherCurrency(tx, orgId, input)), orgId, userId, isPosted: false, status: 'unposted',
@@ -175,6 +177,7 @@ export const paymentVouchersRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { id: userId, orgId } = ctx.user;
       const saved = await db.transaction(async (tx) => {
+        await assertOpenDays(tx, orgId, input.voucherDate);
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(paymentVouchers).values({
           ...input, ...(await voucherCurrency(tx, orgId, input)), orgId, userId, isPosted: false, status: 'unposted',

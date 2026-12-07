@@ -18,6 +18,7 @@ import ServiceDiagnosticsPage from "./ServiceDiagnosticsPage";
 
 import TemplatesManagerPage from "./TemplatesManagerPage";
 import CurrenciesPage from "./CurrenciesPage";
+import FiscalPeriodsPage from "./FiscalPeriodsPage";
 import ZatcaIntegrationPage from "./ZatcaIntegrationPage";
 import ZatcaCenterPage from "./ZatcaCenterPage";
 import AISettingsPage from "./AISettingsPage";
@@ -741,54 +742,6 @@ function TaxesPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-// ─── Fiscal Periods ────────────────────────────────────────────────────────────
-
-function FiscalPeriodsPage() {
-  const periods = [
-    { id: 1, name: "2024", start: "2024-01-01", end: "2024-12-31", status: "مغلقة" },
-    { id: 2, name: "2025", start: "2025-01-01", end: "2025-12-31", status: "مفتوحة" },
-    { id: 3, name: "2026", start: "2026-01-01", end: "2026-12-31", status: "مفتوحة" },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">الفترات المحاسبية</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إضافة فترة")}><Plus className="w-3.5 h-3.5 ml-1" />فترة جديدة</Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">الفترة</TableHead>
-              <TableHead className="text-xs">تاريخ البداية</TableHead>
-              <TableHead className="text-xs">تاريخ النهاية</TableHead>
-              <TableHead className="text-xs text-center">الحالة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {periods.map(p => (
-              <TableRow key={p.id}>
-                <TableCell className="text-xs font-bold">{p.name}</TableCell>
-                <TableCell className="text-xs">{p.start}</TableCell>
-                <TableCell className="text-xs">{p.end}</TableCell>
-                <TableCell className="text-center">
-                  <Badge variant={p.status === "مفتوحة" ? "default" : "secondary"} className="text-xs">{p.status}</Badge>
-                </TableCell>
-                <TableCell>
-                  <button className="text-primary text-xs hover:underline" onClick={() => toast.info(p.status === "مفتوحة" ? "إغلاق الفترة" : "فتح الفترة")}>
-                    {p.status === "مفتوحة" ? "إغلاق" : "فتح"}
-                  </button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
     </div>
   );
 }

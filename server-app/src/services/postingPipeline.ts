@@ -98,13 +98,14 @@ export async function postingRules(orgId: number, client: DbClient = db): Promis
 
 export async function postingSettings(orgId: number, client: DbClient = db) {
   const [row] = rowsOf(await client.execute(sql`
-    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock, fx_account_id
+    SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock, fx_account_id, retained_account_id
     FROM posting_settings WHERE org_id = ${orgId}
   `));
   return {
     closedUntil: row?.closed_until ? String(row.closed_until) : null,
     requirePostedStock: row?.require_posted_stock === true,
     fxAccountId: row?.fx_account_id ? Number(row.fx_account_id) : null,
+    retainedAccountId: row?.retained_account_id ? Number(row.retained_account_id) : null,
   };
 }
 
@@ -189,14 +190,17 @@ async function loadDocument(
   };
 }
 
-async function assertPeriodOpen(client: DbClient, orgId: number, doc: DocumentState) {
+/** Nothing is saved, changed, posted or unposted on a closed day. */
+export async function assertOpenDays(client: DbClient, orgId: number, ...dates: Array<string | Date | null | undefined>) {
   const { closedUntil } = await postingSettings(orgId, client);
-  if (closedUntil && doc.day <= closedUntil) {
-    throw new Error(`الفترة مقفولة حتى ${closedUntil}، وتاريخ المستند ${doc.day}`);
+  if (!closedUntil) return;
+  for (const date of dates) {
+    const day = date && (typeof date === 'string' ? date : date.toISOString()).slice(0, 10);
+    if (day && day <= closedUntil) throw new Error(`الفترة مقفولة حتى ${closedUntil}، وتاريخ المستند ${day}`);
   }
 }
 
-async function assertCenter(client: DbClient) {
+export async function assertCenter(client: DbClient) {
   if (await isBranchServer(client)) throw new Error('هذا الجهاز سيرفر فرع: الترحيل وفك الترحيل يتمان في المركز فقط');
 }
 
@@ -238,7 +242,7 @@ async function checkPost(
     throw new Error('هذا النوع يُرحَّل من مركز الترحيل فقط حسب قواعد الترحيل');
   }
   await assertCenter(client);
-  await assertPeriodOpen(client, orgId, doc);
+  await assertOpenDays(client, orgId, doc.day);
   // A test tries each document alone, so the purchases before it are not posted yet.
   if (!testing) await assertPostedStock(client, orgId, table, doc);
 }
@@ -249,7 +253,7 @@ async function checkUnpost(client: DbClient, orgId: number, table: PostingTable,
   if (!doc.isPosted) throw new Error('المستند ليس مرحَّلاً');
   if (!doc.rule.allowUnpost) throw new Error('فك الترحيل ممنوع لهذا النوع أو الدفتر حسب قواعد الترحيل');
   await assertCenter(client);
-  await assertPeriodOpen(client, orgId, doc);
+  await assertOpenDays(client, orgId, doc.day);
 }
 
 async function writeLog(client: DbClient, entry: {

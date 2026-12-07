@@ -214,7 +214,7 @@ async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget
 
 const compareNumbers = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 
-async function periodDocuments(orgId: number, input: PeriodInput) {
+export async function periodDocuments(orgId: number, input: PeriodInput) {
   const warehouseFilter = input.warehouseId ? sql`AND d.warehouse_id = ${input.warehouseId}` : sql``;
   // Purchases: 'return' is a purchase return; orders do not post, debit notes are posted from sales.
   const purchases = rowsOf(await db.execute(sql`

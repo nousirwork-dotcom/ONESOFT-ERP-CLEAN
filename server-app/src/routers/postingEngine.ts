@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { closedYears } from '../services/fiscalYears.js';
 import { assertPostableAccounts } from '../services/financialPosting.js';
 import {
   KIND_BOOK_TYPES, POSTING_KINDS, POSTING_MODES, postingRules, postingSettings, rowsOf,
@@ -87,6 +88,10 @@ export const postingEngineRouter = router({
       requirePostedStock: z.boolean(),
     }))
     .mutation(async ({ ctx, input }) => {
+      const closedYear = (await closedYears(db, ctx.user.orgId)).at(-1)?.year;
+      if (closedYear && (input.closedUntil ?? '') < `${closedYear}-12-31`) {
+        throw new Error(`سنة ${closedYear} مقفولة؛ افتحها من شاشة الفترات المحاسبية أولًا`);
+      }
       await db.execute(sql`
         INSERT INTO posting_settings (org_id, closed_until, require_posted_stock, updated_by)
         VALUES (${ctx.user.orgId}, ${input.closedUntil}::date, ${input.requirePostedStock}, ${ctx.user.id})

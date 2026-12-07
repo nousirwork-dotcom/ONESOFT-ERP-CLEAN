@@ -3,6 +3,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { chartOfAccounts, currencies, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
 import { eq, and, asc, gte, lte } from 'drizzle-orm';
+import { closedYears, PROFIT_TYPES, YEAR_CLOSING } from '../services/fiscalYears.js';
 import { branchMovements } from '../services/branchCurrency.js';
 import { baseCurrencyCode, branchCurrency } from '../services/baseCurrency.js';
 
@@ -46,6 +47,7 @@ export const accountingRouter = router({
           debit:     journalEntryLines.debit,
           credit:    journalEntryLines.credit,
           entryDate: journalEntries.entryDate,
+          source:    journalEntries.sourceDocType,
         }).from(journalEntryLines)
           .innerJoin(journalEntries, and(
             eq(journalEntries.id, journalEntryLines.entryId),
@@ -67,8 +69,19 @@ export const accountingRouter = router({
       type Agg = { priorD: number; priorC: number; moveD: number; moveC: number };
       const agg = new Map<number, Agg>();
 
+      // Closing entries belong to no branch, so a branch's profit of closed years
+      // is moved to retained earnings here.
+      const closings = warehouseId && fromDate ? await closedYears(db, orgId) : [];
+      const profitAccounts = new Set(accounts.filter(a => (PROFIT_TYPES as readonly string[]).includes(a.accountType)).map(a => a.id));
       for (const ln of allLines) {
+        if (ln.accountId && closings.length && ln.entryDate < fromDate! && profitAccounts.has(ln.accountId)) {
+          const closing = closings.find(c => c.year >= ln.entryDate.getUTCFullYear() && new Date(`${c.year}-12-31`) < fromDate!);
+          if (closing) ln.accountId = closing.retainedAccountId;
+        }
         if (!ln.accountId) continue;
+        // A closed year still shows its own revenue and expenses; the closing
+        // entry counts from the next year on.
+        if ('source' in ln && ln.source === YEAR_CLOSING && fromDate && ln.entryDate >= fromDate) continue;
         const d  = parseFloat(ln.debit  ?? '0');
         const cr = parseFloat(ln.credit ?? '0');
         const dt = ln.entryDate;
@@ -189,6 +202,7 @@ export const accountingRouter = router({
           case 'purchase_return':  return 'مردود مشتريات';
           case 'receipt_voucher':  return 'سند قبض';
           case 'payment_voucher':  return 'سند صرف';
+          case YEAR_CLOSING:       return 'قيد إقفال السنة';
           default:                 return 'قيد';
         }
       };

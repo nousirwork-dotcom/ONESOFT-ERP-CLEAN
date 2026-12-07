@@ -5,7 +5,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { documentJournals, inventory, inventoryCountItems, inventoryCounts, products, warehouses } from '../schema.js';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
-import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { lockCount, removeCountEffects, saveCountEffects } from '../services/countPosting.js';
 
 /**
@@ -122,6 +122,7 @@ export const inventoryCountRouter = router({
   confirm: managerProcedure.input(byId).mutation(async ({ ctx, input }) => {
     await db.transaction(async (tx) => {
       const count = await lockDraft(tx, ctx.user.orgId, input.id);
+      await assertOpenDays(tx, ctx.user.orgId, count.createdAt);
       await saveCountEffects(tx, count);
       await tx.update(inventoryCounts).set({ status: 'confirmed', confirmedAt: new Date() }).where(eq(inventoryCounts.id, count.id));
     });
@@ -133,6 +134,7 @@ export const inventoryCountRouter = router({
     const count = await lockCount(tx, ctx.user.orgId, input.id);
     if (count.isPosted) throw new Error('الجرد مرحَّل — يجب فك الترحيل أولاً');
     if (count.status !== 'confirmed') throw new Error('الجرد مفتوح بالفعل');
+    await assertOpenDays(tx, ctx.user.orgId, count.createdAt);
     await removeCountEffects(tx, count);
     await tx.update(inventoryCounts).set({ status: 'draft', confirmedAt: null }).where(eq(inventoryCounts.id, count.id));
     return { success: true };

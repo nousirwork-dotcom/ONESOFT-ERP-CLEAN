@@ -675,6 +675,59 @@ async function main() {
     assert(moved.currency?.changed === false && (await caller.currencies.getBase())?.code === 'SAR', 'recorded amounts keep their base currency');
     pass('currencies: rules, conversion in entries, cost and statements');
 
+    // ── Fiscal years ──
+    const fyOrg = Number((await q(client, `INSERT INTO organizations (code, name, status) VALUES ('FY-ORG', 'Fy', 'trial') RETURNING id`)).rows[0].id);
+    const fyAccounts = new Map((await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES
+      ($1, 'C', 'Cash', 'assets'), ($1, 'R', 'Revenue', 'revenue'), ($1, 'E', 'Rent', 'expenses'), ($1, 'Q', 'Retained', 'equity') RETURNING id, code`, [fyOrg])).rows.map((r) => [r.code, Number(r.id)]));
+    const fyUser = (role: string) => createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: userId, orgId: fyOrg, role, name: 'x' } as any });
+    const fy = fyUser('admin');
+    await fy.postingEngine.setRule({ kind: 'journal_entry', mode: 'manual', allowUnpost: true });
+    const book = async (day: string, debit: string, credit: string, amount: string) => fy.journal.create({ entryDate: day, totalDebit: amount, totalCredit: amount, status: 'posted',
+      lines: [{ accountId: fyAccounts.get(debit)!, debit: amount }, { accountId: fyAccounts.get(credit)!, credit: amount }] });
+    const thisYear = new Date().getFullYear();
+    const [y1, y2] = [thisYear - 2, thisYear - 1];
+    for (const [day, debit, credit, amount] of [[`${y1}-03-01`, 'C', 'R', '1000'], [`${y1}-12-31`, 'E', 'C', '400'], [`${y2}-05-01`, 'C', 'R', '300']]) {
+      await fy.journal.post({ id: (await book(day, debit, credit, amount)).id });
+    }
+    const late = await book(`${y1}-06-01`, 'E', 'C', '100');
+    const yearOf = async (value: number) => Object.fromEntries((await fy.accounting.trialBalance({ fromDate: new Date(`${value}-01-01`), toDate: new Date(`${value}-12-31`) }))
+      .map((r) => [r.code, `${(r.openingBalanceType === 'debit' ? 1 : -1) * r.openingBalance}/${(r.closingBalanceType === 'debit' ? 1 : -1) * r.closingBalance}`]));
+    const retainedAccountId = fyAccounts.get('Q')!;
+    await refused(() => fy.fiscalPeriods.closeYear({ year: y2, retainedAccountId }), `اقفل سنة ${y1}`, 'closing years out of order');
+    await refused(() => fy.fiscalPeriods.closeYear({ year: thisYear, retainedAccountId }), 'ما انتهتش', 'closing the running year');
+    await refused(() => fy.fiscalPeriods.closeYear({ year: y1, retainedAccountId }), '1 مستند لم يُرحَّل', 'closing a year with unposted documents');
+    await refused(() => fy.fiscalPeriods.closeMonth({ month: `${y1}-06` }), 'لم يُرحَّل', 'closing a month with unposted documents');
+    assert((await fy.postingEngine.rules()).settings.closedUntil === null, 'a refused closing locks nothing');
+    await fy.journal.post({ id: late.id });
+    assert((await fy.fiscalPeriods.preview({ year: y1 })).retainedAccountId === null, 'no retained account chosen yet');
+    await refused(() => fy.fiscalPeriods.setRetainedAccount({ accountId: fyAccounts.get('C')! }), 'حقوق الملكية', 'retained earnings in a cash account');
+    await fy.fiscalPeriods.setRetainedAccount({ accountId: retainedAccountId });
+    const seen = await fy.fiscalPeriods.preview({ year: y1 });
+    assert(seen.retainedAccountId === retainedAccountId, 'the closing uses the chosen retained account');
+    assert(seen.revenue === 1000 && seen.expenses === 500 && seen.netProfit === 500 && seen.waitingCount === 0, `preview, got ${JSON.stringify(seen)}`);
+    await fy.fiscalPeriods.closeMonth({ month: `${y1}-02` });
+    await refused(() => book(`${y1}-02-10`, 'E', 'C', '1'), 'الفترة مقفولة', 'saving in a closed month');
+    await fy.fiscalPeriods.openMonth({ month: `${y1}-02` });
+    await refused(() => fyUser('cashier').fiscalPeriods.closeYear({ year: y1, retainedAccountId }), '', 'a cashier closing a year');
+    await fy.fiscalPeriods.closeYear({ year: y1, retainedAccountId });
+    const closedYear = await yearOf(y1);
+    const nextYear = await yearOf(y2);
+    assert(closedYear.R === '0/-1000' && closedYear.E === '0/500', `a closed year still shows its revenue and expenses, got ${JSON.stringify(closedYear)}`);
+    assert(nextYear.R === '0/-300' && nextYear.E === '0/0' && nextYear.Q === '-500/-500' && nextYear.C === '500/800', `balances carry over, revenue and expenses start at zero, got ${JSON.stringify(nextYear)}`);
+    await refused(() => book(`${y1}-12-31`, 'E', 'C', '1'), 'الفترة مقفولة', 'saving in a closed year');
+    await refused(() => fy.journal.unpost({ id: late.id }), 'الفترة مقفولة', 'unposting in a closed year');
+    await refused(() => fy.fiscalPeriods.openMonth({ month: `${y1}-12` }), 'افتح السنة', 'opening a month of a closed year');
+    await refused(() => fy.postingEngine.setSettings({ closedUntil: null, requirePostedStock: false }), 'مقفولة', 'unlocking a closed year from the posting rules');
+    await fy.fiscalPeriods.closeYear({ year: y2, retainedAccountId });
+    await refused(() => fy.fiscalPeriods.reopenYear({ year: y1 }), `افتح سنة ${y2}`, 'reopening an earlier year first');
+    await fy.fiscalPeriods.reopenYear({ year: y2 });
+    await fy.fiscalPeriods.reopenYear({ year: y1 });
+    await fy.journal.post({ id: (await book(`${y1}-07-01`, 'E', 'C', '50')).id });
+    await fy.fiscalPeriods.closeYear({ year: y1, retainedAccountId });
+    const corrected = await yearOf(y2);
+    assert(corrected.Q === '-450/-450' && corrected.C === '450/750', `correcting a reopened year corrects the next one, got ${JSON.stringify(corrected)}`);
+    pass('fiscal years: checks, months, closing entry, carried balances, reopening');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);

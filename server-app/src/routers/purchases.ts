@@ -3,7 +3,7 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
-import { postAfterSave } from '../services/postingPipeline.js';
+import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
 import {
   purchaseInvoices, purchaseInvoiceItems, documentJournals, warehouses,
   pendingAccountMovements, pendingStockMovements, inventory, products,
@@ -382,6 +382,7 @@ export const purchasesRouter = router({
         orgId,
       );
       const saved = await db.transaction(async (tx) => {
+        await assertOpenDays(tx, orgId, invoiceData.invoiceDate);
         const [invoice] = await tx.insert(purchaseInvoices).values({
           ...invoiceData,
           ...(await documentCurrency(tx, orgId, invoiceData)),
@@ -471,6 +472,7 @@ export const purchasesRouter = router({
         ctx.user.orgId,
       );
       await db.transaction(async (tx) => {
+        await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate, invoiceDate);
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
         await tx.update(purchaseInvoices).set({
           ...rest,
@@ -513,6 +515,7 @@ export const purchasesRouter = router({
       if (existing?.isPosted)
         throw new Error('لا يمكن حذف مستند مرحَّل — يجب فك الترحيل أولاً');
       return db.transaction(async (tx) => {
+        await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate);
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
         await tx.delete(purchaseInvoices).where(
           and(eq(purchaseInvoices.id, input.id), eq(purchaseInvoices.orgId, ctx.user.orgId))

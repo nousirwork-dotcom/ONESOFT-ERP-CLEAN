@@ -5,7 +5,7 @@ import { stockVouchers, stockVoucherItems, products, documentJournals, warehouse
 import { TRPCError } from '@trpc/server';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
-import { postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
@@ -110,6 +110,7 @@ export const stockVouchersRouter = router({
       }
 
       const saved = await db.transaction(async (tx) => {
+        await assertOpenDays(tx, ctx.user.orgId, rest.voucherDate ?? new Date());
         const warehouseIds = [rest.warehouseId, ...(rest.type === 'transfer' ? [rest.toWarehouseId!] : [])];
         const warehouseRows = await tx.query.warehouses.findMany({
           where: and(eq(warehouses.orgId, ctx.user.orgId), inArray(warehouses.id, warehouseIds)),
@@ -218,6 +219,7 @@ export const stockVouchersRouter = router({
         .where(and(eq(stockVouchers.id, input.id), eq(stockVouchers.orgId, ctx.user.orgId))).for('update');
       if (!voucher || voucher.sourceDocId !== null) throw new Error('السند غير موجود');
       if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
+      await assertOpenDays(tx, ctx.user.orgId, voucher.voucherDate);
       await removeStockVoucherEffects(tx, voucher);
       await tx.delete(stockVouchers).where(eq(stockVouchers.id, voucher.id));
       return { success: true };

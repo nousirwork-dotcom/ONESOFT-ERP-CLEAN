@@ -5,4 +5,4 @@
  * constant to match the new filename (without the .sql extension), then
  * run `pnpm migrate` so the live database is stamped with the new version.
  */
-export const REQUIRED_SCHEMA_VERSION = '0109_branch_currency';
+export const REQUIRED_SCHEMA_VERSION = '0110_fiscal_year_closing';

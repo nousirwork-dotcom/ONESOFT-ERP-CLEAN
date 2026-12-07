@@ -9,7 +9,7 @@ import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.js';
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
 import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../services/salesPostingEffects.js';
-import { postAfterSave } from '../services/postingPipeline.js';
+import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
 import { documentCurrency } from '../services/baseCurrency.js';
 import type { DbClient } from '../services/PostingEngine.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
@@ -557,6 +557,7 @@ export const salesRouter = router({
         }
       }
       const { invoice, finalInvoiceNumber } = await db.transaction(async (tx) => {
+        await assertOpenDays(tx, orgId, invoiceData.invoiceDate);
         // حلّ warehouseId من الدفتر إذا لم يُرسل، أو رفض الحفظ إذا تعذّر
         const resolvedWarehouseId = await resolveInvoiceWarehouseId(
           tx,
@@ -922,6 +923,7 @@ export const salesRouter = router({
 
       // تنفيذ التحديث داخل transaction؛ حجز القفل الاستشاري عند تحويل مسودة لمنع تضارب الأرقام
       const { finalInvoiceNumber } = await db.transaction(async (tx) => {
+        await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate, invoiceDate);
         // حلّ warehouseId إذا كان فارغاً/غير مُرسل من الدفتر (السجلات القديمة)
         const resolvedWarehouseId = await resolveInvoiceWarehouseId(
           tx,
@@ -1439,6 +1441,7 @@ export const salesRouter = router({
         });
         if (!invoice) throw new Error('الفاتورة غير موجودة');
         if (invoice.isPosted) throw new Error('لا يمكن تعديل دفعة فاتورة مرحّلة');
+        await assertOpenDays(tx, orgId, invoice.invoiceDate);
 
         await tx.update(salesInvoices).set({
           paidAmount,
@@ -1504,6 +1507,7 @@ export const salesRouter = router({
         });
         if (!locked) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستند غير موجود' });
         if (locked.isPosted) throw new Error('لا يمكن حذف مستند مرحّل — يجب فك الترحيل أولاً');
+        await assertOpenDays(tx, ctx.user.orgId, locked.invoiceDate);
 
         await removeUnpostedSalesEffects(tx, locked, ctx.user.orgId);
         await tx.delete(salesInvoicePayments).where(and(
