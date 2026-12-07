@@ -110,7 +110,7 @@ export default function PostingRulesTab() {
       </div>
 
       <div className="border rounded p-3 bg-white space-y-3" style={{ borderColor: BORDER }}>
-        <h3 className="font-bold text-slate-700">فحص قبل الترحيل</h3>
+        <h3 className="font-bold text-slate-700">شروط الترحيل</h3>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="posting-closed-until" className="font-semibold text-slate-600">الفترة مقفولة حتى</label>
           <input id="posting-closed-until" type="date" className={INPUT} value={closedUntil} disabled={locked} onChange={(e) => setClosedUntil(e.target.value)} />

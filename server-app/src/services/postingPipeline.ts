@@ -28,6 +28,10 @@ export type PostingTable = 'sales' | 'purchase';
 export type PostingTrigger = 'manual' | 'periodic' | 'auto';
 export type PostingRule = { mode: PostingMode; allowUnpost: boolean };
 
+export const KIND_TABLE: Record<PostingKind, PostingTable> = {
+  purchase: 'purchase', purchase_return: 'purchase', sale: 'sales', sales_return: 'sales',
+};
+
 /** The books whose documents belong to each kind. */
 export const KIND_BOOK_TYPES: Record<PostingKind, string[]> = {
   purchase: ['purchase_invoice'],
@@ -263,14 +267,14 @@ export async function testDocument(user: PostingUser, table: PostingTable, id: n
 }
 
 /**
- * The documents a run posted that are still posted by that run, last first.
- * A document unposted since, or posted again later, is no longer the run's.
+ * The documents a run posted (or unposted) and nothing touched since, last
+ * first. A document posted or unposted again later is no longer the run's.
  */
-export async function documentsPostedByRun(orgId: number, runId: string) {
+export async function documentsOfRun(orgId: number, runId: string, action: 'post' | 'unpost') {
   const rows = rowsOf(await db.execute(sql`
     SELECT l.doc_kind, l.document_id, l.document_number, to_char(l.document_date, 'YYYY-MM-DD') AS day
     FROM posting_log l
-    WHERE l.org_id = ${orgId} AND l.run_id = ${runId}::uuid AND l.action = 'post' AND l.succeeded
+    WHERE l.org_id = ${orgId} AND l.run_id = ${runId}::uuid AND l.action = ${action} AND l.succeeded
       AND NOT EXISTS (
         SELECT 1 FROM posting_log newer
         WHERE newer.org_id = l.org_id AND newer.document_id = l.document_id AND newer.succeeded AND newer.id > l.id
@@ -290,17 +294,17 @@ export async function documentsPostedByRun(orgId: number, runId: string) {
   });
 }
 
-export async function unpostDocument(user: PostingUser, table: PostingTable, id: number, reason?: string) {
+export async function unpostDocument(user: PostingUser, table: PostingTable, id: number, reason?: string, runId?: string) {
   const doc = await loadDocument(db, user.orgId, table, id);
   if (!doc) throw new Error('المستند غير موجود');
-  const entry = { user, table, doc, action: 'unpost' as const, trigger: 'manual' as const };
+  const entry = { user, table, doc, action: 'unpost' as const, trigger: runId ? 'periodic' as const : 'manual' as const, runId };
   return logged(entry, async () => {
     const check = (client: DbClient) => checkUnpost(client, user.orgId, table, id);
     await db.transaction(check);
     const hooks = { check, done: (tx: DbClient) => writeLog(tx, entry) };
     return table === 'sales'
       ? unpostSalesDocument(user, { invoiceId: id, reason }, hooks)
-      : unpostPurchaseDocument(user, { invoiceId: id }, hooks);
+      : unpostPurchaseDocument(user, { invoiceId: id, reason }, hooks);
   });
 }
 

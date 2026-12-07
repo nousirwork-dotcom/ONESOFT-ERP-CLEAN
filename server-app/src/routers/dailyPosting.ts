@@ -3,9 +3,10 @@ import { sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import {
-  documentsPostedByRun, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
+  documentsOfRun, KIND_TABLE, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
   testDocument, unpostDocument, type PostingKind,
 } from '../services/postingPipeline.js';
+import { documentWarnings } from '../services/postingChecks.js';
 
 /**
  * Posting center runs (decision 2026-12-06: branches save, the center posts).
@@ -43,7 +44,6 @@ type PeriodDocument = {
   total: number;
 };
 type ExcludedDocument = PeriodDocument & { reason: string };
-type FailedDocument = PeriodDocument & { error: string };
 
 const periodInput = z.object({
   fromDate: z.string(),
@@ -63,7 +63,7 @@ const runInput = periodInput.extend({
   onError: z.enum(['stop', 'continue']).default('stop'),
   // Post only these documents of the period (still in the run's order).
   only: z.array(z.object({ table: z.enum(['purchase', 'sale']), id: z.number().int().positive() })).optional(),
-  // Try every document and roll it back; nothing is posted.
+  // Check the documents: try each one and roll it back (nothing is posted), and list what is missing in it.
   testOnly: z.boolean().default(false),
   // Lets the screen follow, stop and undo the run.
   runId: z.string().uuid().optional(),
@@ -80,6 +80,101 @@ const runOf = (orgId: number, runId: string) => {
   const run = runs.get(runId);
   return run?.orgId === orgId ? run : undefined;
 };
+/**
+ * Goes through the documents in order, keeping the counters the screen follows
+ * and stopping between documents when asked to.
+ */
+async function executeRun<T extends { number: string }>(
+  orgId: number, runId: string, documents: T[], stopOnError: boolean, work: (doc: T) => Promise<unknown>,
+) {
+  if (runs.has(runId)) throw new Error('العملية دي بدأت بالفعل');
+  const state: RunState = {
+    orgId, total: documents.length, posted: 0, failed: 0,
+    current: null, startedAt: Date.now(), endedAt: null, stopRequested: false,
+  };
+  runs.set(runId, state);
+  const done: T[] = [];
+  const failed: Array<T & { error: string }> = [];
+  for (const doc of documents) {
+    if (state.stopRequested) break;
+    state.current = doc.number;
+    try {
+      await work(doc);
+      done.push(doc);
+      state.posted += 1;
+    } catch (error) {
+      failed.push({ ...doc, error: error instanceof Error ? error.message : String(error) });
+      state.failed += 1;
+      if (stopOnError) break;
+    }
+  }
+  state.current = null;
+  state.endedAt = Date.now();
+  setTimeout(() => runs.delete(runId), RUN_KEPT_MS).unref();
+  return {
+    runId, done, failed,
+    total: documents.length,
+    stoppedByUser: state.stopRequested && done.length + failed.length < documents.length,
+    durationMs: state.endedAt - state.startedAt,
+    stoppedAt: stopOnError ? failed[0] ?? null : null,
+  };
+}
+
+const unpostTarget = z.object({
+  kind: z.enum(POSTING_KINDS),
+  number: z.string().trim().min(1).max(100),
+  // false = every branch's later documents, not only the target's warehouse.
+  sameWarehouse: z.boolean().default(true),
+});
+
+/**
+ * What to unpost to get back to before a document was posted: everything
+ * posted after it, then the document itself, last posted first. A posting's
+ * order is its journal entry's id, which only grows.
+ */
+async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget>) {
+  const table = KIND_TABLE[input.kind];
+  const rows = rowsOf(await db.execute(sql`
+    WITH posted AS (
+      SELECT 'sale' AS source, d.id, d.invoice_number AS number, d.invoice_date, d.warehouse_id, d.customer_name AS party, d.total,
+             COALESCE(d.posted_journal_entry_id, 0) AS seq, j.allow_unpost,
+             CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' ELSE 'sale' END AS type
+      FROM sales_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
+      WHERE d.org_id = ${orgId} AND d.is_posted
+      UNION ALL
+      SELECT 'purchase', d.id, d.invoice_number, d.invoice_date, d.warehouse_id, d.supplier_name, d.total,
+             COALESCE(d.posted_journal_entry_id, 0), j.allow_unpost,
+             CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END
+      FROM purchase_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
+      WHERE d.org_id = ${orgId} AND d.is_posted
+    ), target AS (
+      SELECT * FROM posted WHERE source = ${table === 'sales' ? 'sale' : 'purchase'} AND type = ${input.kind} AND number = ${input.number}
+      ORDER BY seq DESC LIMIT 1
+    )
+    SELECT p.*, to_char(p.invoice_date, 'YYYY-MM-DD') AS day
+    FROM posted p, target t
+    WHERE (p.seq > t.seq OR (p.source = t.source AND p.id = t.id))
+      ${input.sameWarehouse ? sql`AND p.warehouse_id IS NOT DISTINCT FROM t.warehouse_id` : sql``}
+    ORDER BY p.seq DESC, p.id DESC
+  `));
+  if (!rows.length) throw new Error('لا يوجد مستند مرحّل بهذا النوع والرقم');
+  const [rules, { closedUntil }] = await Promise.all([postingRules(orgId), postingSettings(orgId)]);
+  return rows.map((row) => {
+    const type = String(row.type) as PostingKind;
+    const day = String(row.day);
+    return {
+      type, day,
+      table: String(row.source) as PeriodDocument['table'],
+      id: Number(row.id),
+      number: String(row.number ?? ''),
+      party: String(row.party ?? ''),
+      total: Number(row.total ?? 0),
+      blocked: closedUntil && day <= closedUntil ? `الفترة مقفولة حتى ${closedUntil}`
+        : !rules[type].allowUnpost || row.allow_unpost === false ? 'فك الترحيل ممنوع لهذا النوع أو الدفتر' : null,
+    };
+  });
+}
+
 const compareNumbers = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 
 async function periodDocuments(orgId: number, input: PeriodInput) {
@@ -175,45 +270,40 @@ export const dailyPostingRouter = router({
       const only = input.only && new Set(input.only.map((doc) => `${doc.table}:${doc.id}`));
       const documents = only ? waiting.filter((doc) => only.has(`${doc.table}:${doc.id}`)) : waiting;
       const runId = input.runId ?? newPostingRunId();
-      const posted: PeriodDocument[] = [];
-      const failed: FailedDocument[] = [];
-      if (runs.has(runId)) throw new Error('عملية الترحيل دي بدأت بالفعل');
-      const state: RunState = {
-        orgId: ctx.user.orgId, total: documents.length, posted: 0, failed: 0,
-        current: null, startedAt: Date.now(), endedAt: null, stopRequested: false,
-      };
-      runs.set(runId, state);
-      for (const doc of documents) {
-        if (state.stopRequested) break;
-        state.current = doc.number;
+      const outcome = await executeRun(ctx.user.orgId, runId, documents, input.onError === 'stop', (doc) => {
         const table = doc.table === 'purchase' ? 'purchase' : 'sales';
-        try {
-          if (input.testOnly) await testDocument(ctx.user, table, doc.id);
-          else await postDocument(ctx.user, table, doc.id, { trigger: 'periodic', runId });
-          posted.push(doc);
-          state.posted += 1;
-        } catch (error) {
-          state.failed += 1;
-          failed.push({ ...doc, error: error instanceof Error ? error.message : String(error) });
-          if (input.onError === 'stop') break;
+        return input.testOnly
+          ? testDocument(ctx.user, table, doc.id)
+          : postDocument(ctx.user, table, doc.id, { trigger: 'periodic', runId });
+      });
+      const { done: posted, failed } = outcome;
+      const warnings: Array<PeriodDocument & { warnings: string[] }> = [];
+      if (input.testOnly) {
+        const reached = [...posted, ...failed.map(({ error: _error, ...doc }) => doc)];
+        const idsOf = (table: PeriodDocument['table']) => reached.filter((doc) => doc.table === table).map((doc) => doc.id);
+        const [sales, purchases] = await Promise.all([
+          documentWarnings(ctx.user.orgId, 'sales', idsOf('sale')),
+          documentWarnings(ctx.user.orgId, 'purchase', idsOf('purchase')),
+        ]);
+        for (const doc of reached) {
+          const found = (doc.table === 'sale' ? sales : purchases).get(doc.id);
+          if (found) warnings.push({ ...doc, warnings: found });
         }
       }
-      state.current = null;
-      state.endedAt = Date.now();
-      setTimeout(() => runs.delete(runId), RUN_KEPT_MS).unref();
       return {
         runId,
         testOnly: input.testOnly,
-        stoppedByUser: state.stopRequested && posted.length + failed.length < documents.length,
-        durationMs: state.endedAt - state.startedAt,
+        stoppedByUser: outcome.stoppedByUser,
+        durationMs: outcome.durationMs,
         completed: posted.length === documents.length,
         total: documents.length,
         posted,
         postedCount: posted.length,
         failed,
+        warnings,
         // Not reached because the run stopped, plus what failed.
         remaining: documents.length - posted.length,
-        stoppedAt: input.onError === 'stop' ? failed[0] ?? null : null,
+        stoppedAt: outcome.stoppedAt,
       };
     }),
 
@@ -247,7 +337,7 @@ export const dailyPostingRouter = router({
     .input(z.object({ runId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       if (runOf(ctx.user.orgId, input.runId)?.endedAt === null) throw new Error('أوقف الترحيل الأول ثم تراجع');
-      const documents = await documentsPostedByRun(ctx.user.orgId, input.runId);
+      const documents = await documentsOfRun(ctx.user.orgId, input.runId, 'post');
       let undone = 0;
       for (const doc of documents) {
         try {
@@ -259,5 +349,32 @@ export const dailyPostingRouter = router({
         }
       }
       return { undone, remaining: 0, stoppedAt: null };
+    }),
+
+  /** Everything that has to be unposted to unpost a document, in order. Changes nothing. */
+  unpostPreview: protectedProcedure
+    .input(unpostTarget)
+    .query(async ({ ctx, input }) => ({ documents: await documentsBackTo(ctx.user.orgId, input) })),
+
+  /** Unposts back to (and including) a document; stops at the first that is refused. */
+  unpostRun: protectedProcedure
+    .input(unpostTarget.extend({ runId: z.string().uuid(), expected: z.number().int().positive() }))
+    .mutation(async ({ ctx, input }) => {
+      const documents = await documentsBackTo(ctx.user.orgId, input);
+      if (documents.length !== input.expected) throw new Error('المستندات المرحّلة اتغيرت بعد المعاينة. اعمل معاينة تاني');
+      const blocked = documents.find((doc) => doc.blocked);
+      if (blocked) throw new Error(`${blocked.number}: ${blocked.blocked}`);
+      return executeRun(ctx.user.orgId, input.runId, documents, true, (doc) =>
+        unpostDocument(ctx.user, doc.table === 'purchase' ? 'purchase' : 'sales', doc.id, `إلغاء ترحيل حتى ${input.number}`, input.runId));
+    }),
+
+  /** Posts again what an unpost run unposted, in the original posting order. */
+  repost: protectedProcedure
+    .input(z.object({ runId: z.string().uuid(), newRunId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      if (runOf(ctx.user.orgId, input.runId)?.endedAt === null) throw new Error('أوقف العملية الأول ثم تراجع');
+      const documents = await documentsOfRun(ctx.user.orgId, input.runId, 'unpost');
+      return executeRun(ctx.user.orgId, input.newRunId, documents, true, (doc) =>
+        postDocument(ctx.user, doc.table, doc.id, { trigger: 'periodic', runId: input.newRunId }));
     }),
 });

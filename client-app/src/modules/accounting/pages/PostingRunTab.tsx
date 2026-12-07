@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
-import { BORDER, HEAD_BG, INPUT, KIND_COLORS, KIND_LABELS, type PostingKind } from "./postingShared";
+import { HEAD_BG, INPUT, KIND_COLORS, KIND_LABELS, type PostingKind } from "./postingShared";
+import { ACTION, CELL as cell, Counters, duration, Field, keyOf, MAX_ROWS, money, Panel, printReport } from "./postingUi";
 
 /** Choices and preview on one side; the run's progress and results on the other. */
 
@@ -19,78 +20,24 @@ type RunResult = {
   posted: PeriodDocument[];
   postedCount: number;
   failed: Array<PeriodDocument & { error: string }>;
+  warnings: Array<PeriodDocument & { warnings: string[] }>;
   stoppedAt: PeriodDocument | null;
 };
 
-const MAX_ROWS = 500;
-const ACTION = "px-4 py-1.5 rounded font-semibold border border-stone-300 bg-white text-slate-700 disabled:opacity-40";
 const localDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const today = () => localDate(new Date());
 const monthStart = () => today().slice(0, 8) + "01";
-const keyOf = (d: { table: string; id: number }) => `${d.table}:${d.id}`;
-const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const duration = (ms: number) => {
-  const seconds = Math.floor(ms / 1000);
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, "0")).join(":");
-};
-
-/** Prints the results through a hidden frame, so only the report is printed. */
 function printResult(result: RunResult, period: string) {
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;width:0;height:0;border:0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument!;
-  const add = (parent: HTMLElement, tag: string, text?: string) => {
-    const element = doc.createElement(tag);
-    if (text !== undefined) element.textContent = text;
-    parent.appendChild(element);
-    return element;
-  };
-  doc.documentElement.dir = "rtl";
-  add(doc.head, "style", "body{font:12px Cairo,Tahoma,sans-serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:3px 6px;text-align:right}thead{display:table-header-group}");
-  add(doc.body, "h3", result.testOnly ? "نتيجة اختبار الترحيل (لم يُرحَّل شيء)" : "نتيجة ترحيل المستندات");
-  add(doc.body, "p", `${period} — الإجمالي ${result.total}، بدون أخطاء ${result.postedCount}، بأخطاء ${result.failed.length}، المدة ${duration(result.durationMs)}`);
-  const table = add(doc.body, "table");
-  const head = add(add(table, "thead"), "tr");
-  ["نوع المستند", "رقم المستند", "التاريخ", "النتيجة", "شرح الخطأ"].forEach((title) => add(head, "th", title));
-  const body = add(table, "tbody");
-  const row = (d: PeriodDocument, outcome: string, error: string) => {
-    const line = add(body, "tr");
-    [KIND_LABELS[d.type], d.number, d.day, outcome, error].forEach((value) => add(line, "td", value));
-  };
-  result.failed.forEach((d) => row(d, "خطأ", d.error));
-  result.posted.forEach((d) => row(d, result.testOnly ? "سليم" : "اترحّل", ""));
-  frame.contentWindow!.onafterprint = () => frame.remove();
-  frame.contentWindow!.focus();
-  frame.contentWindow!.print();
-}
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="border rounded overflow-hidden min-w-0" style={{ borderColor: BORDER, background: "#fff" }}>
-      <h3 className="px-3 py-1.5 font-bold text-white text-[12px]" style={{ background: "#406B93" }}>{title}</h3>
-      <div className="p-3">{children}</div>
-    </section>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="block text-[11px] font-semibold text-slate-600 mb-0.5">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Counters({ items }: { items: Array<[string, number | string, string?]> }) {
-  return (
-    <div className="flex flex-wrap gap-x-5 gap-y-1 px-3 py-2 rounded border mb-2" style={{ background: "#F7F4EC", borderColor: BORDER }}>
-      {items.map(([label, value, color]) => (
-        <span key={label} className="text-slate-600">{label}: <strong style={{ color }}>{value}</strong></span>
-      ))}
-    </div>
+  const problems = new Map(result.warnings.map((d) => [keyOf(d), d.warnings.join(" — ")]));
+  const row = (d: PeriodDocument, outcome: string, error: string) => [KIND_LABELS[d.type], d.number, d.day, outcome, error];
+  printReport(
+    result.testOnly ? "نتيجة فحص المستندات (لم يُرحَّل شيء)" : "نتيجة ترحيل المستندات",
+    `${period} — الإجمالي ${result.total}، بدون أخطاء ${result.postedCount}، بأخطاء ${result.failed.length}${result.testOnly ? `، نواقص ${result.warnings.length}` : ""}، المدة ${duration(result.durationMs)}`,
+    [
+      ...result.failed.map((d) => row(d, "خطأ", [d.error, problems.get(keyOf(d))].filter(Boolean).join(" — "))),
+      ...result.posted.map((d) => row(d, !result.testOnly ? "اترحّل" : problems.has(keyOf(d)) ? "نواقص" : "سليم", problems.get(keyOf(d)) ?? "")),
+    ],
   );
 }
 
@@ -105,7 +52,6 @@ export default function PostingRunTab() {
   const [warehouseId, setWarehouseId] = useState<number | "">("");
   const [grouping, setGrouping] = useState<Grouping>("by_day");
   const [onError, setOnError] = useState<OnError>("stop");
-  const [testOnly, setTestOnly] = useState(false);
   const [fromNumber, setFromNumber] = useState("");
   const [toNumber, setToNumber] = useState("");
   const [pickDocuments, setPickDocuments] = useState(false);
@@ -136,7 +82,7 @@ export default function PostingRunTab() {
       setResult(data as RunResult);
       // After a test the previewed list is still what a real run would post.
       if (!data.testOnly) changed();
-      if (data.testOnly) toast[data.completed ? "success" : "error"](`اختبار فقط: ${data.postedCount} سليم، ${data.failed.length} فيه خطأ`);
+      if (data.testOnly) toast[data.completed ? "success" : "error"](`الفحص: ${data.failed.length} مستند لن يترحّل، و${data.warnings.length} فيه نواقص`);
       else if (data.stoppedByUser) toast.warning(`أوقفت الترحيل بعد ${data.postedCount} مستند`);
       else if (data.completed) toast.success(`تم ترحيل ${data.postedCount} مستند`);
       else toast.error(data.stoppedAt ? `توقف الترحيل بعد ${data.postedCount} مستند` : `اترحّل ${data.postedCount} وفشل ${data.failed.length}`);
@@ -194,7 +140,8 @@ export default function PostingRunTab() {
 
   const documents = preview?.documents ?? [];
   const chosen = pickDocuments ? documents.filter((d) => picked.has(keyOf(d))) : documents;
-  const start = () => {
+  const problemsOf = (key: string) => result?.warnings.find((d) => keyOf(d) === key)?.warnings ?? [];
+  const start = (testOnly: boolean) => {
     if (!chosen.length) return;
     if (!testOnly && !window.confirm(`سيتم ترحيل ${chosen.length} مستند بالترتيب المعروض. متابعة؟`)) return;
     const runId = crypto.randomUUID();
@@ -202,7 +149,9 @@ export default function PostingRunTab() {
     setPrintedPeriod(`من ${fromDate} إلى ${toDate}`);
     setActive({ runId, total: chosen.length });
     run.mutate({
-      ...input, onError, runId, testOnly,
+      ...input, runId, testOnly,
+      // A check goes through every document to show all the problems at once.
+      onError: testOnly ? "continue" : onError,
       // Exactly what was previewed: a document saved since then waits for the next run.
       only: chosen.map((d) => ({ table: d.table, id: d.id })),
     });
@@ -221,7 +170,8 @@ export default function PostingRunTab() {
       ? `من ${fromDate} إلى ${toDate}: ${names}. كل نوع يخلص للفترة كلها قبل اللي بعده.`
       : "اللي اتحفظ الأول يترحّل الأول، مهما كان نوعه أو تاريخه.";
   const busy = run.isPending || undo.isPending;
-  const cell = "px-2 py-1 text-right";
+  // Errors first, then documents with something missing.
+  const resultRows = result ? [...result.failed, ...[...result.posted].sort((a, b) => Number(!!problemsOf(keyOf(b)).length) - Number(!!problemsOf(keyOf(a)).length))] : [];
   const done = (progress?.posted ?? 0) + (progress?.failed ?? 0);
   return (
     <div className="grid gap-3 items-start grid-cols-1 lg:grid-cols-2">
@@ -274,23 +224,12 @@ export default function PostingRunTab() {
                 <option value="continue">سجّل الخطأ وكمّل</option>
               </select>
             </Field>
-            <div className="self-end space-y-1">
-            <label className="flex items-center gap-2 font-semibold text-slate-600 cursor-pointer">
-              <input type="checkbox" checked={testOnly} onChange={() => setTestOnly(!testOnly)} />
-              اختبار البيانات فقط
-            </label>
-            <label className="flex items-center gap-2 font-semibold text-slate-600 cursor-pointer">
+            <label className="flex items-center gap-2 self-end pb-1 font-semibold text-slate-600 cursor-pointer">
               <input type="checkbox" checked={pickDocuments} onChange={() => { setPickDocuments(!pickDocuments); setPicked(new Set()); }} />
               مستندات محددة
             </label>
-            </div>
           </fieldset>
-          {testOnly && (
-            <p className="mt-2 text-[11px] text-slate-600">
-              بيجرّب ترحيل كل مستند لوحده ويقولك الأخطاء، من غير ما يرحّل أو يغيّر حاجة. ما بيفحصش شرط «امنع ترحيل البيع قبل ترحيل مشترياته».
-            </p>
-          )}
-          {onError === "continue" && !testOnly && (
+          {onError === "continue" && (
             <p className="mt-2 text-[11px]" style={{ color: "#9A3412" }}>
               لو فاتورة مشتريات فشلت والترحيل كمّل، المبيعات اللي بعدها هتتحسب بمتوسط تكلفة من غيرها.
             </p>
@@ -300,9 +239,11 @@ export default function PostingRunTab() {
               className="px-4 py-1.5 rounded font-semibold text-white disabled:opacity-50" style={{ background: "#406B93" }}>
               {previewing ? "جاري المعاينة..." : "معاينة"}
             </button>
-            <button type="button" onClick={start} disabled={!chosen.length || busy || isBranch}
+            <button type="button" onClick={() => start(true)} disabled={!chosen.length || busy || isBranch} className={ACTION}
+              title="يعرض كل مشاكل المستندات قبل الترحيل، من غير ما يرحّل حاجة">فحص المستندات</button>
+            <button type="button" onClick={() => start(false)} disabled={!chosen.length || busy || isBranch}
               className="px-4 py-1.5 rounded font-semibold text-white disabled:opacity-40" style={{ background: "#15803D" }}>
-              {run.isPending ? "جاري التنفيذ..." : `${testOnly ? "بدء الاختبار" : "بدء الترحيل"}${preview ? ` (${chosen.length})` : ""}`}
+              {run.isPending ? "جاري التنفيذ..." : `بدء الترحيل${preview ? ` (${chosen.length})` : ""}`}
             </button>
             <button type="button" disabled={!active || stop.isPending} className={ACTION} onClick={() => active && stop.mutate({ runId: active.runId })}>توقف</button>
             <button type="button" disabled={busy || !result || result.testOnly || !result.postedCount || isBranch} className={ACTION}
@@ -377,28 +318,34 @@ export default function PostingRunTab() {
             <p className="mt-2 text-slate-600">{stop.isSuccess && stop.variables?.runId === active.runId ? "هيقف بعد المستند الحالي..." : "المستند الحالي:"} <span className="font-mono" dir="ltr">{progress?.current}</span></p>
           </div>
         )}
-        {!active && !result && <p className="text-slate-500">اعمل معاينة، وبعدين اضغط «بدء الترحيل». حالة التنفيذ والأخطاء هتظهر هنا.</p>}
+        {!active && !result && <p className="text-slate-500">اعمل معاينة، وبعدين «فحص المستندات» عشان تشوف المشاكل، أو «بدء الترحيل». حالة التنفيذ والأخطاء هتظهر هنا.</p>}
         {result && (
           <>
-            <Counters items={[["الإجمالي", result.total], [result.testOnly ? "سليم" : "تم بنجاح", result.postedCount, "#15803D"], ["فشل", result.failed.length, "#B91C1C"], ["المتبقي", result.total - result.postedCount - result.failed.length], ["المدة", duration(result.durationMs)]]} />
-            {result.testOnly && <p className="mb-2 font-semibold text-slate-700">ده اختبار فقط: مفيش أي مستند اترحّل.</p>}
+            <Counters items={[["الإجمالي", result.total], ...(result.testOnly
+              ? [["سليم", result.total - resultRows.filter((d) => "error" in d || problemsOf(keyOf(d)).length).length, "#15803D"], ["نواقص", result.warnings.length, "#92400E"]] as Array<[string, number, string]>
+              : [["تم بنجاح", result.postedCount, "#15803D"]] as Array<[string, number, string]>), ["خطأ", result.failed.length, "#B91C1C"], ["المتبقي", result.total - result.postedCount - result.failed.length], ["المدة", duration(result.durationMs)]]} />
+            {result.testOnly && <p className="mb-2 font-semibold text-slate-700">ده فحص فقط: مفيش أي مستند اترحّل. «خطأ» يمنع الترحيل، و«نواقص» ما تمنعوش بس لازم تتراجع.</p>}
             {result.stoppedByUser && <p className="mb-2 font-semibold" style={{ color: "#9A3412" }}>وقّفته بنفسك. المستندات اللي اترحّلت فضلت مرحّلة.</p>}
-            {result.stoppedAt && <p className="mb-2 font-semibold" style={{ color: "#B91C1C" }}>{result.testOnly ? "الاختبار وقف عند أول خطأ. اختار «سجّل الخطأ وكمّل» عشان تشوف كل الأخطاء مرة واحدة." : "الترحيل وقف عند أول خطأ. صلّح السبب، واعمل معاينة، ورحّل الباقي."}</p>}
+            {result.stoppedAt && <p className="mb-2 font-semibold" style={{ color: "#B91C1C" }}>الترحيل وقف عند أول خطأ. صلّح السبب، واعمل معاينة، ورحّل الباقي.</p>}
             <div className="overflow-x-auto">
               <table className="w-full text-[11px]">
                 <thead style={{ background: HEAD_BG }}>
-                  <tr><th className={cell}>نوع المستند</th><th className={cell}>رقم المستند</th><th className={cell}>التاريخ</th><th className={cell}>النتيجة</th><th className={cell}>سبب الخطأ</th></tr>
+                  <tr><th className={cell}>نوع المستند</th><th className={cell}>رقم المستند</th><th className={cell}>التاريخ</th><th className={cell}>النتيجة</th><th className={cell}>المشاكل</th></tr>
                 </thead>
                 <tbody>
-                  {[...result.failed, ...result.posted].slice(0, MAX_ROWS).map((d) => {
+                  {resultRows.slice(0, MAX_ROWS).map((d) => {
                     const error = "error" in d ? String(d.error) : null;
+                    const problems = problemsOf(keyOf(d));
                     return (
-                      <tr key={keyOf(d)} className="border-b align-top" style={{ borderColor: "#F0EDE8", background: error ? "#FEF2F2" : undefined }}>
+                      <tr key={keyOf(d)} className="border-b align-top" style={{ borderColor: "#F0EDE8", background: error ? "#FEF2F2" : problems.length ? "#FFFBEB" : undefined }}>
                         <td className={`${cell} font-semibold`} style={{ color: KIND_COLORS[d.type] }}>{KIND_LABELS[d.type]}</td>
                         <td className={`${cell} font-mono`} dir="ltr">{d.number || d.id}</td>
                         <td className={`${cell} font-mono whitespace-nowrap`}>{d.day}</td>
-                        <td className={`${cell} font-semibold whitespace-nowrap`} style={{ color: error ? "#B91C1C" : "#15803D" }}>{error ? "✗ خطأ" : result.testOnly ? "✓ سليم" : "✓ اترحّل"}</td>
-                        <td className={`${cell} whitespace-pre-line`}>{error}</td>
+                        <td className={`${cell} font-semibold whitespace-nowrap`} style={{ color: error ? "#B91C1C" : problems.length ? "#92400E" : "#15803D" }}>{error ? "✗ خطأ" : problems.length ? "! نواقص" : result.testOnly ? "✓ سليم" : "✓ اترحّل"}</td>
+                        <td className={cell}>
+                          {error && <div className="whitespace-pre-line" style={{ color: "#B91C1C" }}>{error}</div>}
+                          {problems.map((problem) => <div key={problem} style={{ color: "#92400E" }}>• {problem}</div>)}
+                        </td>
                       </tr>
                     );
                   })}

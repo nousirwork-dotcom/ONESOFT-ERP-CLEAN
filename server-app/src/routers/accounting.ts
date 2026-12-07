@@ -161,6 +161,7 @@ export const accountingRouter = router({
       if (toDate) pendingConds.push(lte(pendingAccountMovements.movementDate, endOfDay(toDate)));
       const pending = await db.select({
         id: pendingAccountMovements.id,
+        sourceDocType: pendingAccountMovements.sourceDocType,
         entryDate: pendingAccountMovements.movementDate,
         reference: pendingAccountMovements.sourceDocNumber,
         description: pendingAccountMovements.description,
@@ -197,8 +198,8 @@ export const accountingRouter = router({
           entryDate:   l.entryDate,
           entryNumber: null,
           reference:   l.reference,
-          voucherType: 'فاتورة مشتريات',
-          description: l.description ?? `فاتورة مشتريات ${l.reference}`,
+          voucherType: docTypeLabel(l.sourceDocType),
+          description: l.description ?? `${docTypeLabel(l.sourceDocType)} ${l.reference}`,
           debit:       l.debit,
           credit:      l.credit,
           status:      'unposted' as const,

@@ -286,6 +286,20 @@ async function main() {
     const untouched = await snapshot();
     const tested = await caller.dailyPosting.run({ ...range, testOnly: true });
     assert(tested.completed && tested.postedCount === 2 && tested.testOnly && await snapshot() === untouched, 'test only must succeed and leave nothing behind');
+    // The check lists everything missing in a document, not only what stops posting.
+    const incomplete = await caller.purchases.create({
+      invoiceNumber: 'PR-X', invoiceType: 'return', invoiceDate: '2026-12-10', warehouseId, journalId: purchaseBook,
+      subtotal: '0', total: '0', paymentMethod: 'cash', status: 'confirmed',
+      items: [{ productId, productName: 'Cost Item', quantity: '1', unitPrice: '0', total: '0' }, { productName: 'Loose', unit: 'pcs', quantity: '1', unitPrice: '5', total: '5' }],
+    } as any);
+    const checked = await caller.dailyPosting.run({ fromDate: '2026-12-08', toDate: '2026-12-10', testOnly: true, onError: 'continue' });
+    const found = checked.warnings.find((d) => d.table === 'purchase' && d.id === (incomplete as any).id)?.warnings.join(' | ') ?? '';
+    for (const text of ['سبب المردود غير مكتوب', 'غير مربوط بفاتورة أصلية', 'بدون مورد', 'بدون وحدة: Cost Item', 'غير مسجّل، فلن يؤثر على المخزون: Loose', 'سعر صفر: Cost Item']) {
+      assert(found.includes(text), `the check should report "${text}", got ${found}`);
+    }
+    assert(!checked.warnings.some((d) => d.table === 'sale'), `a complete sale has no warnings, got ${JSON.stringify(checked.warnings)}`);
+    await caller.purchases.delete({ id: (incomplete as any).id });
+    pass('document check reports every missing item before posting');
     const real = await caller.dailyPosting.run(range);
     assert(real.completed && real.postedCount === 2, `real run after the test, got ${JSON.stringify(real)}`);
     const undo = await caller.dailyPosting.undo({ runId: real.runId });
@@ -301,6 +315,42 @@ async function main() {
     const stopped = await stopping;
     assert(stopped.stoppedByUser && stopped.postedCount < 2 && stopped.failed.length === 0 && !stopped.completed, `stop between documents, got ${JSON.stringify(stopped)}`);
     pass('test only leaves nothing behind; order of entry; number range; undo; stop');
+
+    // ── Unpost back to a document, then post it all again ──
+    await caller.dailyPosting.undo({ runId: stopId });
+    const base = await stock();
+    const p11 = await savePurchase('P11', 10, 300, '2026-12-11');
+    const s11 = await saveSale('S11', 2, '2026-12-11');
+    const p12 = await savePurchase('P12', 10, 500, '2026-12-12');
+    await caller.dailyPosting.run({ fromDate: '2026-12-11', toDate: '2026-12-12' });
+    const posted = await stock();
+    const target = { kind: 'purchase' as const, number: 'P11' };
+    const back = await caller.dailyPosting.unpostPreview(target);
+    assert(back.documents.map((d) => d.id).join() === [p12, s11, p11].join(), `back to P11 is P12, S11, P11, got ${JSON.stringify(back.documents)}`);
+    await refused(() => caller.dailyPosting.unpostPreview({ kind: 'purchase', number: 'NOPE' }), 'لا يوجد مستند مرحّل', 'unknown target');
+    const unpostId = '22222222-2222-4222-8222-222222222222';
+    await refused(() => caller.dailyPosting.unpostRun({ ...target, runId: unpostId, expected: 2 }), 'اتغيرت بعد المعاينة', 'a stale preview');
+    await caller.postingEngine.setSettings({ closedUntil: '2026-12-11', requirePostedStock: false });
+    await refused(() => caller.dailyPosting.unpostRun({ ...target, runId: unpostId, expected: 3 }), 'الفترة مقفولة', 'a blocked document stops it before anything is unposted');
+    assert((await invoice('purchase_invoices', p12)).is_posted, 'nothing was unposted');
+    await caller.postingEngine.setSettings({ closedUntil: null, requirePostedStock: false });
+    const statement = async () => (await caller.accounting.accountStatement({ accountId: acc.get('1100')! })).filter((l) => ['P11', 'P12'].includes(String(l.reference)) || l.reference === s11Number);
+    const s11Number = (await q(client, 'SELECT invoice_number FROM sales_invoices WHERE id = $1', [s11])).rows[0].invoice_number;
+    const sum = (lines: Array<{ debit: string | null; credit: string | null }>) => lines.reduce((total, l) => total + Number(l.debit) - Number(l.credit), 0);
+    const whenPosted = await statement();
+    const p12Entry = (await invoice('purchase_invoices', p12)).posted_journal_entry_id;
+    const unposted = await caller.dailyPosting.unpostRun({ ...target, runId: unpostId, expected: 3 });
+    const undoneAll = await stock();
+    assert(unposted.done.length === 3 && !unposted.failed.length && near(undoneAll.avg, base.avg) && near(undoneAll.posted, base.posted), `unposting back restores the stock, got ${JSON.stringify({ failed: unposted.failed, undoneAll, base })}`);
+    const whenUnposted = await statement();
+    assert(whenPosted.every((l) => l.status === 'posted') && whenUnposted.every((l) => l.status === 'unposted') && near(sum(whenPosted), sum(whenUnposted)), 'the live statement keeps the same balance, unposted instead of posted');
+    assert(whenUnposted.find((l) => l.reference === s11Number)?.voucherType === 'فاتورة مبيعات', 'an unposted sale is labelled as a sale');
+    assert(!(await q(client, 'SELECT 1 FROM journal_entries WHERE id = $1', [p12Entry])).rows.length, 'a purchase entry is gone after unposting');
+    assert(JSON.stringify((await q(client, "SELECT deleted_documents FROM unpost_audit WHERE source_document_type = 'purchase_invoice' AND source_document_id = $1", [p12])).rows).includes('journal_entry'), 'its number stays in the audit');
+    const reposted = await caller.dailyPosting.repost({ runId: unpostId, newRunId: '33333333-3333-4333-8333-333333333333' });
+    const after = await stock();
+    assert(reposted.done.map((d) => d.id).join() === [p11, s11, p12].join() && near(after.avg, posted.avg) && near(after.posted, posted.posted), `posting again gives the same stock, got ${JSON.stringify({ after, posted })}`);
+    pass('unpost back to a document (last first), blocked and stale previews refused, post again in order');
 
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});

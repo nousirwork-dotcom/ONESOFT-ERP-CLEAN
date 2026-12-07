@@ -8,7 +8,7 @@ import {
 } from './costing.js';
 import {
   salesInvoices, salesInvoiceItems, purchaseInvoices, purchaseInvoiceItems,
-  journalEntries, journalEntryLines, documentJournals, documentRelations, unpostAudit,
+  journalEntries, documentJournals, documentRelations, unpostAudit,
   pendingAccountMovements, pendingStockMovements, stockVouchers, stockVoucherItems,
 } from '../schema.js';
 import {
@@ -739,26 +739,6 @@ export async function unpostPurchaseDocument(user: PostingUser, input: { invoice
       // A purchase return recorded no effect (it went out at the average).
       await reverseReceiptsOnUnpost(tx, { orgId, warehouseId: invoice.warehouseId ?? null }, postedLines.map(postedReceiptLine));
     }
-    if (invoice.postedJournalEntryId) {
-      await tx.delete(journalEntryLines)
-        .where(eq(journalEntryLines.entryId, invoice.postedJournalEntryId));
-      await tx.update(journalEntries)
-        .set({ status: 'cancelled' })
-        .where(and(eq(journalEntries.id, invoice.postedJournalEntryId), eq(journalEntries.orgId, orgId)));
-    }
-    if (invoice.generatedStockJournalEntryId) {
-      await tx.delete(journalEntryLines)
-        .where(eq(journalEntryLines.entryId, invoice.generatedStockJournalEntryId));
-      await tx.update(journalEntries)
-        .set({ status: 'cancelled' })
-        .where(and(eq(journalEntries.id, invoice.generatedStockJournalEntryId), eq(journalEntries.orgId, orgId)));
-    }
-    if (invoice.generatedStockVoucherId) {
-      await tx.update(stockVouchers)
-        .set({ status: 'cancelled' })
-        .where(and(eq(stockVouchers.id, invoice.generatedStockVoucherId), eq(stockVouchers.orgId, orgId)));
-    }
-
     await tx.update(purchaseInvoices)
       .set({
         isPosted: false,
@@ -792,6 +772,34 @@ export async function unpostPurchaseDocument(user: PostingUser, input: { invoice
         eq(pendingStockMovements.sourceDocId, invoice.id),
         stockLinkCondition,
       ));
+
+    // The generated entries and stock voucher go away, as with sales; their
+    // numbers stay in the unpost audit.
+    const entryIds = [invoice.postedJournalEntryId, invoice.generatedStockJournalEntryId]
+      .filter((id): id is number => Number.isInteger(id));
+    const deletedEntries = entryIds.length
+      ? await tx.delete(journalEntries)
+          .where(and(eq(journalEntries.orgId, orgId), inArray(journalEntries.id, entryIds)))
+          .returning({ id: journalEntries.id, number: journalEntries.entryNumber, journalId: journalEntries.journalId, type: journalEntries.generatedDocType })
+      : [];
+    const deletedVouchers = invoice.generatedStockVoucherId
+      ? await tx.delete(stockVouchers)
+          .where(and(eq(stockVouchers.orgId, orgId), eq(stockVouchers.id, invoice.generatedStockVoucherId)))
+          .returning({ id: stockVouchers.id, number: stockVouchers.voucherNumber, journalId: stockVouchers.sourceJournalId, type: stockVouchers.type })
+      : [];
+    const audited = (documentType: string) => (row: { id: number; number: string; journalId: number | null; type: string | null }) => ({
+      documentType, documentId: row.id, documentNumber: row.number, journalId: row.journalId, generatedDocumentType: row.type,
+    });
+    await tx.insert(unpostAudit).values({
+      orgId,
+      postingBatchId: randomUUID(),
+      sourceDocumentType: invoice.invoiceType === 'return' ? 'purchase_return' : 'purchase_invoice',
+      sourceDocumentId: invoice.id,
+      sourceDocumentNumber: invoice.invoiceNumber,
+      userId: user.id,
+      reason: input.reason ?? null,
+      deletedDocuments: [...deletedEntries.map(audited('journal_entry')), ...deletedVouchers.map(audited('stock_voucher'))],
+    });
 
     await hooks.done?.(tx, null);
     return { success: true };

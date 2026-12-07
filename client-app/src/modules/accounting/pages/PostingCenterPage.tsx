@@ -1,18 +1,21 @@
 import { useState } from "react";
 import PostingRunTab from "./PostingRunTab";
+import PostingUnpostTab from "./PostingUnpostTab";
 import PostingRulesTab from "./PostingRulesTab";
 import PostingLogTab from "./PostingLogTab";
 
 /**
  * Posting center: the posting engine's screen (server: services/postingPipeline.ts).
  *   run   — post the documents of a period and follow the results
+ *   unpost — unpost back to a document
  *   rules — how each document type posts, book exceptions, closed period
  *   log   — every post / unpost attempt
  */
-type Tab = "run" | "rules" | "log";
+type Tab = "run" | "unpost" | "rules" | "log";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "run", label: "الترحيل" },
+  { id: "unpost", label: "إلغاء الترحيل" },
   { id: "rules", label: "القواعد" },
   { id: "log", label: "السجل" },
 ];
@@ -31,8 +34,9 @@ export default function PostingCenterPage({ initialTab = "run" }: { initialTab?:
           </button>
         ))}
       </div>
-      {/* The run tab stays mounted, so looking at the log does not lose a run. */}
+      {/* These stay mounted, so looking at the log does not lose a run. */}
       <div style={{ display: tab === "run" ? undefined : "none" }}><PostingRunTab /></div>
+      <div style={{ display: tab === "unpost" ? undefined : "none" }}><PostingUnpostTab /></div>
       {tab === "rules" && <PostingRulesTab />}
       {tab === "log" && <PostingLogTab />}
     </div>
