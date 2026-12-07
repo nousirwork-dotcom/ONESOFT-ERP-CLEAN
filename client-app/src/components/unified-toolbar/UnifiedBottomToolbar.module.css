@@ -11,16 +11,16 @@
   overflow:        hidden;
 }
 
-/* ─── مجموعة الأزرار — تمتد بالعرض مع توزيع متوازن بين المجموعات ── */
+/* ─── مجموعة الأزرار — بعرض أزرارها وفي المنتصف، في النافذة والشاشة الكاملة ── */
 .toolbarGroups {
-  width:           100%;
+  width:           fit-content;
   min-width:       0;
-  max-width:       none;
-  margin:          0;
+  max-width:       100%;
+  margin:          0 auto;
 
   display:         flex;
   direction:       rtl;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items:     stretch;
 
   /* المظهر البارز — صندوق واحد فاتح */
