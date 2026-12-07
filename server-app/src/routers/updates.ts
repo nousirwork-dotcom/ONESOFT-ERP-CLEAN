@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0106_party_accounts',
+    schemaVersion: '0107_inventory_count_posting',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

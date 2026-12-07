@@ -1,7 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db.js';
-import { stockVoucherItems, stockVouchers } from '../schema.js';
+import { inventoryCounts, stockVoucherItems, stockVouchers } from '../schema.js';
 import { rowsOf } from './postingPipeline.js';
+import { countAccounts } from './countPosting.js';
 import { stockVoucherAccounts } from './stockVoucherPosting.js';
 
 /**
@@ -121,6 +122,24 @@ export async function financialWarnings(orgId: number, table: 'receipt' | 'payme
     if (table !== 'entry' && blank(row.party)) found.push(table === 'receipt' ? 'المستلم منه غير مكتوب' : 'المدفوع له غير مكتوب');
     if (row.method === 'check' && blank(row.check_number)) found.push('رقم الشيك غير مكتوب');
     if (found.length) warnings.set(Number(row.id), found);
+  }
+  return warnings;
+}
+
+export async function countWarnings(orgId: number, ids: number[]): Promise<Map<number, string[]>> {
+  const warnings = new Map<number, string[]>();
+  for (const id of ids) {
+    const count = await db.query.inventoryCounts.findFirst({ where: and(eq(inventoryCounts.id, id), eq(inventoryCounts.orgId, orgId)) });
+    if (!count) continue;
+    const found: string[] = [];
+    if (!(await countAccounts(db, count).catch(() => true))) found.push('الجرد بدون دفتر له حسابات، فلن يتولّد قيد بالفروق');
+    const free = rowsOf(await db.execute(sql`
+      SELECT i.product_name FROM inventory_count_items i
+      LEFT JOIN inventory s ON s.org_id = i.org_id AND s.product_id = i.product_id AND s.warehouse_id = ${count.warehouseId}
+      WHERE i.count_id = ${id} AND i.difference <> 0 AND COALESCE(s.avg_cost, 0) <= 0 ORDER BY i.product_name
+    `)).map((row) => String(row.product_name));
+    if (free.length) found.push(`متوسط تكلفة الصنف صفر، فقيمة الفرق هتطلع صفر: ${listed(free)}`);
+    if (found.length) warnings.set(id, found);
   }
   return warnings;
 }

@@ -521,6 +521,49 @@ async function main() {
     await q(client, "DELETE FROM sales_invoices WHERE invoice_number LIKE 'ST-%'");
     pass('customer and supplier statements: opening, part paid, returns, vouchers, posted and live balances');
 
+    // ── Inventory counts ──
+    const item3 = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type) VALUES ($1, 'SKU-N', 'Counted', 'pcs', 'stock') RETURNING id`, [orgId])).rows[0].id);
+    const found3 = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type) VALUES ($1, 'SKU-F', 'Found', 'pcs', 'stock') RETURNING id`, [orgId])).rows[0].id);
+    const wh3 = Number((await q(client, `INSERT INTO warehouses (org_id, code, name) VALUES ($1, '003', 'فرع 3') RETURNING id`, [orgId])).rows[0].id);
+    await q(client, "INSERT INTO inventory (org_id, product_id, warehouse_id, quantity, avg_cost) VALUES ($1, $2, $3, '20', '10')", [orgId, item3, wh3]);
+    const countBook = await createJournal('inventory_count', 'IC', { inventoryAccountId: acc.get('1300'), cogsAccountId: acc.get('5100') });
+    await q(client, 'UPDATE document_journals SET warehouse_id = $2 WHERE id = $1', [countBook, wh3]);
+    const counted = async () => {
+      const row = (await q(client, 'SELECT quantity, unposted_quantity, avg_cost FROM inventory WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3])).rows[0];
+      return `${Number(row.quantity)}/${Number(row.quantity) - Number(row.unposted_quantity)}@${Number(row.avg_cost)}`;
+    };
+    await caller.postingEngine.setRule({ kind: 'inventory_count', mode: 'manual', allowUnpost: true });
+    const countId = await caller.inventoryCount.create({ warehouseId: wh3 });
+    const sheet = await caller.inventoryCount.get({ id: countId });
+    assert(sheet.countNumber === 'IC0001' && sheet.items.length === 1 && Number(sheet.items[0].systemQuantity) === 20, `count sheet, got ${JSON.stringify(sheet)}`);
+    await caller.inventoryCount.updateItem({ id: sheet.items[0].id, actualQuantity: '17' });
+    await caller.inventoryCount.addItem({ countId, productId: found3 });
+    await refused(() => caller.inventoryCount.addItem({ countId, productId: found3 }), 'موجود في الجرد', 'the same item twice');
+    const other = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: userId, orgId: orgId + 1, role: 'admin', name: 'x' } as any });
+    await refused(() => other.inventoryCount.updateItem({ id: sheet.items[0].id, actualQuantity: '1' }), 'غير موجود', "another organization's count");
+    await refused(() => cashier.inventoryCount.confirm({ id: countId }), 'صلاحية', 'a cashier confirming a count');
+    // Five are sold while counting: the count found 3 missing, so 12 remain, not 17.
+    await q(client, 'UPDATE inventory SET quantity = quantity - 5 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
+    await caller.inventoryCount.confirm({ id: countId });
+    assert(await counted() === '12/15@10', `the count moves the live stock by the difference, got ${await counted()}`);
+    await refused(() => caller.inventoryCount.updateItem({ id: sheet.items[0].id, actualQuantity: '9' }), 'معتمد', 'editing a confirmed count');
+    await caller.inventoryCount.reopen({ id: countId });
+    assert(await counted() === '15/15@10', 'reopening takes the difference back');
+    await caller.inventoryCount.confirm({ id: countId });
+    await caller.inventoryCount.post({ id: countId });
+    const countEntry = (await q(client, 'SELECT l.account_id, l.debit FROM inventory_counts c JOIN journal_entry_lines l ON l.entry_id = c.generated_journal_entry_id WHERE c.id = $1 ORDER BY l.id', [countId])).rows;
+    assert(await counted() === '12/12@10' && Number(countEntry[0].debit) === 30 && countEntry[0].account_id === acc.get('5100'), `shortage 3 x 10 costs 30, got ${await counted()} ${JSON.stringify(countEntry)}`);
+    await refused(() => caller.inventoryCount.reopen({ id: countId }), 'فك الترحيل', 'reopening a posted count');
+    await caller.inventoryCount.unpost({ id: countId });
+    assert(await counted() === '12/15@10', 'unposting keeps the live stock');
+    const countRun = await caller.dailyPosting.run({ fromDate: '2000-01-01', toDate: '2100-01-01', typeOrder: ['inventory_count'] });
+    assert(countRun.completed && countRun.postedCount === 1, `the posting center posts the count, got ${JSON.stringify(countRun)}`);
+    await caller.postingEngine.setBookAccount({ journalIds: [countBook], field: 'cost', accountId: acc.get('5000')! });
+    const bookSetup = (await caller.postingEngine.bookAccounts()).types.find((t) => t.type === 'inventory_count')!.books[0];
+    assert(bookSetup.accounts.cost === acc.get('5000') && bookSetup.accounts.inventory === acc.get('1300'), `book accounts are set from the posting center, got ${JSON.stringify(bookSetup)}`);
+    await refused(() => cashier.postingEngine.setBookAccount({ journalIds: [countBook], field: 'cost', accountId: null }), '', 'a cashier changing accounts');
+    pass('inventory counts: difference, reopen, post, unpost, permissions');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

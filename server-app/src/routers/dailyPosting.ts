@@ -6,7 +6,7 @@ import {
   documentsOfRun, KIND_TABLE, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
   testDocument, unpostDocument, type PostingKind,
 } from '../services/postingPipeline.js';
-import { documentWarnings, financialWarnings, stockVoucherWarnings } from '../services/postingChecks.js';
+import { countWarnings, documentWarnings, financialWarnings, stockVoucherWarnings } from '../services/postingChecks.js';
 
 /**
  * Posting center runs (decision 2026-12-06: branches save, the center posts).
@@ -34,7 +34,7 @@ import { documentWarnings, financialWarnings, stockVoucherWarnings } from '../se
 
 const DEFAULT_TYPE_ORDER: PostingKind[] = [...POSTING_KINDS];
 
-const DOCUMENT_TABLES = ['purchase', 'sale', 'stock', 'receipt', 'payment', 'entry'] as const;
+const DOCUMENT_TABLES = ['purchase', 'sale', 'stock', 'receipt', 'payment', 'entry', 'count'] as const;
 
 type PeriodDocument = {
   type: PostingKind;
@@ -158,6 +158,11 @@ async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget
       FROM stock_vouchers d LEFT JOIN document_journals j ON j.id = d.source_journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted AND d.source_doc_id IS NULL AND d.posting_seq IS NOT NULL
       UNION ALL
+      SELECT 'count', d.id, d.count_number, d.created_at, d.warehouse_id, d.notes, 0,
+             NULL, d.posting_seq, j.allow_unpost, 'inventory_count'
+      FROM inventory_counts d LEFT JOIN document_journals j ON j.id = d.journal_id
+      WHERE d.org_id = ${orgId} AND d.is_posted AND d.posting_seq IS NOT NULL
+      UNION ALL
       SELECT 'receipt', d.id, d.voucher_number, d.voucher_date, j.warehouse_id, d.received_from, d.amount,
              NULL, d.posting_seq, j.allow_unpost, 'receipt_voucher'
       FROM receipt_vouchers d LEFT JOIN document_journals j ON j.id = d.journal_id
@@ -256,6 +261,14 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
       AND d.voucher_date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date
       ${warehouseFilter}
   `));
+  const counts = rowsOf(await db.execute(sql`
+    SELECT d.id, d.count_number AS number, to_char(d.created_at, 'YYYY-MM-DD') AS day, d.created_at, d.status::text AS status,
+           d.notes AS party, 0 AS total, j.posting_rule_mode, 'inventory_count' AS type,
+           EXISTS (SELECT 1 FROM inventory_count_items i WHERE i.count_id = d.id) AS has_lines
+    FROM inventory_counts d LEFT JOIN document_journals j ON j.id = d.journal_id
+    WHERE d.org_id = ${orgId} AND d.is_posted = false AND d.status::text <> 'cancelled'
+      AND d.created_at::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date ${warehouseFilter}
+  `));
   // Vouchers and entries belong to their book's warehouse.
   const bookWarehouse = input.warehouseId ? sql`AND j.warehouse_id = ${input.warehouseId}` : sql``;
   const financial = rowsOf(await db.execute(sql`
@@ -301,7 +314,7 @@ async function periodDocuments(orgId: number, input: PeriodInput) {
     savedAt: new Date(String(row.created_at)).getTime(),
   });
   const rank = new Map(input.typeOrder.map((type, index) => [type, index]));
-  const all = [...purchases.map(toDoc('purchase')), ...sales.map(toDoc('sale')), ...vouchers.map(toDoc('stock')),
+  const all = [...purchases.map(toDoc('purchase')), ...sales.map(toDoc('sale')), ...vouchers.map(toDoc('stock')), ...counts.map(toDoc('count')),
     ...financial.map((row) => toDoc(String(row.source) as PeriodDocument['table'])(row))]
     .filter(({ doc }) => rank.has(doc.type)
       && (!input.fromNumber || compareNumbers(doc.number, input.fromNumber) >= 0)
@@ -354,6 +367,7 @@ export const dailyPostingRouter = router({
           sale: await documentWarnings(ctx.user.orgId, 'sales', idsOf('sale')),
           purchase: await documentWarnings(ctx.user.orgId, 'purchase', idsOf('purchase')),
           stock: await stockVoucherWarnings(ctx.user.orgId, idsOf('stock')),
+          count: await countWarnings(ctx.user.orgId, idsOf('count')),
           receipt: await financialWarnings(ctx.user.orgId, 'receipt', idsOf('receipt')),
           payment: await financialWarnings(ctx.user.orgId, 'payment', idsOf('payment')),
           entry: await financialWarnings(ctx.user.orgId, 'entry', idsOf('entry')),

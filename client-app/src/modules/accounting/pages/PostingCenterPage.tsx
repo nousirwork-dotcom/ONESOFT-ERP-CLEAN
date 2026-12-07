@@ -2,6 +2,7 @@ import { useState } from "react";
 import PostingRunTab from "./PostingRunTab";
 import PostingUnpostTab from "./PostingUnpostTab";
 import PostingRulesTab from "./PostingRulesTab";
+import PostingAccountsTab from "./PostingAccountsTab";
 import PostingLogTab from "./PostingLogTab";
 
 /**
@@ -9,14 +10,16 @@ import PostingLogTab from "./PostingLogTab";
  *   run   — post the documents of a period and follow the results
  *   unpost — unpost back to a document
  *   rules — how each document type posts, book exceptions, closed period
+ *   accounts — the accounts each book posts to
  *   log   — every post / unpost attempt
  */
-type Tab = "run" | "unpost" | "rules" | "log";
+type Tab = "run" | "unpost" | "rules" | "accounts" | "log";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "run", label: "الترحيل" },
   { id: "unpost", label: "إلغاء الترحيل" },
   { id: "rules", label: "القواعد" },
+  { id: "accounts", label: "الحسابات" },
   { id: "log", label: "السجل" },
 ];
 
@@ -38,6 +41,7 @@ export default function PostingCenterPage({ initialTab = "run" }: { initialTab?:
       <div style={{ display: tab === "run" ? undefined : "none" }}><PostingRunTab /></div>
       <div style={{ display: tab === "unpost" ? undefined : "none" }}><PostingUnpostTab /></div>
       {tab === "rules" && <PostingRulesTab />}
+      {tab === "accounts" && <PostingAccountsTab />}
       {tab === "log" && <PostingLogTab />}
     </div>
   );

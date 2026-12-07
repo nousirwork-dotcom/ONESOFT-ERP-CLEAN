@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { stockVouchers, stockVoucherItems, inventory, inventoryCounts, inventoryCountItems, products, documentJournals, warehouses } from '../schema.js';
+import { stockVouchers, stockVoucherItems, products, documentJournals, warehouses } from '../schema.js';
 import { TRPCError } from '@trpc/server';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
@@ -222,103 +222,4 @@ export const stockVouchersRouter = router({
       await tx.delete(stockVouchers).where(eq(stockVouchers.id, voucher.id));
       return { success: true };
     })),
-});
-
-export const inventoryCountRouter = router({
-  list: protectedProcedure.query(async ({ ctx }) => {
-    return db.query.inventoryCounts.findMany({
-      where: eq(inventoryCounts.orgId, ctx.user.orgId),
-      orderBy: [desc(inventoryCounts.createdAt)],
-      limit: 100,
-    });
-  }),
-
-  get: protectedProcedure
-    .input(z.object({ id: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const count = await db.query.inventoryCounts.findFirst({
-        where: and(eq(inventoryCounts.id, input.id), eq(inventoryCounts.orgId, ctx.user.orgId)),
-      });
-      if (!count) throw new Error('جلسة الجرد غير موجودة');
-      const items = await db.query.inventoryCountItems.findMany({
-        where: eq(inventoryCountItems.countId, input.id),
-        orderBy: (i, { asc }) => [asc(i.sortOrder)],
-      });
-      return { ...count, items };
-    }),
-
-  create: protectedProcedure
-    .input(z.object({
-      warehouseId: z.number(),
-      branchId:    z.number().optional(),
-      notes:       z.string().optional(),
-    }))
-    .mutation(async ({ ctx, input }) => {
-      const last = await db.query.inventoryCounts.findFirst({
-        where: eq(inventoryCounts.orgId, ctx.user.orgId),
-        orderBy: [desc(inventoryCounts.id)],
-      });
-      const num         = last ? parseInt(last.countNumber.replace(/\D/g, '') || '0') + 1 : 1;
-      const countNumber = `CNT-${String(num).padStart(4, '0')}`;
-      const [count]     = await db.insert(inventoryCounts).values({
-        ...input, orgId: ctx.user.orgId, userId: ctx.user.id, countNumber, status: 'draft',
-      }).returning();
-
-      const invItems = await db.query.inventory.findMany({
-        where: and(eq(inventory.orgId, ctx.user.orgId), eq(inventory.warehouseId, input.warehouseId)),
-      });
-      if (invItems.length > 0) {
-        const prods   = await db.query.products.findMany({ where: eq(products.orgId, ctx.user.orgId) });
-        const prodMap = new Map(prods.map(p => [p.id, p]));
-        await db.insert(inventoryCountItems).values(
-          invItems.map((inv, i) => ({
-            countId:        count.id,
-            orgId:          ctx.user.orgId,
-            productId:      inv.productId,
-            productName:    prodMap.get(inv.productId)?.name ?? `#${inv.productId}`,
-            systemQuantity: inv.quantity,
-            actualQuantity: inv.quantity,
-            difference:     '0',
-            sortOrder:      i,
-          }))
-        );
-      }
-      return count.id;
-    }),
-
-  updateItem: protectedProcedure
-    .input(z.object({ id: z.number(), actualQuantity: z.string() }))
-    .mutation(async ({ input }) => {
-      const item = await db.query.inventoryCountItems.findFirst({ where: eq(inventoryCountItems.id, input.id) });
-      if (!item) throw new Error('العنصر غير موجود');
-      const diff = (Number(input.actualQuantity) - Number(item.systemQuantity)).toFixed(4);
-      await db.update(inventoryCountItems)
-        .set({ actualQuantity: input.actualQuantity, difference: diff })
-        .where(eq(inventoryCountItems.id, input.id));
-      return { success: true };
-    }),
-
-  confirm: protectedProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      const count = await db.query.inventoryCounts.findFirst({
-        where: and(eq(inventoryCounts.id, input.id), eq(inventoryCounts.orgId, ctx.user.orgId)),
-      });
-      if (!count) throw new Error('جلسة الجرد غير موجودة');
-      if (count.status !== 'draft') throw new Error('تم تأكيد الجرد مسبقاً');
-      const items = await db.query.inventoryCountItems.findMany({ where: eq(inventoryCountItems.countId, input.id) });
-      for (const item of items) {
-        if (!item.productId || !count.warehouseId) continue;
-        const existing = await db.query.inventory.findFirst({
-          where: and(eq(inventory.orgId, ctx.user.orgId), eq(inventory.productId, item.productId), eq(inventory.warehouseId, count.warehouseId)),
-        });
-        if (existing) {
-          await db.update(inventory).set({ quantity: item.actualQuantity ?? '0', updatedAt: new Date() }).where(eq(inventory.id, existing.id));
-        } else {
-          await db.insert(inventory).values({ orgId: ctx.user.orgId, productId: item.productId, warehouseId: count.warehouseId, quantity: item.actualQuantity ?? '0' });
-        }
-      }
-      await db.update(inventoryCounts).set({ status: 'confirmed', confirmedAt: new Date() }).where(eq(inventoryCounts.id, input.id));
-      return { success: true };
-    }),
 });

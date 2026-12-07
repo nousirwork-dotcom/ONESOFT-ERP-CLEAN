@@ -45,7 +45,8 @@ import { productsRouter, categoriesRouter, productGroupsRouter } from './product
 import { accountsRouter, costCentersRouter }                     from './accounts.js';
 import { journalRouter }            from './journal.js';
 import { warehousesRouter }         from './warehouses.js';
-import { stockVouchersRouter, inventoryCountRouter }             from './inventory.js';
+import { stockVouchersRouter }      from './inventory.js';
+import { inventoryCountRouter }     from './inventoryCount.js';
 import { dashboardRouter }          from './dashboard.js';
 import { reportsRouter }            from './reports.js';
 import { vouchersRouter, receiptVouchersRouter, paymentVouchersRouter } from './vouchers.js';

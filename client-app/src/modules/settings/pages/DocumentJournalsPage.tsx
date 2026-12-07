@@ -515,6 +515,7 @@ const DOC_TYPES = [
   { id: "purchase_order",      label: "أمر شراء",            icon: <ClipboardList className="w-3.5 h-3.5" /> },
   { id: "purchase_quote",      label: "عرض سعر مشتريات",    icon: <Tag className="w-3.5 h-3.5" /> },
   { id: "stock_transfer",      label: "سند تحويل مخزني",    icon: <ArrowLeftRight className="w-3.5 h-3.5" /> },
+  { id: "inventory_count",     label: "جرد المخزون",         icon: <ArrowLeftRight className="w-3.5 h-3.5" /> },
   { id: "journal_entry",       label: "سند قيد",             icon: <BookText className="w-3.5 h-3.5" /> },
   { id: "receipt_voucher",     label: "سند قبض",             icon: <ArrowDownCircle className="w-3.5 h-3.5" /> },
   { id: "payment_voucher",     label: "سند صرف",             icon: <ArrowUpCircle className="w-3.5 h-3.5" /> },

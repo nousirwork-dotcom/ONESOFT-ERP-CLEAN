@@ -6,6 +6,7 @@ import {
   postPurchaseDocument, postSalesDocument, unpostPurchaseDocument, unpostSalesDocument,
   type PostingUser,
 } from './documentPosters.js';
+import { COUNT_SOURCE, postCount, unpostCount } from './countPosting.js';
 import { postStockVoucher, STOCK_VOUCHER_SOURCE, unpostStockVoucher } from './stockVoucherPosting.js';
 import {
   postManualEntry, postPaymentVoucher, postReceiptVoucher, unpostManualEntry, unpostPaymentVoucher, unpostReceiptVoucher,
@@ -26,13 +27,13 @@ import { salesPendingSourceType } from './salesPostingEffects.js';
 
 /** In the default posting order: what brings stock in comes before what takes it out. */
 export const POSTING_KINDS = [
-  'purchase', 'stock_receipt', 'stock_transfer', 'purchase_return', 'sale', 'sales_return', 'stock_issue',
+  'purchase', 'stock_receipt', 'stock_transfer', 'purchase_return', 'sale', 'sales_return', 'stock_issue', 'inventory_count',
   'receipt_voucher', 'payment_voucher', 'journal_entry',
 ] as const;
 export type PostingKind = typeof POSTING_KINDS[number];
 export const POSTING_MODES = ['auto', 'manual', 'periodic', 'disabled'] as const;
 export type PostingMode = typeof POSTING_MODES[number];
-export type PostingTable = 'sales' | 'purchase' | 'stock' | 'receipt' | 'payment' | 'entry';
+export type PostingTable = 'sales' | 'purchase' | 'stock' | 'receipt' | 'payment' | 'entry' | 'count';
 export type PostingTrigger = 'manual' | 'periodic' | 'auto';
 export type PostingRule = { mode: PostingMode; allowUnpost: boolean };
 
@@ -40,6 +41,7 @@ export const KIND_TABLE: Record<PostingKind, PostingTable> = {
   purchase: 'purchase', purchase_return: 'purchase', sale: 'sales', sales_return: 'sales',
   stock_receipt: 'stock', stock_issue: 'stock', stock_transfer: 'stock',
   receipt_voucher: 'receipt', payment_voucher: 'payment', journal_entry: 'entry',
+  inventory_count: 'count',
 };
 
 /** Without a saved rule: invoices wait, everything else keeps taking effect when saved. */
@@ -57,6 +59,7 @@ export const KIND_BOOK_TYPES: Record<PostingKind, string[]> = {
   receipt_voucher: ['receipt_voucher'],
   payment_voucher: ['payment_voucher'],
   journal_entry: ['journal_entry'],
+  inventory_count: ['inventory_count'],
 };
 
 export function rowsOf(result: unknown): Array<Record<string, unknown>> {
@@ -70,6 +73,7 @@ export function postingKind(table: PostingTable, invoiceType: string | null): Po
   if (table === 'receipt') return 'receipt_voucher';
   if (table === 'payment') return 'payment_voucher';
   if (table === 'entry') return 'journal_entry';
+  if (table === 'count') return 'inventory_count';
   if (table === 'purchase') {
     if ((invoiceType ?? 'invoice') === 'invoice') return 'purchase';
     return invoiceType === 'return' ? 'purchase_return' : null;
@@ -132,6 +136,12 @@ async function loadDocument(
   const source = {
     receipt: voucher('receipt_vouchers'),
     payment: voucher('payment_vouchers'),
+    count: sql`
+      SELECT d.id, d.count_number AS number, NULL AS invoice_type, d.status::text AS status, d.is_posted,
+             to_char(d.created_at, 'YYYY-MM-DD') AS day, j.posting_rule_mode, j.allow_unpost,
+             EXISTS (SELECT 1 FROM inventory_count_items i WHERE i.count_id = d.id) AS has_lines
+      FROM inventory_counts d LEFT JOIN document_journals j ON j.id = d.journal_id AND j.org_id = d.org_id
+      WHERE d.id = ${id} AND d.org_id = ${orgId}`,
     entry: sql`
       SELECT d.id, d.entry_number AS number, NULL AS invoice_type, d.status::text AS status, d.status::text = 'posted' AS is_posted,
              to_char(d.entry_date, 'YYYY-MM-DD') AS day, j.posting_rule_mode, j.allow_unpost,
@@ -193,7 +203,7 @@ async function assertPostedStock(client: DbClient, orgId: number, table: Posting
   if (table === 'receipt' || table === 'payment' || table === 'entry') return; // no stock
   if (!(await postingSettings(orgId, client)).requirePostedStock) return;
   const sourceType = table === 'sales' ? salesPendingSourceType(doc.invoiceType)
-    : table === 'stock' ? STOCK_VOUCHER_SOURCE : 'purchase_invoice';
+    : table === 'stock' ? STOCK_VOUCHER_SOURCE : table === 'count' ? COUNT_SOURCE : 'purchase_invoice';
   const [short] = rowsOf(await client.execute(sql`
     SELECT p.name, -m.quantity AS needed, COALESCE(i.quantity - i.unposted_quantity, 0) AS available
     FROM pending_stock_movements m
@@ -259,18 +269,18 @@ async function writeLog(client: DbClient, entry: {
 async function stampPostingOrder(tx: DbClient, table: PostingTable, id: number) {
   const target = {
     sales: 'sales_invoices', purchase: 'purchase_invoices', stock: 'stock_vouchers',
-    receipt: 'receipt_vouchers', payment: 'payment_vouchers', entry: 'journal_entries',
+    receipt: 'receipt_vouchers', payment: 'payment_vouchers', entry: 'journal_entries', count: 'inventory_counts',
   }[table];
   await tx.execute(sql`UPDATE ${sql.identifier(target)} SET posting_seq = nextval('posting_seq') WHERE id = ${id}`);
 }
 
 const POST = {
   sales: postSalesDocument, purchase: postPurchaseDocument, stock: postStockVoucher,
-  receipt: postReceiptVoucher, payment: postPaymentVoucher, entry: postManualEntry,
+  receipt: postReceiptVoucher, payment: postPaymentVoucher, entry: postManualEntry, count: postCount,
 };
 const UNPOST = {
   sales: unpostSalesDocument, purchase: unpostPurchaseDocument, stock: unpostStockVoucher,
-  receipt: unpostReceiptVoucher, payment: unpostPaymentVoucher, entry: unpostManualEntry,
+  receipt: unpostReceiptVoucher, payment: unpostPaymentVoucher, entry: unpostManualEntry, count: unpostCount,
 };
 
 async function logged<T>(entry: Parameters<typeof writeLog>[1], work: () => Promise<T>): Promise<T> {
@@ -347,8 +357,8 @@ export async function documentsOfRun(orgId: number, runId: string, action: 'post
         SELECT 1 FROM posting_log newer
         WHERE newer.org_id = l.org_id AND newer.document_id = l.document_id AND newer.succeeded AND newer.id > l.id
           -- Ids repeat across the document tables.
-          AND substring(newer.doc_kind FROM '^(purchase|stock|sale|receipt|payment|journal)')
-            = substring(l.doc_kind FROM '^(purchase|stock|sale|receipt|payment|journal)')
+          AND substring(newer.doc_kind FROM '^(purchase|stock|sale|receipt|payment|journal|inventory)')
+            = substring(l.doc_kind FROM '^(purchase|stock|sale|receipt|payment|journal|inventory)')
       )
     ORDER BY l.id DESC
   `));

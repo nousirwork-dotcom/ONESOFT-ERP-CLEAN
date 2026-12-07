@@ -813,6 +813,11 @@ export const inventoryCounts = pgTable('inventory_counts', {
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   confirmedAt: timestamp('confirmed_at'),
+  // Posted by the posting engine once confirmed (0107).
+  isPosted: boolean('is_posted').notNull().default(true),
+  postedAt: timestamp('posted_at'),
+  journalId: integer('journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
+  generatedJournalEntryId: integer('generated_journal_entry_id'),
 });
 
 export const inventoryCountItems = pgTable('inventory_count_items', {
@@ -824,6 +829,7 @@ export const inventoryCountItems = pgTable('inventory_count_items', {
   systemQuantity: decimal('system_quantity', { precision: 18, scale: 4 }).default('0'),
   actualQuantity: decimal('actual_quantity', { precision: 18, scale: 4 }).default('0'),
   difference: decimal('difference', { precision: 18, scale: 4 }).default('0'),
+  unitCost: decimal('unit_cost', { precision: 18, scale: 4 }).notNull().default('0'),
   sortOrder: integer('sort_order').default(0),
 });
 

@@ -2,12 +2,31 @@ import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { assertPostableAccounts } from '../services/financialPosting.js';
 import {
   KIND_BOOK_TYPES, POSTING_KINDS, POSTING_MODES, postingRules, postingSettings, rowsOf,
   type PostingKind,
 } from '../services/postingPipeline.js';
 
-/** Posting engine screens: rules per document type, book exceptions, log. */
+/** The accounts each type of book posts to, and the columns that hold them. */
+const ACCOUNT_COLUMNS = {
+  purchase: 'purchase_account_id', supplier: 'supplier_account_id', cash: 'cash_account_id', tax: 'tax_account_id',
+  discount: 'discount_account_id', sales: 'sales_account_id', customer: 'credit_account_id',
+  inventory: 'inventory_account_id', cost: 'cogs_account_id',
+} as const;
+type AccountField = keyof typeof ACCOUNT_COLUMNS;
+const ACCOUNT_FIELDS = Object.keys(ACCOUNT_COLUMNS) as [AccountField, ...AccountField[]];
+const BOOK_ACCOUNTS: Record<string, AccountField[]> = {
+  purchase_invoice: ['purchase', 'supplier', 'cash', 'tax', 'discount'],
+  purchase_return: ['purchase', 'supplier', 'cash', 'tax', 'discount'],
+  sales_invoice: ['sales', 'customer', 'cash', 'tax', 'discount'],
+  sales_return: ['sales', 'customer', 'cash', 'tax', 'discount'],
+  stock_receipt_items: ['inventory', 'purchase', 'cost'],
+  stock_issue_items: ['inventory', 'cost'],
+  inventory_count: ['inventory', 'cost'],
+};
+
+/** Posting engine screens: rules per document type, book exceptions, accounts, log. */
 export const postingEngineRouter = router({
   rules: protectedProcedure.query(async ({ ctx }) => {
     const orgId = ctx.user.orgId;
@@ -74,6 +93,38 @@ export const postingEngineRouter = router({
         ON CONFLICT (org_id) DO UPDATE
           SET closed_until = EXCLUDED.closed_until, require_posted_stock = EXCLUDED.require_posted_stock,
               updated_by = EXCLUDED.updated_by, updated_at = now()
+      `);
+      return { success: true };
+    }),
+
+  bookAccounts: protectedProcedure.query(async ({ ctx }) => {
+    const books = rowsOf(await db.execute(sql`
+      SELECT * FROM document_journals WHERE org_id = ${ctx.user.orgId} AND is_active = true ORDER BY doc_type, sort_order, code, id
+    `));
+    return {
+      canEdit: ctx.user.role === 'admin' || ctx.user.role === 'superadmin',
+      types: Object.entries(BOOK_ACCOUNTS).map(([type, fields]) => ({
+        type, fields,
+        books: books.filter((book) => book.doc_type === type).map((book) => ({
+          id: Number(book.id), code: String(book.code ?? ''), name: String(book.name ?? ''),
+          accounts: Object.fromEntries(fields.map((field) => [field, book[ACCOUNT_COLUMNS[field]] ? Number(book[ACCOUNT_COLUMNS[field]]) : null])) as Partial<Record<AccountField, number | null>>,
+        })),
+      })).filter((group) => group.books.length),
+    };
+  }),
+
+  /** Sets one account in one or more books. */
+  setBookAccount: adminProcedure
+    .input(z.object({
+      journalIds: z.array(z.number().int().positive()).min(1).max(500),
+      field: z.enum(ACCOUNT_FIELDS),
+      accountId: z.number().int().positive().nullable(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.accountId) await assertPostableAccounts(db, ctx.user.orgId, [input.accountId]);
+      await db.execute(sql`
+        UPDATE document_journals SET ${sql.identifier(ACCOUNT_COLUMNS[input.field])} = ${input.accountId}, updated_at = now()
+        WHERE org_id = ${ctx.user.orgId} AND id IN (${sql.join(input.journalIds.map((id) => sql`${id}`), sql`, `)})
       `);
       return { success: true };
     }),

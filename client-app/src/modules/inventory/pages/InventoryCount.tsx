@@ -4,249 +4,180 @@ import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { Label } from "@/core/ui/label";
-import { Badge } from "@/core/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/core/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
-import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
-import { ClipboardList, Plus, Eye, CheckCircle, AlertCircle, Clock } from "lucide-react";
+import { ClipboardList, Plus } from "lucide-react";
 import { useAuth } from "@/core/hooks/useAuth";
+import ProductLookupCell from "@/shared/components/ProductLookupCell";
+
+type CountState = { status: string; isPosted: boolean };
+const stateOf = (count: CountState) => count.status === "draft" ? "جاري العد" : count.status === "cancelled" ? "ملغي" : count.isPosted ? "مرحّل" : "معتمد، غير مرحّل";
+const stateColor = (count: CountState) => count.status === "draft" ? "text-sky-700" : count.isPosted ? "text-emerald-700" : "text-amber-700";
+const amount = (value: string | number | null) => Number(value ?? 0).toLocaleString("en-US", { maximumFractionDigits: 3 });
 
 export default function InventoryCount() {
   const { user } = useAuth();
   const utils = trpc.useUtils();
-  const { data: counts = [], isLoading } = trpc.inventoryCount.list.useQuery();
+  const { data: counts = [], isLoading, error } = trpc.inventoryCount.list.useQuery();
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
-  const { data: branches = [] } = trpc.branches.list.useQuery();
+  const { data: products = [] } = trpc.products.list.useQuery();
+  const [creating, setCreating] = useState(false);
+  const [warehouseId, setWarehouseId] = useState("");
+  const [notes, setNotes] = useState("");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
+  const [onlyDifferences, setOnlyDifferences] = useState(false);
+  const { data: count } = trpc.inventoryCount.get.useQuery({ id: openId ?? 0 }, { enabled: openId !== null });
 
-  const createMutation = trpc.inventoryCount.create.useMutation({
-    onSuccess: (id) => {
-      utils.inventoryCount.list.invalidate();
-      toast.success("تم إنشاء جلسة الجرد");
-      setShowCreate(false);
-      setCreateForm({ warehouseId: "", branchId: "", notes: "" });
-      // فتح تفاصيل الجرد الجديد
-      if (id) openCount(id as unknown as number);
+  const refresh = () => { void utils.inventoryCount.invalidate(); };
+  const action = (message: string, after?: () => void) => ({
+    onSuccess: () => { toast.success(message); after?.(); },
+    onError: (e: { message: string }) => { toast.error(e.message, { duration: 10000 }); },
+    onSettled: refresh,
+  });
+  const create = trpc.inventoryCount.create.useMutation({
+    onSuccess: (id) => { setCreating(false); setWarehouseId(""); setNotes(""); setOpenId(id); refresh(); },
+    onError: (e) => toast.error(e.message),
+  });
+  const updateItem = trpc.inventoryCount.updateItem.useMutation({ onError: (e) => toast.error(e.message), onSettled: refresh });
+  const addItem = trpc.inventoryCount.addItem.useMutation(action("تمت إضافة الصنف"));
+  const confirmCount = trpc.inventoryCount.confirm.useMutation({
+    onSuccess: (data) => {
+      if (data.postingError) toast.warning("الجرد اتعتمد، لكن الترحيل لم يتم", { description: data.postingError, duration: 10000 });
+      else toast.success(`تم اعتماد الجرد${data.isPosted ? " وترحيله" : ""}`);
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(e.message, { duration: 10000 }),
+    onSettled: refresh,
   });
+  const reopen = trpc.inventoryCount.reopen.useMutation(action("الجرد رجع للعد"));
+  const post = trpc.inventoryCount.post.useMutation(action("تم ترحيل الجرد"));
+  const unpost = trpc.inventoryCount.unpost.useMutation(action("تم فك ترحيل الجرد"));
+  const remove = trpc.inventoryCount.delete.useMutation(action("تم حذف الجرد", () => setOpenId(null)));
+  const busy = [updateItem, addItem, confirmCount, reopen, post, unpost, remove].some((m) => m.isPending);
+  const isManager = ["admin", "superadmin", "warehouse_manager"].includes(user?.role ?? "");
+  const warehouseName = (id: number | null) => (warehouses as any[]).find((w) => w.id === id)?.name ?? "—";
 
-  const updateItemMutation = trpc.inventoryCount.updateItem.useMutation({
-    onSuccess: () => utils.inventoryCount.get.invalidate(),
-    onError: (e) => toast.error(e.message),
-  });
-
-  const confirmMutation = trpc.inventoryCount.confirm.useMutation({
-    onSuccess: () => {
-      utils.inventoryCount.list.invalidate();
-      utils.inventoryCount.get.invalidate();
-      toast.success("تم تأكيد الجرد وتحديث المخزون");
-      setActiveCount(null);
-    },
-    onError: (e) => toast.error(e.message),
-  });
-
-  const [showCreate, setShowCreate] = useState(false);
-  const [activeCount, setActiveCount] = useState<number | null>(null);
-  const [createForm, setCreateForm] = useState({ warehouseId: "", branchId: "", notes: "" });
-
-  const { data: countDetails } = trpc.inventoryCount.get.useQuery(
-    { id: activeCount! },
-    { enabled: !!activeCount }
-  );
-
-  const openCount = (id: number) => setActiveCount(id);
-
-  const handleCreate = () => {
-    if (!createForm.warehouseId) return toast.error("اختر المخزن");
-    if (!createForm.branchId) return toast.error("اختر الفرع");
-    createMutation.mutate({
-      warehouseId: Number(createForm.warehouseId),
-      branchId: Number(createForm.branchId),
-      notes: createForm.notes || undefined,
-    });
-  };
-
-  const statusBadge = (status: string) => {
-    if (status === "confirmed") return <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1"><CheckCircle className="w-3 h-3" />مؤكد</Badge>;
-    if (status === "draft") return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/20 gap-1"><Clock className="w-3 h-3" />مسودة</Badge>;
-    return <Badge variant="secondary">{status}</Badge>;
-  };
-
-  const canConfirm = user?.role === "admin" || user?.role === "warehouse_manager";
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ClipboardList className="w-5 h-5 text-primary" />
-          <h2 className="text-lg font-bold">جرد المخزون</h2>
-          <Badge variant="secondary">{counts.length} جلسة</Badge>
+  if (openId !== null) {
+    if (!count) return <p className="p-4 text-muted-foreground">جاري التحميل...</p>;
+    const isDraft = count.status === "draft";
+    const text = filter.trim().toLowerCase();
+    const items = count.items.filter((i) => (!onlyDifferences || Number(i.difference) !== 0) && (!text || i.productName.toLowerCase().includes(text)));
+    const changed = count.items.filter((i) => Number(i.difference) !== 0);
+    const value = changed.reduce((sum, i) => sum + Number(i.difference) * Number(i.unitCost), 0);
+    return (
+      <div className="space-y-3" dir="rtl">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setOpenId(null)}>رجوع</Button>
+          <h3 className="font-bold font-mono">{count.countNumber}</h3>
+          <span className="text-sm">{warehouseName(count.warehouseId)}</span>
+          <span className={`text-sm font-semibold ${stateColor(count)}`}>{stateOf(count)}</span>
+          <div className="flex-1" />
+          {isManager && isDraft && <>
+            <Button size="sm" disabled={busy} onClick={() => { if (window.confirm(`اعتماد الجرد؟ هيتعدّل رصيد ${changed.length} صنف بالفرق.`)) confirmCount.mutate({ id: count.id }); }}>اعتماد الجرد</Button>
+            <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => { if (window.confirm(`حذف الجرد ${count.countNumber}؟`)) remove.mutate({ id: count.id }); }}>حذف</Button>
+          </>}
+          {isManager && count.status === "confirmed" && !count.isPosted && <>
+            <Button size="sm" disabled={busy} onClick={() => post.mutate({ id: count.id })}>ترحيل</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => reopen.mutate({ id: count.id })}>إرجاع للعد</Button>
+          </>}
+          {isManager && count.isPosted && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("فك ترحيل الجرد؟")) unpost.mutate({ id: count.id }); }}>فك الترحيل</Button>}
         </div>
-        <Button onClick={() => setShowCreate(true)} size="sm" className="gap-2">
-          <Plus className="w-4 h-4" />
-          جلسة جرد جديدة
-        </Button>
-      </div>
-
-      {/* قائمة جلسات الجرد */}
-      {!activeCount && (
-        <div className="border border-border rounded-xl overflow-hidden bg-card">
+        {isDraft && <p className="text-xs text-muted-foreground">الرصيد بيتعدّل بالفرق بس. يعني لو اتباع من الصنف وأنت بتعد، البيع ده محسوب ومش هيضيع.</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <Input className="h-8 w-56" placeholder="بحث في الجرد" aria-label="بحث في الجرد" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={onlyDifferences} onChange={() => setOnlyDifferences(!onlyDifferences)} /> الفروق فقط ({changed.length})</label>
+          {count.isPosted && <span className="text-sm">قيمة الفروق: <strong dir="ltr" className="font-mono">{amount(value)}</strong></span>}
+          {isDraft && (
+            <div className="w-72 border border-input rounded-md bg-white px-2 py-1">
+              <ProductLookupCell value={search} placeholder="أضف صنف مش موجود في الجرد..." products={products as any[]} onChange={setSearch}
+                onSelect={(product) => { addItem.mutate({ countId: count.id, productId: product.id }); setSearch(""); }}
+                onNavigate={() => {}} onInvalid={() => toast.error("الصنف غير موجود")} />
+            </div>
+          )}
+        </div>
+        <div className="border border-border rounded-xl overflow-x-auto bg-card">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/30">
-                <TableHead className="text-right">رقم الجرد</TableHead>
-                <TableHead className="text-right">المخزن</TableHead>
-                <TableHead className="text-right">الحالة</TableHead>
-                <TableHead className="text-right">التاريخ</TableHead>
-                <TableHead className="text-right">الإجراءات</TableHead>
+                <TableHead className="text-right">الصنف</TableHead><TableHead className="text-right">الكمية في النظام</TableHead>
+                <TableHead className="text-right">الكمية الفعلية</TableHead><TableHead className="text-right">الفرق</TableHead>
+                {count.isPosted && <TableHead className="text-right">قيمة الفرق</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? (
-                Array.from({ length: 4 }).map((_, i) => (
-                  <TableRow key={i}>{Array.from({ length: 5 }).map((_, j) => <TableCell key={j}><div className="h-4 bg-muted rounded animate-pulse" /></TableCell>)}</TableRow>
-                ))
-              ) : counts.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-muted-foreground">
-                    <ClipboardList className="w-10 h-10 mx-auto mb-2 opacity-20" />
-                    لا توجد جلسات جرد بعد
-                  </TableCell>
-                </TableRow>
-              ) : (
-                (counts as any[]).map((c: any) => (
-                  <TableRow key={c.id} className="hover:bg-muted/20">
-                    <TableCell className="font-mono text-sm font-medium">{c.countNumber}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {(warehouses as any[]).find(w => w.id === c.warehouseId)?.name ?? `#${c.warehouseId}`}
-                    </TableCell>
-                    <TableCell>{statusBadge(c.status)}</TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {fmtDate(c.createdAt)}
-                    </TableCell>
+              {!items.length && <TableRow><TableCell colSpan={5} className="text-center py-8 text-muted-foreground">لا توجد أصناف</TableCell></TableRow>}
+              {items.map((item) => {
+                const difference = Number(item.difference);
+                return (
+                  <TableRow key={item.id}>
+                    <TableCell>{item.productName}</TableCell>
+                    <TableCell className="font-mono">{amount(item.systemQuantity)}</TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openCount(c.id)}>
-                        <Eye className="w-3.5 h-3.5" />
-                      </Button>
+                      {isDraft
+                        ? <Input key={item.actualQuantity} type="number" min="0" step="0.001" aria-label={`الكمية الفعلية ${item.productName}`} defaultValue={Number(item.actualQuantity)} className="h-8 w-28 font-mono"
+                            onBlur={(e) => { if (e.target.value.trim() === "") e.target.value = String(Number(item.actualQuantity)); else if (Number(e.target.value) !== Number(item.actualQuantity)) updateItem.mutate({ id: item.id, actualQuantity: e.target.value }); }} />
+                        : <span className="font-mono">{amount(item.actualQuantity)}</span>}
                     </TableCell>
+                    <TableCell className={`font-mono font-semibold ${difference > 0 ? "text-emerald-700" : difference < 0 ? "text-red-700" : ""}`}>
+                      <span dir="ltr">{difference > 0 ? "+" : ""}{amount(difference)}</span>{difference !== 0 && ` ${difference > 0 ? "زيادة" : "عجز"}`}
+                    </TableCell>
+                    {count.isPosted && <TableCell className="font-mono"><span dir="ltr">{difference ? amount(difference * Number(item.unitCost)) : ""}</span></TableCell>}
                   </TableRow>
-                ))
-              )}
+                );
+              })}
             </TableBody>
           </Table>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {/* تفاصيل جلسة الجرد */}
-      {activeCount && countDetails && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Button variant="outline" size="sm" onClick={() => setActiveCount(null)}>← رجوع</Button>
-              <div>
-                <h3 className="font-bold">{(countDetails as any).countNumber}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {(warehouses as any[]).find(w => w.id === (countDetails as any).warehouseId)?.name}
-                </p>
-              </div>
-              {statusBadge((countDetails as any).status)}
-            </div>
-            {canConfirm && (countDetails as any).status === "draft" && (
-              <Button
-                onClick={() => confirmMutation.mutate({ id: activeCount })}
-                disabled={confirmMutation.isPending}
-                className="gap-2 bg-emerald-600 hover:bg-emerald-700"
-              >
-                <CheckCircle className="w-4 h-4" />
-                تأكيد الجرد وتطبيق الفروقات
-              </Button>
-            )}
-          </div>
-
-          <div className="border border-border rounded-xl overflow-hidden bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/30">
-                  <TableHead className="text-right">الصنف</TableHead>
-                  <TableHead className="text-right">الكمية في النظام</TableHead>
-                  <TableHead className="text-right">الكمية الفعلية</TableHead>
-                  <TableHead className="text-right">الفرق</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {((countDetails as any).items ?? []).map((item: any) => {
-                  const diff = Number(item.difference);
-                  return (
-                    <TableRow key={item.id} className="hover:bg-muted/20">
-                      <TableCell className="font-medium">{item.productName}</TableCell>
-                      <TableCell className="font-mono text-muted-foreground">{Number(item.systemQuantity).toFixed(0)}</TableCell>
-                      <TableCell>
-                        {(countDetails as any).status === "draft" ? (
-                          <Input
-                            type="number" min="0" step="0.001"
-                            defaultValue={item.actualQuantity}
-                            onBlur={e => {
-                              if (e.target.value !== item.actualQuantity) {
-                                updateItemMutation.mutate({ id: item.id, actualQuantity: e.target.value });
-                              }
-                            }}
-                            className="h-8 w-24 font-mono text-sm"
-                          />
-                        ) : (
-                          <span className="font-mono">{Number(item.actualQuantity).toFixed(0)}</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {diff === 0 ? (
-                          <Badge variant="secondary" className="font-mono">0</Badge>
-                        ) : (
-                          <Badge
-                            className={`font-mono ${diff > 0 ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : "bg-red-500/10 text-red-600 border-red-500/20"}`}
-                          >
-                            {diff > 0 ? "+" : ""}{diff.toFixed(0)}
-                          </Badge>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
-      )}
-
-      {/* Dialog إنشاء جلسة جرد */}
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+  return (
+    <div className="space-y-4" dir="rtl">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold flex items-center gap-2"><ClipboardList className="w-5 h-5 text-primary" /> جرد المخزون</h2>
+        <Button onClick={() => setCreating(true)} size="sm" className="gap-2"><Plus className="w-4 h-4" /> جلسة جرد جديدة</Button>
+      </div>
+      {error && <p className="text-sm text-destructive">{error.message}</p>}
+      <div className="border border-border rounded-xl overflow-x-auto bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/30">
+              <TableHead className="text-right">رقم الجرد</TableHead><TableHead className="text-right">المخزن</TableHead><TableHead className="text-right">التاريخ</TableHead>
+              <TableHead className="text-right">ملاحظات</TableHead><TableHead className="text-right">الحالة</TableHead><TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!counts.length && <TableRow><TableCell colSpan={6} className="text-center py-10 text-muted-foreground">{isLoading ? "جاري التحميل..." : "لا توجد جلسات جرد بعد"}</TableCell></TableRow>}
+            {counts.map((c) => (
+              <TableRow key={c.id}>
+                <TableCell className="font-mono">{c.countNumber}</TableCell><TableCell>{warehouseName(c.warehouseId)}</TableCell><TableCell>{fmtDate(c.createdAt)}</TableCell>
+                <TableCell>{c.notes}</TableCell><TableCell className={`font-semibold ${stateColor(c)}`}>{stateOf(c)}</TableCell>
+                <TableCell><Button size="sm" variant="outline" className="h-7" onClick={() => setOpenId(c.id)}>فتح</Button></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent className="max-w-sm" dir="rtl">
-          <DialogHeader>
-            <DialogTitle>إنشاء جلسة جرد جديدة</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label>المخزن *</Label>
-              <Select value={createForm.warehouseId} onValueChange={v => setCreateForm(p => ({ ...p, warehouseId: v }))}>
-                <SelectTrigger><SelectValue placeholder="اختر المخزن" /></SelectTrigger>
-                <SelectContent>{(warehouses as any[]).map(w => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>الفرع *</Label>
-              <Select value={createForm.branchId} onValueChange={v => setCreateForm(p => ({ ...p, branchId: v }))}>
-                <SelectTrigger><SelectValue placeholder="اختر الفرع" /></SelectTrigger>
-                <SelectContent>{(branches as any[]).map(b => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>ملاحظات</Label>
-              <Textarea value={createForm.notes} onChange={e => setCreateForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder="ملاحظات اختيارية" />
-            </div>
+          <DialogHeader><DialogTitle>جلسة جرد جديدة</DialogTitle></DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="count-warehouse">المخزن *</Label>
+            <select id="count-warehouse" className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+              <option value="">اختر المخزن</option>
+              {(warehouses as any[]).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="count-notes">ملاحظات</Label>
+            <Input id="count-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreate(false)}>إلغاء</Button>
-            <Button onClick={handleCreate} disabled={createMutation.isPending}>إنشاء</Button>
+            <Button variant="outline" onClick={() => setCreating(false)}>إلغاء</Button>
+            <Button disabled={!warehouseId || create.isPending} onClick={() => create.mutate({ warehouseId: Number(warehouseId), notes: notes.trim() || undefined })}>ابدأ العد</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

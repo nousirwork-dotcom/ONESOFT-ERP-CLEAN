@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
 import {
-  documentJournals, inventory, journalEntries, pendingStockMovements, stockVoucherItems, stockVouchers,
+  documentJournals, inventory, journalEntries, pendingStockMovements, products, stockVoucherItems, stockVouchers,
   unpostAudit, warehouses,
 } from '../schema.js';
 import { applyReceiptsOnPost, averageCostForPosting, postedReceiptLine, reverseReceiptsOnUnpost } from './costing.js';
@@ -38,20 +38,20 @@ const ownMovements = (voucher: Voucher) => and(
 );
 
 /** Moves the live quantity, refusing to go below zero. */
-async function moveQuantity(tx: DbClient, voucher: Voucher, productId: number, warehouseId: number, quantity: number, newRowCost: number) {
+export async function moveQuantity(tx: DbClient, orgId: number, productId: number, warehouseId: number, quantity: number, newRowCost: number) {
   const [current] = await tx.select().from(inventory)
-    .where(and(eq(inventory.orgId, voucher.orgId), eq(inventory.productId, productId), eq(inventory.warehouseId, warehouseId)))
+    .where(and(eq(inventory.orgId, orgId), eq(inventory.productId, productId), eq(inventory.warehouseId, warehouseId)))
     .orderBy(inventory.id).limit(1).for('update');
   const next = Number(current?.quantity ?? 0) + quantity;
   if (next < -0.0001) {
-    const item = (await voucherItems(tx, voucher.id)).find((line) => line.productId === productId);
-    throw new Error(`الكمية المتاحة من الصنف "${item?.productName ?? productId}" في المخزن أقل من المطلوب`);
+    const product = await tx.query.products.findFirst({ where: eq(products.id, productId), columns: { name: true } });
+    throw new Error(`الكمية المتاحة من الصنف "${product?.name ?? productId}" في المخزن أقل من المطلوب`);
   }
   if (current) {
     await tx.update(inventory).set({ quantity: next.toFixed(4), updatedAt: new Date() }).where(eq(inventory.id, current.id));
   } else {
     await tx.insert(inventory).values({
-      orgId: voucher.orgId, productId, warehouseId, quantity: next.toFixed(4), avgCost: newRowCost.toFixed(4),
+      orgId, productId, warehouseId, quantity: next.toFixed(4), avgCost: newRowCost.toFixed(4),
     });
   }
 }
@@ -78,7 +78,7 @@ export async function saveStockVoucherEffects(tx: DbClient, voucher: Voucher, it
       if (voucher.type === 'transfer') moves.push([voucher.toWarehouseId!, total.quantity, cost]);
     }
     for (const [warehouseId, quantity, unitCost] of moves) {
-      await moveQuantity(tx, voucher, productId, warehouseId, quantity, unitCost);
+      await moveQuantity(tx, voucher.orgId, productId, warehouseId, quantity, unitCost);
       await tx.insert(pendingStockMovements).values({
         orgId: voucher.orgId,
         sourceDocType: STOCK_VOUCHER_SOURCE,
@@ -102,7 +102,7 @@ export async function removeStockVoucherEffects(tx: DbClient, voucher: Voucher) 
     orderBy: [asc(pendingStockMovements.productId), asc(pendingStockMovements.id)],
   });
   for (const move of movements) {
-    if (move.warehouseId) await moveQuantity(tx, voucher, move.productId, move.warehouseId, -Number(move.quantity), 0);
+    if (move.warehouseId) await moveQuantity(tx, voucher.orgId, move.productId, move.warehouseId, -Number(move.quantity), 0);
   }
   await tx.delete(pendingStockMovements).where(ownMovements(voucher));
 }

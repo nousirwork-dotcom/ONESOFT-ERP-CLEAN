@@ -13,8 +13,6 @@ const MODE_HELP: Record<PostingMode, string> = {
   disabled: "لا يترحّل من أي مكان.",
 };
 
-/** Not in the engine yet: they take effect when saved, as before. */
-const LATER = ["الجرد"];
 
 export default function PostingRulesTab() {
   const utils = trpc.useUtils();
@@ -99,12 +97,6 @@ export default function PostingRulesTab() {
                 </Fragment>
               );
             })}
-            {LATER.map((label) => (
-              <tr key={label} className="border-t text-slate-500" style={{ borderColor: "#EEEAE1" }}>
-                <td className="px-3 py-2 font-semibold">{label}</td>
-                <td className="px-3 py-2" colSpan={3}>بتتنفّذ مع الحفظ. لسه ما دخلتش محرك الترحيل.</td>
-              </tr>
-            ))}
           </tbody>
         </table>
       </div>
