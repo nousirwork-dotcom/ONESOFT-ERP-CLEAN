@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { chartOfAccounts, journalEntries } from '../schema.js';
+import { chartOfAccounts, documentJournals, journalEntries } from '../schema.js';
 import { insertJournalEntry, type DbClient } from '../services/PostingEngine.js';
 import { assertCenter, POSTING_KINDS, postingSettings, rowsOf } from '../services/postingPipeline.js';
 import { enterPostingMode } from '../services/postingMode.js';
@@ -127,7 +127,7 @@ export const fiscalPeriodsRouter = router({
     for (let value = Math.max(fiscalYearOf(today(), fiscalStartMonth), open); value >= first; value--) {
       const closing = closed.find((row) => row.year === value);
       years.push({
-        year: value, ...fiscalYear(value, fiscalStartMonth), isClosed: !!closing, netProfit: closing?.netProfit ?? null, entryNumber: closing?.entryNumber ?? null,
+        year: value, ...fiscalYear(value, fiscalStartMonth), isClosed: !!closing, netProfit: closing?.netProfit ?? null, entryId: closing?.entryId ?? null, entryNumber: closing?.entryNumber ?? null,
         canClose: value === open, canReopen: !!closing && value === closed[closed.length - 1].year,
       });
     }
@@ -175,7 +175,11 @@ export const fiscalPeriodsRouter = router({
   }),
 
   closeYear: adminProcedure
-    .input(z.object({ year, retainedAccountId: z.number().int().positive() }))
+    .input(z.object({
+      year, retainedAccountId: z.number().int().positive(),
+      journalId: z.number().int().positive().nullish(), // the entry book that numbers it
+      description: z.string().trim().max(500).optional(),
+    }))
     .mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
       const { id: userId, orgId } = ctx.user;
       const { closedUntil, fiscalStartMonth } = await postingSettings(orgId, tx);
@@ -183,6 +187,10 @@ export const fiscalPeriodsRouter = router({
       if (today() <= end) throw refuse(`سنة ${label} لسه ما انتهتش؛ تُقفل من ${dayAfter(end)}`);
       const { open } = await openYear(tx, orgId);
       if (input.year !== open) throw refuse(input.year < open ? 'السنة مقفولة بالفعل' : `اقفل سنة ${fiscalYear(open, fiscalStartMonth).label} أولًا`);
+      if (input.journalId) {
+        const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, input.journalId), eq(documentJournals.orgId, orgId)) });
+        if (book?.docType !== 'journal_entry') throw refuse('دفتر القيد غير صحيح');
+      }
       await setRetainedAccount(tx, orgId, userId, input.retainedAccountId);
       const retained = (await tx.query.chartOfAccounts.findFirst({ where: and(eq(chartOfAccounts.id, input.retainedAccountId), eq(chartOfAccounts.orgId, orgId)) }))!;
       // Locked before counting, so nothing can be saved into the year meanwhile.
@@ -196,7 +204,7 @@ export const fiscalPeriodsRouter = router({
         debit: credit < 0 ? (-credit).toFixed(4) : '0', credit: credit > 0 ? credit.toFixed(4) : '0',
       });
       const entry = result.accounts.length ? await insertJournalEntry({
-        orgId, userId, date: new Date(`${end}T00:00:00Z`), description: `قيد إقفال سنة ${label}`, reference: label,
+        orgId, userId, date: new Date(`${end}T00:00:00Z`), journalId: input.journalId, description: input.description || `قيد إقفال سنة ${label}`, reference: label,
         sourceDocType: YEAR_CLOSING, sourceDocId: input.year, sourceDocNumber: label, tx,
         lines: [...result.accounts.map((account) => line(account, account.balance)),
           ...(Math.abs(result.netProfit) >= 0.0001 ? [line(retained, result.netProfit)] : [])],

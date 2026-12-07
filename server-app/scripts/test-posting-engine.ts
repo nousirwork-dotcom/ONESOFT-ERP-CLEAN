@@ -761,7 +761,14 @@ async function main() {
     const julyYears = (await fy.fiscalPeriods.list()).years;
     const oldest = julyYears.at(-1)!;
     assert(oldest.label === `${y1 - 1}/${y1}` && oldest.from === `${y1 - 1}-07-01` && oldest.to === `${y1}-06-30` && oldest.canClose, `July years, got ${JSON.stringify(oldest)}`);
-    await fy.fiscalPeriods.closeYear({ year: y1 - 1, retainedAccountId });
+    const branchId = Number((await q(client, `INSERT INTO warehouses (org_id, code, name) VALUES ($1, 'FYB', 'Branch') RETURNING id`, [fyOrg])).rows[0].id);
+    const closingBooks = (await q(client, `INSERT INTO document_journals (org_id, code, name, doc_type, number_prefix, warehouse_id) VALUES
+      ($1, 'MJ1', 'Entries', 'journal_entry', 'MJ1-', $2), ($1, 'S1', 'Sales', 'sales_invoice', 'S1-', $2) RETURNING id`, [fyOrg, branchId])).rows.map((r) => Number(r.id));
+    await refused(() => fy.fiscalPeriods.closeYear({ year: y1 - 1, retainedAccountId, journalId: closingBooks[1] }), 'دفتر القيد', 'numbering the closing entry from a sales book');
+    const closing = await fy.fiscalPeriods.closeYear({ year: y1 - 1, retainedAccountId, journalId: closingBooks[0], description: 'My note' });
+    const closingEntry = await fy.journal.getByNumber({ entryNumber: closing.entryNumber! });
+    assert(closing.entryNumber!.startsWith('MJ1-') && closingEntry?.description === 'My note', `closing entry numbered by its book, got ${closing.entryNumber}`);
+    assert((await fy.accounting.trialBalance({ warehouseId: branchId })).every((r) => !r.closingBalance), 'the closing entry belongs to no branch');
     await refused(() => fy.fiscalPeriods.setStartMonth({ month: 1 }), 'مقفولة', 'changing the start with a closed year');
     await refused(() => book(`${y1}-06-30`, 'E', 'C', '1'), 'الفترة مقفولة', 'saving on the last day of a closed July year');
     await book(`${y1}-07-01`, 'E', 'C', '1');

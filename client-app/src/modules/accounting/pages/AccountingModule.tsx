@@ -38,6 +38,7 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import PostingCenterPage from "./PostingCenterPage";
+import ClosingEntryPage from "./ClosingEntryPage";
 import { fiscalYearOf, useFiscalStartMonth } from "@/shared/hooks/useFiscalYear";
 import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
 import { PrintEngine } from "@/shared/lib/print";
@@ -61,6 +62,7 @@ export const menuSections = [
       { id: "payment-voucher", label: "سند صرف",           icon: ArrowUpCircle,   path: "/accounting/payment" },
       { id: "new-journal",     label: "سند قيد",           icon: FileText,        path: "/accounting/new-journal" },
       { id: "opening-entry",   label: "سند قيد افتتاحي",  icon: Plus,            path: "/accounting/opening" },
+      { id: "closing-entry",   label: "القيد الختامي",    icon: FileText,        path: "/accounting/closing" },
     ],
   },
   {
@@ -4524,6 +4526,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     case "payment-voucher":    return <PaymentVoucherPage />;
     case "new-journal":        return <JournalEntryPage voucherType="journal" onNavigateTo={onSelect} />;
     case "opening-entry":      return <JournalEntryPage voucherType="opening" onNavigateTo={onSelect} />;
+    case "closing-entry":      return <ClosingEntryPage />;
     case "accounts-tree":      return <ChartOfAccountsPage />;
     case "account-ledger":     return (
       <AccountLedgerPage
@@ -4632,6 +4635,7 @@ export function AccReceiptTab()         { return <AccSubPage activeId="receipt-v
 export function AccPaymentTab()         { return <AccSubPage activeId="payment-voucher" />; }
 export function AccNewJournalTab()      { return <AccSubPage activeId="new-journal" />; }
 export function AccOpeningTab()         { return <AccSubPage activeId="opening-entry" />; }
+export function AccClosingTab()         { return <AccSubPage activeId="closing-entry" />; }
 export function AccAccountsTab()        { return <AccSubPage activeId="accounts-tree" />; }
 export function AccLedgerTab()          { return <AccSubPage activeId="account-ledger" />; }
 export function AccCostCentersTab()     { return <AccSubPage activeId="cost-centers-list" />; }

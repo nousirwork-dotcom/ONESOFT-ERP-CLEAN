@@ -23,6 +23,7 @@ export async function branchMovements(client: DbClient, orgId: number, warehouse
       SELECT 'e' || e.id AS entry_key, l.account_id, e.entry_date AS date, l.debit, l.credit, e.source_doc_type AS type, e.source_doc_id AS id, e.journal_id
       FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id
       WHERE e.org_id = ${orgId} AND e.status = 'posted'
+        AND e.source_doc_type IS DISTINCT FROM 'year_closing' -- of all branches, whatever book numbered it
       UNION ALL
       SELECT p.source_doc_type || p.source_doc_id, p.account_id, p.movement_date, p.debit, p.credit, p.source_doc_type, p.source_doc_id, e.journal_id
       FROM pending_account_movements p

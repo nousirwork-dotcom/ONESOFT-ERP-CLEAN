@@ -17,6 +17,10 @@ const lastDay = (year: number, month: number) => `${year}-${String(month).padSta
 function CloseYearWindow({ year, label, canEdit, onClose }: { year: number; label: string; canEdit: boolean; onClose: () => void }) {
   const utils = trpc.useUtils();
   const { data, error } = trpc.fiscalPeriods.preview.useQuery({ year }, { staleTime: 0 });
+  const { data: books } = trpc.documentJournals.list.useQuery({ docType: "journal_entry" });
+  const [chosenBook, setBook] = useState<number | null | undefined>(); // undefined: the first book
+  const journalId = chosenBook === undefined ? books?.[0]?.id ?? null : chosenBook;
+  const [description, setDescription] = useState(`قيد إقفال سنة ${label}`);
   const [chosen, setChosen] = useState<number | null>(null);
   const retainedAccountId = chosen ?? data?.retainedAccountId ?? null;
   const close = trpc.fiscalPeriods.closeYear.useMutation({
@@ -50,6 +54,21 @@ function CloseYearWindow({ year, label, canEdit, onClose }: { year: number; labe
                   <b dir="ltr" className={data.netProfit < 0 ? "text-destructive" : "text-emerald-700"}>{money(Math.abs(data.netProfit))}</b>
                 </div>
               </section>
+              <section className="grid grid-cols-2 gap-3 rounded-2xl border bg-muted/20 p-4">
+                <div className="space-y-2">
+                  <label htmlFor="closing-book" className="block font-semibold">دفتر القيد الختامي</label>
+                  <select id="closing-book" value={journalId ?? ""} onChange={e => setBook(Number(e.target.value) || null)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+                    <option value="">بدون دفتر (ترقيم عام)</option>
+                    {books?.map(b => <option key={b.id} value={b.id}>{b.code} - {b.name}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="closing-note" className="block font-semibold">الشرح</label>
+                  <input id="closing-note" value={description} maxLength={500} onChange={e => setDescription(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                </div>
+              </section>
               <section className="rounded-2xl border bg-muted/20 p-4 space-y-2">
                 <label htmlFor="retained-account" className="block font-semibold">حساب أرباح سنوات سابقة</label>
                 <select id="retained-account" value={retainedAccountId ?? ""} onChange={e => setChosen(Number(e.target.value) || null)}
@@ -78,8 +97,8 @@ function CloseYearWindow({ year, label, canEdit, onClose }: { year: number; labe
           </div>
           <div className="flex shrink-0 gap-2 border-t px-6 py-3">
             {canEdit && (
-              <Button disabled={!data || !!blocked || !retainedAccountId || close.isPending}
-                onClick={() => close.mutate({ year, retainedAccountId: retainedAccountId! })}>
+              <Button disabled={!data || !books || !!blocked || !retainedAccountId || close.isPending}
+                onClick={() => close.mutate({ year, retainedAccountId: retainedAccountId!, journalId, description })}>
                 {close.isPending ? "جاري الإقفال..." : `إقفال سنة ${label}`}
               </Button>
             )}
