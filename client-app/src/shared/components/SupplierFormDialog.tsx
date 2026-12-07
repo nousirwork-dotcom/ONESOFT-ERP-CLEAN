@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { Users } from "lucide-react";
 import { trpc } from "@/shared/lib/trpc";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
@@ -66,6 +67,8 @@ const EMPTY: SupplierRecord = {
 export default function SupplierFormDialog({ open, editData, onClose, onSaved }: Props) {
   const [form, setForm] = useState<SupplierRecord>(EMPTY);
   const [tab, setTab] = useState<SupplierTab>("main");
+  // After a new supplier is saved the window stays open on it.
+  const [recordId, setRecordId] = useState<number | undefined>();
   const [isDirty, setIsDirty] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -76,15 +79,15 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
     useUnsavedChangesGuard({ isDirty });
 
   const create = trpc.suppliers.create.useMutation({
-    onSuccess: () => { utils.suppliers.list.invalidate(); toast.success("تم حفظ المورد بنجاح"); onSaved(); },
+    onSuccess: () => { utils.suppliers.list.invalidate(); toast.success("تم الحفظ"); onSaved(); },
     onError: e => toast.error(e.message),
   });
   const update = trpc.suppliers.update.useMutation({
-    onSuccess: () => { utils.suppliers.list.invalidate(); toast.success("تم حفظ تعديلات المورد"); onSaved(); },
+    onSuccess: () => { utils.suppliers.list.invalidate(); toast.success("تم الحفظ"); onSaved(); },
     onError: e => toast.error(e.message),
   });
   const remove = trpc.suppliers.delete.useMutation({
-    onSuccess: () => { utils.suppliers.list.invalidate(); toast.success("تم حذف المورد"); onSaved(); },
+    onSuccess: () => { utils.suppliers.list.invalidate(); toast.success("تم حذف المورد"); onSaved(); onClose(); },
     onError: e => toast.error(e.message),
   });
   const isPending = create.isPending || update.isPending || remove.isPending;
@@ -92,6 +95,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
   useEffect(() => {
     if (!open) return;
     setForm({ ...EMPTY, ...(editData ?? {}) });
+    setRecordId(editData?.id);
     setTab("main");
     setIsDirty(false);
   }, [open, editData]);
@@ -102,6 +106,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
   };
 
   const handleSave = async () => {
+    if (recordId && !isDirty) { notifyNoChanges(); return; }
     if (!form.name?.trim()) {
       toast.error("يجب إدخال اسم المورد");
       throw new Error("validation");
@@ -119,11 +124,12 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
       foundationKey: form.foundationKey || undefined,
       includeInFoundation: form.includeInFoundation,
     };
-    if (editData?.id) {
-      await update.mutateAsync({ id: editData.id, ...commonInput });
+    if (recordId) {
+      await update.mutateAsync({ id: recordId, ...commonInput });
     } else {
-      await create.mutateAsync(commonInput);
+      setRecordId((await create.mutateAsync(commonInput)).id);
     }
+    setIsDirty(false);
   };
 
   const handleClose = () => { requestClose(onClose); };
@@ -146,27 +152,28 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
           toast.info("احفظ المورد أو أغلق النافذة أولًا");
           return;
         }
+        setRecordId(undefined);
         setForm(EMPTY);
         setIsDirty(false);
       },
     },
     duplicate: { supported: false },
     tools: { supported: true, stateEnabled: !isPending },
-    edit: { supported: !!editData?.id, stateEnabled: !isPending, onClick: () => nameRef.current?.focus() },
+    edit: { supported: !!recordId, stateEnabled: !isPending, onClick: () => nameRef.current?.focus() },
     delete: {
-      supported: !!editData?.id, stateEnabled: !isPending,
-      onClick: () => { if (editData?.id && window.confirm(`هل تريد حذف المورد «${form.name ?? ""}»؟`)) remove.mutate({ id: editData.id }); },
+      supported: !!recordId, stateEnabled: !isPending,
+      onClick: () => { if (recordId && window.confirm(`هل تريد حذف المورد «${form.name ?? ""}»؟`)) remove.mutate({ id: recordId }); },
     },
     first: { supported: false }, previous: { supported: false },
     next: { supported: false }, last: { supported: false },
     approve: { supported: false }, cancel: { supported: false },
     preview: { supported: false }, send: { supported: false },
-    print: { supported: !!editData?.id, onClick: () => window.print() },
+    print: { supported: !!recordId, onClick: () => window.print() },
     exit: { supported: true, stateEnabled: !isPending, onClick: handleClose },
-  }), [editData?.id, form.name, handleClose, handleSave, isDirty, isPending, remove]);
+  }), [recordId, form.name, handleClose, handleSave, isDirty, isPending, remove]);
 
   if (!open) return null;
-  const title = editData?.id ? `تعديل المورد — ${form.name ?? ""}` : "إضافة مورد جديد";
+  const title = recordId ? `تعديل المورد — ${form.name ?? ""}` : "إضافة مورد جديد";
 
   return (
     <div onMouseDown={handleBackdrop} style={{ position: "fixed", inset: 0, zIndex: 1200, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -183,7 +190,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
           <button type="button" onClick={handleClose} aria-label="إغلاق" style={{ width: 20, height: 18, background: "#c95757", border: "1px solid #8f3030", color: "white", fontSize: 11, fontWeight: 700, cursor: "pointer", borderRadius: 2 }}>×</button>
         </div>
         <div style={{ minHeight: 29, padding: "3px 10px", color: "#68727b", fontSize: 10, background: "#f4f3f0", borderBottom: "1px solid #c7c8c8", display: "flex", justifyContent: "space-between" }}>
-          <b>{editData?.id ? "تعديل بيانات المورد" : "إضافة مورد جديد"}</b><span>{editData?.id ? `رقم السجل: ${editData.id}` : "سجل جديد"} • {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
+          <b>{recordId ? "تعديل بيانات المورد" : "إضافة مورد جديد"}</b><span>{recordId ? `رقم السجل: ${recordId}` : "سجل جديد"} • {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
         </div>
         <div style={{ background: "#e5e4e1", borderBottom: "1px solid #9da3a8", display: "flex", flexShrink: 0, overflowX: "auto", paddingRight: 7 }}>
           {SUPPLIER_TABS.map(item => (

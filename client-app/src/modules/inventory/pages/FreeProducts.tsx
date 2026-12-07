@@ -3,6 +3,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import { Button } from "@/core/ui/button";
 import { Gift, Plus, Trash2, Edit, X, Save } from "lucide-react";
 
@@ -48,16 +49,18 @@ export default function FreeProducts() {
   const [form, setForm] = useState<FreeProductForm>(emptyForm);
   const set = (k: keyof FreeProductForm, v: string) => setForm(f => ({ ...f, [k]: v }));
 
+  const savedForm = useSavedForm<FreeProductForm>();
+
   const utils = trpc.useUtils();
   const { data: rows = [], isLoading } = trpc.freeProducts.list.useQuery();
 
   const createMutation = trpc.freeProducts.create.useMutation({
-    onSuccess: () => { utils.freeProducts.list.invalidate(); toast.success("تمت الإضافة"); setIsAdding(false); setForm(emptyForm); },
+    onSuccess: () => { utils.freeProducts.list.invalidate(); toast.success("تم الحفظ"); },
     onError: (e) => toast.error(e.message),
   });
 
   const updateMutation = trpc.freeProducts.update.useMutation({
-    onSuccess: () => { utils.freeProducts.list.invalidate(); toast.success("تم التحديث"); setEditId(null); setForm(emptyForm); },
+    onSuccess: () => { utils.freeProducts.list.invalidate(); toast.success("تم الحفظ"); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -69,15 +72,16 @@ export default function FreeProducts() {
   const handleSave = () => {
     if (!form.productName.trim()) { toast.error("اسم الصنف مطلوب"); return; }
     if (editId) {
-      updateMutation.mutate({ id: editId, ...form });
+      if (savedForm.nothingToSave(form)) return;
+      updateMutation.mutate({ id: editId, ...form }, { onSuccess: () => savedForm.mark(form) });
     } else {
-      createMutation.mutate({ ...form });
+      createMutation.mutate({ ...form }, { onSuccess: (created) => { setEditId(created.id); savedForm.mark(form); } });
     }
   };
 
   const openEdit = (row: any) => {
     setEditId(row.id);
-    setForm({
+    const loaded = {
       productCode: row.productCode ?? "",
       productName: row.productName ?? "",
       unit: row.unit ?? "قطعة",
@@ -86,7 +90,9 @@ export default function FreeProducts() {
       offerStart: row.offerStart ? new Date(row.offerStart).toISOString().slice(0, 10) : "",
       offerEnd: row.offerEnd ? new Date(row.offerEnd).toISOString().slice(0, 10) : "",
       notes: row.notes ?? "",
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
     setIsAdding(true);
   };
 

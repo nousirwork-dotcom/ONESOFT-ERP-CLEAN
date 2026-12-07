@@ -518,10 +518,12 @@ export default function Users() {
     onError: (e) => toast.error(e.message),
   });
   const updateUser = trpc.users.update.useMutation({
-    onSuccess: () => {
+    onSuccess: (_data, { newPassword: _password, clearPassword: _clear, ...changes }) => {
       utils.users.list.invalidate();
-      toast.success("تم حفظ التعديلات");
-      setIsOpen(false);
+      toast.success("تم الحفظ");
+      // The window stays open, so the record behind it has to follow the change.
+      const changed = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+      setSelectedUser((current: any) => (current?.id === changes.id ? { ...current, ...changed } : current));
     },
     onError: (e) => toast.error(e.message),
   });
@@ -566,6 +568,35 @@ export default function Users() {
   const users: any[] = usersList ?? [];
   const selectedUserForNavigation = selectedUser?.id === selectedUserId ? selectedUser : users.find((u: any) => u.id === selectedUserId) ?? selectedUser ?? null;
 
+  // Security options and extra permissions are stored apart from the main form.
+  const saveSideSettings = async (): Promise<boolean> => {
+    if (!selectedUser) return false;
+    if (recoveryDirty) {
+      try {
+        await setRecoveryOptions.mutateAsync({
+          userId: selectedUser.id,
+          recoveryEnabledPhone,
+          recoveryEnabledEmail,
+          forcePasswordChange,
+        });
+      } catch {
+        return false;
+      }
+    }
+    if (permsDirty) {
+      const permissions: Record<string, boolean> = {};
+      for (const d of HS_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
+      for (const d of AI_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
+      for (const d of WORK_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
+      try {
+        await setExtraPermissions.mutateAsync({ userId: selectedUser.id, permissions: permissions as any });
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const centralNavigation = useCentralRecordNavigation<any, number, string>({
     records: users,
     currentRecordId: selectedUserForNavigation?.id ?? selectedUserId,
@@ -599,33 +630,7 @@ export default function Users() {
     },
     activeTab: "basic",
     isDirty: isOpen && (recoveryDirty || permsDirty),
-    saveCurrentRecord: async () => {
-      if (!selectedUser) return false;
-      if (recoveryDirty) {
-        try {
-          await setRecoveryOptions.mutateAsync({
-            userId: selectedUser.id,
-            recoveryEnabledPhone,
-            recoveryEnabledEmail,
-            forcePasswordChange,
-          });
-        } catch {
-          return false;
-        }
-      }
-      if (permsDirty) {
-        const permissions: Record<string, boolean> = {};
-        for (const d of HS_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-        for (const d of AI_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-        for (const d of WORK_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-        try {
-          await setExtraPermissions.mutateAsync({ userId: selectedUser.id, permissions: permissions as any });
-        } catch {
-          return false;
-        }
-      }
-      return true;
-    },
+    saveCurrentRecord: saveSideSettings,
     discardCurrentRecord: () => {
       if (!selectedUser) return;
       setRecoveryEnabledPhone(selectedUser.recoveryEnabledPhone ?? false);
@@ -791,6 +796,7 @@ export default function Users() {
         loginMethod: value.loginMethod,
         forcePasswordChange,
       });
+      setInitialValue({ ...value, password: undefined });
     }
   };
 
@@ -1345,6 +1351,8 @@ export default function Users() {
             initialValue={initialValue}
             onOpenChange={setIsOpen}
             onSubmit={handleDialogSubmit}
+            hasSideChanges={mode === "edit" && (recoveryDirty || permsDirty)}
+            onSaveSideChanges={saveSideSettings}
             categories={(categoriesList as any[]).map(c => ({
               id: c.id,
               name: c.name,

@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FloatingWindow } from "@/core/ui/floating-window";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import {
   Plus, Edit, Trash2, Search, ListTree, TableIcon,
   ChevronDown, ChevronLeft, FolderOpen, Folder, GitBranch
@@ -183,9 +184,7 @@ export default function ProductGroups() {
   const createMutation = trpc.productGroups.create.useMutation({
     onSuccess: () => {
       utils.productGroups.list.invalidate();
-      toast.success("تم إنشاء المجموعة بنجاح");
-      setShowDialog(false);
-      setForm({ ...emptyForm });
+      toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -193,8 +192,7 @@ export default function ProductGroups() {
   const updateMutation = trpc.productGroups.update.useMutation({
     onSuccess: () => {
       utils.productGroups.list.invalidate();
-      toast.success("تم تحديث المجموعة");
-      setShowDialog(false);
+      toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -228,6 +226,8 @@ export default function ProductGroups() {
     }
   };
 
+  const savedForm = useSavedForm<typeof form>();
+
   const openCreate = (presetParentId?: number) => {
     setEditItem(null);
     setForm({
@@ -240,7 +240,7 @@ export default function ProductGroups() {
 
   const openEdit = (g: any) => {
     setEditItem(g);
-    setForm({
+    const loaded = {
       groupCode: g.groupCode ?? "",
       name: g.name ?? "",
       name2: g.name2 ?? "",
@@ -256,7 +256,9 @@ export default function ProductGroups() {
       recordPolicy: (g.recordPolicy as RecordPolicy) ?? "flexible",
       foundationKey: g.foundationKey ?? "",
       includeInFoundation: g.includeInFoundation ?? false,
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
     setShowDialog(true);
   };
 
@@ -284,8 +286,12 @@ export default function ProductGroups() {
       includeInFoundation: form.includeInFoundation,
       foundationKey: form.foundationKey || undefined,
     };
-    if (editItem) updateMutation.mutate({ id: editItem.id, ...payload });
-    else createMutation.mutate(payload);
+    if (editItem) {
+      if (savedForm.nothingToSave(form)) return;
+      updateMutation.mutate({ id: editItem.id, ...payload }, { onSuccess: () => savedForm.mark(form) });
+    } else {
+      createMutation.mutate(payload, { onSuccess: (created) => { setEditItem(created); savedForm.mark(form); } });
+    }
   };
 
   const allGroups = groups as any[];

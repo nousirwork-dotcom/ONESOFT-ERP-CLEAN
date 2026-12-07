@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { useAuth } from "@/core/hooks/useAuth";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
@@ -20,6 +20,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/ui/select";
 import { Switch } from "@/core/ui/switch";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import {
   Link2, Plus, Search, Edit2, Trash2, Star, Pin, ExternalLink,
   Globe, MoreVertical, FolderOpen, Settings, LayoutGrid, List,
@@ -95,19 +96,26 @@ function SectionDialog({
   section?: Section | null; orgSections: Section[];
 }) {
   const utils = trpc.useUtils();
-  const create = trpc.linksServices.createSection.useMutation({ onSuccess: () => { utils.linksServices.listSections.invalidate(); onClose(); toast.success("تم إنشاء القسم"); } });
-  const update = trpc.linksServices.updateSection.useMutation({ onSuccess: () => { utils.linksServices.listSections.invalidate(); onClose(); toast.success("تم حفظ القسم"); } });
+  const create = trpc.linksServices.createSection.useMutation({ onSuccess: () => { utils.linksServices.listSections.invalidate(); toast.success("تم الحفظ"); } });
+  const update = trpc.linksServices.updateSection.useMutation({ onSuccess: () => { utils.linksServices.listSections.invalidate(); toast.success("تم الحفظ"); } });
 
   const [name, setName] = useState(section?.name ?? "");
   const [color, setColor] = useState(section?.color ?? SECTION_COLORS[0]);
 
-  const isEdit = !!section;
+  const [recordId, setRecordId] = useState(section?.id);
+  const isEdit = recordId !== undefined;
+  const savedForm = useSavedForm<unknown>();
+  useEffect(() => { if (section) savedForm.mark({ name, color }); }, []); // the dialog mounts per record
 
   const handleSave = () => {
     if (!name.trim()) return toast.error("أدخل اسم القسم");
     const payload = { name: name.trim(), color, sortOrder: section?.sort_order ?? orgSections.length };
-    if (isEdit) update.mutate({ id: section!.id, ...payload });
-    else create.mutate(payload);
+    if (recordId !== undefined) {
+      if (savedForm.nothingToSave({ name, color })) return;
+      update.mutate({ id: recordId, ...payload }, { onSuccess: () => savedForm.mark({ name, color }) });
+    } else {
+      create.mutate(payload, { onSuccess: (row: any) => { setRecordId(row.id); savedForm.mark({ name, color }); } });
+    }
   };
 
   return (
@@ -158,8 +166,8 @@ function LinkDialog({
   link?: LinkRow | null; sections: Section[];
 }) {
   const utils = trpc.useUtils();
-  const create = trpc.linksServices.createLink.useMutation({ onSuccess: () => { utils.linksServices.listLinks.invalidate(); onClose(); toast.success("تم إضافة الرابط"); } });
-  const update = trpc.linksServices.updateLink.useMutation({ onSuccess: () => { utils.linksServices.listLinks.invalidate(); onClose(); toast.success("تم حفظ الرابط"); } });
+  const create = trpc.linksServices.createLink.useMutation({ onSuccess: () => { utils.linksServices.listLinks.invalidate(); toast.success("تم الحفظ"); } });
+  const update = trpc.linksServices.updateLink.useMutation({ onSuccess: () => { utils.linksServices.listLinks.invalidate(); toast.success("تم الحفظ"); } });
 
   const [form, setForm] = useState<LinkFormState>(() => ({
     name:        link?.name ?? "",
@@ -173,6 +181,10 @@ function LinkDialog({
     isFavorite:  link?.is_favorite ?? false,
     isPinned:    link?.is_pinned ?? false,
   }));
+
+  const [recordId, setRecordId] = useState(link?.id);
+  const savedForm = useSavedForm<LinkFormState>();
+  useEffect(() => { if (link) savedForm.mark(form); }, []); // the dialog mounts per record
 
   const set = (k: keyof LinkFormState) => (v: any) => setForm(f => ({ ...f, [k]: v }));
 
@@ -201,11 +213,15 @@ function LinkDialog({
       isPinned:    form.isPinned,
       sortOrder:   link?.sort_order ?? 0,
     };
-    if (link) update.mutate({ id: link.id, ...payload });
-    else create.mutate(payload);
+    if (recordId !== undefined) {
+      if (savedForm.nothingToSave(form)) return;
+      update.mutate({ id: recordId, ...payload }, { onSuccess: () => savedForm.mark(form) });
+    } else {
+      create.mutate(payload, { onSuccess: (row: any) => { setRecordId(row.id); savedForm.mark(form); } });
+    }
   };
 
-  const isEdit = !!link;
+  const isEdit = recordId !== undefined;
 
   return (
     <Dialog open={open} onOpenChange={v => !v && onClose()}>

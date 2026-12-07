@@ -6,6 +6,7 @@ import { Label } from "@/core/ui/label";
 import { Badge } from "@/core/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/core/ui/dialog";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import {
   Plus, Edit, RefreshCw, Tag, Layers, Trash2, Search,
 } from "lucide-react";
@@ -37,8 +38,7 @@ export default function CategoryTree() {
     onSuccess: () => {
       utils.categories.tree.invalidate();
       utils.categories.list.invalidate();
-      toast.success("تم إنشاء الفئة");
-      setShowDialog(false);
+      toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -47,8 +47,7 @@ export default function CategoryTree() {
     onSuccess: () => {
       utils.categories.tree.invalidate();
       utils.categories.list.invalidate();
-      toast.success("تم تحديث الفئة");
-      setShowDialog(false);
+      toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -63,6 +62,8 @@ export default function CategoryTree() {
     onError: (e) => toast.error(e.message),
   });
 
+  const savedForm = useSavedForm<typeof form>();
+
   const openCreate = () => {
     setEditCat(null);
     setForm({ name: "", description: "", color: "#f59e0b", parentId: "" });
@@ -71,31 +72,34 @@ export default function CategoryTree() {
 
   const openEdit = (cat: Category) => {
     setEditCat(cat);
-    setForm({
+    const loaded = {
       name: cat.name,
       description: cat.description ?? "",
       color: cat.color ?? "#f59e0b",
       parentId: cat.parentId ? String(cat.parentId) : "",
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
     setShowDialog(true);
   };
 
   const handleSubmit = () => {
     if (!form.name.trim()) return toast.error("اسم الفئة مطلوب");
     if (editCat) {
+      if (savedForm.nothingToSave(form)) return;
       updateCat.mutate({
         id: editCat.id,
         name: form.name,
         description: form.description,
         color: form.color,
-      });
+      }, { onSuccess: () => savedForm.mark(form) });
     } else {
       createCat.mutate({
         name: form.name,
         parentId: form.parentId ? Number(form.parentId) : undefined,
         description: form.description,
         color: form.color,
-      });
+      }, { onSuccess: (created) => { setEditCat(created); savedForm.mark(form); } });
     }
   };
 

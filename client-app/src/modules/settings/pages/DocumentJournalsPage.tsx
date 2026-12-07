@@ -17,6 +17,7 @@ import {
   ListFilter, Search, Printer, ArrowDownCircle, ArrowUpCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { useAuth } from "@/core/hooks/useAuth";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
@@ -814,7 +815,7 @@ export default function DocumentJournalsPage() {
   /* ── mutations ── */
   const createMut = trpc.documentJournals.create.useMutation({
     onSuccess: (row) => {
-      toast.success("تم حفظ الدفتر ✓");
+      toast.success("تم الحفظ");
       listQuery.refetch();
       voucherTypesQuery.refetch();
       setEditId(row.id);
@@ -825,7 +826,7 @@ export default function DocumentJournalsPage() {
   });
   const updateMut = trpc.documentJournals.update.useMutation({
     onSuccess: (row) => {
-      toast.success("تم تحديث الدفتر ✓");
+      toast.success("تم الحفظ");
       listQuery.refetch();
       voucherTypesQuery.refetch();
       setPtConfig(normalizePtConfigWithMasters((row as any).paymentTypesConfig, globalVoucherTypes));
@@ -953,6 +954,7 @@ export default function DocumentJournalsPage() {
   }, [ptConfig.types]);
 
   const handleSave = async (): Promise<boolean> => {
+    if (editId != null && !isDirty) { notifyNoChanges(); return true; }
     if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return false; }
     const duplicateCodeMessage = getDuplicatePaymentTypeCodeMessage(ptConfig.types);
     if (duplicateCodeMessage) { toast.error(duplicateCodeMessage); return false; }

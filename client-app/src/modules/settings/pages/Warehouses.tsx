@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useState, createContext, useContext } from "react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 
 /* ─────────────────────────── density context ─────────────────────── */
 const Density = createContext<"compact" | "comfortable">("comfortable");
@@ -282,9 +283,10 @@ export default function Warehouses() {
     setIsDirty(false); setView("form");
   };
 
-  const handleSave = async () => {
-    if (!form.name.trim()) { toast.error("إسم 1 مطلوب"); return; }
-    if (!form.code.trim()) { toast.error("رقم المخزن مطلوب"); return; }
+  const handleSave = async (): Promise<boolean> => {
+    if (editId && !isDirty) { notifyNoChanges(); return true; }
+    if (!form.name.trim()) { toast.error("إسم 1 مطلوب"); return false; }
+    if (!form.code.trim()) { toast.error("رقم المخزن مطلوب"); return false; }
 
     const payload = {
       name: form.name, code: f(form.code), name2: f(form.name2),
@@ -309,9 +311,10 @@ export default function Warehouses() {
       utils.warehouses.list.invalidate();
       if (!editId) setEditId(warehouseId);
       setIsDirty(false);
-      toast.success("تم الحفظ بنجاح ✓");
-    } catch (e: any) {
-      toast.error(e.message ?? "حدث خطأ أثناء الحفظ");
+      toast.success("تم الحفظ");
+      return true;
+    } catch {
+      return false; // the mutation already showed the error
     }
   };
 
@@ -343,11 +346,7 @@ export default function Warehouses() {
       setView("form");
       setIsDirty(false);
     },
-    saveCurrentRecord: async () => {
-      const beforeSaving = isDirty;
-      await handleSave();
-      return beforeSaving ? !isDirty : false;
-    },
+    saveCurrentRecord: handleSave,
   });
 
   /* ══════════════════════════════════════════════════════════════

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import ProductLookupCell, { type ProductLookupOption } from "@/shared/components/ProductLookupCell";
 import {
   Tag, Plus, Trash2, Search, Eye, Printer, ChevronRight,
@@ -220,12 +221,14 @@ function QuotationList({
 function QuotationForm({
   existingId,
   onBack,
-  onSaved,
 }: {
   existingId?: number;
   onBack: () => void;
-  onSaved: () => void;
 }) {
+  // A new quotation stays open after it is saved, now as that record.
+  const [recordId, setRecordId] = useState(existingId);
+  const loadedRef = useRef(false);
+  const savedForm = useSavedForm<unknown>();
   const utils = trpc.useUtils();
 
   // Header
@@ -264,7 +267,9 @@ function QuotationForm({
   }, [nextNum.data]);
 
   useEffect(() => {
-    if (existing.data && existingId) {
+    // Fill the form once, from fresh data: later refetches must not undo typing.
+    if (existing.data && existingId && !existing.isFetching && !loadedRef.current) {
+      loadedRef.current = true;
       const d = existing.data as any;
       setQuoteNumber(d.invoiceNumber || "");
       setQuoteDate(d.invoiceDate ? new Date(d.invoiceDate).toISOString().split("T")[0] : "");
@@ -290,22 +295,21 @@ function QuotationForm({
         })));
       }
     }
-  }, [existing.data]);
+  }, [existing.data, existing.isFetching]);
 
   const createMutation = trpc.salesInvoices.create.useMutation({
     onSuccess: () => {
-      toast.success("تم حفظ عرض السعر بنجاح");
+      toast.success("تم الحفظ");
       utils.salesInvoices.list.invalidate();
-      onSaved();
     },
     onError: (e) => toast.error(`خطأ: ${e.message}`),
   });
 
   const updateMutation = trpc.salesInvoices.update.useMutation({
     onSuccess: () => {
-      toast.success("تم تحديث عرض السعر");
+      toast.success("تم الحفظ");
       utils.salesInvoices.list.invalidate();
-      onSaved();
+      utils.salesInvoices.get.invalidate();
     },
     onError: (e) => toast.error(`خطأ: ${e.message}`),
   });
@@ -457,10 +461,21 @@ function QuotationForm({
         sortOrder: idx,
       })),
     };
-    if (existingId) {
-      updateMutation.mutate({ id: existingId, ...payload });
+    if (recordId) {
+      if (savedForm.nothingToSave(payload)) return;
+      updateMutation.mutate({ id: recordId, ...payload }, {
+        onSuccess: () => { setStatus(saveStatus); savedForm.mark(payload); },
+      });
     } else {
-      createMutation.mutate(payload);
+      createMutation.mutate(payload, {
+        onSuccess: (created) => {
+          const number = created.invoiceNumber ?? quoteNumber;
+          setRecordId(created.id);
+          setQuoteNumber(number);
+          setStatus(saveStatus);
+          savedForm.mark({ ...payload, invoiceNumber: number });
+        },
+      });
     }
   };
 
@@ -848,7 +863,6 @@ export default function SalesQuotation() {
       <QuotationForm
         existingId={editId || undefined}
         onBack={goList}
-        onSaved={goList}
       />
     );
   }

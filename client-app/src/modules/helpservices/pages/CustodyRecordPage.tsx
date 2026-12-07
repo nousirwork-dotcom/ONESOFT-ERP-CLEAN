@@ -1,9 +1,10 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
-import { useTabManager } from "@/core/contexts/TabManagerContext";
+import { useTabManager, useTabScopeSafe } from "@/core/contexts/TabManagerContext";
 import { useTabPath } from "@/core/contexts/TabPathContext";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import {
   Plus, Save, Trash2, AlertTriangle, ArrowRight,
   Loader2, Mail, Send, RefreshCw,
@@ -74,13 +75,17 @@ function fmt(n: number) {
 
 // ─── المكوّن الرئيسي ──────────────────────────────────────────────────────────
 export default function CustodyRecordPage() {
-  const { openTab } = useTabManager();
+  const { openTab, closeTab } = useTabManager();
   const tabPath     = useTabPath();
 
   // استخراج معرف العهدة من المسار: /hs/custody-record/123 أو /hs/custody-record/new
   const pathSeg    = tabPath.split("/").pop() ?? "new";
-  const isNew      = pathSeg === "new";
-  const custodyId  = isNew ? null : parseInt(pathSeg, 10);
+  const tabId      = useTabScopeSafe();
+  // لو الإنشاء نجح وفشل حفظ الحركات، المحاولة التالية تكمل على نفس العهدة
+  const [createdId, setCreatedId] = useState<number | null>(null);
+  const isNew      = pathSeg === "new" && createdId === null;
+  const custodyId  = isNew ? null : createdId ?? parseInt(pathSeg, 10);
+  const savedForm  = useSavedForm<unknown>();
 
   // ── حقول الهيدر ──
   const [custodyName,   setCustodyName]   = useState("");
@@ -114,8 +119,13 @@ export default function CustodyRecordPage() {
       setAutoSend(data.record.autoSendEmail   ?? data.record.auto_send_email ?? false);
       setRecordNumber(data.record.recordNumber ?? data.record.record_number ?? null);
       const mapped = (data.entries as any[]).map((e, i) => fromServer(e, i));
-      setEntries(mapped.length > 0 ? mapped : [emptyEntry(0)]);
+      const loadedEntries = mapped.length > 0 ? mapped : [emptyEntry(0)];
+      setEntries(loadedEntries);
       setLoaded(true);
+      savedForm.mark([
+        data.record.custodyName ?? data.record.custody_name ?? "", data.record.email ?? "",
+        data.record.autoSendEmail ?? data.record.auto_send_email ?? false, loadedEntries,
+      ]);
     }
   }, [recordQ.data, loaded]);
 
@@ -201,6 +211,9 @@ export default function CustodyRecordPage() {
       toast.error("اسم العهدة مطلوب");
       return null;
     }
+    const current = [custodyName, email, autoSend, entries];
+    // «حفظ وإرسال» يكمل الإرسال حتى لو لا توجد تعديلات
+    if (!isNew && !options?.skipAutoSend && savedForm.nothingToSave(current)) return custodyId;
     setSaving(true);
     try {
       let id = custodyId;
@@ -211,6 +224,8 @@ export default function CustodyRecordPage() {
           autoSendEmail: autoSend,
         });
         id = (rec as any).id;
+        setLoaded(true);
+        setCreatedId(id);
         setRecordNumber((rec as any).recordNumber ?? (rec as any).record_number ?? null);
       } else {
         await updateM.mutateAsync({
@@ -241,11 +256,13 @@ export default function CustodyRecordPage() {
         })),
       });
 
-      if (isNew && id) {
-        // بعد الإنشاء: نفتح التبويب بالمعرف الجديد
+      savedForm.mark(current);
+      toast.success("تم الحفظ");
+      if (pathSeg === "new") {
+        // تبويب «جديد» يتحول لتبويب العهدة نفسها، ويبقى «جديد» متاحاً لعهدة أخرى
         openTab(`/hs/custody-record/${id}`, `عهدة: ${custodyName.trim()}`, Save);
+        if (tabId) closeTab(tabId);
       }
-      toast.success("تم الحفظ بنجاح");
 
       // ── الإرسال التلقائي بعد الحفظ (غير حاجز) ──
       if (!options?.skipAutoSend && autoSend && id && email.trim()) {
@@ -270,7 +287,7 @@ export default function CustodyRecordPage() {
     } finally {
       setSaving(false);
     }
-  }, [custodyName, email, autoSend, entries, custodyId, isNew, createM, updateM, saveEntrM, openTab, sendEmailM]);
+  }, [custodyName, email, autoSend, entries, custodyId, isNew, createM, updateM, saveEntrM, sendEmailM, savedForm, pathSeg, tabId, openTab, closeTab]);
 
   // ── حفظ وإرسال ──
   const handleSaveAndSend = useCallback(async () => {

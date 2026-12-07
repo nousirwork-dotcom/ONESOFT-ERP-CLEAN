@@ -674,7 +674,7 @@ function CustomersPage() {
 
   const openCreate = () => { setEditData(null); setDialog(true); };
   const openEdit   = (c: any) => { setEditData(c); setDialog(true); };
-  const handleSaved = () => { setDialog(false); refetch(); };
+  const handleSaved = () => { refetch(); };
 
   const q        = search.trim().toLowerCase();
   const filtered = q

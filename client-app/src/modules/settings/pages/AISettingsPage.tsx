@@ -11,6 +11,7 @@ import { Switch } from "@/core/ui/switch";
 import { trpc } from "@/shared/lib/trpc";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 
 // ─── إعدادات المساعد الذكي (صلاحية ai_manage_settings) ───────────────────────
 
@@ -98,6 +99,7 @@ export default function AISettingsPage() {
 
   const handleSave = () => {
     if (!form) return;
+    if (!dirty) { notifyNoChanges(); return; }
     if (!form.baseUrl.trim() || !/^https?:\/\//.test(form.baseUrl.trim())) {
       toast.error("رابط الخدمة (Base URL) غير صحيح");
       return;
@@ -325,7 +327,7 @@ export default function AISettingsPage() {
 
       {/* ── الأزرار ── */}
       <div className="flex gap-2">
-        <Button onClick={handleSave} disabled={saveSettings.isPending || !dirty} className="gap-1.5" data-testid="button-ai-save-settings">
+        <Button onClick={handleSave} disabled={saveSettings.isPending} className="gap-1.5" data-testid="button-ai-save-settings">
           {saveSettings.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           حفظ الإعدادات
         </Button>

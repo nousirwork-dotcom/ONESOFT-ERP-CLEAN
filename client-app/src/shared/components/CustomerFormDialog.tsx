@@ -9,6 +9,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
@@ -118,9 +119,11 @@ function dateRange(year: number | null, month: number | null): { from?: string; 
 export default function CustomerFormDialog({ open, editData, onClose, onSaved }: Props) {
   const [tab, setTab]   = useState<TabId>("main");
   const [form, setForm] = useState<CustomerData>(EMPTY);
-  const [isDirty, setIsDirty] = useState(false);
+  /* رقم السجل المفتوح: بعد حفظ عميل جديد تبقى النافذة مفتوحة عليه */
+  const [recordId, setRecordId] = useState<number | undefined>();
+  const [savedForm, setSavedForm] = useState<CustomerData>(EMPTY);
+  const isDirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(savedForm), [form, savedForm]);
   const [isShaking, setIsShaking] = useState(false);
-  const skipFormRef     = useRef(true);
   const nameRef         = useRef<HTMLInputElement>(null);
   const modalRef        = useRef<HTMLDivElement>(null);
   const { contentRef: attentionRef, attractAttention } = useModalAttention();
@@ -136,45 +139,45 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   const [balYear, setBalYear] = useState<number>(CURRENT_YEAR);
 
   const create = trpc.customers.create.useMutation({
-    onSuccess: () => { utils.customers.list.invalidate(); toast.success("تم إضافة العميل بنجاح"); onSaved(); },
+    onSuccess: () => { utils.customers.list.invalidate(); toast.success("تم الحفظ"); onSaved(); },
     onError:   (e) => toast.error(e.message),
   });
   const update = trpc.customers.update.useMutation({
-    onSuccess: () => { utils.customers.list.invalidate(); toast.success("تم حفظ التعديلات"); onSaved(); },
+    onSuccess: () => { utils.customers.list.invalidate(); toast.success("تم الحفظ"); onSaved(); },
     onError:   (e) => toast.error(e.message),
   });
   const remove = trpc.customers.delete.useMutation({
-    onSuccess: () => { utils.customers.list.invalidate(); toast.success("تم حذف العميل"); onSaved(); },
+    onSuccess: () => { utils.customers.list.invalidate(); toast.success("تم حذف العميل"); onSaved(); onClose(); },
     onError:   (e) => toast.error(e.message),
   });
 
   /* ── سجل المبيعات للعميل ── */
   const slRange = dateRange(slYear, slMonth);
   const salesHistoryQuery = trpc.salesInvoices.list.useQuery(
-    { customerId: editData?.id, invoiceType: "sale", dateFrom: slRange.from, dateTo: slRange.to, limit: 500 },
-    { enabled: open && tab === "sales" && !!editData?.id }
+    { customerId: recordId, invoiceType: "sale", dateFrom: slRange.from, dateTo: slRange.to, limit: 500 },
+    { enabled: open && tab === "sales" && !!recordId }
   );
 
   /* ── سجل المردودات للعميل ── */
   const prRange = dateRange(prYear, prMonth);
   const returnsHistoryQuery = trpc.salesInvoices.list.useQuery(
-    { customerId: editData?.id, invoiceType: "return", dateFrom: prRange.from, dateTo: prRange.to, limit: 500 },
-    { enabled: open && tab === "purchases" && !!editData?.id }
+    { customerId: recordId, invoiceType: "return", dateFrom: prRange.from, dateTo: prRange.to, limit: 500 },
+    { enabled: open && tab === "purchases" && !!recordId }
   );
 
   /* ── أرصدة العميل (كل الفواتير للسنة المختارة) ── */
   const balancesQuery = trpc.salesInvoices.list.useQuery(
-    { customerId: editData?.id, dateFrom: `${balYear}-01-01`, dateTo: `${balYear}-12-31`, limit: 1000 },
-    { enabled: open && tab === "balances" && !!editData?.id }
+    { customerId: recordId, dateFrom: `${balYear}-01-01`, dateTo: `${balYear}-12-31`, limit: 1000 },
+    { enabled: open && tab === "balances" && !!recordId }
   );
 
   useEffect(() => {
     if (!open) return;
     setTab("main");
-    setIsDirty(false);
-    skipFormRef.current = true;
+    setRecordId(editData?.id);
+    let loaded: CustomerData = EMPTY;
     if (editData) {
-      setForm({
+      loaded = {
         ...EMPTY,
         ...editData,
         code:               editData.code               ?? "",
@@ -202,17 +205,11 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         recordPolicy:       (editData.recordPolicy as RecordPolicy) ?? "flexible",
         foundationKey:      editData.foundationKey      ?? "",
         includeInFoundation: editData.includeInFoundation ?? false,
-      });
-    } else {
-      setForm(EMPTY);
+      };
     }
+    setForm(loaded);
+    setSavedForm(loaded);
   }, [open, editData]);
-
-  useEffect(() => {
-    if (!open) return;
-    if (skipFormRef.current) { skipFormRef.current = false; return; }
-    setIsDirty(true);
-  }, [form, open]);
 
   useEffect(() => {
     if (open) setTimeout(() => nameRef.current?.focus(), 80);
@@ -221,6 +218,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   const set = (k: keyof CustomerData, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   const handleSave = async (): Promise<void> => {
+    if (recordId && !isDirty) { notifyNoChanges(); return; }
     if (!form.name?.trim()) { toast.error("اسم العميل مطلوب"); setTab("main"); throw new Error("validation"); }
     if (form.customerType === "organization" && !form.taxNumber?.trim()) {
       toast.error("الرقم الضريبي مطلوب للمؤسسات"); setTab("main"); throw new Error("validation");
@@ -252,8 +250,9 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
       includeInFoundation: form.includeInFoundation ?? false,
       foundationKey:      form.foundationKey?.trim() || undefined,
     };
-    if (editData?.id) await update.mutateAsync({ id: editData.id, ...payload });
-    else              await create.mutateAsync(payload);
+    if (recordId) await update.mutateAsync({ id: recordId, ...payload });
+    else          setRecordId((await create.mutateAsync(payload)).id);
+    setSavedForm(form);
   };
 
   const { confirmOpen, requestClose, confirmSave, confirmDiscard, confirmCancel } = useUnsavedChangesGuard({ isDirty });
@@ -275,7 +274,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   };
   const isOrg     = form.customerType === "organization";
   const isPending = create.isPending || update.isPending || remove.isPending;
-  const title     = editData?.id ? `تعديل العميل — ${editData.name ?? ""}` : "إضافة عميل جديد";
+  const title     = recordId ? `تعديل العميل — ${savedForm.name ?? ""}` : "إضافة عميل جديد";
 
   const toolbarActions = useMemo<ToolbarActionMap>(() => ({
     save: {
@@ -293,27 +292,28 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           toast.info("احفظ التعديلات أو أغلق النافذة أولاً");
           return;
         }
+        setRecordId(undefined);
         setForm(EMPTY);
+        setSavedForm(EMPTY);
         setTab("main");
-        setIsDirty(false);
       },
     },
     duplicate: { supported: false, disabledReason: "نسخ العميل غير مستخدم في هذه الشاشة" },
     tools: { supported: true, stateEnabled: !isPending },
     edit: {
-      supported: !!editData?.id,
+      supported: !!recordId,
       stateEnabled: !isPending,
-      disabledReason: editData?.id ? undefined : "التعديل متاح بعد فتح عميل محفوظ",
+      disabledReason: recordId ? undefined : "التعديل متاح بعد فتح عميل محفوظ",
       onClick: () => nameRef.current?.focus(),
     },
     delete: {
-      supported: !!editData?.id,
+      supported: !!recordId,
       stateEnabled: !isPending,
-      disabledReason: editData?.id ? undefined : "الحذف متاح بعد فتح عميل محفوظ",
+      disabledReason: recordId ? undefined : "الحذف متاح بعد فتح عميل محفوظ",
       onClick: () => {
-        if (!editData?.id) return;
-        if (window.confirm(`هل تريد حذف العميل «${editData.name ?? form.name}»؟`)) {
-          remove.mutate({ id: editData.id });
+        if (!recordId) return;
+        if (window.confirm(`هل تريد حذف العميل «${savedForm.name ?? ""}»؟`)) {
+          remove.mutate({ id: recordId });
         }
       },
     },
@@ -324,9 +324,9 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
     approve: { supported: false, disabledReason: "اعتماد العميل غير مستخدم في هذه الشاشة" },
     cancel: { supported: false, disabledReason: "الإلغاء غير مستخدم في هذه الشاشة" },
     preview: {
-      supported: !!editData?.id,
+      supported: !!recordId,
       stateEnabled: !isPending,
-      disabledReason: editData?.id ? undefined : "المعاينة متاحة بعد حفظ العميل",
+      disabledReason: recordId ? undefined : "المعاينة متاحة بعد حفظ العميل",
       onClick: handlePreview,
     },
     send: {
@@ -335,9 +335,9 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
       onClick: handleSend,
     },
     print: {
-      supported: !!editData?.id,
+      supported: !!recordId,
       stateEnabled: !isPending,
-      disabledReason: editData?.id ? undefined : "الطباعة متاحة بعد حفظ العميل",
+      disabledReason: recordId ? undefined : "الطباعة متاحة بعد حفظ العميل",
       onClick: handlePrint,
     },
     exit: {
@@ -346,7 +346,8 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
       onClick: handleClose,
     },
   }), [
-    editData,
+    recordId,
+    savedForm.name,
     form.name,
     handleClose,
     handlePreview,
@@ -416,8 +417,8 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           minHeight: 29, padding: "3px 10px", color: "#68727b", fontSize: 10,
           background: "#f4f3f0", borderBottom: "1px solid #c7c8c8",
         }}>
-          <span style={{ fontWeight: 700 }}>{editData?.id ? "تعديل بيانات العميل" : "إضافة عميل جديد"}</span>
-          <span>{editData?.id ? `رقم السجل: ${editData.id}` : "سجل جديد"} <b style={{ margin: "0 5px" }}>•</b> {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
+          <span style={{ fontWeight: 700 }}>{recordId ? "تعديل بيانات العميل" : "إضافة عميل جديد"}</span>
+          <span>{recordId ? `رقم السجل: ${recordId}` : "سجل جديد"} <b style={{ margin: "0 5px" }}>•</b> {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
         </div>
 
         {/* ── Tab Bar ── */}
@@ -830,11 +831,11 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           )}
 
           {/* ══ الأرصدة ══ */}
-          {tab === "balances" && editData?.id && (
+          {tab === "balances" && recordId && (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <ESection title="الرصيد الحالي">
                 <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                  <BalanceBadge label="رصيد العميل" value={editData.balance ?? "0"} color={PRIMARY} />
+                  <BalanceBadge label="رصيد العميل" value={savedForm.balance ?? "0"} color={PRIMARY} />
                   <BalanceBadge label="حد الائتمان"  value={form.creditLimit || "0"} color="#15803D" />
                 </div>
               </ESection>
@@ -844,7 +845,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           {/* ══ الأرصدة ══ */}
           {tab === "balances" && (
             <CustomerBalancesTab
-              customerId={editData?.id ?? null}
+              customerId={recordId ?? null}
               year={balYear}
               onYearChange={setBalYear}
               data={balancesQuery.data ?? []}
@@ -855,7 +856,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           {/* ══ المبيعات ══ */}
           {tab === "sales" && (
             <CustomerInvoicesTab
-              customerId={editData?.id ?? null}
+              customerId={recordId ?? null}
               year={slYear} onYearChange={setSlYear}
               month={slMonth} onMonthChange={setSlMonth}
               data={salesHistoryQuery.data ?? []}
@@ -869,7 +870,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           {/* ══ المشتريات (مردودات المبيعات) ══ */}
           {tab === "purchases" && (
             <CustomerInvoicesTab
-              customerId={editData?.id ?? null}
+              customerId={recordId ?? null}
               year={prYear} onYearChange={setPrYear}
               month={prMonth} onMonthChange={setPrMonth}
               data={returnsHistoryQuery.data ?? []}

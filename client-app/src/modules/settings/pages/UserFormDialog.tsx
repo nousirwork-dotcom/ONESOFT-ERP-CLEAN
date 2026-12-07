@@ -11,6 +11,7 @@ import { cn } from "@/shared/lib/utils";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { useModalAttention } from "./useModalAttention";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { trpc } from "@/shared/lib/trpc";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
@@ -65,6 +66,9 @@ interface UserFormDialogProps {
    * مما يُمكّن زر × في نافذة العمل من تشغيل فحص dirty-state قبل الإغلاق.
    */
   requestCloseRef?: React.MutableRefObject<(() => void) | null>;
+  /** إعدادات الأمان والصلاحيات تُحفظ خارج النموذج؛ زر الحفظ يشملها. */
+  hasSideChanges?: boolean;
+  onSaveSideChanges?: () => Promise<boolean>;
 }
 
 const PHONE_REGEX = /^\+?[0-9]{8,15}$/;
@@ -90,7 +94,11 @@ export function UserFormDialog({
   toolbarTotal,
   renderMode = "dialog",
   requestCloseRef,
+  hasSideChanges = false,
+  onSaveSideChanges,
 }: UserFormDialogProps) {
+  // Set while a save is replacing initialValue, so the window keeps its tab.
+  const savingRef = React.useRef(false);
   const [activeTab, setActiveTab] = React.useState<UserFormTab>("basic");
   const [value, setValue] = React.useState<UserFormValue>(initialValue);
   const [showPassword, setShowPassword] = React.useState(false);
@@ -129,6 +137,7 @@ export function UserFormDialog({
   React.useEffect(() => {
     if (!open) return;
     setValue(initialValue);
+    if (savingRef.current) { savingRef.current = false; return; }
     setActiveTab("basic");
     setShowPassword(false);
     setMobileError(null);
@@ -184,6 +193,11 @@ export function UserFormDialog({
   }); // بدون deps — يعمل بعد كل تصيير لضمان الحداثة
 
   const save = React.useCallback(async () => {
+    if (mode === "edit" && !isDirty) {
+      if (hasSideChanges) await onSaveSideChanges?.();
+      else notifyNoChanges();
+      return;
+    }
     if (!value.fullName.trim()) {
       toast.error("الاسم الكامل مطلوب");
       setActiveTab("basic");
@@ -207,6 +221,7 @@ export function UserFormDialog({
     }
     setMobileError(null);
     setIsSaving(true);
+    savingRef.current = true;
     try {
       await onSubmit({
         ...value,
@@ -214,14 +229,16 @@ export function UserFormDialog({
         email: value.email?.trim() || undefined,
         password: value.password || undefined,
       });
+      if (hasSideChanges) await onSaveSideChanges?.();
     } catch (e: any) {
+      savingRef.current = false;
       if (e?.switchTab) {
         setActiveTab(e.switchTab as UserFormTab);
       }
     } finally {
       setIsSaving(false);
     }
-  }, [value, onSubmit]);
+  }, [value, onSubmit, mode, isDirty, hasSideChanges, onSaveSideChanges]);
 
   const guardedToolbarAction = React.useCallback(
     (action: () => void) => {
@@ -239,12 +256,8 @@ export function UserFormDialog({
     save: {
       supported: true,
       allowed: true,
-      stateEnabled: !isSaving && isDirty && !mobileError,
-      disabledReason: !isDirty
-        ? "لا توجد تغييرات للحفظ"
-        : mobileError
-          ? "أصلح خطأ الجوال أولًا"
-          : "أكمل البيانات المطلوبة أولًا",
+      stateEnabled: !isSaving && !mobileError,
+      disabledReason: mobileError ? "أصلح خطأ الجوال أولًا" : undefined,
       loading: isSaving,
       onClick: () => void save(),
     },

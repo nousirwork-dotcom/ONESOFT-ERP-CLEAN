@@ -42,6 +42,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/core/ui/textarea";
 import { Switch } from "@/core/ui/switch";
 import { toast } from "sonner";
+import { notifyNoChanges, useSavedForm } from "@/shared/hooks/useSavedForm";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
@@ -388,11 +389,12 @@ function CompanyInfoPage() {
     onError: error => toast.error(companySaveErrorMessage(error)),
   });
   const [form, setForm] = useState<CompanyForm>(EMPTY_COMPANY_FORM);
+  const savedForm = useSavedForm<CompanyForm>();
   const canEdit = meQ.data?.role === "admin" || meQ.data?.role === "superadmin";
   useEffect(() => {
     if (!orgQ.data) return;
     const cfg = (orgQ.data.zatcaConfig ?? {}) as Record<string, unknown>;
-    setForm({
+    const loaded: CompanyForm = {
       legalName: String(orgQ.data.legalName ?? orgQ.data.name ?? cfg.legalName ?? ""),
       englishName: String(orgQ.data.englishName ?? orgQ.data.nameEn ?? cfg.englishName ?? ""),
       vatNumber: String(orgQ.data.vatNumber ?? orgQ.data.taxNumber ?? cfg.vatNumber ?? ""),
@@ -408,7 +410,9 @@ function CompanyInfoPage() {
       address: orgQ.data.address ?? "",
       phone: String(orgQ.data.phone ?? cfg.phone ?? ""),
       email: String(orgQ.data.email ?? cfg.email ?? ""),
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
   }, [orgQ.data]);
   const update = (key: keyof CompanyForm, value: string) => setForm(p => ({ ...p, [key]: value }));
   const required: Array<[keyof CompanyForm, string]> = [
@@ -442,7 +446,7 @@ function CompanyInfoPage() {
               </div>
             ))}
           </div>
-          <Button className="w-full h-9" onClick={() => saveM.mutate({ ...form })} disabled={saveM.isPending || !orgQ.data || !canEdit}>
+          <Button className="w-full h-9" onClick={() => { if (!savedForm.nothingToSave(form)) saveM.mutate({ ...form }); }} disabled={saveM.isPending || !orgQ.data || !canEdit}>
             {saveM.isPending ? "جارٍ الحفظ..." : "حفظ معلومات الشركة"}
             <Save className="w-4 h-4 ml-2" />
           </Button>
@@ -474,25 +478,26 @@ const EMPTY_CURRENCY: Omit<CurrencyRow, "id"> = {
 };
 
 function CurrencyDialog({
-  open, onClose, initial, isEdit,
+  open, onClose, initial,
 }: {
   open: boolean; onClose: () => void;
   initial: Omit<CurrencyRow, "id"> & { id?: number };
-  isEdit: boolean;
 }) {
   const [form, setForm] = useState(initial);
+  const isEdit = !!form.id;
+  const savedForm = useSavedForm<typeof form>();
   const utils = trpc.useUtils();
 
-  useEffect(() => { setForm(initial); }, [open]);
+  useEffect(() => { setForm(initial); savedForm.mark(initial); }, [open]);
 
   const update = (k: keyof typeof form, v: unknown) => setForm(f => ({ ...f, [k]: v }));
 
   const createMut = trpc.currencies.create.useMutation({
-    onSuccess: () => { toast.success("تمت إضافة العملة بنجاح"); utils.currencies.list.invalidate(); onClose(); },
+    onSuccess: () => { toast.success("تم الحفظ"); utils.currencies.list.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
   const updateMut = trpc.currencies.update.useMutation({
-    onSuccess: () => { toast.success("تم تحديث العملة بنجاح"); utils.currencies.list.invalidate(); onClose(); },
+    onSuccess: () => { toast.success("تم الحفظ"); utils.currencies.list.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -518,8 +523,12 @@ function CurrencyDialog({
     if (!payload.code || !payload.nameAr || !payload.nameEn || !payload.symbol) {
       toast.error("الكود واسم العملة والرمز مطلوبة"); return;
     }
-    if (isEdit && initial.id) updateMut.mutate({ id: initial.id, ...payload });
-    else createMut.mutate(payload);
+    if (form.id) {
+      if (savedForm.nothingToSave(form)) return;
+      updateMut.mutate({ id: form.id, ...payload }, { onSuccess: () => savedForm.mark(form) });
+    } else {
+      createMut.mutate(payload, { onSuccess: (row) => { const saved = { ...form, id: row.id }; setForm(saved); savedForm.mark(saved); } });
+    }
   }
 
   return (
@@ -730,7 +739,6 @@ function CurrenciesPage() {
           open={dlgOpen}
           onClose={() => setDlgOpen(false)}
           initial={editing}
-          isEdit={!!editing.id}
         />
       )}
     </div>
@@ -768,24 +776,27 @@ function TaxesPage() {
     name: "", code: "", category: "tax", applicationScope: "products_sales", valueType: "percentage", value: "0",
     isActive: true, notes: "", effectiveFrom: "",
   });
+  const savedForm = useSavedForm<typeof form>();
   const openCreate = () => { setEditing(null); resetForm(); setDialogOpen(true); };
   const openEdit = (tax: TaxRow) => {
     setEditing(tax);
-    setForm({
+    const loaded: typeof form = {
       name: tax.name, code: tax.code, category: tax.category as "tax" | "withholding" | "fee",
       applicationScope: tax.applicationScope as "products_sales" | "other",
       valueType: "percentage", value: String(tax.value ?? "0"),
       isActive: tax.isActive, notes: tax.notes ?? "",
       effectiveFrom: tax.effectiveFrom ? new Date(tax.effectiveFrom).toISOString().slice(0, 10) : "",
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
     setDialogOpen(true);
   };
   const saveTax = trpc.taxDefinitions.create.useMutation({
-    onSuccess: () => { utils.taxDefinitions.list.invalidate(); setDialogOpen(false); toast.success("تم إضافة الضريبة أو الرسم"); },
+    onSuccess: () => { utils.taxDefinitions.list.invalidate(); toast.success("تم الحفظ"); },
     onError: e => toast.error(e.message),
   });
   const updateTax = trpc.taxDefinitions.update.useMutation({
-    onSuccess: () => { utils.taxDefinitions.list.invalidate(); setDialogOpen(false); toast.success("تم تحديث الضريبة أو الرسم"); },
+    onSuccess: () => { utils.taxDefinitions.list.invalidate(); toast.success("تم الحفظ"); },
     onError: e => toast.error(e.message),
   });
   const toggleTax = trpc.taxDefinitions.setActive.useMutation({
@@ -799,8 +810,17 @@ function TaxesPage() {
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const payload = { ...form, code: form.code.trim().toUpperCase(), value: form.value.trim() };
-    if (editing) updateTax.mutate({ id: editing.id, ...payload });
-    else saveTax.mutate(payload);
+    if (editing) {
+      if (savedForm.nothingToSave(form)) return;
+      updateTax.mutate({ id: editing.id, ...payload }, { onSuccess: () => savedForm.mark(form) });
+    } else {
+      saveTax.mutate(payload, {
+        onSuccess: (row) => {
+          setEditing({ ...row, usage: { products: 0, salesInvoices: 0, purchaseInvoices: 0 } } as TaxRow);
+          savedForm.mark(form);
+        },
+      });
+    }
   };
   return (
     <div className="space-y-4">
@@ -1129,11 +1149,11 @@ function UserCategoriesPage() {
   const utils = trpc.useUtils();
   const { data: cats = [], isLoading } = trpc.userCategories.list.useQuery();
   const createCat = trpc.userCategories.create.useMutation({
-    onSuccess: () => { utils.userCategories.list.invalidate(); setShowAdd(false); setAddForm({ ...emptyCatForm }); toast.success("تم إضافة الفئة"); },
+    onSuccess: () => { utils.userCategories.list.invalidate(); toast.success("تم الحفظ"); },
     onError: (e) => toast.error(e.message),
   });
   const updateCat = trpc.userCategories.update.useMutation({
-    onSuccess: () => { utils.userCategories.list.invalidate(); setEditId(null); toast.success("تم تعديل الفئة"); },
+    onSuccess: () => { utils.userCategories.list.invalidate(); toast.success("تم الحفظ"); },
     onError: (e) => toast.error(e.message),
   });
   const deleteCat = trpc.userCategories.delete.useMutation({
@@ -1145,6 +1165,7 @@ function UserCategoriesPage() {
   const [addForm, setAddForm] = useState({ ...emptyCatForm });
   const [editId, setEditId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState({ ...emptyCatForm });
+  const savedForm = useSavedForm<typeof editForm>();
 
   const setAdd = (k: string, v: any) => setAddForm(p => ({ ...p, [k]: v }));
   const setEdit = (k: string, v: any) => setEditForm(p => ({ ...p, [k]: v }));
@@ -1163,6 +1184,12 @@ function UserCategoriesPage() {
       lastNumber: addForm.lastNumber,
       increment: addForm.increment,
       codeDigits: addForm.codeDigits,
+    }, {
+      // كمّل التعديل على نفس الفئة بعد إضافتها
+      onSuccess: (created) => {
+        setShowAdd(false); setAddForm({ ...emptyCatForm });
+        setEditId(created.id); setEditForm(addForm); savedForm.mark(addForm);
+      },
     });
   };
 
@@ -1170,6 +1197,7 @@ function UserCategoriesPage() {
     if (!editId) return;
     if (!editForm.name.trim()) return toast.error("اسم الفئة مطلوب");
     if (editCodeDup) return toast.error("الكود مكرر — يوجد فئة بنفس الكود");
+    if (savedForm.nothingToSave(editForm)) return;
     updateCat.mutate({
       id: editId,
       code: editForm.code.trim() || undefined,
@@ -1179,7 +1207,7 @@ function UserCategoriesPage() {
       lastNumber: editForm.lastNumber,
       increment: editForm.increment,
       codeDigits: editForm.codeDigits,
-    });
+    }, { onSuccess: () => savedForm.mark(editForm) });
   };
 
   return (
@@ -2143,6 +2171,7 @@ function UserGroupsPage() {
   // ── Toolbar actions ───────────────────────────────────────────────────────────
   function handleSave() {
     if (!selectedGroup) return;
+    if (!isDirty) { notifyNoChanges(); return; }
     if (editing) { toast.error('طبّق التغييرات أولاً ثم احفظ'); return; }
     const code = (dirtyCode ?? selectedGroup.code ?? '').trim();
     const name = (dirtyName ?? selectedGroup.name ?? '').trim();
@@ -2246,7 +2275,7 @@ function UserGroupsPage() {
   const toolbarActions = useMemo(() => {
     const hasSel = !!selectedGroup;
     return {
-      save: { supported: true as const, allowed: true, stateEnabled: isDirty && !saveAllMut.isPending, disabledReason: !isDirty ? "لا توجد تعديلات للحفظ" : undefined, loading: saveAllMut.isPending, onClick: () => _ugRef.current.handleSave() },
+      save: { supported: true as const, allowed: true, stateEnabled: !!selectedGroup && !saveAllMut.isPending, disabledReason: !selectedGroup ? "اختر مجموعة أولًا" : undefined, loading: saveAllMut.isPending, onClick: () => _ugRef.current.handleSave() },
       new: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => _ugRef.current.handleNew() },
       edit: { supported: false as const, disabledReason: "التعديل يتم مباشرة في النموذج" },
       duplicate: { supported: false as const, disabledReason: "النسخ غير متاح لمجموعات المستخدمين" },
@@ -3581,11 +3610,17 @@ function QRSettingsPage() {
         ];
 
   const handleSave = () => {
-    upsertMutation.mutate({
+    const next = {
       isEnabled, countrySystem: system,
       customFormat: system === "custom" ? customFormat : null,
       showOnSalesInvoice: showOnSales,
-    });
+    };
+    if (s && s.isEnabled === next.isEnabled && s.countrySystem === next.countrySystem
+      && (s.customFormat ?? null) === next.customFormat && s.showOnSalesInvoice === next.showOnSalesInvoice) {
+      notifyNoChanges();
+      return;
+    }
+    upsertMutation.mutate(next);
   };
 
   if (qrQuery.isLoading || orgQuery.isLoading) return <div className="flex items-center justify-center h-40 text-muted-foreground text-sm">جاري التحميل...</div>;
@@ -4290,9 +4325,11 @@ function MessagingWhatsAppPage() {
     wabaBusinessAccountId: "", wabaVerifyToken: "", wabaWebhookUrl: "",
   });
   const upd = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }));
+  const savedForm = useSavedForm<typeof form>();
+  const loadForm = (loaded: typeof form) => { setForm(loaded); savedForm.mark(loaded); };
 
   useEffect(() => {
-    if (s) setForm({
+    if (s) loadForm({
       wabaEnabled:           s.wabaEnabled ?? false,
       wabaApiUrl:            s.wabaApiUrl ?? "https://graph.facebook.com/v19.0",
       wabaAccessToken:       s.wabaAccessToken ?? "",
@@ -4322,7 +4359,8 @@ function MessagingWhatsAppPage() {
   // قوالب محلية قابلة للتحرير
   const [templates, setTemplates] = useState<any[]>([]);
   const [editingTpl, setEditingTpl] = useState<number | null>(null);
-  useEffect(() => { if (templatesQ.data) setTemplates(templatesQ.data); }, [templatesQ.data]);
+  const savedTemplates = useSavedForm<any[]>();
+  useEffect(() => { if (templatesQ.data) { setTemplates(templatesQ.data); savedTemplates.mark(templatesQ.data); } }, [templatesQ.data]);
   const updTpl = (idx: number, k: string, v: any) =>
     setTemplates(p => p.map((t, i) => i === idx ? { ...t, [k]: v } : t));
 
@@ -4437,7 +4475,7 @@ function MessagingWhatsAppPage() {
             <Button variant="outline" size="sm" className="gap-1.5" onClick={handleTest} disabled={testMut.isPending}>
               <Eye className="w-3.5 h-3.5" /> {testMut.isPending ? "جاري الاختبار…" : "اختبار الاتصال"}
             </Button>
-            <Button size="sm" className="gap-1.5" onClick={() => updateMut.mutate(form)} disabled={updateMut.isPending}>
+            <Button size="sm" className="gap-1.5" onClick={() => { if (!savedForm.nothingToSave(form)) updateMut.mutate(form); }} disabled={updateMut.isPending}>
               <Save className="w-3.5 h-3.5" /> {updateMut.isPending ? "جاري الحفظ…" : "حفظ الإعدادات"}
             </Button>
           </div>
@@ -4549,7 +4587,7 @@ function MessagingWhatsAppPage() {
           <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground">القوالب المستخدمة عند إرسال المستندات عبر WhatsApp</p>
             <Button size="sm" className="gap-1.5 h-7 text-xs"
-              onClick={() => saveTemplates.mutate(templates)} disabled={saveTemplates.isPending}>
+              onClick={() => { if (!savedTemplates.nothingToSave(templates)) saveTemplates.mutate(templates); }} disabled={saveTemplates.isPending}>
               <Save className="w-3 h-3" /> {saveTemplates.isPending ? "جاري الحفظ…" : "حفظ الكل"}
             </Button>
           </div>
@@ -4665,9 +4703,11 @@ function MessagingTelegramPage() {
   const s = settingsQ.data;
   const [form, setForm] = useState({ telegramEnabled: false, telegramBotToken: "" });
   const upd = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }));
+  const savedForm = useSavedForm<typeof form>();
+  const loadForm = (loaded: typeof form) => { setForm(loaded); savedForm.mark(loaded); };
 
   useEffect(() => {
-    if (s) setForm({ telegramEnabled: s.telegramEnabled ?? false, telegramBotToken: s.telegramBotToken ?? "" });
+    if (s) loadForm({ telegramEnabled: s.telegramEnabled ?? false, telegramBotToken: s.telegramBotToken ?? "" });
   }, [s]);
 
   return (
@@ -4695,7 +4735,7 @@ function MessagingTelegramPage() {
         <Button variant="outline" size="sm" className="gap-1.5" onClick={() => testMut.mutate()} disabled={testMut.isPending || !form.telegramEnabled}>
           <Eye className="w-3.5 h-3.5" /> {testMut.isPending ? "جاري الاختبار…" : "اختبار البوت"}
         </Button>
-        <Button size="sm" className="gap-1.5" onClick={() => updateMut.mutate(form)} disabled={updateMut.isPending}>
+        <Button size="sm" className="gap-1.5" onClick={() => { if (!savedForm.nothingToSave(form)) updateMut.mutate(form); }} disabled={updateMut.isPending}>
           <Save className="w-3.5 h-3.5" /> {updateMut.isPending ? "جاري الحفظ…" : "حفظ الإعدادات"}
         </Button>
       </div>
@@ -4715,9 +4755,11 @@ function MessagingEmailPage() {
   const s = settingsQ.data;
   const [form, setForm] = useState({ emailEnabled: false, emailApiKey: "", emailFromEmail: "", emailFromName: "OneSoft ERP" });
   const upd = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }));
+  const savedForm = useSavedForm<typeof form>();
+  const loadForm = (loaded: typeof form) => { setForm(loaded); savedForm.mark(loaded); };
 
   useEffect(() => {
-    if (s) setForm({ emailEnabled: s.emailEnabled ?? false, emailApiKey: s.emailApiKey ?? "", emailFromEmail: s.emailFromEmail ?? "", emailFromName: s.emailFromName ?? "OneSoft ERP" });
+    if (s) loadForm({ emailEnabled: s.emailEnabled ?? false, emailApiKey: s.emailApiKey ?? "", emailFromEmail: s.emailFromEmail ?? "", emailFromName: s.emailFromName ?? "OneSoft ERP" });
   }, [s]);
 
   return (
@@ -4752,7 +4794,7 @@ function MessagingEmailPage() {
       </Card>
 
       <div className="flex justify-end">
-        <Button size="sm" className="gap-1.5" onClick={() => updateMut.mutate(form)} disabled={updateMut.isPending}>
+        <Button size="sm" className="gap-1.5" onClick={() => { if (!savedForm.nothingToSave(form)) updateMut.mutate(form); }} disabled={updateMut.isPending}>
           <Save className="w-3.5 h-3.5" /> {updateMut.isPending ? "جاري الحفظ…" : "حفظ الإعدادات"}
         </Button>
       </div>
@@ -4923,14 +4965,18 @@ function PrintSettingsPage() {
 
   const cfg: PrintCfg = { ...PRINT_DEFAULT, ...(settingQ.data ?? {}) };
   const [form, setForm] = useState<PrintCfg>(cfg);
+  const savedForm = useSavedForm<PrintCfg>();
 
   useEffect(() => {
-    if (settingQ.data) setForm({ ...PRINT_DEFAULT, ...settingQ.data });
+    if (!settingQ.data) return;
+    const loaded = { ...PRINT_DEFAULT, ...settingQ.data };
+    setForm(loaded);
+    savedForm.mark(loaded);
   }, [settingQ.data]);
 
   const up = (k: keyof PrintCfg, v: unknown) => setForm(f => ({ ...f, [k]: v }));
 
-  function save() { setMut.mutate({ key: PRINT_KEY, value: form }); }
+  function save() { if (!savedForm.nothingToSave(form)) setMut.mutate({ key: PRINT_KEY, value: form }); }
 
   return (
     <div className="space-y-5 max-w-2xl" dir="rtl">
@@ -5069,7 +5115,8 @@ function LogoStampPage() {
   });
 
   const [images, setImages] = useState<Record<string, string>>({});
-  useEffect(() => { if (settingQ.data) setImages(settingQ.data); }, [settingQ.data]);
+  const savedForm = useSavedForm<Record<string, string>>();
+  useEffect(() => { if (settingQ.data) { setImages(settingQ.data); savedForm.mark(settingQ.data); } }, [settingQ.data]);
 
   function handleFile(key: string, file: File) {
     if (file.size > 2 * 1024 * 1024) { toast.error("الحجم الأقصى 2 ميغابايت"); return; }
@@ -5080,7 +5127,7 @@ function LogoStampPage() {
 
   function removeImage(key: string) { setImages(prev => { const n = { ...prev }; delete n[key]; return n; }); }
 
-  function save() { setMut.mutate({ key: LOGO_KEY, value: images }); }
+  function save() { if (!savedForm.nothingToSave(images)) setMut.mutate({ key: LOGO_KEY, value: images }); }
 
   return (
     <div className="space-y-4 max-w-2xl" dir="rtl">
@@ -5163,7 +5210,8 @@ function SignatureSettingsPage() {
   });
 
   const [sigs, setSigs] = useState<Record<string, SigData>>({});
-  useEffect(() => { if (settingQ.data) setSigs(settingQ.data); }, [settingQ.data]);
+  const savedForm = useSavedForm<Record<string, SigData>>();
+  useEffect(() => { if (settingQ.data) { setSigs(settingQ.data); savedForm.mark(settingQ.data); } }, [settingQ.data]);
 
   function updateSig(key: string, field: keyof SigData, val: unknown) {
     setSigs(prev => ({ ...prev, [key]: { ...prev[key], [field]: val } }));
@@ -5176,7 +5224,7 @@ function SignatureSettingsPage() {
     reader.readAsDataURL(file);
   }
 
-  function save() { setMut.mutate({ key: SIG_KEY, value: sigs }); }
+  function save() { if (!savedForm.nothingToSave(sigs)) setMut.mutate({ key: SIG_KEY, value: sigs }); }
 
   return (
     <div className="space-y-4 max-w-2xl" dir="rtl">
@@ -5290,10 +5338,16 @@ function EmailPdfSettingsPage() {
   });
 
   const [form, setForm] = useState<EmailPdfCfg>(EMAIL_PDF_DEFAULT);
-  useEffect(() => { if (settingQ.data) setForm({ ...EMAIL_PDF_DEFAULT, ...settingQ.data }); }, [settingQ.data]);
+  const savedForm = useSavedForm<EmailPdfCfg>();
+  useEffect(() => {
+    if (!settingQ.data) return;
+    const loaded = { ...EMAIL_PDF_DEFAULT, ...settingQ.data };
+    setForm(loaded);
+    savedForm.mark(loaded);
+  }, [settingQ.data]);
   const up = (k: keyof EmailPdfCfg, v: unknown) => setForm(f => ({ ...f, [k]: v }));
 
-  function save() { setMut.mutate({ key: EMAIL_PDF_KEY, value: form }); }
+  function save() { if (!savedForm.nothingToSave(form)) setMut.mutate({ key: EMAIL_PDF_KEY, value: form }); }
 
   return (
     <div className="space-y-5 max-w-2xl" dir="rtl">
@@ -5463,19 +5517,21 @@ type FDRow = { id: number; orgId: number; code: string; nameAr: string; nameEn: 
 const EMPTY_FD = { code: "", nameAr: "", nameEn: "", fieldType: "Text", category: "Custom Fields", description: "", isActive: true, sortOrder: 0 };
 
 function FieldDictionaryDialog({
-  open, onClose, initial, isEdit,
-}: { open: boolean; onClose: () => void; initial: Partial<FDRow> & typeof EMPTY_FD; isEdit: boolean; }) {
+  open, onClose, initial,
+}: { open: boolean; onClose: () => void; initial: Partial<FDRow> & typeof EMPTY_FD; }) {
   const utils = trpc.useUtils();
   const [form, setForm] = useState({ ...initial });
-  useEffect(() => { setForm({ ...initial }); }, [open]);
+  const isEdit = !!form.id;
+  const savedForm = useSavedForm<typeof form>();
+  useEffect(() => { setForm({ ...initial }); savedForm.mark(initial); }, [open]);
   const f = (k: keyof typeof EMPTY_FD, v: any) => setForm(p => ({ ...p, [k]: v }));
 
   const createMut = trpc.fieldDictionary.create.useMutation({
-    onSuccess: () => { toast.success("تم إضافة الحقل"); utils.fieldDictionary.list.invalidate(); onClose(); },
+    onSuccess: () => { toast.success("تم الحفظ"); utils.fieldDictionary.list.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
   const updateMut = trpc.fieldDictionary.update.useMutation({
-    onSuccess: () => { toast.success("تم تحديث الحقل"); utils.fieldDictionary.list.invalidate(); onClose(); },
+    onSuccess: () => { toast.success("تم الحفظ"); utils.fieldDictionary.list.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -5484,8 +5540,12 @@ function FieldDictionaryDialog({
     if (!form.nameAr.trim()) return toast.error("الاسم العربي مطلوب");
     if (!form.nameEn.trim()) return toast.error("الاسم الإنجليزي مطلوب");
     const payload = { code: form.code.trim().toUpperCase(), nameAr: form.nameAr.trim(), nameEn: form.nameEn.trim(), fieldType: form.fieldType, category: form.category, description: form.description || null, isActive: form.isActive, sortOrder: Number(form.sortOrder) || 0 };
-    if (isEdit && (initial as any).id) updateMut.mutate({ id: (initial as any).id, ...payload });
-    else createMut.mutate(payload);
+    if (form.id) {
+      if (savedForm.nothingToSave(form)) return;
+      updateMut.mutate({ id: form.id, ...payload }, { onSuccess: () => savedForm.mark(form) });
+    } else {
+      createMut.mutate(payload, { onSuccess: (row) => { const saved = { ...form, id: row.id }; setForm(saved); savedForm.mark(saved); } });
+    }
   }
 
   const isPending = createMut.isPending || updateMut.isPending;
@@ -5701,7 +5761,6 @@ function FieldDictionaryPage() {
           open={dlgOpen}
           onClose={() => setDlgOpen(false)}
           initial={editing as any}
-          isEdit={!!( editing as any).id}
         />
       )}
     </div>
@@ -5773,25 +5832,31 @@ const EMPTY_PM: Omit<PMRow, "id" | "isBuiltIn"> = {
 };
 
 function PaymentMethodDialog({
-  open, onClose, initial, isEdit,
+  open, onClose, initial,
 }: {
   open: boolean; onClose: () => void;
   initial: Partial<PMRow> & { id?: number };
-  isEdit: boolean;
 }) {
   const [form, setForm] = useState<typeof EMPTY_PM & { id?: number }>({ ...EMPTY_PM, ...initial });
   const utils = trpc.useUtils();
 
-  useEffect(() => { setForm({ ...EMPTY_PM, ...initial }); }, [open]);
+  const isEdit = !!form.id;
+  const savedForm = useSavedForm<typeof form>();
+
+  useEffect(() => {
+    const loaded = { ...EMPTY_PM, ...initial };
+    setForm(loaded);
+    savedForm.mark(loaded);
+  }, [open]);
 
   const upd = (k: keyof typeof form, v: unknown) => setForm(f => ({ ...f, [k]: v }));
 
   const createMut = trpc.paymentMethods.create.useMutation({
-    onSuccess: () => { toast.success("تمت الإضافة"); utils.paymentMethods.list.invalidate(); utils.paymentMethods.listActive.invalidate(); onClose(); },
+    onSuccess: () => { toast.success("تم الحفظ"); utils.paymentMethods.list.invalidate(); utils.paymentMethods.listActive.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
   const updateMut = trpc.paymentMethods.update.useMutation({
-    onSuccess: () => { toast.success("تم التحديث"); utils.paymentMethods.list.invalidate(); utils.paymentMethods.listActive.invalidate(); onClose(); },
+    onSuccess: () => { toast.success("تم الحفظ"); utils.paymentMethods.list.invalidate(); utils.paymentMethods.listActive.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -5803,16 +5868,17 @@ function PaymentMethodDialog({
       includeInFoundation: form.includeInFoundation ?? false,
       foundationKey: form.foundationKey || undefined,
     };
-    if (isEdit && form.id) {
+    if (form.id) {
+      if (savedForm.nothingToSave(form)) return;
       updateMut.mutate({ id: form.id, nameAr: form.nameAr, nameEn: form.nameEn ?? undefined,
         icon: form.icon ?? undefined, color: form.color ?? undefined, bgColor: form.bgColor ?? undefined,
         accountId: form.accountId ?? undefined, isActive: form.isActive, isVisible: form.isVisible, sortOrder: form.sortOrder,
-        ...foundationFields });
+        ...foundationFields }, { onSuccess: () => savedForm.mark(form) });
     } else {
       createMut.mutate({ code: form.code, nameAr: form.nameAr, nameEn: form.nameEn ?? undefined,
         icon: form.icon ?? undefined, color: form.color ?? undefined, bgColor: form.bgColor ?? undefined,
         accountId: form.accountId ?? undefined, isActive: form.isActive, isVisible: form.isVisible, sortOrder: form.sortOrder,
-        ...foundationFields });
+        ...foundationFields }, { onSuccess: (row) => { const saved = { ...form, id: row.id }; setForm(saved); savedForm.mark(saved); } });
     }
   }
 
@@ -6061,7 +6127,6 @@ function PaymentMethodsPage() {
         open={dlgOpen}
         onClose={() => setDlgOpen(false)}
         initial={editing}
-        isEdit={!!editing.id}
       />
     </div>
   );

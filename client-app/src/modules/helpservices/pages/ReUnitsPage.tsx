@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import {
   Home, ArrowRight, ArrowLeft, Search, Plus, Pencil, Trash2,
   Building2, X, Save, Ban, ChevronLeft,
@@ -79,6 +80,7 @@ export default function ReUnitsPage() {
     area: "", price: "", floor: "", block: "", building: "",
     projectId: "", notes: "",
   });
+  const savedForm = useSavedForm<typeof form>();
   const [showDelete, setShowDelete] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
@@ -93,11 +95,11 @@ export default function ReUnitsPage() {
   const { data: projects } = trpc.reUnits.projects.useQuery();
 
   const create = trpc.reUnits.create.useMutation({
-    onSuccess: () => { toast.success(ar ? "تم الإضافة بنجاح" : "Added successfully"); closeForm(); utils.reUnits.list.invalidate(); },
+    onSuccess: () => { toast.success(ar ? "تم الحفظ" : "Saved"); utils.reUnits.list.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
   const update = trpc.reUnits.update.useMutation({
-    onSuccess: () => { toast.success(ar ? "تم التعديل بنجاح" : "Updated successfully"); closeForm(); utils.reUnits.list.invalidate(); },
+    onSuccess: () => { toast.success(ar ? "تم الحفظ" : "Saved"); utils.reUnits.list.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
   const del = trpc.reUnits.delete.useMutation({
@@ -131,7 +133,7 @@ export default function ReUnitsPage() {
   }
   function openEdit(item: any) {
     setEditId(item.id);
-    setForm({
+    const loaded = {
       unitNo: item.unitNo ?? "",
       unitType: item.unitType ?? "apartment",
       status: item.status ?? "available",
@@ -142,7 +144,9 @@ export default function ReUnitsPage() {
       building: item.building ?? "",
       projectId: item.projectId ? String(item.projectId) : "",
       notes: item.notes ?? "",
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
     setShowForm(true);
   }
   function closeForm() { setShowForm(false); setEditId(null); }
@@ -162,9 +166,10 @@ export default function ReUnitsPage() {
       notes: form.notes.trim() || null,
     };
     if (editId) {
-      update.mutate({ id: editId, ...payload });
+      if (savedForm.nothingToSave(form)) return;
+      update.mutate({ id: editId, ...payload }, { onSuccess: () => savedForm.mark(form) });
     } else {
-      create.mutate(payload);
+      create.mutate(payload, { onSuccess: (created: any) => { setEditId(created.id); savedForm.mark(form); } });
     }
   }
 

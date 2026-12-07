@@ -7,6 +7,7 @@ import { Badge } from "@/core/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/core/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { toast } from "sonner";
+import { useSavedForm } from "@/shared/hooks/useSavedForm";
 import { Plus, Ruler, Edit, Trash2 } from "lucide-react";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
@@ -15,11 +16,11 @@ export default function Units() {
   const utils = trpc.useUtils();
   const { data: units = [], isLoading } = trpc.units.list.useQuery();
   const createMutation = trpc.units.create.useMutation({
-    onSuccess: () => { utils.units.list.invalidate(); toast.success("تم إضافة الوحدة"); setShowDialog(false); setForm({ name: "", symbol: "", recordPolicy: "flexible", foundationKey: "", includeInFoundation: false }); },
+    onSuccess: () => { utils.units.list.invalidate(); toast.success("تم الحفظ"); },
     onError: (e) => toast.error(e.message),
   });
   const updateMutation = trpc.units.update.useMutation({
-    onSuccess: () => { utils.units.list.invalidate(); toast.success("تم تحديث الوحدة"); setShowDialog(false); },
+    onSuccess: () => { utils.units.list.invalidate(); toast.success("تم الحفظ"); },
     onError: (e) => toast.error(e.message),
   });
   const deleteMutation = trpc.units.delete.useMutation({
@@ -36,6 +37,8 @@ export default function Units() {
     includeInFoundation: false,
   });
 
+  const savedForm = useSavedForm<typeof form>();
+
   const openCreate = () => {
     setEditItem(null);
     setForm({ name: "", symbol: "", recordPolicy: "flexible", foundationKey: "", includeInFoundation: false });
@@ -43,12 +46,14 @@ export default function Units() {
   };
   const openEdit = (u: any) => {
     setEditItem(u);
-    setForm({
+    const loaded = {
       name: u.name, symbol: u.symbol ?? "",
       recordPolicy: (u.recordPolicy as RecordPolicy) ?? "flexible",
       foundationKey: u.foundationKey ?? "",
       includeInFoundation: u.includeInFoundation ?? false,
-    });
+    };
+    setForm(loaded);
+    savedForm.mark(loaded);
     setShowDialog(true);
   };
 
@@ -60,9 +65,14 @@ export default function Units() {
       foundationKey: form.foundationKey || undefined,
     };
     if (editItem) {
-      updateMutation.mutate({ id: editItem.id, name: form.name, symbol: form.symbol || undefined, ...foundationFields });
+      if (savedForm.nothingToSave(form)) return;
+      updateMutation.mutate({ id: editItem.id, name: form.name, symbol: form.symbol || undefined, ...foundationFields }, {
+        onSuccess: () => savedForm.mark(form),
+      });
     } else {
-      createMutation.mutate({ name: form.name, symbol: form.symbol || undefined, ...foundationFields });
+      createMutation.mutate({ name: form.name, symbol: form.symbol || undefined, ...foundationFields }, {
+        onSuccess: (created) => { setEditItem(created); savedForm.mark(form); },
+      });
     }
   };
 

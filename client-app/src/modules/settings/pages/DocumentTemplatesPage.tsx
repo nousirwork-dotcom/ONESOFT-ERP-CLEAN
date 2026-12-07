@@ -13,6 +13,7 @@ import {
   Paintbrush, CheckCircle2, Circle, LayoutTemplate, Globe2, Palette, Table2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import PrintTemplateDesigner, { type TemplateLayout } from "@/shared/components/PrintTemplateDesigner";
 
 /* ──────────────── config_v1 constants ──────────────── */
@@ -199,6 +200,7 @@ export default function DocumentTemplatesPage() {
   }, []);
 
   const handleSave = useCallback(async (): Promise<boolean> => {
+    if (editId !== null && !isDirty) { notifyNoChanges(); return true; }
     if (!form.code.trim())   { toast.error("رقم النموذج مطلوب");  return false; }
     if (!form.nameAr.trim()) { toast.error("اسم النموذج مطلوب"); return false; }
     const payload = {
@@ -224,7 +226,7 @@ export default function DocumentTemplatesPage() {
     } catch {
       return false;
     }
-  }, [createMut, editId, form, selectedType, updateMut]);
+  }, [createMut, editId, form, isDirty, selectedType, updateMut]);
 
   const centralNav = useCentralRecordNavigation<Tpl, number>({
     records: templates,
@@ -377,7 +379,7 @@ export default function DocumentTemplatesPage() {
             </>
           )}
           <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-green-700 hover:bg-green-50"
-            onClick={handleSave} disabled={!isDirty || createMut.isPending || updateMut.isPending}>
+            onClick={handleSave} disabled={createMut.isPending || updateMut.isPending}>
             <Save className="w-3.5 h-3.5" /> حفظ
           </Button>
           <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-indigo-700 hover:bg-indigo-50"

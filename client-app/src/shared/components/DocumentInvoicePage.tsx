@@ -5,6 +5,7 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { trpc } from "@/shared/lib/trpc";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import ContextSelectInput from "@/shared/components/ContextSelectInput";
@@ -1029,7 +1030,16 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   }, [docTypesQuery.data, journalWarehouseId]);
 
   // ── Save ───────────────────────────────────────────────────────────────────
+  // There is no update for these documents: saving a stored one again would
+  // record a second one.
+  const isStoredDocument = () => {
+    if (savedInvoiceId === null || documentStatus === "draft") return false;
+    toast.error("المستند محفوظ بالفعل، وتعديله غير متاح. استخدم «نسخة» لعمل مستند جديد.");
+    return true;
+  };
+
   const handleSave = useCallback(async () => {
+    if (isStoredDocument()) return;
     if (config.docCategory === "purchase" && !branchId) {
       toast.error("يجب اختيار الفرع أولًا لتحديد المخزن ودفتر المستند");
       return;
@@ -1119,6 +1129,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     notes, lines, subtotal, totalDiscount, totalTax, netTotal, sourceDocumentId,
     salesCreateMutation, purchaseCreateMutation, journalId, nextJournalNumberMutation,
      docTypeId, docTypesQuery.data, salesperson, stockQuery.data, config, branchId,
+     savedInvoiceId, documentStatus,
   ]);
 
   /* ── نسخة مماثلة ── */
@@ -1165,6 +1176,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
 
   // ── حفظ المسودة — يُستخدم من حوار التنقل عند وجود تعديلات غير محفوظة ───────
   const handleSaveDraft = useCallback(async () => {
+    if (isStoredDocument()) return false;
     const validLines = lines.filter(l => l.productName.trim() !== "");
     if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return false; }
     const itemsPayload = validLines.map((l, idx) => ({
@@ -1214,6 +1226,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     invoiceDate, dueDate, partyId, partyName, supplierInvoiceNumber, warehouseId,
     currency, exchangeRate, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
     salesCreateMutation, purchaseCreateMutation, journalId, config.docCategory, config.invoiceType, sourceDocumentId,
+    savedInvoiceId, documentStatus,
   ]);
 
   const navigation = useCentralRecordNavigation<any, number>({
@@ -1254,7 +1267,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     const hasSaved = savedInvoiceId !== null;
     const isDirtyMode = erpMode === "new" || erpMode === "edit";
     return ({
-      save: { supported: true as const, allowed: true, loading: isSaving, stateEnabled: !isSaving && isDirtyMode, disabledReason: isDirtyMode ? undefined : "وضع العرض — اضغط تعديل أولًا", onClick: () => { _tbRef.current.handleSave(); } },
+      save: { supported: true as const, allowed: true, loading: isSaving, stateEnabled: !isSaving, onClick: () => { if (isDirtyMode) _tbRef.current.handleSave(); else notifyNoChanges(); } },
       new: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => { const s = _tbRef.current; const dirty = s.erpMode === "new" || s.erpMode === "edit"; const doNew = () => { s.handleNew(); s.setErpMode("new"); }; if (dirty) { s.setPendingNav(() => doNew); s.setShowUnsaved(true); } else doNew(); } },
       duplicate: { supported: true as const, allowed: true, stateEnabled: hasSaved, disabledReason: "احفظ المستند أولًا لنسخه", onClick: () => _tbRef.current.handleDuplicate() },
       edit: { supported: true as const, allowed: true, stateEnabled: erpMode === "view", disabledReason: erpMode !== "view" ? "المستند في وضع التعديل بالفعل" : undefined, onClick: () => { _tbRef.current.setErpMode("edit"); toast.info("وضع التعديل"); } },

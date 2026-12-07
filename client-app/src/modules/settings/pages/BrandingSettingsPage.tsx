@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { trpc } from '@/shared/lib/trpc';
 import { useBranding, applyCssVariables, DEFAULT_BRANDING, type BrandingSettings } from '@/core/contexts/BrandingContext';
 import { toast } from 'sonner';
+import { notifyNoChanges } from '@/shared/hooks/useSavedForm';
 import { Card, CardContent, CardHeader, CardTitle } from '@/core/ui/card';
 import { Button } from '@/core/ui/button';
 import { Input } from '@/core/ui/input';
@@ -296,7 +297,10 @@ export default function BrandingSettingsPage() {
             <RotateCcw className="w-3.5 h-3.5 ml-1" />
             استعادة الافتراضيات
           </Button>
-          <Button size="sm" onClick={() => saveMutation.mutate(form as Parameters<typeof saveMutation.mutate>[0])} disabled={saveMutation.isPending}>
+          <Button size="sm" onClick={() => {
+            if (JSON.stringify(form) === JSON.stringify(settings)) notifyNoChanges();
+            else saveMutation.mutate(form as Parameters<typeof saveMutation.mutate>[0]);
+          }} disabled={saveMutation.isPending}>
             <Save className="w-3.5 h-3.5 ml-1" />
             {saveMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
           </Button>

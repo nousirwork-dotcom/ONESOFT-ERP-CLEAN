@@ -20,6 +20,7 @@ import {
   ChevronDown, ChevronRight as ChevronRt, Info, Palette,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import PrintTemplateDesigner, { type TemplateLayout } from "@/shared/components/PrintTemplateDesigner";
 
 /* ══════════════════════════════════════════════════════════
@@ -276,6 +277,7 @@ export default function TemplatesManagerPage() {
   };
 
   const handleSave = useCallback(async (): Promise<boolean> => {
+    if (editId !== null && !isDirty) { notifyNoChanges(); return true; }
     if (!form.code.trim())   { toast.error("رقم النموذج مطلوب");  return false; }
     if (!form.nameAr.trim()) { toast.error("اسم النموذج مطلوب"); return false; }
     const payload = {
@@ -293,7 +295,7 @@ export default function TemplatesManagerPage() {
     } catch {
       return false;
     }
-  }, [form, editId, selectedType, createMut, updateMut]);
+  }, [form, editId, isDirty, selectedType, createMut, updateMut]);
 
   const handleDesignerSave = useCallback((layout: TemplateLayout) => {
     if (editId === null) { toast.error("احفظ النموذج أولاً"); return; }
@@ -351,6 +353,7 @@ export default function TemplatesManagerPage() {
     setUiDirty(true);
   };
   const saveUiCfg = async (): Promise<boolean> => {
+    if (!uiDirty) { notifyNoChanges(); return true; }
     const jsonStr = JSON.stringify(uiCfg);
     const existing = templates.find(t => {
       try { return t.layoutJson && JSON.parse(t.layoutJson).type === "ui_config_v1"; }
@@ -535,7 +538,7 @@ export default function TemplatesManagerPage() {
                 </>
               )}
               <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-green-700 hover:bg-green-50"
-                onClick={handleSave} disabled={!isDirty || createMut.isPending || updateMut.isPending}>
+                onClick={handleSave} disabled={createMut.isPending || updateMut.isPending}>
                 <Save className="w-3.5 h-3.5" />حفظ
               </Button>
               <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-indigo-700 hover:bg-indigo-50"
@@ -563,7 +566,7 @@ export default function TemplatesManagerPage() {
           {activeTab === "ui" && (
             <Button size="sm" variant="ghost"
               className="h-7 px-3 text-[11px] gap-1 text-green-700 hover:bg-green-50 border border-green-200"
-              onClick={saveUiCfg} disabled={!uiDirty || updateMut.isPending}>
+              onClick={saveUiCfg} disabled={createMut.isPending || updateMut.isPending}>
               <Save className="w-3.5 h-3.5" />حفظ التخصيص
             </Button>
           )}

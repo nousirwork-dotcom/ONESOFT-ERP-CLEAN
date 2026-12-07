@@ -11,6 +11,7 @@ import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
+import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { trpc } from "@/shared/lib/trpc";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useAuth } from "@/core/hooks/useAuth";
@@ -1653,7 +1654,11 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   // handlers مستقرة ([] deps) — جميع الوصولات عبر _sipRef.current
   const sipHandlers = useMemo<CommandHandlers>(() => ({
-    save:      () => { _sipRef.current.handleSave(); },
+    save:      () => {
+      const s = _sipRef.current;
+      if (s.erpMode === "new" || s.erpMode === "edit") s.handleSave();
+      else notifyNoChanges();
+    },
     draft:     () => { _sipRef.current.handleSaveDraft(); },
     new:       () => { const s = _sipRef.current; s.handleNew(); s.setErpMode("new" as ERPMode); },
     duplicate: () => { _sipRef.current.handleDuplicate(); },
@@ -1684,7 +1689,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const sipState = useMemo<ScreenState>(() => ({
     mode: (erpMode === "search" ? "view" : erpMode) as ScreenState["mode"],
     isDirty,
-    isSaveable: !createMutation.isPending && (erpMode === "new" || erpMode === "edit"),
+    isSaveable: !createMutation.isPending,
     hasRecord:  navHasRecord,
     // التنقل مبني على وجود سجلات والموقع الحالي (يعمل حتى من فاتورة جديدة فارغة)
     hasPrevious: navHasPrevious,

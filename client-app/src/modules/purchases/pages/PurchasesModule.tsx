@@ -170,7 +170,7 @@ function SupplierDirectoryPage() {
         open={showForm}
         editData={editData}
         onClose={() => { setShowForm(false); setEditData(null); }}
-        onSaved={() => { setShowForm(false); setEditData(null); listQuery.refetch(); }}
+        onSaved={() => { listQuery.refetch(); }}
       />
     </div>
   );
