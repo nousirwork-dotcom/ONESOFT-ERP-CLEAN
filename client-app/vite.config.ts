@@ -98,6 +98,11 @@ export default defineConfig({
         secure: false,
         changeOrigin: true,
       },
+      "/uploads": {
+        target: "http://localhost:3000",
+        secure: false,
+        changeOrigin: true,
+      },
     },
   },
 });

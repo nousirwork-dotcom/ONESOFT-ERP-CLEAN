@@ -5,6 +5,7 @@
  * ليكون متوافقاً مع نظام الطباعة الموحد.
  */
 import { useEffect, useMemo, useState } from "react";
+import { useBranding } from "@/core/contexts/BrandingContext";
 import { Button } from "@/core/ui/button";
 import { Printer, X, FileText } from "lucide-react";
 import { buildInvoiceHtml } from "@/shared/lib/buildInvoiceHtml";
@@ -39,6 +40,7 @@ interface InvoicePrintModalProps {
 export default function InvoicePrintModal({
   open, onClose, data, qrSettings, templateConfig, zatcaQrCode, zatcaPhase2 = false, docType = "sales_invoice",
 }: InvoicePrintModalProps) {
+  const { settings: branding } = useBranding();
   const [qrDataUrl, setQrDataUrl] = useState("");
 
   const cfg   = templateConfig ?? DEFAULT_TEMPLATE_CONFIG;
@@ -116,8 +118,9 @@ export default function InvoicePrintModal({
     // الحجم والموضع يحددهما قالب الطباعة؛ إعدادات QR العامة لا تتحكم بهما.
     const qrSize  = QR_CODE_PRINT_PX;
 
-    return buildInvoiceHtml(data, cfg, showQR ? qrDataUrl : undefined, qrLabel, qrSize, docType);
-  }, [data, cfg, qrDataUrl, qrSettings?.countrySystem, qrSettings?.isEnabled, showQrSetting, docType]);
+    const sellerLogo = branding.logo_url ? new URL(branding.logo_url, window.location.origin).href : undefined;
+    return buildInvoiceHtml({ ...data, sellerLogo }, cfg, showQR ? qrDataUrl : undefined, qrLabel, qrSize, docType);
+  }, [data, branding.logo_url, cfg, qrDataUrl, qrSettings?.countrySystem, qrSettings?.isEnabled, showQrSetting, docType]);
 
   /* ── طباعة / تصدير PDF عبر PrintEngine ── */
   const handlePrint = () => { PrintEngine.print(invoiceHtml); };

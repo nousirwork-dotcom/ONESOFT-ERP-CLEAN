@@ -27,7 +27,7 @@ export default function WindowTaskbar() {
         right: 0,
         height: TASKBAR_H,
         zIndex: 2000,
-        background: "linear-gradient(to bottom, #1a2e4a 0%, #142240 100%)",
+        background: "var(--taskbar)",
         borderTop: "1px solid rgba(255,255,255,0.08)",
         display: "flex",
         alignItems: "center",

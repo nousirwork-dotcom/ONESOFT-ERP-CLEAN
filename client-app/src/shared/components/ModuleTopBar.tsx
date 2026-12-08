@@ -48,7 +48,7 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
   const open = (item: { path?: string; label: string; icon?: ElementType }) => { if (item.path) openTab(item.path, item.label, item.icon ?? module.icon); };
 
   return (
-    <div className="flex items-stretch h-11 text-white bg-[#1e3a5f]" dir={dir}>
+    <div className="flex items-stretch h-11 text-[var(--topbar-foreground)] bg-[var(--topbar)]" dir={dir}>
       <button type="button" onClick={showDashboard} title="الرئيسية" aria-label="الرئيسية" className={ITEM}><Grid3x3 className="w-4 h-4" /></button>
       <nav aria-label={label} className="flex items-stretch flex-1 min-w-0 overflow-x-auto scrollbar-none">
         <button type="button" onClick={() => openTab(module.path, label, module.icon)} className={`${ITEM} text-[15px] font-bold ${path === module.path ? "bg-white/15" : ""}`}>{label}</button>
@@ -72,7 +72,7 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
           </HoverMenu>
         )}
       </nav>
-      <div className="flex items-center gap-2 px-3 [&_button:hover]:bg-white/10 [&_button>span]:text-white [&_button>svg]:text-white">{children}</div>
+      <div className="flex items-center gap-2 px-3 [&_button:hover]:bg-white/10 [&_button>span]:text-[var(--topbar-foreground)] [&_button>svg]:text-[var(--topbar-foreground)]">{children}</div>
     </div>
   );
 }

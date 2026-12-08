@@ -57,7 +57,9 @@ describe("sales invoice QR print output", () => {
     expect(html).toContain("A4 landscape");
     expect(html).toContain("P-001");
     expect(html).toContain("مؤسسة اختبار");
-    expect(html).toContain("data:image/svg+xml");
+    // The organization's own logo, or none.
+    expect(html).not.toContain("data:image/svg+xml");
+    expect(buildInvoiceHtml({ ...data, sellerLogo: "http://host/logo.png" }, positionedConfig, undefined, "ZATCA QR", 100, "sales_invoice")).toContain('<img src="http://host/logo.png"');
     expect(html).not.toContain("class=\"page\"");
   });
 

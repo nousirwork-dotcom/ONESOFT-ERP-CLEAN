@@ -4,7 +4,9 @@ import { useLocation } from 'wouter';
 import FirstRunWizard from '@/core/auth/FirstRunWizard';
 import ForgotPasswordFlow from '@/core/auth/ForgotPasswordFlow';
 import ElectronTitleBar from '@/shared/components/ElectronTitleBar';
-import { useBranding, getStartupPath } from '@/core/contexts/BrandingContext';
+import { useTabManager } from '@/core/contexts/TabManagerContext';
+import { iconForPath, labelForPath } from '@/shared/lib/navRegistry';
+import { useBranding, getStartupPath, textOn, DEFAULT_BRANDING } from '@/core/contexts/BrandingContext';
 
 // ─── Transition durations (ms) ────────────────────────────────────────────────
 const TRANS_DURATION: Record<string, number> = {
@@ -507,7 +509,8 @@ export default function LoginPage() {
 
   const utils        = trpc.useUtils();
   const [, navigate] = useLocation();
-  const { settings } = useBranding();
+  const { settings, reload: reloadBranding } = useBranding();
+  const { openTab } = useTabManager();
 
   const firstRunQ   = trpc.setup.isFirstRun.useQuery(undefined, {
     retry: 3,
@@ -532,6 +535,10 @@ export default function LoginPage() {
     return s.login_background_value;
   })();
 
+  const isDefaultBg = loginBg === DEFAULT_BRANDING.login_background_value;
+  const titleColor = isDefaultBg ? undefined : settings.login_background_type === 'image' ? '#FFFFFF' : textOn(loginBg);
+  const titleShadow = settings.login_background_type === 'image' ? '0 1px 6px rgba(0,0,0,0.85)' : undefined;
+
   const doNavigate = useCallback((p: string) => navigate(p), [navigate]);
 
   const tryAutoLogin = async () => {
@@ -543,7 +550,7 @@ export default function LoginPage() {
     if (!validStamp) return false;
     try {
       const res = await fetch('/api/auth/auto-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include' });
-      if (res.ok) { await utils.auth.me.invalidate(); doNavigate(getStartupPath(settings.startup_page)); return true; }
+      if (res.ok) { await utils.auth.me.invalidate(); doNavigate('/'); return true; }
     } catch { /* show manual login */ }
     return false;
   };
@@ -574,12 +581,17 @@ export default function LoginPage() {
     const launchStamp = (window as any).erpAPI?.getLaunchId?.() ?? 'active';
     sessionStorage.setItem('onesoft_login_launch', launchStamp);
     const transition = settings.opening_transition ?? 'none';
-    const targetPath = getStartupPath(settings.startup_page);
-    if (transition === 'none') { doNavigate(targetPath); return; }
+    const enter = () => {
+      reloadBranding(); // this user's organization may have its own
+      const startup = getStartupPath(settings.startup_page);
+      if (startup) openTab(startup, labelForPath(startup, 'ar') ?? '', iconForPath(startup));
+      doNavigate('/');
+    };
+    if (transition === 'none') { enter(); return; }
     setTransType(transition); setTransitioning(true);
     await new Promise(r => setTimeout(r, (TRANS_DURATION[transition] ?? 600) + 80));
-    doNavigate(targetPath);
-  }, [settings.opening_transition, settings.startup_page, doNavigate]);
+    enter();
+  }, [settings.opening_transition, settings.startup_page, doNavigate, openTab, reloadBranding]);
 
   // المسؤول تحقق بنجاح → مسح prefs والانتقال لصفحة التفعيل
   const handleChangeOrgConfirmed = useCallback(() => {
@@ -618,17 +630,18 @@ export default function LoginPage() {
 
       <div style={{ textAlign: 'center', position: 'relative', zIndex: 1, width: '100%', maxWidth: 400 }}>
         {/* Logo + Title */}
-        <img src="/logo.png" alt="OneSoft ERP" style={{
-          width: 118, height: 118,
+        <img src={settings.logo_url || '/logo.png'} alt="OneSoft ERP"
+          onError={e => { if (!e.currentTarget.src.endsWith('/logo.png')) e.currentTarget.src = '/logo.png'; }} style={{
+          width: 118, height: 118, background: settings.logo_url ? '#FFFFFF' : undefined,
           display: 'block', margin: '0 auto 20px',
           borderRadius: 'var(--brand-border-radius)',
           boxShadow: '0 8px 28px rgba(var(--brand-primary-rgb)/0.35)',
-          objectFit: 'cover',
+          objectFit: settings.logo_url ? 'contain' : 'cover',
         }} />
-        <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--foreground)', margin: '0 0 6px' }}>
-          One<span style={{ color: 'var(--primary)' }}>Soft</span> ERP
+        <h1 style={{ fontSize: 24, fontWeight: 800, textShadow: titleShadow, color: titleColor ?? 'var(--foreground)', margin: '0 0 6px' }}>
+          One<span style={{ color: titleColor ?? 'var(--primary)' }}>Soft</span> ERP
         </h1>
-        <p style={{ color: 'var(--muted-foreground)', fontSize: 13, margin: '0 0 24px' }}>
+        <p style={{ textShadow: titleShadow, color: titleColor ?? 'var(--muted-foreground)', fontSize: 13, margin: '0 0 24px' }}>
           نظام إدارة الأعمال المتكامل
         </p>
 

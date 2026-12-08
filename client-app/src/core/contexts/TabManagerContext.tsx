@@ -88,7 +88,7 @@ export function TabScopeProvider({
 
 // Maps known paths (and path prefixes) to Icons for restoring tabs after restart.
 // TabManagerProvider lives OUTSIDE BrandingProvider, so we use localStorage for
-// settings sync (onesoft_cfg_remember_tabs is written by BrandingContext).
+// settings sync (onesoft_cfg_startup_page is written by BrandingContext).
 
 const NAV_EXACT: Record<string, React.ElementType> = {
   '/sales-module':          TrendingUp,
@@ -123,15 +123,10 @@ function pathToIcon(path: string): React.ElementType {
 }
 
 const TABS_KEY        = 'onesoft_open_tabs';
-const FLAG_KEY        = 'onesoft_cfg_remember_tabs';
 const STARTUP_PAGE_KEY = 'onesoft_cfg_startup_page';
 /** تُخزَّن التبويبات المفتوحة في sessionStorage لاستعادتها إذا أُعيد mount المزوّد
  *  خلال نفس الجلسة (مثلاً بسبب تحقق من الجلسة أو إعادة توجيه مؤقتة). */
 const SESSION_TABS_KEY = 'onesoft_session_tabs';
-
-function isRememberEnabled(): boolean {
-  try { return localStorage.getItem(FLAG_KEY) === 'true'; } catch { return false; }
-}
 
 type SavedTab = { path: string; label: string };
 
@@ -210,7 +205,6 @@ function loadSavedTabs(): AppTab[] {
     }
 
     // ثانياً: الاستعادة من localStorage (إعداد "تذكر التبويبات")
-    if (!isRememberEnabled()) return [];
     // القاعدة: التبويبات تُستعاد فقط عندما startup_page = 'last_opened'
     // إذا كان startup_page = dashboard/sales/etc. → يفتح الصفحة المحددة فقط ولا تعارض
     const startupPage = localStorage.getItem(STARTUP_PAGE_KEY) ?? 'dashboard';

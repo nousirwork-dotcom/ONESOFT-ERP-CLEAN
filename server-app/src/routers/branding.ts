@@ -11,7 +11,6 @@ export const DEFAULT_BRANDING = {
   background_color:           '#ECE7DD',
   card_background_color:      '#FFFFFF',
   text_color:                 '#2F2F2F',
-  button_color:               '#406B93',
   button_text_color:          '#FFFFFF',
   logo_url:                   null as string | null,
   login_background_type:      'gradient' as 'gradient' | 'solid' | 'image',
@@ -25,7 +24,6 @@ export const DEFAULT_BRANDING = {
   view_mode:                  'normal'     as 'normal' | 'compact' | 'wide',
   fullscreen_on_start:        false,
   remember_window_size:       true,
-  remember_last_opened_tabs:  false,
   startup_page:               'dashboard'  as 'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened',
 };
 
@@ -36,36 +34,38 @@ function canManageBranding(user: { role: string; extraPermissions?: Record<strin
   return user.extraPermissions?.manage_branding === true;
 }
 
+const color = z.string().regex(/^#[0-9a-f]{6}$/i, 'كود اللون لازم يكون زي #406B93').optional();
+/** Uploaded here, or kept from before uploads existed. */
+const image = z.string().regex(/^(\/uploads\/branding\/[\w.-]+|https?:\/\/\S+|data:image\/(png|jpeg|webp);base64,\S+)$/, 'ارفع الصورة من جهازك');
+
 const BrandingInputSchema = z.object({
-  primary_color:              z.string().optional(),
-  secondary_color:            z.string().optional(),
-  accent_color:               z.string().optional(),
-  background_color:           z.string().optional(),
-  card_background_color:      z.string().optional(),
-  text_color:                 z.string().optional(),
-  button_color:               z.string().optional(),
-  button_text_color:          z.string().optional(),
-  logo_url:                   z.string().nullable().optional(),
+  primary_color:              color,
+  secondary_color:            color,
+  accent_color:               color,
+  background_color:           color,
+  card_background_color:      color,
+  text_color:                 color,
+  button_text_color:          color,
+  logo_url:                   image.nullable().optional(),
   login_background_type:      z.enum(['gradient', 'solid', 'image']).optional(),
-  login_background_value:     z.string().optional(),
+  login_background_value:     z.string().max(2000).optional(),
   border_radius:              z.number().min(0).max(24).optional(),
-  font_size:                  z.number().min(10).max(18).optional(),
-  sidebar_color:              z.string().optional(),
-  sidebar_text_color:         z.string().optional(),
-  sidebar_active_color:       z.string().optional(),
+  font_size:                  z.number().min(10).max(18).transform((size) => Math.min(16, Math.max(12, size))).optional(),
+  sidebar_color:              color,
+  sidebar_text_color:         color,
+  sidebar_active_color:       color,
   opening_transition:         z.enum(['none', 'fade', 'slide', 'zoom', 'split_center']).optional(),
   view_mode:                  z.enum(['normal', 'compact', 'wide']).optional(),
   fullscreen_on_start:        z.boolean().optional(),
   remember_window_size:       z.boolean().optional(),
-  remember_last_opened_tabs:  z.boolean().optional(),
   startup_page:               z.enum(['dashboard', 'sales', 'pos', 'accounting', 'last_opened']).optional(),
-}).passthrough();
+});
 
-async function fetchOrgBranding(orgId?: number): Promise<BrandingSettings> {
+export async function fetchOrgBranding(orgId?: number): Promise<BrandingSettings> {
   try {
     const org = orgId
       ? await db.query.organizations.findFirst({ where: eq(organizations.id, orgId) })
-      : await db.query.organizations.findFirst();
+      : await db.query.organizations.findFirst({ orderBy: (o, { asc }) => [asc(o.id)] });
     if (!org) return DEFAULT_BRANDING;
     const stored = org.themeSettings as Partial<BrandingSettings> | null;
     return { ...DEFAULT_BRANDING, ...(stored ?? {}) };

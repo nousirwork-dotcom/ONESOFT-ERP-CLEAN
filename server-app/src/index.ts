@@ -103,19 +103,12 @@ app.post('/api/auth/auto-login', async (req, res) => {
 });
 
 // ─── Public Branding (no auth — needed before login page renders) ────────────
-app.get('/api/public/branding', async (_req, res) => {
-  try {
-    const { DEFAULT_BRANDING } = await import('./routers/branding.js');
-    const { db }               = await import('./db.js');
-    const { organizations }    = await import('./schema.js');
-    const org = await db.query.organizations.findFirst();
-    if (!org) return res.json(DEFAULT_BRANDING);
-    const stored = (org.themeSettings ?? {}) as Record<string, unknown>;
-    return res.json({ ...DEFAULT_BRANDING, ...stored });
-  } catch {
-    const { DEFAULT_BRANDING } = await import('./routers/branding.js');
-    return res.json(DEFAULT_BRANDING);
-  }
+// The signed-in user's organization, or the first one on the login screen.
+app.get('/api/public/branding', async (req, res) => {
+  const { fetchOrgBranding } = await import('./routers/branding.js');
+  const { getUserFromRequest } = await import('./auth.js');
+  const user = await getUserFromRequest(req).catch(() => null);
+  return res.json(await fetchOrgBranding(user?.orgId));
 });
 
 // ─── Static Uploads (شعارات ومرفقات) ─────────────────────────────────────────
@@ -132,17 +125,20 @@ app.post('/api/upload/logo', async (req, res) => {
     const allowed = ['admin', 'superadmin'].includes(user.role) || perms.manage_branding === true;
     if (!allowed) return res.status(403).json({ error: 'ليس لديك صلاحية إدارة هوية النظام' });
 
-    const { data, mimeType } = req.body as { data?: string; mimeType?: string };
-    if (!data || !mimeType) return res.status(400).json({ error: 'data و mimeType مطلوبان' });
+    const { data, kind } = req.body as { data?: string; kind?: string };
+    const bytes = Buffer.from(String(data ?? '').replace(/^data:[^;]+;base64,/, ''), 'base64');
+    // Decided by the content: anything else served from here could run as a page.
+    const ext = bytes.subarray(0, 4).toString('hex') === '89504e47' ? 'png'
+      : bytes.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'jpg'
+      : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP' ? 'webp' : null;
+    if (!ext) return res.status(400).json({ error: 'ارفع صورة PNG أو JPG أو WEBP' });
+    if (bytes.length > 5 * 1024 * 1024) return res.status(400).json({ error: 'الصورة أكبر من 5 ميجا' });
 
-    const ext      = (mimeType.split('/')[1] ?? 'png').replace('jpeg', 'jpg');
-    const filename = `logo_${user.orgId}.${ext}`;
-    const dir      = path.join(uploadsDir, 'branding');
-
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-    const base64 = data.replace(/^data:[^;]+;base64,/, '');
-    fs.writeFileSync(path.join(dir, filename), Buffer.from(base64, 'base64'));
+    const dir = path.join(uploadsDir, 'branding');
+    fs.mkdirSync(dir, { recursive: true });
+    // A new name each time, so the old picture is not shown from the cache.
+    const filename = `${kind === 'login' ? 'login' : 'logo'}_${user.orgId}_${Date.now()}.${ext}`;
+    fs.writeFileSync(path.join(dir, filename), bytes);
 
     return res.json({ url: `/uploads/branding/${filename}` });
   } catch (err) {

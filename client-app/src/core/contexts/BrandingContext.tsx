@@ -7,7 +7,6 @@ export interface BrandingSettings {
   background_color:           string;
   card_background_color:      string;
   text_color:                 string;
-  button_color:               string;
   button_text_color:          string;
   logo_url:                   string | null;
   login_background_type:      'gradient' | 'solid' | 'image';
@@ -21,7 +20,6 @@ export interface BrandingSettings {
   view_mode:                  'normal' | 'compact' | 'wide';
   fullscreen_on_start:        boolean;
   remember_window_size:       boolean;
-  remember_last_opened_tabs:  boolean;
   startup_page:               'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened';
 }
 
@@ -32,7 +30,6 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   background_color:           '#ECE7DD',
   card_background_color:      '#FFFFFF',
   text_color:                 '#2F2F2F',
-  button_color:               '#406B93',
   button_text_color:          '#FFFFFF',
   logo_url:                   null,
   login_background_type:      'gradient',
@@ -46,7 +43,6 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   view_mode:                  'normal',
   fullscreen_on_start:        false,
   remember_window_size:       true,
-  remember_last_opened_tabs:  false,
   startup_page:               'dashboard',
 };
 
@@ -67,6 +63,14 @@ const BrandingContext = createContext<BrandingContextType>({
 });
 
 // ─── CSS Variables ─────────────────────────────────────────────────────────────
+
+/** Text that reads on a colour; on a gradient, on its first colour. */
+export function textOn(background: string): string {
+  const hex = background.match(/#([0-9a-f]{6})/i)?.[1];
+  if (!hex) return '#FFFFFF';
+  const [r, g, b] = [0, 2, 4].map(at => parseInt(hex.slice(at, at + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? '#2F2F2F' : '#FFFFFF';
+}
 
 function buildLoginBg(s: BrandingSettings): string {
   if (s.login_background_type === 'solid') return s.login_background_value;
@@ -129,6 +133,11 @@ export function applyCssVariables(s: BrandingSettings): void {
     set('--sidebar-primary-foreground',  s.button_text_color);
     set('--sidebar-accent',              adjustHex(s.sidebar_color, 20));
     set('--sidebar-ring',                s.sidebar_active_color);
+    // The top and bottom bars are lighter than the side menu until a colour is chosen.
+    const barChosen = s.sidebar_color.toLowerCase() !== DEFAULT_BRANDING.sidebar_color.toLowerCase();
+    set('--topbar',                      barChosen ? s.sidebar_color : '#1e3a5f');
+    set('--taskbar',                     barChosen ? s.sidebar_color : 'linear-gradient(to bottom, #1a2e4a 0%, #142240 100%)');
+    set('--topbar-foreground',           barChosen ? textOn(s.sidebar_color) : '#FFFFFF');
 
     const radius = `${(s.border_radius / 8).toFixed(3)}rem`;
     set('--radius',              radius);
@@ -136,6 +145,8 @@ export function applyCssVariables(s: BrandingSettings): void {
     set('--brand-primary-rgb',   hexToRgb(s.primary_color));
     set('--brand-border-radius', `${s.border_radius}px`);
     set('--brand-font-size',     `${s.font_size}px`);
+    // Most sizes are in rem, so they follow the root.
+    set('font-size',             `${(16 * s.font_size) / DEFAULT_BRANDING.font_size}px`);
 
     // view_mode class on <html>
     try {
@@ -145,7 +156,6 @@ export function applyCssVariables(s: BrandingSettings): void {
 
     // sync flags to localStorage so TabManagerContext (outside BrandingProvider) can read them
     try {
-      localStorage.setItem('onesoft_cfg_remember_tabs',  String(s.remember_last_opened_tabs ?? false));
       localStorage.setItem('onesoft_cfg_startup_page',   s.startup_page ?? 'dashboard');
     } catch { /* ignore */ }
   } catch {
@@ -157,19 +167,13 @@ export function applyCssVariables(s: BrandingSettings): void {
 applyCssVariables(DEFAULT_BRANDING);
 
 // ─── getStartupPath ────────────────────────────────────────────────────────────
-export function getStartupPath(page: BrandingSettings['startup_page']): string {
+/** The screen to open after signing in; the last tabs reopen by themselves. */
+export function getStartupPath(page: BrandingSettings['startup_page']): string | null {
   switch (page) {
     case 'sales':       return '/sales-module';
     case 'pos':         return '/pos';
-    case 'accounting':  return '/accounting';
-    case 'last_opened': {
-      try {
-        return localStorage.getItem('onesoft_last_page') || '/';
-      } catch {
-        return '/';
-      }
-    }
-    default: return '/';
+    case 'accounting':  return '/accounting-module';
+    default: return null;
   }
 }
 

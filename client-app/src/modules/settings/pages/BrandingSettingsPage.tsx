@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { trpc } from '@/shared/lib/trpc';
-import { useBranding, applyCssVariables, DEFAULT_BRANDING, type BrandingSettings } from '@/core/contexts/BrandingContext';
+import { useBranding, applyCssVariables, textOn, DEFAULT_BRANDING, type BrandingSettings } from '@/core/contexts/BrandingContext';
 import { toast } from 'sonner';
 import { notifyNoChanges } from '@/shared/hooks/useSavedForm';
 import { Card, CardContent, CardHeader, CardTitle } from '@/core/ui/card';
@@ -57,6 +57,27 @@ function Toggle({ value, onChange, label, hint }: {
   );
 }
 
+const isColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
+const COLOR_KEYS = ['primary_color', 'secondary_color', 'accent_color', 'background_color', 'card_background_color', 'text_color', 'button_text_color',
+  'sidebar_color', 'sidebar_text_color', 'sidebar_active_color'] as const;
+
+/** Ready-made looks: one click fills the colours, saving applies them for everyone. */
+const look = (name: string, primary: string, secondary: string, accent: string, background: string, bar: string, login: string) => ({
+  name, colors: {
+    primary_color: primary, secondary_color: secondary, accent_color: accent, background_color: background, card_background_color: '#FFFFFF',
+    text_color: '#2F2F2F', button_text_color: '#FFFFFF', sidebar_color: bar, sidebar_text_color: '#E5E7EB', sidebar_active_color: primary,
+    login_background_type: 'gradient' as const, login_background_value: login,
+  },
+});
+const { primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value } = DEFAULT_BRANDING;
+const LOOKS = [
+  look('ون سوفت', primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value),
+  look('أخضر', '#2F7D5B', '#DCE8E1', '#ECF5F0', '#EEF3EF', '#17402F', 'linear-gradient(145deg, #E3EEE7 0%, #BFD8CA 100%)'),
+  look('نبيتي', '#8C3B4A', '#EADCDD', '#F8EEF0', '#F4EEEC', '#4A1C26', 'linear-gradient(145deg, #F3E6E4 0%, #DDBFC2 100%)'),
+  look('بنفسجي', '#6250A8', '#E2DEF0', '#F1EFF9', '#F0EFF5', '#2E2654', 'linear-gradient(145deg, #ECE9F6 0%, #C9C1E4 100%)'),
+  look('رمادي', '#47525E', '#E1E4E8', '#EEF0F2', '#F1F2F4', '#262D36', 'linear-gradient(145deg, #EDEFF2 0%, #C9CED6 100%)'),
+];
+
 // ─── ColorField ────────────────────────────────────────────────────────────────
 function ColorField({
   label, value, onChange, hint,
@@ -66,7 +87,8 @@ function ColorField({
       <div className="relative w-8 h-8 shrink-0">
         <input
           type="color"
-          value={value}
+          value={isColor(value) ? value : '#000000'}
+          aria-label={label}
           onChange={e => onChange(e.target.value)}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />
@@ -80,7 +102,8 @@ function ColorField({
         <Input
           value={value}
           onChange={e => onChange(e.target.value)}
-          className="h-7 text-[11px] font-mono"
+          dir="ltr" aria-invalid={!isColor(value)}
+          className={`h-7 text-[11px] font-mono ${isColor(value) ? '' : 'border-destructive'}`}
           placeholder="#000000"
         />
       </div>
@@ -115,22 +138,19 @@ function LoginPreview({ s }: { s: BrandingSettings }) {
     s.login_background_type === 'image'  ? `url(${s.login_background_value}) center/cover no-repeat` :
     s.login_background_value;
   const r = `${s.border_radius}px`;
+  const title = bg === DEFAULT_BRANDING.login_background_value ? undefined : s.login_background_type === 'image' ? '#FFFFFF' : textOn(bg);
   return (
     <div style={{
       background: bg, borderRadius: 12, padding: 20, minHeight: 340,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       gap: 12, fontFamily: "'Cairo', Tahoma, sans-serif",
     }}>
-      {s.logo_url ? (
-        <img src={s.logo_url} alt="logo" style={{ width: 52, height: 52, borderRadius: r, objectFit: 'cover' }} />
-      ) : (
-        <img src="/logo.png" alt="logo" style={{ width: 52, height: 52, borderRadius: r, objectFit: 'cover' }} />
-      )}
+      <img src={s.logo_url || '/logo.png'} alt="" style={{ width: 52, height: 52, borderRadius: r, objectFit: s.logo_url ? 'contain' : 'cover', background: s.logo_url ? '#FFFFFF' : undefined }} />
       <div style={{ textAlign: 'center' }}>
-        <div style={{ color: s.text_color, fontWeight: 800, fontSize: s.font_size + 4 }}>
-          One<span style={{ color: s.primary_color }}>Soft</span> ERP
+        <div style={{ color: title ?? s.text_color, fontWeight: 800, fontSize: s.font_size + 4 }}>
+          One<span style={{ color: title ?? s.primary_color }}>Soft</span> ERP
         </div>
-        <div style={{ color: s.text_color, opacity: 0.55, fontSize: s.font_size - 1, marginTop: 2 }}>
+        <div style={{ color: title ?? s.text_color, opacity: 0.7, fontSize: s.font_size - 1, marginTop: 2 }}>
           نظام إدارة الأعمال المتكامل
         </div>
       </div>
@@ -149,7 +169,7 @@ function LoginPreview({ s }: { s: BrandingSettings }) {
           outline: 'none', width: '100%', boxSizing: 'border-box',
         }} />
         <button style={{
-          background: s.button_color, color: s.button_text_color, border: 'none',
+          background: s.primary_color, color: s.button_text_color, border: 'none',
           borderRadius: r, padding: '8px', fontWeight: 700,
           fontSize: s.font_size - 1, cursor: 'default', width: '100%',
         }}>تسجيل الدخول</button>
@@ -197,7 +217,7 @@ const STARTUP_PAGE_LABELS: Record<string, string> = {
   sales:        'المبيعات',
   pos:          'نقطة البيع',
   accounting:   'المحاسبة',
-  last_opened:  'آخر صفحة مفتوحة',
+  last_opened:  'آخر الشاشات اللي كانت مفتوحة',
 };
 
 const VIEW_MODE_LABELS: Record<string, string> = {
@@ -212,11 +232,16 @@ export default function BrandingSettingsPage() {
   const { user } = useAuth();
   const [form, setForm] = useState<BrandingSettings>({ ...settings });
   const [previewMode, setPreviewMode] = useState<'login' | 'sidebar'>('login');
-  const [logoUploading, setLogoUploading] = useState(false);
+  const [uploading, setUploading] = useState<'logo' | 'login' | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const loginInputRef = useRef<HTMLInputElement>(null);
+  const saved = useRef(settings);
+  saved.current = settings;
 
   useEffect(() => { setForm({ ...settings }); }, [settings]);
-  useEffect(() => { applyCssVariables(form); }, [form]);
+  // Shown while choosing; leaving without saving puts the saved look back.
+  useEffect(() => { if (COLOR_KEYS.every(key => isColor(form[key]))) applyCssVariables(form); }, [form]);
+  useEffect(() => () => applyCssVariables(saved.current), []);
 
   const set = <K extends keyof BrandingSettings>(k: K, v: BrandingSettings[K]) =>
     setForm(p => ({ ...p, [k]: v }));
@@ -240,33 +265,28 @@ export default function BrandingSettingsPage() {
     user?.role === 'superadmin' ||
     user?.extraPermissions?.manage_branding === true;
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const upload = (kind: 'logo' | 'login') => (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setLogoUploading(true);
+    setUploading(kind);
     const reader = new FileReader();
-    reader.onload = async (ev) => {
-      const base64 = ev.target?.result as string;
+    reader.onload = async () => {
       try {
         const res = await fetch('/api/upload/logo', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: base64, mimeType: file.type }),
+          body: JSON.stringify({ data: reader.result, mimeType: file.type, kind }),
           credentials: 'include',
         });
-        if (res.ok) {
-          const result = await res.json() as { url: string };
-          set('logo_url', result.url);
-          toast.success('تم رفع الشعار وحفظه على الخادم');
-        } else {
-          set('logo_url', base64);
-          toast.info('تم تحميل الشعار (مؤقت — اضغط حفظ لتثبيته)');
-        }
-      } catch {
-        set('logo_url', base64);
-        toast.info('تم تحميل الشعار (مؤقت — اضغط حفظ لتثبيته)');
+        const result = await res.json().catch(() => ({})) as { url?: string; error?: string };
+        if (!res.ok || !result.url) throw new Error(result.error ?? 'الصورة أكبر من المسموح (5 ميجا)');
+        set(kind === 'logo' ? 'logo_url' : 'login_background_value', result.url);
+        toast.success('الصورة اترفعت. اضغط «حفظ التغييرات» لتثبيتها');
+      } catch (error) {
+        toast.error((error as Error).message);
       } finally {
-        setLogoUploading(false);
+        setUploading(null);
       }
     };
     reader.readAsDataURL(file);
@@ -293,12 +313,14 @@ export default function BrandingSettingsPage() {
           <h1 className="text-base font-bold">هوية النظام والألوان</h1>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => resetMutation.mutate()} disabled={resetMutation.isPending}>
+          <Button variant="outline" size="sm" onClick={() => { if (window.confirm('استعادة الألوان والشعار وكل إعدادات الشاشة دي للافتراضي؟')) resetMutation.mutate(); }} disabled={resetMutation.isPending}>
             <RotateCcw className="w-3.5 h-3.5 ml-1" />
             استعادة الافتراضيات
           </Button>
           <Button size="sm" onClick={() => {
-            if (JSON.stringify(form) === JSON.stringify(settings)) notifyNoChanges();
+            if (!COLOR_KEYS.every(key => isColor(form[key]))) toast.error('فيه كود لون غلط. الصيغة الصحيحة زي #406B93');
+            else if (form.login_background_type === 'image' && !form.login_background_value) toast.error('ارفع صورة لخلفية شاشة الدخول');
+            else if (JSON.stringify(form) === JSON.stringify(settings)) notifyNoChanges();
             else saveMutation.mutate(form as Parameters<typeof saveMutation.mutate>[0]);
           }} disabled={saveMutation.isPending}>
             <Save className="w-3.5 h-3.5 ml-1" />
@@ -319,43 +341,47 @@ export default function BrandingSettingsPage() {
             <CardHeader className="pb-3 pt-4 px-4">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <Image className="w-4 h-4 text-primary" />
-                الشعار واللوجو
+                شعار المؤسسة
               </CardTitle>
             </CardHeader>
-            <CardContent className="px-4 pb-4 flex items-start gap-4">
-              <div
-                className="w-16 h-16 rounded-lg border-2 border-dashed border-border flex items-center justify-center cursor-pointer hover:border-primary transition-colors shrink-0 relative"
-                onClick={() => logoInputRef.current?.click()}
-              >
-                {logoUploading && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded-lg">
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  </div>
-                )}
-                {form.logo_url ? (
-                  <img src={form.logo_url} className="w-full h-full object-cover rounded-lg" />
-                ) : (
-                  <img src="/logo.png" className="w-full h-full object-cover rounded-lg" />
-                )}
+            <CardContent className="px-4 pb-4 flex items-center gap-4">
+              <div className="w-20 h-20 rounded-lg border-2 border-dashed border-border bg-white flex items-center justify-center overflow-hidden shrink-0">
+                <img src={form.logo_url || '/logo.png'} alt="الشعار" className="w-full h-full object-contain" />
               </div>
-              <div className="flex-1">
-                <Label className="text-[11px] text-muted-foreground mb-1 block">رابط الشعار (URL)</Label>
+              <div className="flex-1 space-y-2">
                 <div className="flex gap-2">
-                  <Input
-                    value={form.logo_url ?? ''}
-                    onChange={e => set('logo_url', e.target.value || null)}
-                    placeholder="https://example.com/logo.png"
-                    className="h-8 text-[11px]"
-                  />
-                  <Button variant="outline" size="sm" className="h-8 shrink-0" onClick={() => logoInputRef.current?.click()} disabled={logoUploading}>
-                    <Upload className="w-3.5 h-3.5" />
+                  <Button variant="outline" size="sm" onClick={() => logoInputRef.current?.click()} disabled={uploading !== null}>
+                    <Upload className="w-3.5 h-3.5 ml-1" />{uploading === 'logo' ? 'جارٍ الرفع...' : 'اختر صورة'}
                   </Button>
+                  {form.logo_url && <Button variant="outline" size="sm" onClick={() => set('logo_url', null)}>إزالة الشعار</Button>}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  ارفع صورة من جهازك — تُحفظ دائماً في مجلد البيانات
-                </p>
-                <input ref={logoInputRef} type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} />
+                <p className="text-[11px] text-muted-foreground">يظهر في شاشة الدخول وفي قالب فاتورة المبيعات. أيقونة البرنامج على سطح المكتب ثابتة. PNG أو JPG أو WEBP حتى 5 ميجا.</p>
+                <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={upload('logo')} />
               </div>
+            </CardContent>
+          </Card>
+
+          {/* ألوان جاهزة */}
+          <Card>
+            <CardHeader className="pb-3 pt-4 px-4">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Palette className="w-4 h-4 text-primary" />
+                ألوان جاهزة
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-4 flex flex-wrap gap-2">
+              {LOOKS.map(({ name, colors }) => {
+                const active = form.primary_color === colors.primary_color && form.sidebar_color === colors.sidebar_color && form.background_color === colors.background_color;
+                return (
+                  <button key={name} type="button" aria-pressed={active} onClick={() => setForm(f => ({ ...f, ...colors }))}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${active ? 'border-primary ring-2 ring-primary/25 font-semibold' : 'border-border hover:border-primary/40'}`}>
+                    <span className="flex overflow-hidden rounded border border-border">
+                      {[colors.sidebar_color, colors.primary_color, colors.background_color].map(c => <span key={c} className="h-5 w-4" style={{ background: c }} />)}
+                    </span>
+                    {name}
+                  </button>
+                );
+              })}
             </CardContent>
           </Card>
 
@@ -366,39 +392,15 @@ export default function BrandingSettingsPage() {
             <ColorField label="لون التمييز"    value={form.accent_color}        onChange={v => set('accent_color', v)} />
             <ColorField label="لون الخلفية"    value={form.background_color}    onChange={v => set('background_color', v)} />
             <ColorField label="خلفية الكارت"   value={form.card_background_color} onChange={v => set('card_background_color', v)} />
+            <ColorField label="نص الزر"        value={form.button_text_color}   onChange={v => set('button_text_color', v)} />
             <ColorField label="لون النصوص"     value={form.text_color}          onChange={v => set('text_color', v)} />
           </Section>
 
-          {/* الأزرار */}
-          <Card>
-            <CardHeader className="pb-3 pt-4 px-4">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Monitor className="w-4 h-4 text-primary" />
-                الأزرار
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-4">
-              <div className="grid grid-cols-2 gap-3">
-                <ColorField label="لون الزر"  value={form.button_color}      onChange={v => set('button_color', v)} />
-                <ColorField label="نص الزر"   value={form.button_text_color} onChange={v => set('button_text_color', v)} />
-              </div>
-              <div className="mt-3">
-                <Label className="text-[11px] text-muted-foreground mb-1 block">معاينة</Label>
-                <button style={{
-                  background: form.button_color, color: form.button_text_color,
-                  border: 'none', borderRadius: form.border_radius, padding: '8px 20px',
-                  fontWeight: 700, fontSize: 13, cursor: 'default',
-                  fontFamily: "'Cairo', Tahoma, sans-serif",
-                }}>مثال للزر</button>
-              </div>
-            </CardContent>
-          </Card>
-
           {/* الشريط الجانبي */}
-          <Section title="الشريط الجانبي" icon={Monitor}>
+          <Section title="شريط القوائم (الجانبي والأفقي والسفلي)" icon={Monitor}>
             <ColorField label="خلفية الشريط"  value={form.sidebar_color}        onChange={v => set('sidebar_color', v)} />
-            <ColorField label="نصوص الشريط"  value={form.sidebar_text_color}   onChange={v => set('sidebar_text_color', v)} />
-            <ColorField label="العنصر النشط"  value={form.sidebar_active_color} onChange={v => set('sidebar_active_color', v)} />
+            <ColorField label="نصوص الشريط الجانبي"  value={form.sidebar_text_color}   onChange={v => set('sidebar_text_color', v)} />
+            <ColorField label="العنصر النشط في الجانبي"  value={form.sidebar_active_color} onChange={v => set('sidebar_active_color', v)} />
           </Section>
 
           {/* شاشة تسجيل الدخول */}
@@ -414,7 +416,12 @@ export default function BrandingSettingsPage() {
                 <Label className="text-[11px] text-muted-foreground mb-1.5 block">نوع الخلفية</Label>
                 <Select
                   value={form.login_background_type}
-                  onValueChange={v => set('login_background_type', v as BrandingSettings['login_background_type'])}
+                  onValueChange={v => setForm(f => ({
+                    // Each kind has its own sort of value.
+                    ...f, login_background_type: v as BrandingSettings['login_background_type'],
+                    login_background_value: v === settings.login_background_type ? settings.login_background_value
+                      : v === 'solid' ? f.primary_color : v === 'image' ? '' : DEFAULT_BRANDING.login_background_value,
+                  }))}
                 >
                   <SelectTrigger className="h-8 text-[12px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -427,7 +434,7 @@ export default function BrandingSettingsPage() {
               <div>
                 <Label className="text-[11px] text-muted-foreground mb-1 block">
                   {form.login_background_type === 'gradient' ? 'CSS Gradient' :
-                   form.login_background_type === 'solid'    ? 'كود اللون' : 'رابط الصورة'}
+                   form.login_background_type === 'solid'    ? 'كود اللون' : 'الصورة'}
                 </Label>
                 {form.login_background_type === 'solid' ? (
                   <div className="flex gap-2">
@@ -442,13 +449,19 @@ export default function BrandingSettingsPage() {
                       onChange={e => set('login_background_value', e.target.value)}
                       className="h-8 text-[11px] font-mono flex-1" />
                   </div>
+                ) : form.login_background_type === 'image' ? (
+                  <div className="flex items-center gap-3">
+                    {form.login_background_value && <img src={form.login_background_value} alt="خلفية الدخول" className="h-14 w-24 rounded border border-border object-cover" />}
+                    <Button variant="outline" size="sm" onClick={() => loginInputRef.current?.click()} disabled={uploading !== null}>
+                      <Upload className="w-3.5 h-3.5 ml-1" />{uploading === 'login' ? 'جارٍ الرفع...' : 'اختر صورة'}
+                    </Button>
+                    <input ref={loginInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={upload('login')} />
+                  </div>
                 ) : (
-                  <Input value={form.login_background_value}
+                  <Input value={form.login_background_value} dir="ltr"
                     onChange={e => set('login_background_value', e.target.value)}
                     className="h-8 text-[11px] font-mono"
-                    placeholder={form.login_background_type === 'gradient'
-                      ? 'linear-gradient(145deg, #E8E0D4, #C8C0B4)'
-                      : 'https://example.com/bg.jpg'} />
+                    placeholder="linear-gradient(145deg, #E8E0D4, #C8C0B4)" />
                 )}
               </div>
             </CardContent>
@@ -481,12 +494,12 @@ export default function BrandingSettingsPage() {
                   <Label className="text-[11px] text-muted-foreground">حجم الخط الأساسي</Label>
                   <span className="text-[11px] font-mono bg-muted px-1.5 py-0.5 rounded">{form.font_size}px</span>
                 </div>
-                <input type="range" min={10} max={18} step={1}
+                <input type="range" min={12} max={16} step={1}
                   value={form.font_size}
                   onChange={e => set('font_size', Number(e.target.value))}
                   className="w-full accent-primary" />
                 <div className="flex justify-between text-[9px] text-muted-foreground mt-0.5">
-                  <span>صغير (10px)</span><span>كبير (18px)</span>
+                  <span>صغير (12px)</span><span>كبير (16px)</span>
                 </div>
               </div>
             </CardContent>
@@ -572,12 +585,6 @@ export default function BrandingSettingsPage() {
                   onChange={v => set('remember_window_size', v)}
                   label="تذكر حجم النافذة"
                   hint="يحفظ أبعاد النافذة بين الجلسات"
-                />
-                <Toggle
-                  value={form.remember_last_opened_tabs}
-                  onChange={v => set('remember_last_opened_tabs', v)}
-                  label="تذكر آخر تبويبات مفتوحة"
-                  hint="يُعيد فتح نفس التبويبات عند إعادة التشغيل"
                 />
               </div>
 
