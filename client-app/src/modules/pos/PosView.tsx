@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/core/ui/popover";
 import { ALL_SETTINGS, readPosSettings, type PosSettings } from "@/shared/lib/posSettings";
 
 /** What a cashier may arrange on this device. The register's own settings stay as they are. */
-const KEYS = ["barcodeLook", "orderSide", "categories", "productView", "highlight", "categoryRows", "columns", "categoryZoom", "productZoom", "productImages", "categoryImages", "showPrice", "showStock"] as const;
+const KEYS = ["barcodeLook", "orderSide", "categories", "productView", "highlight", "categoryRows", "columns", "categoryZoom", "productZoom", "uncategorized", "productImages", "categoryImages", "showPrice", "showStock"] as const;
 type View = Partial<Record<(typeof KEYS)[number], string | number | boolean>>;
 const setting = (key: string) => ALL_SETTINGS.find(s => s.key === key)!;
 
@@ -33,7 +33,7 @@ export function TillViewMenu({ view, scan, onScan, onCategories }: { view: Retur
         <Part title="وضع الباركود">{check("إخفاء الأصناف والفئات", scan, onScan)}{choose("barcodeLook", () => onScan(true))}</Part>
         <Part title="مكان شاشة الطلب">{choose("orderSide")}</Part>
         <Part title="أماكن الفئات">{choose("categories", onCategories)}</Part>
-        <Part title="طرق عرض الأصناف">{choose("productView")}{check("تمييز الأصناف المختارة", s.highlight, highlight => arrange({ highlight }))}{check("إظهار صور المنتجات", s.productImages, productImages => arrange({ productImages }))}{check("إظهار السعر", s.showPrice, showPrice => arrange({ showPrice }))}{check("إظهار الرصيد", s.showStock, showStock => arrange({ showStock }))}</Part>
+        <Part title="طرق عرض الأصناف">{choose("productView")}{check("تمييز الأصناف المختارة", s.highlight, highlight => arrange({ highlight }))}{check("إظهار الأصناف التي ليس لها فئة", s.uncategorized, uncategorized => arrange({ uncategorized }))}{check("إظهار صور المنتجات", s.productImages, productImages => arrange({ productImages }))}{check("إظهار السعر", s.showPrice, showPrice => arrange({ showPrice }))}{check("إظهار الرصيد", s.showStock, showStock => arrange({ showStock }))}</Part>
         <Part title="طرق عرض الفئات">{choose("categoryRows")}{check("إظهار صور الفئات", s.categoryImages, categoryImages => arrange({ categoryImages }))}</Part>
         <Part title="حجم الأيقونات">{size("categoryZoom", "الفئات")}{size("productZoom", "الأصناف")}<p className="px-3 pt-1 text-xs text-muted-foreground">1 أصغر، 8 طبيعي، 15 أكبر. عند التصغير يتسع الصف لعناصر أكثر.</p></Part>
         <div className="p-3"><Button type="button" variant="outline" className="w-full" disabled={!view.changed} onClick={() => { view.reset(); onCategories("reset"); }}><RotateCcw className="ml-1 h-4 w-4" />العودة إلى إعدادات نقطة البيع</Button><p className="pt-2 text-xs text-muted-foreground">يُحفظ هذا العرض على هذا الجهاز فقط.</p></div>
