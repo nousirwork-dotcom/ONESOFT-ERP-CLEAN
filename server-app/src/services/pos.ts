@@ -105,7 +105,7 @@ export async function sendToKitchen(tx: Client, register: Register, uuid: string
   const lines = [...left.values()].filter((line) => line.quantity !== 0); if (!lines.length) return null;
   const title = [cancel ? 'إلغاء' : '', order.table_name ? `طاولة ${order.table_name}${order.area ? ` (${order.area})` : ''}` : String(order.name ?? ''), order.order_type].filter(Boolean).join(' - ').slice(0, 150); const day = dayHere();
   await tx.execute(sql`SELECT pg_advisory_xact_lock(7130, ${register.warehouseId})`);
-  const { rows: [made] } = await tx.execute(sql`INSERT INTO pos_tickets (org_id, warehouse_id, order_uuid, number, day, title, note, lines) SELECT ${register.orgId}, ${register.warehouseId}, ${uuid}, COALESCE(max(number), 0) + 1, ${day}::date, ${title}, ${String(order.kitchen_note)}, ${JSON.stringify(lines)}::jsonb FROM pos_tickets WHERE warehouse_id = ${register.warehouseId} AND day = ${day}::date RETURNING id, number`);
+  const { rows: [made] } = await tx.execute(sql`INSERT INTO pos_tickets (org_id, warehouse_id, order_uuid, number, day, title, note, lines) SELECT ${register.orgId}, ${register.warehouseId}, ${uuid}, GREATEST(COALESCE(max(number), 0), 0) + 1, ${day}::date, ${title}, ${String(order.kitchen_note)}, ${JSON.stringify(lines)}::jsonb FROM pos_tickets WHERE warehouse_id = ${register.warehouseId} AND day = ${day}::date RETURNING id, number`);
   return { id: n(made.id), number: n(made.number), title, note: String(order.kitchen_note), lines };
 }
 

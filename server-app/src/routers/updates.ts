@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0133_pos_categories',
+    schemaVersion: '0134_pos_hidden_tickets',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

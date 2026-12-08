@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0133_pos_categories",
+  "schemaVersion": "0134_pos_hidden_tickets",
   "product": "OneSoft ERP",
   "channel": "stable"
 }
