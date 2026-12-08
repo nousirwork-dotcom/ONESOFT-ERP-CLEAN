@@ -5,7 +5,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui/tabs";
-import { DesktopWorkWindow } from "@/components/work-window";
+import { FormWindow } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 import type { AppRouter } from "../../../../../server-app/src/routers/index";
 
@@ -54,7 +54,7 @@ function AppsTab({ catalog, rights, change, inherited, stored, personal }: { cat
           const keys = screens.map(s => s.key as ScreenKey);
           const open = keys.filter(key => isOpen(rights, inherited, key));
           return (
-            <section key={section} className={`rounded-xl border p-2 ${open.length ? "border-primary/40" : "bg-muted/30"}`}>
+            <section key={section} className={`rounded-2xl border p-3 ${open.length ? "border-primary/50 bg-primary/5" : "bg-muted/20"}`}>
               <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm font-semibold">
                 <input type="checkbox" checked={open.length > 0} ref={box => { if (box) box.indeterminate = open.length > 0 && open.length < keys.length; }} onChange={() => set(keys, !open.length)} />
                 {section}
@@ -83,11 +83,11 @@ function ScreensTab({ catalog, rights, change, inherited }: { catalog: Catalog; 
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Button variant="outline" className="h-7 text-xs" onClick={all}>تحديد الكل</Button>
-        <Button variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, screens: {} })}>إلغاء الكل</Button>
+        <Button type="button" variant="outline" className="h-7 text-xs" onClick={all}>تحديد الكل</Button>
+        <Button type="button" variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, screens: {} })}>إلغاء الكل</Button>
       </div>
       <table className="w-full text-xs">
-        <thead className="sticky top-0 z-10 bg-card">
+        <thead className="sticky top-5 z-10 bg-card">
           <tr className="border-b">
             <th className="py-2 text-right">الشاشة</th>
             <th className="w-20 text-center">حقوق كاملة</th>
@@ -137,19 +137,19 @@ function ScopeTab({ rights, change }: { rights: Rights; change: (rights: Rights)
   const ofBranches = books.filter(b => b.warehouseId && rights.branches.includes(b.warehouseId)).map(b => b.id);
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border p-3">
+      <section className="rounded-2xl border bg-muted/20 p-4">
         <h4 className="mb-1 text-sm font-semibold">الفروع</h4>
         <Hint>من غير تحديد = كل الفروع. لو حددت فرع، يشوف ويسجّل على فرعه بس.</Hint>
         <div className="mt-2 grid grid-cols-3">
           {branches.map(b => <Check key={b.id} label={b.name} checked={rights.branches.includes(b.id)} onChange={() => change({ ...rights, branches: toggle(rights.branches, b.id) })} />)}
         </div>
       </section>
-      <section className="rounded-xl border p-3">
+      <section className="rounded-2xl border bg-muted/20 p-4">
         <div className="mb-1 flex items-center gap-2">
           <h4 className="text-sm font-semibold">الدفاتر</h4>
           <span className="text-xs text-muted-foreground">({rights.books.length || "الكل"})</span>
-          {ofBranches.length > 0 && <Button variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, books: [...new Set([...rights.books, ...ofBranches])] })}>علّم دفاتر الفرع</Button>}
-          {rights.books.length > 0 && <Button variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, books: [] })}>كل الدفاتر</Button>}
+          {ofBranches.length > 0 && <Button type="button" variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, books: [...new Set([...rights.books, ...ofBranches])] })}>علّم دفاتر الفرع</Button>}
+          {rights.books.length > 0 && <Button type="button" variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, books: [] })}>كل الدفاتر</Button>}
           <Input className="mr-auto h-7 w-48 text-xs" placeholder="بحث في الدفاتر" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <Hint>
@@ -174,13 +174,13 @@ function SellingTab({ catalog, rights, change, selling }: { catalog: Catalog; se
   const tier = (index: number, values: Partial<Rights["tiers"][number]>) => change({ ...rights, tiers: rights.tiers.map((t, i) => i === index ? { ...t, ...values } : t) });
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border p-3">
+      <section className="rounded-2xl border bg-muted/20 p-4">
         <h4 className="mb-1 text-sm font-semibold">الإجراءات المسموحة</h4>
         <div className="grid grid-cols-2">
           {catalog.actions.filter(a => selling || a.key === "backdate").map(a => <Check key={a.key} label={a.label} checked={(rights.actions as string[]).includes(a.key)} onChange={() => change({ ...rights, actions: toggle(rights.actions as string[], a.key) as Rights["actions"] })} />)}
         </div>
       </section>
-      {selling && <section className="space-y-3 rounded-xl border p-3">
+      {selling && <section className="space-y-3 rounded-2xl border bg-muted/20 p-4">
         <h4 className="text-sm font-semibold">حدود الخصم</h4>
         <div className="flex flex-wrap gap-6">
           <Percent label="أقصى خصم على الصنف" value={rights.maxLineDiscount} onChange={maxLineDiscount => change({ ...rights, maxLineDiscount })} />
@@ -189,7 +189,7 @@ function SellingTab({ catalog, rights, change, selling }: { catalog: Catalog; se
         <Hint>0 = ممنوع الخصم، و100 = من غير حد. لو العميل له حد خصم في كارته، يتطبق الأقل.</Hint>
         <div className="flex items-center gap-2">
           <h5 className="text-xs font-semibold">شرائح حسب قيمة الفاتورة</h5>
-          <Button variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, tiers: [...rights.tiers, { minAmount: 1000, maxLineDiscount: rights.maxLineDiscount, maxDocDiscount: rights.maxDocDiscount }] })}>إضافة شريحة</Button>
+          <Button type="button" variant="outline" className="h-7 text-xs" onClick={() => change({ ...rights, tiers: [...rights.tiers, { minAmount: 1000, maxLineDiscount: rights.maxLineDiscount, maxDocDiscount: rights.maxDocDiscount }] })}>إضافة شريحة</Button>
         </div>
         {rights.tiers.map((t, index) => (
           <div key={index} className="flex flex-wrap items-center gap-4">
@@ -198,7 +198,7 @@ function SellingTab({ catalog, rights, change, selling }: { catalog: Catalog; se
             </label>
             <Percent label="الصنف" value={t.maxLineDiscount} onChange={maxLineDiscount => tier(index, { maxLineDiscount })} />
             <Percent label="الفاتورة" value={t.maxDocDiscount} onChange={maxDocDiscount => tier(index, { maxDocDiscount })} />
-            <button className="text-xs text-destructive hover:underline" onClick={() => change({ ...rights, tiers: rights.tiers.filter((_, i) => i !== index) })}>حذف</button>
+            <button type="button" className="text-xs text-destructive hover:underline" onClick={() => change({ ...rights, tiers: rights.tiers.filter((_, i) => i !== index) })}>حذف</button>
           </div>
         ))}
       </section>}
@@ -218,7 +218,7 @@ function ApprovalTab({ catalog, rights, change }: { catalog: Catalog; rights: Ri
         <Input type="number" min={0} className="h-8 w-32 text-xs" value={rights.approvalFrom} onChange={e => change({ ...rights, approvalFrom: Math.max(0, Number(e.target.value) || 0) })} />
         <span className="text-muted-foreground">بالعملة الأساسية. 0 = كل المبالغ</span>
       </label>
-      <div className="grid grid-cols-2 rounded-xl border p-3">
+      <div className="grid grid-cols-2 rounded-2xl border bg-muted/20 p-4">
         {catalog.screens.filter(s => s.approvable).map(s => (
           <Check key={s.key} label={`${s.label}: يستنى اعتماد`} checked={(rights.approval as string[]).includes(s.key)}
             onChange={() => change({ ...rights, approval: toggle(rights.approval as string[], s.key) as Rights["approval"] })} />
@@ -235,7 +235,7 @@ function FieldsTab({ catalog, rights, change, personal }: { catalog: Catalog; ri
     <div className="space-y-3">
       <Hint>المعلَّم ظاهر. شيل العلامة عن اللي عايزه يختفي. {personal ? "بيختفي عنه هو، حتى لو مجموعته بتشوفه." : "لو المستخدم في أكتر من مجموعة، بيختفي لما كلهم يخفوه."}</Hint>
       {sections.map(section => (
-        <section key={section} className="rounded-xl border p-3">
+        <section key={section} className="rounded-2xl border bg-muted/20 p-4">
           <h4 className="mb-1 text-sm font-semibold">{section}</h4>
           <div className="grid grid-cols-2">
             {catalog.fields.filter(f => f.section === section).map(f => (
@@ -280,47 +280,44 @@ function RightsWindow({ target, targets, catalog, onClose }: { target: Target; t
     setEdited(target.kind === "user" ? copied : { ...copied, off: [] });
   };
   return (
-    <DesktopWorkWindow title={`صلاحيات ${target.kind === "group" ? "مجموعة" : "المستخدم"}: ${target.name}`} preset="standard" defaultSize={{ width: 1080, height: 650 }}
-      autoMaximize={false} fitMode="clamp" minWidth={900} minHeight={500} widthPad={40} heightPad={32} onClose={close}>
-      <div className="flex min-h-0 flex-1 flex-col" dir="rtl">
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
-          <Button className="h-8 text-xs" disabled={!data || !dirty || save.isPending} onClick={() => save.mutate({ ...id, rights })}>{save.isPending ? "جاري الحفظ..." : "حفظ الصلاحيات"}</Button>
-          <select aria-label="انسخ من" className="h-8 rounded-md border border-input bg-background px-2 text-xs" value="" onChange={e => void copy(e.target.value)}>
-            <option value="">ابدأ من / انسخ من...</option>
-            <optgroup label="جاهزة">{catalog.templates.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}</optgroup>
-            <optgroup label="مجموعة أو مستخدم">{targets.filter(t => t.configured && t !== target).map(t => <option key={`${t.kind}:${t.id}`} value={`${t.kind}:${t.id}`}>{t.name}</option>)}</optgroup>
-          </select>
-          {data?.rights && <Button variant="outline" className="h-8 text-xs" disabled={clear.isPending} onClick={() => { if (window.confirm("مسح الصلاحيات دي والرجوع للافتراضي؟")) clear.mutate(id); }}>مسح</Button>}
-          {dirty && <span className="text-xs text-amber-700">● تعديلات غير محفوظة</span>}
-        </div>
-        <div className="shrink-0 space-y-1 px-4 pt-2 text-xs">
-          {error && <p className="text-destructive">{error.message}</p>}
-          {data?.isAdmin && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">ده مدير نظام: معاه كل الصلاحيات، والقيود هنا مش بتتطبق عليه. عشان تقيّده غيّر دوره من شاشة المستخدمين.</p>}
-          {target.kind === "user" && data && !data.isAdmin && <Hint>اللي تعلّمه هنا <b>بيتضاف</b> على صلاحيات مجموعاته، واللي تشيله من «التطبيقات» يتقفل عليه هو{data.groups.length ? ` (${data.groups.join("، ")})` : ""}. {data.groups.length ? "" : "هو مش في أي مجموعة، فبياخد صلاحيات دوره."}</Hint>}
-          {target.kind === "group" && data && !data.rights && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">المجموعة لسه مالهاش صلاحيات، وأعضاؤها ماشيين على دور كل واحد. ابدأ من شكل جاهز فوق وعدّل عليه.</p>}
-        </div>
-        {!data ? <p className="p-6 text-center text-xs text-muted-foreground">{error ? "" : "جاري التحميل..."}</p> : (
-          <Tabs defaultValue="apps" dir="rtl" className="flex min-h-0 flex-1 flex-col px-4 py-2">
-            <TabsList className="shrink-0 self-start">
-              <TabsTrigger value="apps">التطبيقات</TabsTrigger>
-              <TabsTrigger value="screens">الشاشات</TabsTrigger>
-              <TabsTrigger value="scope">الفروع والدفاتر</TabsTrigger>
-              <TabsTrigger value="selling">الإجراءات والخصومات</TabsTrigger>
-              <TabsTrigger value="approval">الاعتمادات</TabsTrigger>
-              <TabsTrigger value="fields">إخفاء الحقول</TabsTrigger>
-            </TabsList>
-            <div className="min-h-0 flex-1 overflow-y-auto py-2">
-              <TabsContent value="apps" className="m-0"><AppsTab catalog={catalog} rights={rights} change={setEdited} inherited={inherited} stored={stored} personal={target.kind === "user"} /></TabsContent>
-              <TabsContent value="screens" className="m-0"><ScreensTab catalog={open} rights={rights} change={setEdited} inherited={inherited} /></TabsContent>
-              <TabsContent value="scope" className="m-0"><ScopeTab rights={rights} change={setEdited} /></TabsContent>
-              <TabsContent value="selling" className="m-0">{open.screens.length ? <SellingTab catalog={catalog} selling={inApps("المبيعات")} rights={rights} change={setEdited} /> : <NoApps />}</TabsContent>
-              <TabsContent value="approval" className="m-0"><ApprovalTab catalog={open} rights={rights} change={setEdited} /></TabsContent>
-              <TabsContent value="fields" className="m-0"><FieldsTab catalog={fields} rights={rights} change={setEdited} personal={target.kind === "user"} /></TabsContent>
-            </div>
-          </Tabs>
-        )}
+    <FormWindow wide icon={target.kind === "group" ? Shield : User} title={`صلاحيات ${target.kind === "group" ? "مجموعة" : "المستخدم"}: ${target.name}`} hint="علّم على اللي مسموح، واحفظ."
+      saving={save.isPending} disabled={!data || !dirty} submitLabel="حفظ الصلاحيات" onClose={close} onSubmit={() => save.mutate({ ...id, rights })}
+      footer={<>
+        {data?.rights && <Button type="button" variant="outline" className="text-destructive" disabled={clear.isPending} onClick={() => { if (window.confirm("مسح الصلاحيات دي والرجوع للافتراضي؟")) clear.mutate(id); }}>مسح الصلاحيات</Button>}
+        {dirty && <span className="text-xs text-amber-700">● تعديلات غير محفوظة</span>}
+        <select aria-label="انسخ من" className="mr-auto h-10 rounded-md border border-input bg-background px-3 text-sm" value="" onChange={e => void copy(e.target.value)}>
+          <option value="">ابدأ من / انسخ من...</option>
+          <optgroup label="جاهزة">{catalog.templates.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}</optgroup>
+          <optgroup label="مجموعة أو مستخدم">{targets.filter(t => t.configured && t !== target).map(t => <option key={`${t.kind}:${t.id}`} value={`${t.kind}:${t.id}`}>{t.name}</option>)}</optgroup>
+        </select>
+      </>}>
+      <div className="space-y-2 text-xs">
+      {error && <p className="text-destructive">{error.message}</p>}
+      {data?.isAdmin && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">ده مدير نظام: معاه كل الصلاحيات، والقيود هنا مش بتتطبق عليه. عشان تقيّده غيّر دوره من شاشة المستخدمين.</p>}
+      {target.kind === "user" && data && !data.isAdmin && <Hint>اللي تعلّمه هنا <b>بيتضاف</b> على صلاحيات مجموعاته، واللي تشيله من «التطبيقات» يتقفل عليه هو{data.groups.length ? ` (${data.groups.join("، ")})` : ""}. {data.groups.length ? "" : "هو مش في أي مجموعة، فبياخد صلاحيات دوره."}</Hint>}
+      {target.kind === "group" && data && !data.rights && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">المجموعة لسه مالهاش صلاحيات، وأعضاؤها ماشيين على دور كل واحد. ابدأ من شكل جاهز فوق وعدّل عليه.</p>}
       </div>
-    </DesktopWorkWindow>
+      {!data ? <p className="p-6 text-center text-xs text-muted-foreground">{error ? "" : "جاري التحميل..."}</p> : (
+        <Tabs defaultValue="apps" dir="rtl" className="space-y-4">
+        <TabsList className="sticky -top-5 z-20 h-auto flex-wrap">
+          <TabsTrigger value="apps">التطبيقات</TabsTrigger>
+          <TabsTrigger value="screens">الشاشات</TabsTrigger>
+          <TabsTrigger value="scope">الفروع والدفاتر</TabsTrigger>
+          <TabsTrigger value="selling">الإجراءات والخصومات</TabsTrigger>
+          <TabsTrigger value="approval">الاعتمادات</TabsTrigger>
+          <TabsTrigger value="fields">إخفاء الحقول</TabsTrigger>
+        </TabsList>
+        <div>
+          <TabsContent value="apps" className="m-0"><AppsTab catalog={catalog} rights={rights} change={setEdited} inherited={inherited} stored={stored} personal={target.kind === "user"} /></TabsContent>
+          <TabsContent value="screens" className="m-0"><ScreensTab catalog={open} rights={rights} change={setEdited} inherited={inherited} /></TabsContent>
+          <TabsContent value="scope" className="m-0"><ScopeTab rights={rights} change={setEdited} /></TabsContent>
+          <TabsContent value="selling" className="m-0">{open.screens.length ? <SellingTab catalog={catalog} selling={inApps("المبيعات")} rights={rights} change={setEdited} /> : <NoApps />}</TabsContent>
+          <TabsContent value="approval" className="m-0"><ApprovalTab catalog={open} rights={rights} change={setEdited} /></TabsContent>
+          <TabsContent value="fields" className="m-0"><FieldsTab catalog={fields} rights={rights} change={setEdited} personal={target.kind === "user"} /></TabsContent>
+        </div>
+      </Tabs>
+      )}
+    </FormWindow>
   );
 }
 

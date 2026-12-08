@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0119_loyalty_and_discount_requests",
+  "schemaVersion": "0120_alert_settings",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

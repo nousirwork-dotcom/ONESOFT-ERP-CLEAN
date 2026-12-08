@@ -1,5 +1,6 @@
 import { mayOpen } from "@/shared/lib/rights";
 import { ApprovalsButton } from "@/shared/components/ApprovalState";
+import { AlertsButton } from "@/shared/components/AlertsButton";
 import ModuleTopBar, { useTopBarModule } from "@/shared/components/ModuleTopBar";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { Avatar, AvatarFallback } from "@/core/ui/avatar";
@@ -39,6 +40,7 @@ import {
   Check,
   ChevronDown,
   BadgeCheck,
+  Bell,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -156,6 +158,7 @@ function UserMenu({
   return (
     <>
     <ApprovalsButton onOpen={() => openTab("/accounting/approvals", "الاعتمادات", BadgeCheck)} />
+    <AlertsButton onOpen={(path, label) => openTab(path, label, Bell)} />
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-accent transition-colors">

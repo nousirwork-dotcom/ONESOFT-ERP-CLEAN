@@ -1118,6 +1118,25 @@ async function main() {
     await refused(() => lSell({ customerId: dCustomer, giftCard: wallet.code, paymentBreakdown: { GIFT: 5, CASH: 195 } }), 'لعميل تاني', 'another customer wallet');
     void first;
     pass('loyalty: requests, points, cards');
+    // ── Alerts ──
+    const aCustomer = Number((await q(client, "INSERT INTO customers (org_id, name, credit_limit) VALUES ($1, 'A customer', 100) RETURNING id", [orgId])).rows[0].id);
+    const aInvoice = async (number: string, total: number, due: string) => q(client, `INSERT INTO sales_invoices (org_id, invoice_number, invoice_type, invoice_date, due_date, customer_id, customer_name, warehouse_id, subtotal, total, payment_method, status, is_posted)
+      VALUES ($1, $2, 'sale', current_date - 40, current_date + $3::int, $4, 'A customer', $5, $6, $6, 'credit', 'confirmed', false)`, [orgId, number, due, aCustomer, warehouseId, total]);
+    await aInvoice('AL-1', 60, '-30'); await aInvoice('AL-2', 70, '-10'); await aInvoice('AL-3', 20, '20');
+    const alertsOf = async (who: typeof caller, kind: string) => (await who.alerts.list()).filter((a) => a.kind === kind && (a.title.includes('A customer') || a.title.includes('D-A')));
+    assert((await alertsOf(caller, 'receivable')).length === 2 && (await alertsOf(caller, 'credit'))[0].urgent, 'late invoices and a customer over the limit');
+    // Eighty paid settles the first and twenty of the second.
+    await q(client, "INSERT INTO receipt_vouchers (org_id, voucher_number, voucher_date, amount, customer_id, status, is_posted) VALUES ($1, 'AL-RV', now(), 80, $2, 'unposted', false)", [orgId, aCustomer]);
+    const [lateOne] = await alertsOf(caller, 'receivable'); assert((await alertsOf(caller, 'receivable')).length === 1 && lateOne.title.endsWith('50') && lateOne.detail.includes('AL-2') && !(await alertsOf(caller, 'credit')).length, 'payments settle the oldest first');
+    await q(client, 'UPDATE products SET min_stock = 5 WHERE id = $1', [dA]); assert((await alertsOf(caller, 'stock')).length === 1, 'a product at its minimum');
+    await q(client, "INSERT INTO stock_vouchers (org_id, voucher_number, type, warehouse_id, status) VALUES ($1, 'AL-SV', 'receipt', $2, 'confirmed')", [orgId, warehouseId]);
+    await q(client, "INSERT INTO stock_voucher_items (org_id, voucher_id, product_id, product_name, quantity, expiry_date) SELECT org_id, id, $1, 'D-A', 1, to_char(current_date + 10, 'YYYY-MM-DD') FROM stock_vouchers WHERE voucher_number = 'AL-SV'", [dA]);
+    assert(!(await alertsOf(caller, 'expiry')).length, 'nothing left, nothing to expire'); await q(client, 'INSERT INTO inventory (org_id, product_id, warehouse_id, quantity) VALUES ($1, $2, $3, 3)', [orgId, dA, warehouseId]); assert((await alertsOf(caller, 'expiry')).length === 1, 'goods about to expire');
+    const otherBranch = Number((await q(client, "INSERT INTO warehouses (org_id, name, code) VALUES ($1, 'Other', 'OTH') RETURNING id", [orgId])).rows[0].id);
+    await caller.permissions.save({ kind: 'user', id: viewer.id, rights: { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [otherBranch], books: [] } });
+    assert(!(await alertsOf(viewer.call, 'receivable')).length && !(await alertsOf(viewer.call, 'expiry')).length, 'another branch is not told'); await caller.permissions.clear({ kind: 'user', id: viewer.id });
+    await caller.alerts.save({ ...(await caller.alerts.settings()), stock: false }); assert(!(await alertsOf(caller, 'stock')).length, 'an alert switched off');
+    pass('alerts');
     pass('discounts: rules, stacking, caps, coupons, tiers, seller limits');
     // Accounts
     const boss = await member('superadmin', 'p-boss');

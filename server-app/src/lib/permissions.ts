@@ -312,7 +312,7 @@ const CHANGES: Record<string, Rule> = {
   discounts: 'discounts', loyalty: 'loyalty', 'sales.requestDiscount': 'anyone', 'salesInvoices.requestDiscount': 'anyone', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
   products: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
-  documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
+  alerts: 'settings', documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
   paymentMethods: 'settings', taxDefinitions: 'settings', currencies: 'settings', qrSettings: 'settings', postingDefinitions: 'settings', zatca: 'settings',
   documentSend: 'settings', 'documentSend.sendWhatsApp': 'anyone', 'documentSend.sendTelegram': 'anyone', 'documentSend.sendEmail': 'anyone',
   'orgs.updateCurrent': 'settings', 'setup.updateCompanyInfo': 'settings',

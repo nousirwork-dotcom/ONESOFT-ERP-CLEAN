@@ -50,6 +50,7 @@ import { DesktopWorkWindow } from "@/components/work-window/DesktopWorkWindow";
 import PermissionsPage from "./PermissionsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
+import AlertSettingsPage from "./AlertSettingsPage";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { openSections } from "@/shared/lib/rights";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
@@ -108,14 +109,9 @@ export const menuSections = [
     id: "notifications",
     label: "الإشعارات والتنبيهات",
     color: "#a855f7",
-    emoji: "📁",
+    emoji: "🔔",
     children: [
-      { id: "notif-stock",       label: "تنبيه نقص المخزون",                  status: "partial", path: "/cfg/notif-stock" },
-      { id: "notif-credit",      label: "تنبيه تجاوز الحد الائتماني للعميل", status: "partial", path: "/cfg/notif-credit" },
-      { id: "notif-overdue",     label: "تنبيه فواتير مستحقة أو متأخرة",     status: "partial", path: "/cfg/notif-overdue" },
-      { id: "notif-expiry",      label: "تنبيه انتهاء صلاحية مواد خام",      status: "partial", path: "/cfg/notif-expiry" },
-      { id: "notif-maintenance", label: "تنبيه اقتراب صيانة أصل أو ماكينة", status: "partial", path: "/cfg/notif-maintenance" },
-      { id: "notif-pending",     label: "تنبيه مستندات بانتظار الاعتماد",    status: "partial", path: "/cfg/notif-pending" },
+      { id: "alerts", label: "التنبيهات", status: "done", path: "/cfg/alerts" },
     ],
   },
   {
@@ -2122,49 +2118,6 @@ function UserGroupsPage() {
 }
 
 // ─── Notifications Settings ────────────────────────────────────────────────────
-
-function NotificationSettingsPage({ title, description }: { title: string; description: string }) {
-  const [enabled, setEnabled] = useState(true);
-  const [threshold, setThreshold] = useState("10");
-  const [channels, setChannels] = useState({ email: true, sms: false, inApp: true });
-  return (
-    <div className="space-y-4 max-w-xl">
-      <h3 className="font-semibold text-sm">{title}</h3>
-      <Card className="border-border/50">
-        <CardContent className="p-5 space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">تفعيل التنبيه</p>
-              <p className="text-xs text-muted-foreground">{description}</p>
-            </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
-          </div>
-          {enabled && (
-            <>
-              <div>
-                <Label className="text-xs text-muted-foreground">الحد الأدنى للتنبيه</Label>
-                <Input value={threshold} onChange={e => setThreshold(e.target.value)} className="h-8 text-sm mt-1 max-w-xs" />
-              </div>
-              <div className="space-y-3">
-                <p className="text-xs font-medium">قنوات الإشعار</p>
-                {[["email","البريد الإلكتروني"],["sms","رسالة SMS"],["inApp","داخل النظام"]].map(([k,l]) => (
-                  <div key={k} className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">{l}</span>
-                    <Switch checked={(channels as any)[k]} onCheckedChange={v => setChannels(p => ({...p,[k]:v}))} />
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-          <Button className="w-full h-9" onClick={() => toast.success("تم حفظ إعدادات التنبيه")}>
-            <Save className="w-4 h-4 ml-2" />حفظ الإعدادات
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 
 // ─── Field Design ──────────────────────────────────────────────────────────────
 
@@ -5054,12 +5007,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "permissions":          return <PermissionsPage />;
     // سير الموافقات
     // الإشعارات والتنبيهات
-    case "notif-stock":          return <NotificationSettingsPage title="تنبيه نقص المخزون" description="إرسال تنبيه عند وصول المخزون إلى الحد الأدنى" />;
-    case "notif-credit":         return <NotificationSettingsPage title="تنبيه تجاوز الحد الائتماني للعميل" description="تنبيه عند تجاوز العميل حد الائتمان المسموح به" />;
-    case "notif-overdue":        return <NotificationSettingsPage title="تنبيه فواتير مستحقة أو متأخرة" description="تنبيه عند وجود فواتير تجاوزت تاريخ الاستحقاق" />;
-    case "notif-expiry":         return <NotificationSettingsPage title="تنبيه انتهاء صلاحية مواد خام" description="تنبيه قبل انتهاء صلاحية الأصناف بفترة محددة" />;
-    case "notif-maintenance":    return <NotificationSettingsPage title="تنبيه اقتراب صيانة أصل أو ماكينة" description="تنبيه عند اقتراب موعد الصيانة الدورية" />;
-    case "notif-pending":        return <NotificationSettingsPage title="تنبيه مستندات بانتظار الاعتماد" description="تنبيه عند وجود مستندات تحتاج اعتماداً" />;
+    case "alerts":               return <AlertSettingsPage />;
     // النظام
     case "warehouses-config":    return <Warehouses />;
     case "document-journals":    return <DocumentJournalsPage />;
@@ -5164,12 +5112,6 @@ export function CfgFiscalTab()           { return <CfgSubPage activeId="fiscal-p
 export function CfgUsersTab()            { return <CfgSubPage activeId="users-list" />; }
 export function CfgUserGroupsTab()       { return <CfgSubPage activeId="user-groups" />; }
 export function CfgPermissionsTab()      { return <CfgSubPage activeId="permissions" />; }
-export function CfgNotifStockTab()       { return <CfgSubPage activeId="notif-stock" />; }
-export function CfgNotifCreditTab()      { return <CfgSubPage activeId="notif-credit" />; }
-export function CfgNotifOverdueTab()     { return <CfgSubPage activeId="notif-overdue" />; }
-export function CfgNotifExpiryTab()      { return <CfgSubPage activeId="notif-expiry" />; }
-export function CfgNotifMaintenanceTab() { return <CfgSubPage activeId="notif-maintenance" />; }
-export function CfgNotifPendingTab()     { return <CfgSubPage activeId="notif-pending" />; }
 export function CfgWarehousesTab()       { return <CfgSubPage activeId="warehouses-config" />; }
 export function CfgDocTypesTab()          { return <CfgSubPage activeId="doc-types" />; }
 export function CfgDocBooksTab()          { return <CfgSubPage activeId="doc-books" />; }

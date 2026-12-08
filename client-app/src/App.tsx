@@ -61,8 +61,7 @@ import InventoryModule, {
 import SettingsModule, {
   CfgCompanyTab, CfgCurrenciesTab, CfgTaxesTab, CfgFiscalTab,
   CfgUsersTab, CfgUserGroupsTab, CfgPermissionsTab,
-  CfgNotifStockTab, CfgNotifCreditTab, CfgNotifOverdueTab, CfgNotifExpiryTab,
-  CfgNotifMaintenanceTab, CfgNotifPendingTab, CfgWarehousesTab,
+  CfgWarehousesTab,
   CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab,
   CfgFieldDesignTab, CfgBackupTab, CfgAuditLogTab, CfgQrSettingsTab,
   CfgMissingDocsTab, CfgPayrollPeriodsTab, CfgOrgChartTab, CfgWageCalendarTab,
@@ -83,6 +82,7 @@ import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/
 import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
+import { AlertSettingsTab } from "@/modules/settings/pages/AlertSettingsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
 import LoginPage from "@/core/auth/LoginPage";
@@ -267,12 +267,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/user-groups":       CfgUserGroupsTab,
   "/cfg/permissions":       CfgPermissionsTab,
   "/cfg/discounts":         DiscountsPage,
-  "/cfg/notif-stock":       CfgNotifStockTab,
-  "/cfg/notif-credit":      CfgNotifCreditTab,
-  "/cfg/notif-overdue":     CfgNotifOverdueTab,
-  "/cfg/notif-expiry":      CfgNotifExpiryTab,
-  "/cfg/notif-maintenance": CfgNotifMaintenanceTab,
-  "/cfg/notif-pending":     CfgNotifPendingTab,
+  "/cfg/alerts":            AlertSettingsTab,
   "/cfg/warehouses":          CfgWarehousesTab,
   "/cfg/doc-types":           CfgDocTypesTab,
   "/cfg/doc-books":           CfgDocBooksTab,

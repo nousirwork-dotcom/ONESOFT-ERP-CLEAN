@@ -5,13 +5,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dial
 import { Input } from "@/core/ui/input";
 
 /** The settings form window: a title with its icon, sections that scroll, and save at the bottom. */
-export function FormWindow({ icon: Icon, title, hint, saving, submitLabel = "حفظ", onClose, onSubmit, children }: {
-  icon: ElementType; title: string; hint?: string; saving: boolean; submitLabel?: string; onClose: () => void; onSubmit: () => void; children: ReactNode;
+export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, onClose, onSubmit, children }: {
+  icon: ElementType; title: string; hint?: string; saving: boolean; disabled?: boolean; submitLabel?: string; /** For tabs and tables, at one height whatever is in them. */ wide?: boolean;
+  /** Beside the save button. */ footer?: ReactNode; onClose: () => void; onSubmit: () => void; children: ReactNode;
 }) {
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-      <DialogContent dir="rtl" showCloseButton={false} className="w-[720px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[720px]">
-        <div className="flex max-h-[var(--window-max-h)] flex-col">
+      <DialogContent dir="rtl" showCloseButton={false} className={`${wide ? "w-[1080px]" : "w-[720px]"} max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl`}>
+        <div className={`flex max-h-[var(--window-max-h)] flex-col ${wide ? "h-[700px]" : ""}`}>
           <DialogHeader className="shrink-0 border-b px-6 py-4 text-right">
             <div className="flex items-center justify-between gap-4">
               <FormTitle icon={Icon} title={<DialogTitle className="text-xl">{title}</DialogTitle>} hint={hint} />
@@ -19,11 +20,12 @@ export function FormWindow({ icon: Icon, title, hint, saving, submitLabel = "ح�
             </div>
           </DialogHeader>
           {/* Windows opened from this one submit their own form only. */}
-          <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); e.stopPropagation(); onSubmit(); }}>
-            <div className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">{children}</div>
-            <div className="flex shrink-0 gap-2 border-t px-6 py-4">
-              <Button type="submit" disabled={saving}>{saving ? "جاري الحفظ..." : submitLabel}</Button>
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={e => { e.preventDefault(); e.stopPropagation(); onSubmit(); }}>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{children}</div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-4">
+              <Button type="submit" disabled={saving || disabled}>{saving ? "جاري الحفظ..." : submitLabel}</Button>
               <Button type="button" variant="outline" disabled={saving} onClick={onClose}>إلغاء</Button>
+              {footer}
             </div>
           </form>
         </div>

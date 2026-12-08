@@ -59,6 +59,7 @@ import { permissionsRouter } from './permissions.js';
 import { approvalsRouter } from './approvals.js';
 import { discountsRouter } from './discounts.js';
 import { loyaltyRouter } from './loyalty.js';
+import { alertsRouter } from './alerts.js';
 import { customerGroupsRouter } from './customerGroups.js';
 import {
   userGroupsRouter, groupMembersRouter,
@@ -89,6 +90,7 @@ const baseConfig = {
   approvals:           approvalsRouter,
   discounts:           discountsRouter,
   loyalty:             loyaltyRouter,
+  alerts:              alertsRouter,
   customerGroups:      customerGroupsRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,

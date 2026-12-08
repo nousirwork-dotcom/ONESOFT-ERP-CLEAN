@@ -834,6 +834,13 @@
       "when": 1787206100000,
       "tag": "0119_loyalty_and_discount_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1787206200000,
+      "tag": "0120_alert_settings",
+      "breakpoints": true
     }
   ]
 }

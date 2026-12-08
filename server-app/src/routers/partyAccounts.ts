@@ -27,7 +27,7 @@ const onAccount = sql`CASE WHEN invoice_type = 'debit_note' THEN total ELSE COAL
   CASE WHEN payment_method = 'credit' THEN total ELSE 0 END) END`;
 
 /** party_id, type, id, number, date, note, debit, credit, posted, created_at */
-function movements(kind: Party, orgId: number) {
+export function movements(kind: Party, orgId: number) {
   const partyColumn = sql.identifier(`${kind}_id`);
   const vouchers = sql`
     SELECT ${partyColumn} AS party_id, 'receipt_voucher' AS type, id, voucher_number AS number, voucher_date AS date,
