@@ -28,7 +28,7 @@ export function TillViewMenu({ view, scan, onScan, onCategories }: { view: Retur
   const size = (key: "categoryZoom" | "productZoom", label: string) => { const { min, max } = setting(key); const step = (by: number) => arrange({ [key]: s[key] + by, ...(key === "productZoom" ? { columns: "auto" } : {}) }); return <div className="flex items-center gap-2 px-3 py-1 text-sm"><span className="flex-1">{label}</span><Button type="button" size="icon" variant="outline" aria-label={`تصغير ${label}`} disabled={s[key] <= min!} onClick={() => step(-1)}><Minus className="h-4 w-4" /></Button><output dir="ltr" className="w-12 text-center font-semibold">{s[key]}/{max}</output><Button type="button" size="icon" variant="outline" aria-label={`تكبير ${label}`} disabled={s[key] >= max!} onClick={() => step(1)}><Plus className="h-4 w-4" /></Button></div>; };
   return (
     <Popover>
-      <PopoverTrigger asChild><Button type="button" variant="outline" title="طريقة عرض شاشة البيع"><LayoutGrid className="ml-1 h-4 w-4" />العرض<ChevronDown className="mr-1 h-4 w-4" /></Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button type="button" variant="outline" title="طريقة عرض شاشة البيع"><LayoutGrid className="h-4 w-4" /><span className="mr-1 max-[700px]:sr-only">العرض</span><ChevronDown className="mr-1 h-4 w-4" /></Button></PopoverTrigger>
       <PopoverContent dir="rtl" align="end" aria-label="طريقة عرض شاشة البيع" className="w-80 overflow-y-auto p-0" style={{ maxHeight: "var(--radix-popover-content-available-height)" }}>
         <Part title="وضع الباركود">{check("إخفاء الأصناف والفئات", scan, onScan)}{choose("barcodeLook", () => onScan(true))}</Part>
         <Part title="مكان شاشة الطلب">{choose("orderSide")}</Part>

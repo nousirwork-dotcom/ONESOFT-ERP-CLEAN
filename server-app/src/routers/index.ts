@@ -65,6 +65,7 @@ import { remindersRouter } from './reminders.js';
 import { printLibraryRouter } from './printLibrary.js';
 import { printCenterRouter } from './printCenter.js';
 import { appsRouter } from './apps.js';
+import { lanAccessRouter } from './lanAccess.js';
 import { posRouter } from './pos.js';
 import { printDesignsRouter } from './printDesigns.js';
 import { customerGroupsRouter } from './customerGroups.js';
@@ -104,6 +105,7 @@ const baseConfig = {
   printLibrary:        printLibraryRouter,
   printCenter:         printCenterRouter,
   apps:                appsRouter,
+  lanAccess:           lanAccessRouter,
   pos:                 posRouter,
   printDesigns:        printDesignsRouter,
   customerGroups:      customerGroupsRouter,

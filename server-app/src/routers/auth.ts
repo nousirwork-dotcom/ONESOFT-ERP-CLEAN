@@ -82,7 +82,7 @@ export const authRouter = router({
 
   // ── تسجيل الخروج ─────────────────────────────────────────────────────────────
   logout: publicProcedure.mutation(({ ctx }) => {
-    ctx.res.clearCookie(ENV.cookieName, getAuthCookieOptions());
+    ctx.res.clearCookie(ENV.cookieName, getAuthCookieOptions(ctx.req));
     return { success: true };
   }),
 

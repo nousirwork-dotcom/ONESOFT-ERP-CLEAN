@@ -18,6 +18,7 @@ import ServiceDiagnosticsPage from "./ServiceDiagnosticsPage";
 
 import AppsPage from "./AppsPage";
 import StockRulePage from "./StockRulePage";
+import LanAccessPage from "./LanAccessPage";
 import TemplatesManagerPage from "./TemplatesManagerPage";
 import CurrenciesPage from "./CurrenciesPage";
 import FiscalPeriodsPage from "./FiscalPeriodsPage";
@@ -80,6 +81,7 @@ export const menuSections = [
       { id: "field-dictionary",label: "تعريف الحقول (Field Dictionary)", status: "done", path: "/cfg/field-dictionary" },
       { id: "payment-methods",  label: "وسائل الدفع",                      status: "done", path: "/cfg/payment-methods"  },
       { id: "stock-rule",       label: "البيع بدون رصيد",                  status: "done", path: "/cfg/stock-rule" },
+      { id: "lan-access",       label: "الدخول من الأجهزة الأخرى",          status: "done", path: "/cfg/lan-access" },
       { id: "apps",             label: "التطبيقات",                        status: "done", path: "/cfg/apps" },
       { id: "system-branding",  label: "هوية النظام والألوان",             status: "done", path: "/cfg/branding"          },
     ],
@@ -3655,6 +3657,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
 
     case "apps":                 return <AppsPage />;
     case "stock-rule":           return <StockRulePage />;
+    case "lan-access":           return <LanAccessPage />;
     case "document-templates":   return <TemplatesManagerPage />;
     case "electronic-invoicing-center": return <ElectronicInvoicingCenter />;
     case "electronic-invoicing-qr": return <ElectronicInvoicingStandalone tab="qr" />;
@@ -3748,6 +3751,7 @@ export function CfgDocBooksTab()          { return <CfgSubPage activeId="doc-boo
 export function CfgDocumentJournalsTab()     { return <CfgSubPage activeId="document-journals" />; }
 
 export function CfgAppsTab() { return <CfgSubPage activeId="apps" />; }
+export function CfgLanAccessTab() { return <CfgSubPage activeId="lan-access" />; }
 export function CfgStockRuleTab() { return <CfgSubPage activeId="stock-rule" />; }
 export function CfgDocumentTemplatesTab() { return <CfgSubPage activeId="document-templates" />; }
 export function CfgFieldDesignTab()      { return <CfgSubPage activeId="field-design" />; }

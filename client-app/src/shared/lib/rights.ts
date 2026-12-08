@@ -35,7 +35,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]], ["/accounting/approvals", []],
   ["/accounting/", ["reports"]],
   ["/hr/", ["hr"]], ["/assets/", ["assets"]], ["/mfg/", ["manufacturing"]],
-  ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],
+  ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/lan-access", [ADMIN]], ["/cfg/updates", [ADMIN]],
   ["/cfg/discounts", ["discounts"]], ["/cfg/loyalty", ["loyalty"]], ["/cfg/messaging", ["messaging"]], ["/cfg/reminders", []], ["/cfg/branding", ["branding", "settings"]], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses", "discounts", "loyalty", "messaging", "branding"]],
   ["/apps", [ADMIN]], ["/cfg/apps", [ADMIN]], ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
   ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],

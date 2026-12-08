@@ -6,11 +6,14 @@ import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
+import { newUuid } from "@/modules/pos/parts";
 import CustomerDisplay from "@/modules/pos/CustomerDisplay";
 import "./index.css";
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
 
 initArabicKeyboardShortcuts();
+// Only on https and localhost; tablets open the program by the server's address.
+if (!crypto.randomUUID) crypto.randomUUID = newUuid as typeof crypto.randomUUID;
 
 console.info(
   `[OneSoft frontend] build=${__VITE_BUILD_DATE_ID__} timestamp=${__VITE_BUILD_TIMESTAMP__} commit=${__VITE_BUILD_COMMIT__} cache=${__VITE_BUILD_CACHE_NAME__}`,

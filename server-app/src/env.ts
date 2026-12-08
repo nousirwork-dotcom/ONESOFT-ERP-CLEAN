@@ -8,6 +8,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import { sessionSecret } from './sessionSecret.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -199,7 +200,7 @@ export const ENV = {
   nodeEnv:       process.env['NODE_ENV'] ?? 'development',
   dbUrl:         _cfg.dbUrl,
   dbType:        process.env['DB_TYPE'] ?? 'postgresql',
-  jwtSecret:     process.env['JWT_SECRET'] ?? 'onesoft-erp-secret-2024',
+  jwtSecret:     sessionSecret(isProduction),
   backupDir:     process.env['BACKUP_DIR'] ?? '',
   logDir:        process.env['LOG_DIR']    ?? '',
   isElectron:    process.env['ELECTRON_MODE'] === '1',

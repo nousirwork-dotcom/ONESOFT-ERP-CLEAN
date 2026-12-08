@@ -63,7 +63,7 @@ import SettingsModule, {
   CfgCompanyTab, CfgCurrenciesTab, CfgTaxesTab, CfgFiscalTab,
   CfgUsersTab, CfgUserGroupsTab, CfgPermissionsTab,
   CfgWarehousesTab,
-  CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab, CfgStockRuleTab, CfgAppsTab,
+  CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab, CfgStockRuleTab, CfgLanAccessTab, CfgAppsTab,
   CfgFieldDesignTab, CfgBackupTab, CfgAuditLogTab, CfgQrSettingsTab,
      
     CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
@@ -288,6 +288,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
 
   "/cfg/document-templates":  CfgDocumentTemplatesTab,
   "/cfg/stock-rule":          CfgStockRuleTab,
+  "/cfg/lan-access":          CfgLanAccessTab,
   "/cfg/apps":                CfgAppsTab,
   "/cfg/qr-settings":       CfgQrSettingsTab,
   "/cfg/e-invoicing-center": CfgElectronicInvoicingCenterTab,

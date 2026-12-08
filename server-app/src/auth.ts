@@ -8,17 +8,19 @@ import { ENV } from './env.js';
 import type { Request, Response } from 'express';
 import { saveDevicePrefs } from './lib/devicePrefs.js';
 import { logger } from './logger.js';
+import { isPlainRemote, mayUseFrom } from './lib/lanAccess.js';
 
 const SECRET = new TextEncoder().encode(ENV.jwtSecret);
 
 // ─── خيارات Cookie المشتركة بين login وlogout ─────────────────────────────────
 // يجب أن يكون clearCookie له نفس خيارات set بالضبط وإلا لن يُمسح في بعض البيئات.
-export function getAuthCookieOptions(): {
+// على شبكة المحل دون https يرفض المتصفح كوكي Secure؛ ولا يصل الطلب إلى هنا إلا بعد سماح المدير (lanAccess).
+export function getAuthCookieOptions(req?: Request): {
   httpOnly: boolean; secure: boolean; sameSite: 'lax'; path: string;
 } {
   return {
     httpOnly: true,
-    secure:   ENV.nodeEnv === 'production',
+    secure:   ENV.nodeEnv === 'production' && !isPlainRemote(req),
     sameSite: 'lax',
     path:     '/',
   };
@@ -80,6 +82,7 @@ export async function getUserFromRequest(req: Request) {
   });
 
   if (!user) return null;
+  if (!(await mayUseFrom(req, user.orgId))) return null;
 
   // ── فحص allowLogin (مقيّد الدخول) — يُوقف الجلسات النشطة فوراً ─────────────
   if (user.allowLogin === false) return null;
@@ -98,7 +101,7 @@ export async function getUserFromRequest(req: Request) {
 /** Signs this device in as the user. */
 export async function startSession(res: Response, user: { id: number; orgId: number; username: string; role: string; sessionVersion: number | null }) {
   const token = await createToken({ userId: user.id, orgId: user.orgId, username: user.username, role: user.role, sessionVersion: user.sessionVersion ?? 1 });
-  res.cookie?.(ENV.cookieName, token, { ...getAuthCookieOptions(), maxAge: ENV.sessionExpiry });
+  res.cookie?.(ENV.cookieName, token, { ...getAuthCookieOptions(res.req), maxAge: ENV.sessionExpiry });
 }
 
 /** Wrong passwords for one name from one address: 8, then a wait. */
@@ -213,6 +216,8 @@ export async function loginHandler(req: Request, res: Response) {
       }
     }
 
+    if (!(await mayUseFrom(req, user.orgId))) return res.status(403).json({ error: 'الدخول من الأجهزة الأخرى غير مفعّل. يفعّله مدير النظام من الجهاز الرئيسي: الإعدادات العامة، الدخول من الأجهزة الأخرى.' });
+
     // تحديث آخر دخول
     await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
 
@@ -258,7 +263,7 @@ export async function loginHandler(req: Request, res: Response) {
 
 // ─── تسجيل الخروج ────────────────────────────────────────────────────────────
 export function logoutHandler(req: Request, res: Response) {
-  res.clearCookie(ENV.cookieName, getAuthCookieOptions());
+  res.clearCookie(ENV.cookieName, getAuthCookieOptions(req));
   if (req.method === 'GET') {
     return res.redirect('/');
   }
