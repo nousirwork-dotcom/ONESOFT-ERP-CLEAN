@@ -54,7 +54,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   const [design, setDesign] = useState(start); const [chosen, setChosen] = useState<string[]>([]); const [zoom, setZoom] = useState(1); const [names, setNames] = useState(false); const [preview, setPreview] = useState(false); const [dirty, setDirty] = useState(false);
   const past = useRef<Design[]>([]); const future = useRef<Design[]>([]); const drag = useRef<Drag | null>(null); const latest = useRef(design); latest.current = design;
   const [guide, setGuide] = useState<{ x: number | null; y: number | null; band: Band | null }>({ x: null, y: null, band: null }); const [area, setArea] = useState<{ left: number; top: number; width: number; height: number } | null>(null); const canvas = useRef<HTMLDivElement>(null); const side = useRef<HTMLElement>(null);
-  useFonts(design); const [table, setTable] = useState<"grid" | "items" | null>(null); const [, refresh] = useState(0);
+  useFonts(design); const [active, setActive] = useState<Band>("header"); const [table, setTable] = useState<"grid" | "items" | null>(null); const [, refresh] = useState(0);
   const save = trpc.printDesigns.save.useMutation({ onError: e => { let text = e.message; try { text = JSON.parse(text)[0]?.message ?? text; } catch { /* already words */ } toast.error(text); } });
 
   const remember = () => { past.current = [...past.current.slice(-59), latest.current]; future.current = []; setDirty(true); };
@@ -67,7 +67,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   const { width } = sizeOf(design); const scale = PX * zoom;
 
   const add = (kind: Kind, more: Partial<Piece> = {}) => {
-    const band = picked[0]?.band ?? "header"; const sizes: Record<Kind, [number, number]> = { text: [50, 7], line: [60, 0.3], box: [50, 15], logo: [45, 22], qr: [32, 32], stamp: [35, 35], image: [40, 25], barcode: [50, 15] }; const [w, h] = sizes[kind];
+    const band = picked[0]?.band ?? active; const sizes: Record<Kind, [number, number]> = { text: [50, 7], line: [60, 0.3], box: [50, 15], logo: [45, 22], qr: [32, 32], stamp: [35, 35], image: [40, 25], barcode: [50, 15] }; const [w, h] = sizes[kind];
     const piece: Piece = { id: newId(), band, kind, x: round(Math.max(2, (Math.min(width, 210) - w) / 2)), y: 2, w: Math.min(w, width - 4), h, ...(kind === "text" ? { text: "نص جديد", size: 10 } : kind === "box" ? { border: 0.3, color: "#111111" } : kind === "line" ? { color: "#111111" } : {}), ...more };
     change({ ...design, bands: { ...design.bands, [band]: Math.max(design.bands[band], band === "line" ? 0 : piece.y + piece.h) }, pieces: [...design.pieces, piece] }); setChosen([piece.id]);
   };
@@ -77,7 +77,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   const put = (made: Array<Omit<Piece, "id">>, by = 0, next: Partial<Design> = {}) => { if (!made.length) return; let n = Number(newId().slice(1)); const start = n; const copies = made.map(p => ({ ...p, id: `p${n++}`, x: p.x + by, y: p.y + by, ...(p.group ? { group: `${p.group.replace(/-\d+$/, "")}-${start}` } : {}) })); change({ ...design, pieces: [...design.pieces, ...copies], ...next }); setChosen(copies.map(p => p.id)); };
   const duplicate = () => put(picked, 3);
   const together = (ids: string[]) => { const groups = new Set(design.pieces.filter(p => p.group && ids.includes(p.id)).map(p => p.group)); return design.pieces.filter(p => ids.includes(p.id) || (p.group && groups.has(p.group))).map(p => p.id); };
-  const addGrid = (grid: Parameters<typeof gridPieces>[0]) => { setTable(null); const band = picked[0]?.band === "footer" ? "footer" : "header"; const y = round(design.bands[band]); put(gridPieces(grid, band, round((width - grid.width) / 2), y, "table"), 0, { bands: { ...design.bands, [band]: round(y + grid.rows * grid.row + 2) } }); };
+  const addGrid = (grid: Parameters<typeof gridPieces>[0]) => { setTable(null); const band = (picked[0]?.band ?? active) === "footer" ? "footer" : "header"; const y = round(Math.max(0, ...design.pieces.filter(p => p.band === band).map(p => p.y + p.h)) + 2); put(gridPieces(grid, band, round((width - grid.width) / 2), y, "table"), 0, { bands: { ...design.bands, [band]: round(Math.max(design.bands[band], y + grid.rows * grid.row + 2)) } }); };
   const setItems = (items: ReturnType<typeof readTable>) => { setTable(null); let n = Number(newId().slice(1)); change({ ...design, bands: { ...design.bands, columns: items.head, line: items.row }, pieces: [...design.pieces.filter(p => p.band !== "columns" && p.band !== "line"), ...itemsPieces(items, width).map(p => ({ ...p, id: `p${n++}` }))] }); setChosen([]); };
   /** In the same place in the drawing order. */
   const split = (down: boolean) => { if (!one) return; const n = Number(newId().slice(1)); const group = one.group ?? `cells-${n}`; const parts = splitCell({ ...one, group }, 2, down).map((p, i) => ({ ...p, id: i ? `p${n + i}` : one.id })); change({ ...design, pieces: design.pieces.flatMap(p => (p.id === one.id ? parts : [p])) }); setChosen([one.id]); };
@@ -127,7 +127,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
     if (e.shiftKey || e.ctrlKey) { const alone = !!piece.group && picked.some(p => p.group === piece.group) && !design.pieces.every(p => p.group !== piece.group || chosen.includes(p.id)); const all = alone ? [piece.id] : together([piece.id]); setChosen(now => (now.includes(piece.id) ? now.filter(x => !all.includes(x)) : [...new Set([...now, ...all])])); return; }
     // A frame round other pieces is moved once it is picked; until then a drag in it picks what it holds.
     if (piece.kind === "box" && !piece.group && !chosen.includes(piece.id) && design.pieces.some(p => p.id !== piece.id && p.band === piece.band && p.x >= piece.x && p.y >= piece.y && p.x + p.w <= piece.x + piece.w && p.y + p.h <= piece.y + piece.h)) return pickArea(e, piece.id);
-    const ids = chosen.includes(piece.id) ? chosen : together([piece.id]); setChosen(ids);
+    const ids = chosen.includes(piece.id) ? chosen : together([piece.id]); setChosen(ids); setActive(piece.band);
     drag.current = { kind: "pieces", x: e.clientX, y: e.clientY, from: design.pieces.filter(p => ids.includes(p.id)), resize, ...(resize && ids.length === 1 && piece.group && isCell(piece) ? { cells: design.pieces.filter(p => p.group === piece.group && p.band === piece.band && isCell(p)) } : {}) };
   };
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
@@ -216,7 +216,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
             {!!PAPERS[design.paper][1] && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={design.landscape} onChange={e => change({ ...design, landscape: e.target.checked })} />اتجاه عرضي</label>}
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!design.arabicDigits} onChange={e => change({ ...design, arabicDigits: e.target.checked })} />أرقام عربية (١٢٣)</label>
             {Object.keys(groupOf(group).line).length > 0 && <label className="block space-y-1 text-xs"><span>الحد الأدنى لأسطر الجدول</span><Input type="number" min={0} max={60} dir="ltr" className="h-8 text-xs" value={design.rows} onChange={e => { const rows = e.target.valueAsNumber; if (rows >= 0 && rows <= 60) change({ ...design, rows: Math.round(rows) }); }} /></label>}
-            <ul className="list-disc space-y-1 pr-4 text-xs leading-5 text-muted-foreground"><li>انقر على أي عنصر لتعديله.</li><li>اسحب العنصر لتحريكه، والمربع الأزرق لتغيير حجمه.</li><li>تحرك الأسهم العنصر 1 مم.</li><li>اسحب على مساحة فارغة لتحديد كل ما بداخلها، أو استخدم Shift مع النقر.</li><li>تلتصق العناصر بحواف بعضها عند السحب. اضغط Alt لإيقاف الالتصاق.</li><li>انقر على الإطار الكبير لتحديده، ثم اسحبه.</li><li>اسحب الشريط الرمادي لتغيير ارتفاع القسم الذي فوقه.</li><li>انقر نقرًا مزدوجًا على خلية في جدول لتحديدها وحدها، ثم Shift لتحديد خلايا أخرى ودمجها.</li><li>Ctrl+C وCtrl+V للنسخ واللصق، حتى بين التصميمات.</li><li>Ctrl+A لتحديد الكل، وCtrl+Z للتراجع.</li></ul>
+            <ul className="list-disc space-y-1 pr-4 text-xs leading-5 text-muted-foreground"><li>انقر على أي عنصر لتعديله.</li><li>انقر داخل أي قسم لتضاف إليه العناصر الجديدة.</li><li>اسحب العنصر لتحريكه، والمربع الأزرق لتغيير حجمه.</li><li>تحرك الأسهم العنصر 1 مم.</li><li>اسحب على مساحة فارغة لتحديد كل ما بداخلها، أو استخدم Shift مع النقر.</li><li>تلتصق العناصر بحواف بعضها عند السحب. اضغط Alt لإيقاف الالتصاق.</li><li>انقر على الإطار الكبير لتحديده، ثم اسحبه.</li><li>اسحب الشريط الرمادي لتغيير ارتفاع القسم الذي فوقه.</li><li>انقر نقرًا مزدوجًا على خلية في جدول لتحديدها وحدها، ثم Shift لتحديد خلايا أخرى ودمجها.</li><li>Ctrl+C وCtrl+V للنسخ واللصق، حتى بين التصميمات.</li><li>Ctrl+A لتحديد الكل، وCtrl+Z للتراجع.</li></ul>
           </>}
         </aside>
         <div className="flex-1 overflow-auto p-6" dir="ltr" onMouseDown={e => { const box = e.currentTarget.getBoundingClientRect(); if (e.clientX < box.left + e.currentTarget.clientWidth && e.clientY < box.top + e.currentTarget.clientHeight) pickArea(e); }}>
@@ -224,7 +224,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
             {guide.x !== null && <div className="pointer-events-none absolute inset-y-0 z-20 w-px bg-pink-500" style={{ left: guide.x * scale }} />}
             {data && bandNames.filter(band => band === "header" || band === "footer" || Object.keys(groupOf(group).line).length > 0).map(band => (
               <div key={band}>
-                <div className="relative bg-white" style={{ height: design.bands[band] * scale }}>
+                <div className="relative bg-white" onMouseDown={() => setActive(band)} style={{ height: design.bands[band] * scale }}>
                   {guide.y !== null && guide.band === band && <div className="pointer-events-none absolute inset-x-0 z-20 h-px bg-pink-500" style={{ top: guide.y * scale }} />}
                   <Drawn css={css} zoom={zoom} html={drawBand(design, band, data, data.lines[0] ?? null, names ? labels : undefined, true)} />
                   {design.pieces.filter(p => p.band === band).map(p => { const on = chosen.includes(p.id); return (
@@ -233,7 +233,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
                     </div>); })}
                   {(() => { const here = picked.length > 1 ? picked.filter(p => p.band === band) : []; if (!here.length) return null; const b = boundsOf(here); return <span title="تغيير حجم العناصر المحددة" className="absolute z-20 h-3 w-3 cursor-se-resize border border-white bg-blue-600" style={{ left: (b.x + b.w) * scale - 6, top: (b.y + b.h) * scale - 6 }} onMouseDown={e => grab(e, here[0], true)} />; })()}
                 </div>
-                <div className="flex h-5 cursor-ns-resize select-none items-center justify-center bg-neutral-500 text-[11px] text-white" title="اسحب لتغيير ارتفاع القسم" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); drag.current = { kind: "band", x: e.clientX, y: e.clientY, band, height: design.bands[band] }; }}><span dir="rtl">↑ {BANDS[band]}</span></div>
+                <div className={`flex h-5 cursor-ns-resize select-none items-center justify-center text-[11px] text-white ${active === band ? "bg-blue-700" : "bg-neutral-500"}`} title="اسحب لتغيير ارتفاع القسم" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); drag.current = { kind: "band", x: e.clientX, y: e.clientY, band, height: design.bands[band] }; }}><span dir="rtl">↑ {BANDS[band]}</span></div>
               </div>
             ))}
           </div>

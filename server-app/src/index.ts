@@ -585,6 +585,7 @@ try {
 try {
   const { startMessaging } = await import('./services/messaging.js');
   await startMessaging();
+  (await import('./services/pos.js')).startPos();
 } catch (err) {
   console.error('[messaging] worker could not start:', err);
 }

@@ -7,6 +7,7 @@ const AR = {
   // ─── Nav items ────────────────────────────────
   dashboard: "لوحة التحكم",
   salesMgmt: "المبيعات",
+  pos: "نقطة البيع",
   purchasesMgmt: "المشتريات",
   inventoryMgmt: "المخزون",
   manufacturingMgmt: "التصنيع",
@@ -103,6 +104,7 @@ const EN: Record<keyof typeof AR, string> = {
   mainMenu: "Main Menu",
   dashboard: "Dashboard",
   salesMgmt: "Sales Management",
+  pos: "Point of Sale",
   purchasesMgmt: "Purchases Management",
   inventoryMgmt: "Inventory Management",
   manufacturingMgmt: "Manufacturing Management",

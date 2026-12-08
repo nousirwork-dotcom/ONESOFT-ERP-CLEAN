@@ -114,6 +114,9 @@ const NAV_PREFIXES: Array<{ prefix: string; Icon: React.ElementType }> = [
   { prefix: '/cfg',     Icon: Settings    },
 ];
 
+/** The point of sale fills the window. The second is where it used to be. */
+export const isPosPath = (path?: string) => path === '/pos' || path === '/sales/pos';
+
 function pathToIcon(path: string): React.ElementType {
   if (NAV_EXACT[path]) return NAV_EXACT[path];
   for (const p of NAV_PREFIXES) {
@@ -312,7 +315,7 @@ export function TabManagerProvider({ children }: { children: ReactNode }) {
     if (dashboardVisible) return false;
     const activeTab = tabs.find(t => t.id === activeTabId);
     return (
-      activeTab?.path === '/sales/pos' &&
+      isPosPath(activeTab?.path) &&
       activeTab?.windowState !== 'minimized'
     );
   }, [tabs, activeTabId, dashboardVisible]);
@@ -374,9 +377,9 @@ export function TabManagerProvider({ children }: { children: ReactNode }) {
       if (!tab || tab.pinned) return prev;
 
       // Exit fullscreen BEFORE removing the POS tab so the exit fires
-      // while LivePOSPage is still mounted. exitPosFullscreen is idempotent
+      // while the point of sale is still mounted. exitPosFullscreen is idempotent
       // (safe if called in React StrictMode's double-invocation).
-      if (tab.path === '/sales/pos' && activeTabId === id) {
+      if (isPosPath(tab.path) && activeTabId === id) {
         exitPosFullscreen();
       }
 

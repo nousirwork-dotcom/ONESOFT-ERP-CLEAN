@@ -1,7 +1,6 @@
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
-import { LivePOSPage } from "@/modules/pos/LivePOSPage";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import CustomerFormDialog from "@/shared/components/CustomerFormDialog";
@@ -64,7 +63,7 @@ export const menuSections = [
     label: "نقطة بيع",
     icon: ShoppingCart,
     children: [
-      { id: "pos-screen", label: "نقطة البيع", icon: ShoppingCart, path: "/sales/pos" },
+      { id: "pos-screen", label: "نقطة البيع", icon: ShoppingCart, path: "/pos" },
     ],
   },
   {
@@ -2607,7 +2606,6 @@ function SalesContent({ activeId, onSelect, settings, onSettingsChange }: {
     case "quotation":             return <SalesQuotation />;
     case "sales-order":           return <ComingSoon title="أمر بيع" />;
     case "delivery-order":        return <DeliveryOrderPage />;
-    case "pos-screen":            return <LivePOSPage />;
     case "add-customer":
     case "customer-groups":
     case "customer-balances":     return <CustomerBalancesPage />;
@@ -2629,7 +2627,6 @@ export function SalesDebitNoteTab()     { return <div className="h-full flex fle
 export function SalesQuotationTab()     { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesQuotePage /></div>; }
 export function SalesOrderTab()         { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesOrderPage /></div>; }
 export function SalesDeliveryTab()      { return <div className="h-full overflow-auto p-5" dir="rtl"><DeliveryOrderPage /></div>; }
-export function SalesPosTab()           { return <div className="h-full flex flex-col overflow-hidden"><LivePOSPage /></div>; }
 export function SalesCustomersTab()     { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomersPage /></div>; }
 export function SalesCustomerGroupsTab()    { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerGroupsTab /></div>; }
 export function SalesCustomerBalancesTab()  { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerBalancesPage /></div>; }

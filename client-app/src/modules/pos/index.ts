@@ -1,1 +1,1 @@
-export { LivePOSPage } from './LivePOSPage';
+export { default as PosApp } from './PosApp';

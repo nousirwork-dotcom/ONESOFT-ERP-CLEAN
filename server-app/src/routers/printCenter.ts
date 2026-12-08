@@ -11,7 +11,7 @@ import { pdfOf } from '../services/pdf.js';
 const id = z.number().int().positive();
 const key = z.string().uuid();
 const windowsName = z.string().trim().min(1, 'أدخل اسم الطابعة').max(300);
-const PRINT_KINDS = { document: 'كل المستندات A4', receipt: 'إيصال 80 مم', sales: 'المبيعات', purchases: 'المشتريات', accounts: 'السندات والقيود والكشوف', stock: 'المخزون' } as const;
+const PRINT_KINDS = { document: 'كل المستندات A4', receipt: 'إيصال 80 مم', kitchen: 'تذاكر المطبخ', sales: 'المبيعات', purchases: 'المشتريات', accounts: 'السندات والقيود والكشوف', stock: 'المخزون' } as const;
 type Kind = keyof typeof PRINT_KINDS;
 const kind = z.enum(Object.keys(PRINT_KINDS) as [Kind, ...Kind[]]);
 const rule = z.object({ kind, branchId: id.nullable(), /** The computer printed from; null is any. */ deviceId: id.nullable(), /** The printer's computer. */ onDevice: id, windowsName, copies: z.number().int().min(1, 'عدد النسخ من 1 إلى 20').max(20, 'عدد النسخ من 1 إلى 20'), preview: z.boolean() });
@@ -90,7 +90,7 @@ export const printCenterRouter = router({
   // ── For whoever prints ──
   /** Where this goes: what is set for this computer first, then for the branch, then for the kind of document. null: the usual print dialog. */
   route: protectedProcedure.input(z.object({ kind, branchId: id.nullable().default(null), /** In place of the branch. */ saleId: id.optional(), key: key.optional(), deviceId: id.optional() })).query(async ({ ctx, input }) => {
-    const { orgId } = ctx.user; const general = input.kind === 'receipt' ? 'receipt' : 'document';
+    const { orgId } = ctx.user; const general = input.kind === 'receipt' || input.kind === 'kitchen' ? input.kind : 'document';
     const me = input.key ? sql`(SELECT id FROM print_devices WHERE key_hash = ${desktopHash(orgId, input.key)})` : sql`${input.deviceId ?? null}::int`;
     const branch = input.saleId ? sql`(SELECT warehouse_id FROM sales_invoices WHERE id = ${input.saleId} AND org_id = ${orgId})` : sql`${input.branchId}::int`;
     const { rows: [r] } = await db.execute(sql`SELECT p.id, p.windows_name, d.name AS device, r.copies, r.preview, ${ONLINE} AS online FROM print_rules r JOIN print_printers p ON p.id = r.printer_id JOIN print_devices d ON d.id = p.device_id

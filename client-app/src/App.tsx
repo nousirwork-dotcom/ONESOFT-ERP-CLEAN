@@ -15,7 +15,7 @@ import TrialBanner from "@/shared/components/TrialBanner";
 import ApplicationExitGuard from "@/shared/components/ApplicationExitGuard";
 import { LanguageProvider } from "@/core/contexts/LanguageContext";
 import Dashboard from "@/modules/dashboard/pages/Dashboard";
-import POS from "@/modules/sales/pages/POS";
+import PosApp from "@/modules/pos/PosApp";
 import Invoices from "@/modules/sales/pages/Invoices";
 import PurchasesModule, {
   PurchaseSuppliersPage, PurchaseSupplierGroupsPage, PurchaseOrdersPage,
@@ -24,7 +24,7 @@ import PurchasesModule, {
 import SalesModule, {
   SalesTransactionsTab,
   SalesInvoiceTab, SalesReturnTab, SalesCreditNoteTab, SalesDebitNoteTab, SalesQuotationTab,
-  SalesOrderTab, SalesDeliveryTab, SalesPosTab,
+  SalesOrderTab, SalesDeliveryTab,
   SalesCustomersTab, SalesCustomerGroupsTab, SalesCustomerBalancesTab,
   SalesCustomerStatementTab, SalesCustomerReportsTab,
   SalesTotalsReportsTab, SalesInvoicesReportTab, SalesItemsReportsTab,
@@ -134,7 +134,7 @@ const _DevUpdatePreview = import.meta.env.DEV
 // ─── خريطة المسارات إلى المكونات ──────────────────────────────────────────
 export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/":                     Dashboard,
-  "/pos":                  POS,
+  "/pos":                  PosApp,
   "/invoices":             Invoices,
   "/inventory-module":     InventoryModule,
   "/purchases-module":     PurchasesModule,
@@ -180,7 +180,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/sales/quotation":         SalesQuotationTab,
   "/sales/order":             SalesOrderTab,
   "/sales/delivery":          SalesDeliveryTab,
-  "/sales/pos":               SalesPosTab,
+  "/sales/pos":               PosApp,
   "/sales/customers":         SalesCustomersTab,
   "/sales/customer-groups":   SalesCustomerGroupsTab,
   "/sales/customer-balances": SalesCustomerBalancesTab,
@@ -339,7 +339,8 @@ export const NO_TOOLBAR_PATHS = new Set<string>([
   "/assets-module",       // قسم الأصول
   "/manufacturing-module",// قسم التصنيع
   "/help-services-module",// قسم المساعدة والخدمات
-  "/pos",                 // شاشة اختيار الكاشير (ليست LivePOSPage)
+  "/pos",
+  "/sales/pos",
 
   // ─── تقارير المبيعات ───────────────────────────────────────────────
   "/sales/items-reports",

@@ -1,6 +1,5 @@
 export * from "./Customers";
 export * from "./Invoices";
-export * from "./POS";
 export * from "./SalesInvoicePage";
 export * from "./SalesModule";
 export * from "./SalesOrderPage";

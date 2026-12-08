@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { Minus, Square, X } from "lucide-react";
-import { useTabManager, AppTab, TabScopeProvider } from "@/core/contexts/TabManagerContext";
+import { useTabManager, AppTab, TabScopeProvider, isPosPath } from "@/core/contexts/TabManagerContext";
 import { useModuleTopBar } from "@/core/contexts/UiPrefsContext";
 import { useWorkspaceEl } from "@/core/contexts/WorkspaceContext";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
@@ -51,7 +51,7 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
   /* ─── POS full-workspace mode ───
      When the POS page activates isPosWorkspaceActive, this tab fills the
      entire viewport with no title bar and no MDI frame border. */
-  const isPosTab      = tab.path === '/sales/pos';
+  const isPosTab      = isPosPath(tab.path);
   const isPosFullMode = isPosTab && isPosWorkspaceActive;
   const isFrameless   = isPosFullMode || isPage;
 
@@ -61,7 +61,7 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
     /* POS workspace: cover the entire viewport — no MDI chrome */
     style = {
       position: "fixed",
-      inset: 0,
+      inset: "var(--titlebar-h) 0 0",
       zIndex: tab.zIndex,
       display: isMin ? "none" : "flex",
       flexDirection: "column",

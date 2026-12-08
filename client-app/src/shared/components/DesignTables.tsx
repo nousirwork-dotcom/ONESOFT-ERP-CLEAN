@@ -29,7 +29,7 @@ export function GridWindow({ width, onDone, onClose }: { width: number; onDone: 
 
 /** The items' table: which columns, in what order and how wide. */
 export function ItemsWindow({ start, page, fields, onDone, onClose }: { start: ItemsTable; page: number; fields: Array<{ code: string; label: string }>; onDone: (table: ItemsTable) => void; onClose: () => void }) {
-  const [t, setT] = useState(start); const set = (values: Partial<ItemsTable>) => setT(now => ({ ...now, ...values })); const columns = t.columns; const room = page - (page > 100 ? 14 : 4); const total = Math.round(columns.reduce((sum, c) => sum + (c.width || 0), 0) * 10) / 10;
+  const [t, setT] = useState(start); const set = (values: Partial<ItemsTable>) => setT(now => ({ ...now, ...values })); const columns = t.columns; const room = page - (page > 100 ? 20 : 4); const total = Math.round(columns.reduce((sum, c) => sum + (c.width || 0), 0) * 10) / 10;
   const col = (i: number, values: Partial<Column>) => set({ columns: columns.map((c, x) => (x === i ? { ...c, ...values } : c)) }); const move = (i: number, by: number) => { const next = [...columns]; [next[i], next[i + by]] = [next[i + by], next[i]]; set({ columns: next }); };
   const add = () => { const free = fields.find(f => !columns.some(c => c.field === f.code)) ?? fields[0]; set({ columns: [...columns, { field: free.code, title: free.label, width: 20, align: "center" }] }); };
   const fit = () => { let left = room; set({ columns: columns.map((c, i) => { const width = i === columns.length - 1 ? Math.round(left * 10) / 10 : Math.round(((c.width || 10) * room * 10) / total) / 10; left -= width; return { ...c, width }; }) }); };
