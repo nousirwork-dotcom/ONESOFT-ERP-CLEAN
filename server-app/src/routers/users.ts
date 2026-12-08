@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { eq, and, sql, count, inArray, or } from 'drizzle-orm';
 import { router, adminProcedure, protectedProcedure } from '../trpc.js';
+import { worksIn } from '../lib/permissions.js';
 import { db } from '../db.js';
 import {
   users, organizations, salesInvoices, purchaseInvoices, journalEntries,
@@ -101,7 +102,7 @@ export const usersRouter = router({
       .where(and(eq(users.orgId, ctx.user.orgId), eq(users.isActive, true)));
   }),
 
-  // قائمة البائعين — مفلترة بالمخزن/الفرع عبر user_warehouse_assignments (fallback: defaultWarehouseId)
+  /** Salespeople of a branch: whoever the permissions let work in it. */
   listSalespersons: protectedProcedure
     .input(z.object({ warehouseId: z.number().optional() }))
     .query(async ({ ctx, input }) => {
@@ -112,6 +113,8 @@ export const usersRouter = router({
         username: users.username,
         code: users.code,
         defaultWarehouseId: users.defaultWarehouseId,
+        orgId: users.orgId,
+        role: users.role,
       })
         .from(users)
         .where(and(
@@ -122,71 +125,8 @@ export const usersRouter = router({
 
       if (!input.warehouseId || allSalespersons.length === 0) return allSalespersons;
 
-      // جلب assignment IDs للمخزن المطلوب
-      const assignedUserIds = new Set(
-        (await db.select({ userId: userWarehouseAssignments.userId })
-          .from(userWarehouseAssignments)
-          .where(and(
-            eq(userWarehouseAssignments.orgId, orgId),
-            eq(userWarehouseAssignments.warehouseId, input.warehouseId),
-          ))
-        ).map(r => r.userId)
-      );
-
-      // فلترة: مُسنَد للمخزن عبر assignments OR defaultWarehouseId يطابق المخزن
-      return allSalespersons.filter(u =>
-        assignedUserIds.has(u.id) || u.defaultWarehouseId === input.warehouseId
-      );
-    }),
-
-  // جلب مخازن مستخدم محدد
-  listUserWarehouseAssignments: adminProcedure
-    .input(z.object({ userId: z.number() }))
-    .query(async ({ ctx, input }) => {
-      return db.select({
-        id: userWarehouseAssignments.id,
-        warehouseId: userWarehouseAssignments.warehouseId,
-        warehouseName: warehouses.name,
-        createdAt: userWarehouseAssignments.createdAt,
-      })
-        .from(userWarehouseAssignments)
-        .innerJoin(warehouses, eq(warehouses.id, userWarehouseAssignments.warehouseId))
-        .where(and(
-          eq(userWarehouseAssignments.orgId, ctx.user.orgId),
-          eq(userWarehouseAssignments.userId, input.userId),
-        ))
-        .orderBy(warehouses.name);
-    }),
-
-  // إسناد مستخدم لمخزن/فرع
-  addUserWarehouseAssignment: adminProcedure
-    .input(z.object({ userId: z.number(), warehouseId: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      const orgId = ctx.user.orgId;
-      // تحقق أن المستخدم والمخزن ينتميان لنفس المنشأة (حماية Cross-Org على مستوى DB)
-      const [userRow, warehouseRow] = await Promise.all([
-        db.query.users.findFirst({ where: and(eq(users.id, input.userId), eq(users.orgId, orgId)), columns: { id: true } }),
-        db.query.warehouses.findFirst({ where: and(eq(warehouses.id, input.warehouseId), eq(warehouses.orgId, orgId)), columns: { id: true } }),
-      ]);
-      if (!userRow) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستخدم غير موجود' });
-      if (!warehouseRow) throw new TRPCError({ code: 'NOT_FOUND', message: 'المخزن/الفرع غير موجود' });
-      const [row] = await db.insert(userWarehouseAssignments)
-        .values({ orgId, userId: input.userId, warehouseId: input.warehouseId })
-        .onConflictDoNothing()
-        .returning();
-      return row ?? { userId: input.userId, warehouseId: input.warehouseId };
-    }),
-
-  // إزالة إسناد مستخدم من مخزن/فرع
-  removeUserWarehouseAssignment: adminProcedure
-    .input(z.object({ assignmentId: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      await db.delete(userWarehouseAssignments)
-        .where(and(
-          eq(userWarehouseAssignments.id, input.assignmentId),
-          eq(userWarehouseAssignments.orgId, ctx.user.orgId),
-        ));
-      return { ok: true };
+      const allowed = await Promise.all(allSalespersons.map((user) => worksIn(user, input.warehouseId!)));
+      return allSalespersons.filter((_user, index) => allowed[index]);
     }),
 
   // قائمة مستخدمي المؤسسة (للمديرين فقط) — تشمل الموقوفين حتى يمكن إعادة تفعيلهم

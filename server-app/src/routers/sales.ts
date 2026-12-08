@@ -12,9 +12,10 @@ import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../service
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import { documentCurrency } from '../services/baseCurrency.js';
-import type { DbClient } from '../services/PostingEngine.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
-import { assertSaleLimits, inBranches } from '../lib/permissions.js';
+import { assertSaleLimits, inBranches, salesScreen, type PermissionUser } from '../lib/permissions.js';
+import { dropApproval, holdForApproval } from '../services/approvals.js';
+import type { DbClient } from '../services/PostingEngine.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
   let current = error as Record<string, unknown> | null;
@@ -185,6 +186,19 @@ async function correctedInvoice(tx: DbClient, orgId: number, type: string | unde
   return tx.query.salesInvoices.findFirst({
     where: and(eq(salesInvoices.id, sourceId), eq(salesInvoices.orgId, orgId)),
     columns: { currency: true, exchangeRate: true, baseRate: true },
+  });
+}
+
+/**
+ * A sale is already with the customer and the tax authority, so it takes
+ * effect; only its posting waits for approval.
+ */
+async function holdSale(tx: DbClient, user: PermissionUser & { name?: string | null }, id: number) {
+  const invoice = await tx.query.salesInvoices.findFirst({ where: and(eq(salesInvoices.id, id), eq(salesInvoices.orgId, user.orgId)) });
+  if (!invoice || invoice.status === 'draft' || invoice.status === 'cancelled' || ['quote', 'order'].includes(invoice.invoiceType)) return;
+  await holdForApproval(tx, user, {
+    table: 'sales', id, screen: salesScreen(invoice.invoiceType), number: invoice.invoiceNumber, date: invoice.invoiceDate,
+    amount: Number(invoice.total) * Number(invoice.baseRate), warehouseId: invoice.warehouseId, journalId: invoice.journalId,
   });
 }
 
@@ -737,6 +751,8 @@ export const salesRouter = router({
           }
         }
 
+        await holdSale(tx, ctx.user, invoice.id);
+
         return {
           invoice,
           finalInvoiceNumber,
@@ -1111,6 +1127,7 @@ export const salesRouter = router({
           }
         }
 
+        await holdSale(tx, ctx.user, id);
         return {
           finalInvoiceNumber,
         };
@@ -1518,6 +1535,7 @@ export const salesRouter = router({
         await assertOpenDays(tx, ctx.user.orgId, locked.invoiceDate);
 
         await removeUnpostedSalesEffects(tx, locked, ctx.user.orgId);
+        await dropApproval(tx, ctx.user.orgId, 'sales', input.id);
         await tx.delete(salesInvoicePayments).where(and(
           eq(salesInvoicePayments.invoiceId, input.id),
           eq(salesInvoicePayments.orgId, ctx.user.orgId),

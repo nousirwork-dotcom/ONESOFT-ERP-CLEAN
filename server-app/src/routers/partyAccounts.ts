@@ -32,10 +32,10 @@ function movements(kind: Party, orgId: number) {
   const vouchers = sql`
     SELECT ${partyColumn} AS party_id, 'receipt_voucher' AS type, id, voucher_number AS number, voucher_date AS date,
            description AS note, 0::numeric AS debit, COALESCE(party_amount, amount * base_rate) AS credit, is_posted AS posted, created_at
-    FROM receipt_vouchers WHERE org_id = ${orgId} AND ${partyColumn} IS NOT NULL
+    FROM receipt_vouchers WHERE (is_posted OR NOT onesoft_is_held('receipt', id)) AND org_id = ${orgId} AND ${partyColumn} IS NOT NULL
     UNION ALL
     SELECT ${partyColumn}, 'payment_voucher', id, voucher_number, voucher_date, description, COALESCE(party_amount, amount * base_rate), 0, is_posted, created_at
-    FROM payment_vouchers WHERE org_id = ${orgId} AND ${partyColumn} IS NOT NULL`;
+    FROM payment_vouchers WHERE (is_posted OR NOT onesoft_is_held('payment', id)) AND org_id = ${orgId} AND ${partyColumn} IS NOT NULL`;
   const invoices = kind === 'customer' ? sql`
     SELECT customer_id, CASE invoice_type::text WHEN 'return' THEN 'sales_return' WHEN 'sale' THEN 'sales_invoice' ELSE invoice_type::text END,
            id, invoice_number, invoice_date, notes,
@@ -51,7 +51,7 @@ function movements(kind: Party, orgId: number) {
            base_rate * CASE WHEN invoice_type <> 'return' OR payment_method IS DISTINCT FROM 'credit' THEN total ELSE 0 END,
            is_posted, created_at
     FROM purchase_invoices
-    WHERE org_id = ${orgId} AND supplier_id IS NOT NULL AND status NOT IN ('draft', 'cancelled')
+    WHERE (is_posted OR NOT onesoft_is_held('purchase', id)) AND org_id = ${orgId} AND supplier_id IS NOT NULL AND status NOT IN ('draft', 'cancelled')
       AND invoice_type IN ('invoice', 'return')`;
   return sql`(${vouchers} UNION ALL ${invoices})`;
 }

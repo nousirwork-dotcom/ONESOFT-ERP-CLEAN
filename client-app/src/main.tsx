@@ -1,6 +1,7 @@
+import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { UNAUTHED_ERR_MSG } from '@/shared/constants/const';
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
@@ -15,6 +16,10 @@ console.info(
 );
 
 const queryClient = new QueryClient({
+  // Any document saved by someone whose documents are approved first.
+  mutationCache: new MutationCache({
+    onSuccess: (data) => { if ((data as { needsApproval?: boolean } | null | undefined)?.needsApproval) toast.info("المستند اتبعت للاعتماد، وهيترحّل بعد الموافقة عليه", { duration: 8000 }); },
+  }),
   defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
 });
 

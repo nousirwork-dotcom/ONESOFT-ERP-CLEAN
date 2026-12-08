@@ -38,6 +38,8 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import PostingCenterPage from "./PostingCenterPage";
+import ApprovalsPage from "./ApprovalsPage";
+import { PostedState } from "@/shared/components/ApprovalState";
 import ClosingEntryPage from "./ClosingEntryPage";
 import { fiscalYearOf, useFiscalYears, type FiscalYear } from "@/shared/hooks/useFiscalYear";
 import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
@@ -100,6 +102,7 @@ export const menuSections = [
     icon: PackageCheck,
     children: [
       { id: "posting-center",     label: "مركز الترحيل",                     icon: Layers, path: "/accounting/posting-center" },
+      { id: "approvals",          label: "الاعتمادات",                       icon: Check, path: "/accounting/approvals" },
     ],
   },
 ];
@@ -845,8 +848,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
       cancelled: { label: "ملغي",      cls: "bg-rose-50 text-rose-600 border-rose-200" },
     };
     const s = map[entryStatus] ?? map.new;
+    const row = journalListQuery.data?.find(e => e.id === savedEntryId);
+    if (entryStatus === "unposted" && row?.approval) return <PostedState posted={false} approval={row.approval} reason={row.approvalReason} />;
     return <span className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${s.cls}`}>{s.label}</span>;
-  }, [entryStatus]);
+  }, [entryStatus, journalListQuery.data, savedEntryId]);
 
   // ── Dirty tracking + save registration ────────────────────────────────────
   handleSaveRef.current = handleSave;
@@ -1380,14 +1385,11 @@ function VoucherPrintModal({ data, docType, onClose }: {
 // ─── Shared by receipt and payment vouchers ───────────────────────────────────
 const PAYMENT_LABELS: Record<string, string> = { cash: "نقدي", check: "شيك", bank: "تحويل بنكي", credit: "آجل", other: "بطاقة / أخرى" };
 
-function PostedBadge({ posted }: { posted: boolean }) {
-  return <span className={`text-xs font-semibold ${posted ? "text-emerald-700" : "text-amber-700"}`}>{posted ? "مرحّل" : "غير مرحّل"}</span>;
-}
-
-function VoucherPostingButtons({ voucher, router, onChanged }: {
-  voucher: { id: number; voucherNumber: string; isPosted: boolean };
+function VoucherPostingButtons({ voucher, router, onChanged, onEdit }: {
+  voucher: { id: number; voucherNumber: string; isPosted: boolean; approval?: string | null };
   router: typeof trpc.receiptVouchers | typeof trpc.paymentVouchers;
   onChanged: () => void;
+  onEdit: () => void;
 }) {
   const done = (message: string) => ({
     onSuccess: () => { toast.success(message); },
@@ -1403,10 +1405,22 @@ function VoucherPostingButtons({ voucher, router, onChanged }: {
   );
   if (voucher.isPosted) return button("فك الترحيل", () => { if (confirm(`فك ترحيل السند ${voucher.voucherNumber}؟`)) unpost.mutate({ id: voucher.id }); });
   return <>
-    {button("ترحيل", () => post.mutate({ id: voucher.id }))}
+    {!voucher.approval && button("ترحيل", () => post.mutate({ id: voucher.id }))}
+    {button("تعديل", onEdit)}
     {button("حذف", () => { if (confirm(`حذف السند ${voucher.voucherNumber}؟`)) remove.mutate({ id: voucher.id }); })}
   </>;
 }
+
+/** A saved voucher back in its form. */
+const voucherForm = (v: {
+  voucherDate: string | Date; amount: string | null; paymentMethod: string | null; bankAccount: string | null; checkNumber: string | null; description: string | null;
+  accountId: number | null; contraAccountId: number | null; notes: string | null; journalId: number | null; customerId: number | null; supplierId: number | null;
+}) => ({
+  voucherDate: new Date(v.voucherDate).toLocaleDateString("en-CA"), amount: String(Number(v.amount ?? 0)), paymentMethod: (v.paymentMethod ?? "cash") as "cash",
+  bankAccount: v.bankAccount ?? "", checkNumber: v.checkNumber ?? "", description: v.description ?? "", notes: v.notes ?? "",
+  accountId: String(v.accountId ?? ""), contraAccountId: String(v.contraAccountId ?? ""), journalId: String(v.journalId ?? ""),
+  party: v.customerId ? `customer:${v.customerId}` : v.supplierId ? `supplier:${v.supplierId}` : "",
+});
 
 /** "customer:5" or "supplier:3"; empty when the name is only typed. */
 const voucherParty = (party: string) => {
@@ -1448,7 +1462,9 @@ function VoucherBookSelect({ docType, value, onChange }: { docType: "receipt_vou
 type VoucherMoney = { currency: string; exchangeRate: string };
 
 /** The voucher's currency: its branch's, unless another is chosen. */
-function VoucherCurrency({ docType, journalId, amount, value, onChange }: {
+function VoucherCurrency({ docType, journalId, amount, value, onChange, keep }: {
+  /** A saved voucher keeps its own currency and rate. */
+  keep: boolean;
   docType: "receipt_voucher" | "payment_voucher"; journalId: string; amount: string; value: VoucherMoney; onChange: (value: VoucherMoney) => void;
 }) {
   const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType });
@@ -1459,7 +1475,7 @@ function VoucherCurrency({ docType, journalId, amount, value, onChange }: {
     const currency = currencies.find(c => c.code === code);
     onChange({ currency: code, exchangeRate: currency && !currency.isBase ? String(Number(currency.exchangeRate)) : "" });
   };
-  useEffect(() => { if (branch && currencies.length) choose(branch); }, [branch, currencies.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!keep && branch && currencies.length) choose(branch); }, [branch, currencies.length]); // eslint-disable-line react-hooks/exhaustive-deps
   if (currencies.length < 2) return null;
   const isForeign = value.currency !== "" && value.currency !== base?.code;
   return (
@@ -1511,6 +1527,7 @@ function ReceiptVoucherPage() {
   });
 
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<{ id: number; number: string } | null>(null);
   const [printVoucher, setPrintVoucher] = useState<VoucherPrintData | null>(null);
   const [form, setForm] = useState({
     voucherDate: new Date().toISOString().split("T")[0],
@@ -1526,6 +1543,7 @@ function ReceiptVoucherPage() {
     if (!form.amount || parseFloat(form.amount) <= 0) return toast.error("أدخل المبلغ");
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
+      replacedId: editing?.id,
       journalId: form.journalId ? parseInt(form.journalId) : undefined,
       currency: money.currency || undefined,
       exchangeRate: money.exchangeRate || undefined,
@@ -1573,7 +1591,11 @@ function ReceiptVoucherPage() {
         <h3 className="font-bold text-sm flex items-center gap-2">
           <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> سند قبض
         </h3>
-        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => setShowForm(true)}>
+        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => {
+          // After editing one, the form starts clean.
+          if (editing) setForm(p => ({ ...p, party: "", receivedFrom: "", amount: "", description: "", checkNumber: "", bankAccount: "", notes: "", journalId: "" }));
+          setEditing(null); setShowForm(true);
+        }}>
           <Plus className="w-3 h-3" /> سند قبض جديد
         </Button>
       </div>
@@ -1607,9 +1629,13 @@ function ReceiptVoucherPage() {
                 </TableCell>
                 <TableCell className="text-center text-sm font-bold text-emerald-600">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell><PostedBadge posted={v.isPosted} /></TableCell>
+                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
                 <TableCell className="whitespace-nowrap">
-                  <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} />
+                  <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} onEdit={() => {
+                    setForm(p => ({ ...p, ...voucherForm(v), receivedFrom: v.receivedFrom ?? "", costCenterId: String(v.costCenterId ?? "") }));
+                    setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
+                    setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
+                  }} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => {
                     setPrintVoucher({
                       voucherNumber: v.voucherNumber,
@@ -1642,7 +1668,7 @@ function ReceiptVoucherPage() {
         <DialogContent className="max-w-2xl" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
-              <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> إضافة سند قبض
+              <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> {editing ? `تعديل سند قبض ${editing.number}` : "إضافة سند قبض"}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
@@ -1712,8 +1738,8 @@ function ReceiptVoucherPage() {
               <Label className="text-xs">البيان</Label>
               <Input value={form.description} onChange={e => setF("description", e.target.value)} className="h-8 text-xs" placeholder="وصف السند..." />
             </div>
-            <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />
-            <VoucherCurrency docType="receipt_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} />
+            {!editing && <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />}
+            <VoucherCurrency docType="receipt_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} keep={!!editing} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
               <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
@@ -1756,6 +1782,7 @@ function PaymentVoucherPage() {
   });
 
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<{ id: number; number: string } | null>(null);
   const [printVoucher, setPrintVoucher] = useState<VoucherPrintData | null>(null);
   const [form, setForm] = useState({
     voucherDate: new Date().toISOString().split("T")[0],
@@ -1770,6 +1797,7 @@ function PaymentVoucherPage() {
     if (!form.amount || parseFloat(form.amount) <= 0) return toast.error("أدخل المبلغ");
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
     createMutation.mutate({
+      replacedId: editing?.id,
       journalId: form.journalId ? parseInt(form.journalId) : undefined,
       currency: money.currency || undefined,
       exchangeRate: money.exchangeRate || undefined,
@@ -1816,7 +1844,11 @@ function PaymentVoucherPage() {
         <h3 className="font-bold text-sm flex items-center gap-2">
           <ArrowUpCircle className="w-4 h-4 text-destructive" /> سند صرف
         </h3>
-        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => setShowForm(true)}>
+        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => {
+          // After editing one, the form starts clean.
+          if (editing) setForm(p => ({ ...p, party: "", paidTo: "", amount: "", description: "", checkNumber: "", bankAccount: "", notes: "", journalId: "" }));
+          setEditing(null); setShowForm(true);
+        }}>
           <Plus className="w-3 h-3" /> سند صرف جديد
         </Button>
       </div>
@@ -1849,9 +1881,13 @@ function PaymentVoucherPage() {
                 </TableCell>
                 <TableCell className="text-center text-sm font-bold text-destructive">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell><PostedBadge posted={v.isPosted} /></TableCell>
+                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
                 <TableCell className="whitespace-nowrap">
-                  <VoucherPostingButtons voucher={v} router={trpc.paymentVouchers} onChanged={() => listQuery.refetch()} />
+                  <VoucherPostingButtons voucher={v} router={trpc.paymentVouchers} onChanged={() => listQuery.refetch()} onEdit={() => {
+                    setForm(p => ({ ...p, ...voucherForm(v), paidTo: v.paidTo ?? "" }));
+                    setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
+                    setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
+                  }} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => {
                     setPrintVoucher({
                       voucherNumber: v.voucherNumber,
@@ -1883,7 +1919,7 @@ function PaymentVoucherPage() {
         <DialogContent className="max-w-2xl" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
-              <ArrowUpCircle className="w-4 h-4 text-destructive" /> إضافة سند صرف
+              <ArrowUpCircle className="w-4 h-4 text-destructive" /> {editing ? `تعديل سند صرف ${editing.number}` : "إضافة سند صرف"}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
@@ -1941,8 +1977,8 @@ function PaymentVoucherPage() {
               <Label className="text-xs">البيان</Label>
               <Input value={form.description} onChange={e => setF("description", e.target.value)} className="h-8 text-xs" placeholder="وصف السند..." />
             </div>
-            <VoucherBookSelect docType="payment_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />
-            <VoucherCurrency docType="payment_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} />
+            {!editing && <VoucherBookSelect docType="payment_voucher" value={form.journalId} onChange={v => setF("journalId", v)} />}
+            <VoucherCurrency docType="payment_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} keep={!!editing} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
               <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
@@ -4552,6 +4588,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     case "balance-sheet":      return <StatementsPage kind="balance" />;
     case "cash-flow":          return <StatementsPage kind="cash" />;
     case "posting-center":     return <PostingCenterPage />;
+    case "approvals":          return <ApprovalsPage />;
     default:                   return <AccountingOverview onSelect={onSelect} />;
   }
 }

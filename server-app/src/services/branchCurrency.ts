@@ -50,10 +50,10 @@ export async function branchMovements(client: DbClient, orgId: number, warehouse
       WHERE NOT (${native} AND COALESCE(m.type, '') IN ('receipt_voucher', 'payment_voucher'))
     ), vouchers AS (
       SELECT 'receipt' || d.id AS entry_key, d.voucher_date AS date, d.account_id AS debit_id, d.contra_account_id AS credit_id, d.amount, d.currency, d.base_rate, d.journal_id
-      FROM receipt_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR NOT ${postedOnly})
+      FROM receipt_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR (NOT ${postedOnly} AND NOT onesoft_is_held('receipt', d.id)))
       UNION ALL
       SELECT 'payment' || d.id, d.voucher_date, d.contra_account_id, d.account_id, d.amount, d.currency, d.base_rate, d.journal_id
-      FROM payment_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR NOT ${postedOnly})
+      FROM payment_vouchers d WHERE d.org_id = ${orgId} AND (d.is_posted OR (NOT ${postedOnly} AND NOT onesoft_is_held('payment', d.id)))
     )
     SELECT r.entry_key, r.account_id, r.date, r.debit / x.rate AS debit, r.credit / x.rate AS credit
     FROM resolved r CROSS JOIN branch

@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0115_service_permissions",
+  "schemaVersion": "0116_document_approvals",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

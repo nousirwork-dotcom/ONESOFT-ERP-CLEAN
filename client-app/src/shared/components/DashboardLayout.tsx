@@ -1,4 +1,5 @@
 import { mayOpen } from "@/shared/lib/rights";
+import { ApprovalsButton } from "@/shared/components/ApprovalState";
 import ModuleTopBar, { useTopBarModule } from "@/shared/components/ModuleTopBar";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { Avatar, AvatarFallback } from "@/core/ui/avatar";
@@ -37,6 +38,7 @@ import {
   Calculator,
   Check,
   ChevronDown,
+  BadgeCheck,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -152,6 +154,8 @@ function UserMenu({
   logout: () => void;
 }) {
   return (
+    <>
+    <ApprovalsButton onOpen={() => openTab("/accounting/approvals", "الاعتمادات", BadgeCheck)} />
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-accent transition-colors">
@@ -197,6 +201,7 @@ function UserMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    </>
   );
 }
 

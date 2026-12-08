@@ -80,6 +80,7 @@ import SettingsModule, {
 } from "@/modules/settings/pages/SettingsModule";
 import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
+import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
 import LoginPage from "@/core/auth/LoginPage";
@@ -276,6 +277,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/posting-settings":    PostingRulesPage,
   "/cfg/sync":                SyncBranchesPage,
   "/accounting/posting-center": PostingCenterPage,
+  "/accounting/approvals": ApprovalsPage,
   "/accounting/posting-ops":  PostingOperationsPage,
 
   "/cfg/document-templates":  CfgDocumentTemplatesTab,

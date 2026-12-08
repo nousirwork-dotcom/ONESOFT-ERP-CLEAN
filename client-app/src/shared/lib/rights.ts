@@ -31,7 +31,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]], ["/inv/transfer", ["stock_transfer"]], ["/inv/count", ["inventory_count"]],
   ["/inv/stock-reports", ["stock_reports"]], ["/inv/voucher-reports", ["stock_reports"]], ["/inv/", ["products"]],
   ["/accounting/receipt", ["receipt_voucher"]], ["/accounting/payment", ["payment_voucher"]], ["/accounting/accounts", ["accounts"]], ["/accounting/cost-", ["accounts"]],
-  ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]],
+  ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]], ["/accounting/approvals", []],
   ["/accounting/", ["reports"]],
   ["/hr/", ["hr"]], ["/assets/", ["assets"]], ["/mfg/", ["manufacturing"]],
   ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],

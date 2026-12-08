@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import type { DbClient } from './PostingEngine.js';
-import { waitsForApproval } from '../lib/permissions.js';
+import { assertNotHeld, isHeld } from './approvals.js';
 import {
   postPurchaseDocument, postSalesDocument, unpostPurchaseDocument, unpostSalesDocument,
   type PostingUser,
@@ -245,6 +245,7 @@ async function checkPost(
   if (doc.rule.mode === 'periodic' && trigger !== 'periodic') {
     throw new Error('هذا النوع يُرحَّل من مركز الترحيل فقط حسب قواعد الترحيل');
   }
+  await assertNotHeld(client, orgId, table, id);
   await assertCenter(client);
   await assertOpenDays(client, orgId, doc.day);
   // A test tries each document alone, so the purchases before it are not posted yet.
@@ -406,10 +407,10 @@ export async function postAfterSave(user: PostingUser, table: PostingTable, id: 
 }> {
   try {
     const doc = await loadDocument(db, user.orgId, table, id);
-    if (!doc?.kind || doc.rule.mode !== 'auto' || doc.isPosted) return { isPosted: doc?.isPosted ?? false };
-    if (doc.status === 'draft' || doc.status === 'cancelled' || await isBranchServer()) return { isPosted: false };
-    // Saved by someone whose documents are approved first: whoever may post it does.
-    if (await waitsForApproval(user, doc.kind)) return { isPosted: false, needsApproval: true };
+    if (!doc?.kind || doc.isPosted) return { isPosted: doc?.isPosted ?? false };
+    if (doc.status === 'draft' || doc.status === 'cancelled') return { isPosted: false };
+    if (await isHeld(db, user.orgId, table, id)) return { isPosted: false, needsApproval: true };
+    if (doc.rule.mode !== 'auto' || await isBranchServer()) return { isPosted: false };
     const result = await postDocument(user, table, id, { trigger: 'auto' });
     return { isPosted: true, autoPostedEntryNumber: result.entryNumber ?? undefined };
   } catch (error) {

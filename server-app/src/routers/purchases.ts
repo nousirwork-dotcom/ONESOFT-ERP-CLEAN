@@ -4,6 +4,8 @@ import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
+import { dropApproval, holdForApproval } from '../services/approvals.js';
+import { purchaseScreen, type PermissionUser } from '../lib/permissions.js';
 import { inBranches } from '../lib/permissions.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import {
@@ -35,7 +37,7 @@ async function getPurchasePostingContext(invoice: any, orgId: number) {
   };
 }
 
-async function syncUnpostedPurchaseEffects(
+export async function syncUnpostedPurchaseEffects(
   tx: PurchaseClient,
   invoice: any,
   items: any[],
@@ -210,6 +212,15 @@ async function removeUnpostedPurchaseEffects(tx: PurchaseClient, invoice: any, o
 }
 
 // ── تحديد المخزن/الفرع الصحيح: إذا لم يُرسل warehouseId نحله من دفتر المستندات ──
+/** Orders and drafts have nothing to approve. */
+async function holdPurchase(tx: PurchaseClient, user: PermissionUser & { name?: string | null }, invoice: typeof purchaseInvoices.$inferSelect) {
+  if (invoice.status === 'draft' || invoice.status === 'cancelled' || !['invoice', 'return'].includes(invoice.invoiceType ?? 'invoice')) return false;
+  return holdForApproval(tx, user, {
+    table: 'purchase', id: invoice.id, screen: purchaseScreen(invoice.invoiceType), number: invoice.invoiceNumber, date: invoice.invoiceDate,
+    amount: Number(invoice.total) * Number(invoice.baseRate), warehouseId: invoice.warehouseId, journalId: invoice.journalId,
+  });
+}
+
 async function resolvePurchaseWarehouseId(
   tx: any,
   inputWarehouseId: number | null | undefined,
@@ -408,7 +419,7 @@ export const purchasesRouter = router({
         const savedItems = await tx.query.purchaseInvoiceItems.findMany({
           where: eq(purchaseInvoiceItems.invoiceId, invoice.id),
         });
-        await syncUnpostedPurchaseEffects(tx, invoice, savedItems, orgId);
+        if (!await holdPurchase(tx, ctx.user, invoice)) await syncUnpostedPurchaseEffects(tx, invoice, savedItems, orgId);
         return invoice;
       });
       return { ...saved, ...(await postAfterSave(ctx.user, 'purchase', saved.id)) };
@@ -504,7 +515,7 @@ export const purchasesRouter = router({
         const updatedItems = await tx.query.purchaseInvoiceItems.findMany({
           where: eq(purchaseInvoiceItems.invoiceId, id),
         });
-        await syncUnpostedPurchaseEffects(tx, updated, updatedItems, ctx.user.orgId);
+        if (!await holdPurchase(tx, ctx.user, updated)) await syncUnpostedPurchaseEffects(tx, updated, updatedItems, ctx.user.orgId);
       });
       return { success: true, ...(await postAfterSave(ctx.user, 'purchase', id)) };
     }),
@@ -521,6 +532,7 @@ export const purchasesRouter = router({
       return db.transaction(async (tx) => {
         await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate);
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
+        await dropApproval(tx, ctx.user.orgId, 'purchase', input.id);
         await tx.delete(purchaseInvoices).where(
           and(eq(purchaseInvoices.id, input.id), eq(purchaseInvoices.orgId, ctx.user.orgId))
         );

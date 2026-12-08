@@ -6,6 +6,7 @@ import { TRPCError } from '@trpc/server';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertMayReplace, dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
@@ -56,11 +57,11 @@ export const stockVouchersRouter = router({
     .query(async ({ ctx, input }) => {
       const conds = [eq(stockVouchers.orgId, ctx.user.orgId)];
       if (input?.type) conds.push(eq(stockVouchers.type, input.type));
-      return inBranches(ctx.user, await db.query.stockVouchers.findMany({
+      return withApproval(ctx.user.orgId, 'stock', await inBranches(ctx.user, await db.query.stockVouchers.findMany({
         where: and(...conds),
         orderBy: [desc(stockVouchers.createdAt)],
         limit: 200,
-      }), (row) => row.warehouseId);
+      }), (row) => row.warehouseId));
     }),
 
   get: protectedProcedure
@@ -77,6 +78,7 @@ export const stockVouchersRouter = router({
   create: protectedProcedure
     .input(z.object({
       type:        voucherType,
+      replacedId:  z.number().optional(), // saves over an unposted voucher, which keeps its type, book and number
       warehouseId: z.number(),
       toWarehouseId: z.number().optional(), // transfers: the receiving warehouse
       branchId:    z.number().optional(),
@@ -102,7 +104,7 @@ export const stockVouchersRouter = router({
       })),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { items, ...rest } = input;
+      const { items, replacedId, ...rest } = input;
       if (!items.length) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'أضف صنفًا واحدًا على الأقل' });
       }
@@ -167,8 +169,20 @@ export const stockVouchersRouter = router({
 
         // The receipt screen has already reserved its number; the others get
         // theirs here, from the warehouse's book when it has one.
-        let voucherNumber = rest.voucherNumber;
-        let sourceJournalId = rest.sourceJournalId ?? null;
+        const [replaced] = replacedId ? await tx.select().from(stockVouchers)
+          .where(and(eq(stockVouchers.id, replacedId), eq(stockVouchers.orgId, ctx.user.orgId), eq(stockVouchers.type, rest.type))).for('update') : [];
+        if (replacedId) {
+          if (!replaced || replaced.sourceDocId !== null) throw new Error('السند غير موجود');
+          if (replaced.isPosted) throw new Error('لا يمكن تعديل سند مرحَّل — يجب فك الترحيل أولاً');
+          await assertOpenDays(tx, ctx.user.orgId, replaced.voucherDate);
+          await assertMayReplace(ctx.user, `stock_${rest.type}`, replaced.userId);
+          // Its number comes from its warehouse's book.
+          if (replaced.warehouseId !== rest.warehouseId) throw new Error('مخزن السند لا يتغير. احذف السند واعمل واحد جديد من المخزن التاني');
+          await removeStockVoucherEffects(tx, replaced);
+          await tx.delete(stockVoucherItems).where(eq(stockVoucherItems.voucherId, replaced.id));
+        }
+        let voucherNumber = replaced?.voucherNumber ?? rest.voucherNumber;
+        let sourceJournalId = replaced ? replaced.sourceJournalId : rest.sourceJournalId ?? null;
         if (!voucherNumber) {
           const book = await manualVoucherBook(tx, ctx.user.orgId, rest.warehouseId, rest.type);
           if (book) {
@@ -185,24 +199,30 @@ export const stockVouchersRouter = router({
           }
         }
 
-        const [v] = await tx.insert(stockVouchers).values({
+        const values = {
           ...rest,
           sourceJournalId,
           toWarehouseId: rest.type === 'transfer' ? rest.toWarehouseId : null,
           branchId: rest.branchId ?? warehouseRows.find((row) => row.id === rest.warehouseId)?.branchId ?? null,
           isPosted: false,
           voucherDate: rest.voucherDate ? new Date(rest.voucherDate) : undefined,
-          orgId: ctx.user.orgId,
-          userId: ctx.user.id,
           voucherNumber,
           totalCost,
           status: 'confirmed',
-        }).returning();
+        };
+        const [v] = replaced
+          ? await tx.update(stockVouchers).set(values).where(eq(stockVouchers.id, replaced.id)).returning()
+          : await tx.insert(stockVouchers).values({ ...values, orgId: ctx.user.orgId, userId: ctx.user.id }).returning();
 
         const savedItems = await tx.insert(stockVoucherItems).values(
           validatedItems.map((item, i) => ({ ...item, voucherId: v.id, orgId: ctx.user.orgId, sortOrder: i })),
         ).returning();
-        await saveStockVoucherEffects(tx, v, savedItems);
+        // An issue or transfer gets its cost when posted; until then it is worth its purchase prices.
+        const worth = Number(totalCost) || validatedItems.reduce((sum, item) => sum + Number(item.quantity) * Number(productMap.get(item.productId)?.purchasePrice ?? 0), 0);
+        const held = await holdForApproval(tx, ctx.user, {
+          table: 'stock', id: v.id, screen: `stock_${v.type}`, number: v.voucherNumber, date: v.voucherDate, amount: worth, warehouseId: v.warehouseId, journalId: v.sourceJournalId,
+        });
+        if (!held) await saveStockVoucherEffects(tx, v, savedItems);
         return v;
       });
       return { ...saved, ...(await postAfterSave(ctx.user, 'stock', saved.id)) };
@@ -226,6 +246,7 @@ export const stockVouchersRouter = router({
       if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
       await assertOpenDays(tx, ctx.user.orgId, voucher.voucherDate);
       await removeStockVoucherEffects(tx, voucher);
+      await dropApproval(tx, ctx.user.orgId, 'stock', voucher.id);
       await tx.delete(stockVouchers).where(eq(stockVouchers.id, voucher.id));
       return { success: true };
     })),

@@ -16,6 +16,7 @@ import {
   nextSupplyReceiptCell,
 } from "./supplyReceiptLineUtils";
 import "./SupplyReceiptDialog.css";
+import type { EditedVoucher } from "./StockIssueDialog";
 
 type Product = ProductLookupOption & { itemType?: string | null };
 type Warehouse = { id: number; name: string; branchId?: number | null };
@@ -26,6 +27,7 @@ type Line = {
   quantity: string; unitCost: string; batchNumber: string; expiryDate: string;
 };
 type Props = {
+  edited?: EditedVoucher;
   open: boolean; onClose: () => void; warehouses: Warehouse[];
   suppliers: Supplier[]; products: Product[]; onSaved: (saved: { voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
   registerClose?: (closeRequest: () => void) => void;
@@ -37,19 +39,22 @@ const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchN
 type GridColumnKey = typeof editableColumns[number];
 type GridCell = { rowId: number; columnKey: GridColumnKey };
 
-export default function SupplyReceiptDialog({ open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
-  const [warehouseId, setWarehouseId] = useState("");
-  const [supplierId, setSupplierId] = useState("");
-  const [receiverUserId, setReceiverUserId] = useState("");
-  const [issueDate, setIssueDate] = useState(today());
-  const [basedOn, setBasedOn] = useState("");
-  const [sourceNumber, setSourceNumber] = useState("");
+export default function SupplyReceiptDialog({ edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
+  const [warehouseId, setWarehouseId] = useState(String(edited?.warehouseId ?? ""));
+  const [supplierId, setSupplierId] = useState(String(edited?.supplierId ?? ""));
+  const [receiverUserId, setReceiverUserId] = useState(String(edited?.receiverUserId ?? ""));
+  const [issueDate, setIssueDate] = useState(edited ? new Date(edited.voucherDate).toLocaleDateString("en-CA") : today());
+  const [basedOn, setBasedOn] = useState(edited?.sourceDocType ?? "");
+  const [sourceNumber, setSourceNumber] = useState(edited?.sourceDocNumber ?? "");
   const [supplierDoc, setSupplierDoc] = useState("");
   const [supplierDocDate, setSupplierDocDate] = useState("");
-  const [notes, setNotes] = useState("");
-  const [documentNumber, setDocumentNumber] = useState("");
-  const [journalId, setJournalId] = useState<number | null>(null);
-  const [lines, setLines] = useState<Line[]>([emptyLine()]);
+  const [notes, setNotes] = useState(edited?.notes ?? "");
+  const [documentNumber, setDocumentNumber] = useState(edited?.voucherNumber ?? "");
+  const [journalId, setJournalId] = useState<number | null>(edited?.sourceJournalId ?? null);
+  const [lines, setLines] = useState<Line[]>(() => [...(edited?.items ?? []).map(item => ({
+    productId: item.productId ?? undefined, productCode: item.productCode ?? "", productName: item.productName ?? "", unit: item.unit ?? "", quantity: String(Number(item.quantity)),
+    unitCost: String(Number(item.unitCost)), batchNumber: item.batchNumber ?? "", expiryDate: item.expiryDate ? String(item.expiryDate).slice(0, 10) : "",
+  })), emptyLine()]);
   const [isDirty, setIsDirty] = useState(false);
   const [reserving, setReserving] = useState(false);
   const [selectedCell, setSelectedCell] = useState<GridCell | null>(null);
@@ -235,7 +240,7 @@ export default function SupplyReceiptDialog({ open, onClose, warehouses, supplie
   }, [deleteLine, insertLine, lines.length, open]);
   const save = async () => {
     if (!warehouse) throw new Error("اختر المخزن المستلم");
-    if (!documentNumber || !journalId) throw new Error("انتظر توليد رقم السند");
+    if (!documentNumber || (!journalId && !edited)) throw new Error("انتظر توليد رقم السند");
     const partial = lines.findIndex(line => !line.productId && lineHasContent(line));
     if (partial >= 0) throw new Error(`أكمل أو امسح بيانات السطر ${partial + 1}`);
     const savedLines = lines.filter((line): line is Line & { productId: number } => typeof line.productId === "number");
@@ -248,7 +253,7 @@ export default function SupplyReceiptDialog({ open, onClose, warehouses, supplie
     if (bad >= 0) throw new Error(`تحقق من الكمية والسعر في السطر ${bad + 1}`);
     await create.mutateAsync({
       type: "receipt", warehouseId: warehouse.id,
-      voucherNumber: documentNumber, sourceJournalId: journalId,
+      replacedId: edited?.id, voucherNumber: documentNumber, sourceJournalId: journalId ?? undefined,
       supplierId: supplierId ? Number(supplierId) : undefined,
       receiverUserId: receiverUserId ? Number(receiverUserId) : undefined,
       voucherDate: issueDate, sourceDocType: basedOn || undefined,
@@ -263,7 +268,7 @@ export default function SupplyReceiptDialog({ open, onClose, warehouses, supplie
   };
   const actions = useMemo<ToolbarActionMap>(() => ({
     save: { supported: true, stateEnabled: !create.isPending && !reserving, loading: create.isPending, onClick: async () => { try { await save(); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حفظ السند"); } } },
-    draft: { supported: false }, new: { supported: true, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
+    draft: { supported: false }, new: { supported: !edited, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
     duplicate: { supported: false }, tools: { supported: true }, edit: { supported: false }, delete: { supported: false },
     first: { supported: false }, previous: { supported: false }, next: { supported: false }, last: { supported: false },
     approve: { supported: false }, cancel: { supported: false }, preview: { supported: true, onClick: previewFocusedEntity }, send: { supported: false },
@@ -274,7 +279,7 @@ export default function SupplyReceiptDialog({ open, onClose, warehouses, supplie
   if (!open) return null;
   return (
       <div className="supply-receipt-window" dir="rtl">
-        <div className="supply-receipt-subtitle">سند جديد <span>{isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
+        <div className="supply-receipt-subtitle">{edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
         <div className="supply-receipt-scroll">
           <div className="supply-receipt-main-layout">
             <div className="supply-receipt-materials">
@@ -386,7 +391,7 @@ export default function SupplyReceiptDialog({ open, onClose, warehouses, supplie
             </div>
             <div className="supply-receipt-header-side">
               <div className="supply-receipt-card">
-              <Field label="المخزن المستلم" required><select value={warehouseId} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+              <Field label="المخزن المستلم" required><select value={warehouseId} disabled={!!edited} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
               <Field label="رقم المستند"><input readOnly value={reserving ? "جارٍ حجز الرقم..." : documentNumber || "يظهر بعد اختيار الفرع"} /></Field>
               <Field label="تاريخ التحرير" required><DateSegmentInput className="supply-receipt-date-field" standalone value={issueDate} onChange={v => { setIssueDate(v); setIsDirty(true); }} /></Field>
               <Field label="بناءً على"><select value={basedOn} onChange={e => { setBasedOn(e.target.value); setIsDirty(true); }}><option value="">بدون</option><option value="purchase_order">أمر شراء</option><option value="purchase_invoice">فاتورة مشتريات</option></select></Field>

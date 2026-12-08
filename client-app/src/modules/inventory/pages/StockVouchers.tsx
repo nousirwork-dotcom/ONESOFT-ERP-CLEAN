@@ -7,7 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import SupplyReceiptDialog from "./SupplyReceiptDialog";
-import StockIssueDialog from "./StockIssueDialog";
+import StockIssueDialog, { type EditedVoucher } from "./StockIssueDialog";
+import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
 
 type VoucherType = "receipt" | "issue" | "transfer";
@@ -52,7 +53,13 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
   const { data: products = [] } = trpc.products.list.useQuery();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreatingOnly] = useState(false);
+  const [editing, setEditing] = useState<EditedVoucher | undefined>();
+  const setCreating = (open: boolean) => { setEditing(undefined); setCreatingOnly(open); };
+  const edit = async (id: number) => {
+    try { setEditing(await utils.stockVouchers.get.fetch({ id }, { staleTime: 0 })); setCreatingOnly(true); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "تعذر فتح السند"); }
+  };
   const [details, setDetails] = useState<any>(null);
   const closeReceiptRef = useRef<() => void>(() => setCreating(false));
 
@@ -111,13 +118,14 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
                   <TableCell className="text-sm">{warehouseName(v.warehouseId)}{v.type === "transfer" && ` ← ${warehouseName(v.toWarehouseId)}`}</TableCell>
                   <TableCell className="text-sm">{v.reason ?? v.sourceDocNumber}</TableCell>
                   <TableCell className="font-mono">{Number(v.totalCost).toFixed(3)}</TableCell>
-                  <TableCell className={`text-sm font-semibold ${v.isPosted ? "text-emerald-700" : "text-amber-700"}`}>{v.isPosted ? "مرحّل" : "غير مرحّل"}</TableCell>
+                  <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
                   <TableCell>
                     <div className="flex gap-1">
                       <Button size="sm" variant="outline" className="h-7" onClick={() => setDetails(v)}>عرض</Button>
                       {!generated && !v.isPosted && (
                         <>
-                          <Button size="sm" className="h-7" disabled={busy} onClick={() => post.mutate({ id: v.id })}>ترحيل</Button>
+                          {!v.approval && <Button size="sm" className="h-7" disabled={busy} onClick={() => post.mutate({ id: v.id })}>ترحيل</Button>}
+                          <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void edit(v.id)}>تعديل</Button>
                           <Button size="sm" variant="outline" className="h-7 text-destructive" disabled={busy}
                             onClick={() => { if (window.confirm(`حذف السند ${v.voucherNumber}؟ كميته هترجع زي ما كانت.`)) remove.mutate({ id: v.id }); }}>حذف</Button>
                         </>
@@ -139,6 +147,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
         <DesktopWorkWindow title="سند توريد مخزني" preset="wide" placement="top-right" onClose={() => closeReceiptRef.current()}>
           <SupplyReceiptDialog
             open
+            edited={editing}
             onClose={() => setCreating(false)}
             warehouses={warehouses as any}
             suppliers={suppliers as any}
@@ -149,7 +158,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
         </DesktopWorkWindow>
       )}
       {creating && type !== "receipt" && (
-        <StockIssueDialog type={type} warehouses={warehouses as any} products={products as any[]} onClose={() => setCreating(false)} onSaved={saved} />
+        <StockIssueDialog type={type} edited={editing} warehouses={warehouses as any} products={products as any[]} onClose={() => setCreating(false)} onSaved={saved} />
       )}
       {details && <VoucherDetails voucher={details} onClose={() => setDetails(null)} />}
     </div>

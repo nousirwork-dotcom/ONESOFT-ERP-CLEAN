@@ -76,6 +76,8 @@ export const rightsSchema = z.object({
   actions: z.array(z.enum(ACTION_KEYS as [ActionKey, ...ActionKey[]])),
   /** Documents that wait for approval instead of posting with saving. */
   approval: z.array(z.enum(APPROVABLE as [ScreenKey, ...ScreenKey[]])),
+  /** Documents below this amount do not wait; 0 = all of them do. */
+  approvalFrom: z.number().min(0).default(0),
   maxLineDiscount: percent,
   maxDocDiscount: percent,
   /** Higher limits once the document, before discount, reaches an amount. */
@@ -91,7 +93,7 @@ export type Rights = z.infer<typeof rightsSchema>;
 
 const grant = (entries: Array<[ScreenKey[], Right[] | 'all']>): Rights['screens'] => Object.fromEntries(entries.flatMap(([keys, rights]) =>
   keys.map((key) => [key, rights === 'all' ? [...SCREENS[key][2]] : (SCREENS[key][2] as readonly Right[]).filter((right) => rights.includes(right))])));
-const NONE: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
+const NONE: Rights = { screens: {}, actions: [], approval: [], approvalFrom: 0, maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
 const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers'];
 const purchases: ScreenKey[] = ['purchase_invoice', 'purchase_return', 'purchase_order', 'suppliers'];
 const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count', 'warehouses'];
@@ -137,6 +139,7 @@ function combine(sets: Rights[], own: Rights[] = []): Rights {
     actions: unique(sets.flatMap((set) => set.actions)),
     // Enough for one group to trust the user's documents.
     approval: APPROVABLE.filter((key) => sets.length > 0 && sets.filter((set) => set.screens[key]?.length).every((set) => set.approval.includes(key)) && sets.some((set) => set.approval.includes(key))),
+    approvalFrom: Math.max(0, ...sets.filter((set) => set.approval.length).map((set) => set.approvalFrom)),
     maxLineDiscount: Math.max(0, ...sets.map((set) => set.maxLineDiscount)),
     maxDocDiscount: Math.max(0, ...sets.map((set) => set.maxDocDiscount)),
     tiers: sets.flatMap((set) => set.tiers),
@@ -261,8 +264,8 @@ export async function assertBook(user: PermissionUser, journalId: number | null 
   if (!(await bookAccess(user))(book)) throw forbid(`الدفتر «${book.name}» خارج صلاحياتك`);
 }
 
-const forbid = (message: string) => new TRPCError({ code: 'FORBIDDEN', message });
-const can = (rights: Rights, screen: ScreenKey, right: Right) => rights.screens[screen]?.includes(right) ?? false;
+export const forbid = (message: string) => new TRPCError({ code: 'FORBIDDEN', message });
+export const can = (rights: Rights, screen: ScreenKey, right: Right) => rights.screens[screen]?.includes(right) ?? false;
 
 // ── What each call needs ──────────────────────────────────────────────────────
 
@@ -312,7 +315,7 @@ const CHANGES: Record<string, Rule> = {
   documentSend: 'settings', 'documentSend.sendWhatsApp': 'anyone', 'documentSend.sendTelegram': 'anyone', 'documentSend.sendEmail': 'anyone',
   'orgs.updateCurrent': 'settings', 'setup.updateCompanyInfo': 'settings',
   auth: 'anyone', recovery: 'anyone', 'users.changeMyPassword': 'anyone', 'users.setAdminPassword': 'anyone', 'uiPrefs.save': 'anyone', license: 'anyone', branding: 'anyone',
-  chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone',
+  approvals: 'anyone', chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone',
   rePurchases: 'anyone', reDocuments: 'anyone', reTrialBalance: 'anyone', reUnits: 'anyone',
 };
 /** Never by a right: these reach beyond one screen. */
@@ -379,17 +382,22 @@ export async function assertAllowed(user: PermissionUser, path: string, type: st
   }
 }
 
+export async function worksIn(user: PermissionUser, warehouseId: number): Promise<boolean> {
+  const { branches } = await rightsOf(user);
+  return !branches.length || branches.includes(warehouseId);
+}
+
 /** Keeps the rows of the user's branches; rows of no branch stay visible. */
 export async function inBranches<T>(user: PermissionUser, rows: T[], branchOf: (row: T) => number | null | undefined): Promise<T[]> {
   const { branches } = await rightsOf(user);
   return branches.length ? rows.filter((row) => { const id = branchOf(row); return !id || branches.includes(id); }) : rows;
 }
 
-/** The screen of a document in the posting engine, for approval. */
-export async function waitsForApproval(user: PermissionUser, kind: string): Promise<boolean> {
+export async function approvalNeeded(user: PermissionUser, screen: ScreenKey, amount: number | null): Promise<boolean> {
   if (isAdmin(user)) return false;
-  const screen = ({ sale: 'sales_invoice', sales_return: 'sales_return', purchase: 'purchase_invoice', purchase_return: 'purchase_return' } as Record<string, ScreenKey>)[kind] ?? kind as ScreenKey;
-  return (await rightsOf(user)).approval.includes(screen);
+  const rights = await rightsOf(user);
+  // Without a value there is nothing to compare, so it waits.
+  return rights.approval.includes(screen) && (!amount || Math.abs(amount) >= rights.approvalFrom);
 }
 
 // ── Selling ───────────────────────────────────────────────────────────────────

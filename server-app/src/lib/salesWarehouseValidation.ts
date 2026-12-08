@@ -1,7 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { eq, and } from 'drizzle-orm';
 import { db } from '../db.js';
-import { documentJournals, salesInvoices, users, userWarehouseAssignments } from '../schema.js';
+import { documentJournals, salesInvoices, users } from '../schema.js';
+import { worksIn } from './permissions.js';
 
 /**
  * validateSalesInvoiceWarehouseContext
@@ -70,7 +71,7 @@ export async function validateSalesInvoiceWarehouseContext(params: {
         eq(users.id, sellerUserId),
         eq(users.orgId, orgId),
       ),
-      columns: { id: true, name: true, username: true, isActive: true, canBeSalesperson: true, defaultWarehouseId: true },
+      columns: { id: true, name: true, username: true, isActive: true, canBeSalesperson: true, orgId: true, role: true },
     });
     if (!seller) {
       throw new TRPCError({
@@ -90,22 +91,8 @@ export async function validateSalesInvoiceWarehouseContext(params: {
         message: `المستخدم ${seller.name || seller.username} غير مفعّل كبائع من إعدادات المستخدمين`,
       });
     }
-    // تحقق: defaultWarehouseId يطابق، أو مُسنَد عبر user_warehouse_assignments
-    if (seller.defaultWarehouseId !== warehouseId) {
-      const assignment = await db.query.userWarehouseAssignments.findFirst({
-        where: and(
-          eq(userWarehouseAssignments.userId, sellerUserId),
-          eq(userWarehouseAssignments.warehouseId, warehouseId),
-          eq(userWarehouseAssignments.orgId, orgId),
-        ),
-        columns: { id: true },
-      });
-      if (!assignment) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: `البائع ${seller.name || seller.username} غير مُسنَد للفرع/المخزن المختار — أسنده أولاً من إعدادات المستخدمين`,
-        });
-      }
+    if (!await worksIn(seller, warehouseId)) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `البائع ${seller.name || seller.username} مش مسموح له بالفرع المختار. حدد فروعه من شاشة الصلاحيات` });
     }
   }
 }

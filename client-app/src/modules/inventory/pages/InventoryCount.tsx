@@ -11,8 +11,8 @@ import { ClipboardList, Plus } from "lucide-react";
 import { useAuth } from "@/core/hooks/useAuth";
 import ProductLookupCell from "@/shared/components/ProductLookupCell";
 
-type CountState = { status: string; isPosted: boolean };
-const stateOf = (count: CountState) => count.status === "draft" ? "جاري العد" : count.status === "cancelled" ? "ملغي" : count.isPosted ? "مرحّل" : "معتمد، غير مرحّل";
+type CountState = { id?: number; status: string; isPosted: boolean; approval?: string | null; approvalReason?: string | null };
+const stateOf = (count: CountState) => count.status === "confirmed" && !count.isPosted && count.approval ? (count.approval === "pending" ? "بانتظار الاعتماد" : `مرفوض: ${count.approvalReason ?? ""}`) : count.status === "draft" ? "جاري العد" : count.status === "cancelled" ? "ملغي" : count.isPosted ? "مرحّل" : "معتمد، غير مرحّل";
 const stateColor = (count: CountState) => count.status === "draft" ? "text-sky-700" : count.isPosted ? "text-emerald-700" : "text-amber-700";
 const amount = (value: string | number | null) => Number(value ?? 0).toLocaleString("en-US", { maximumFractionDigits: 3 });
 

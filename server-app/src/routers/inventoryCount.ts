@@ -6,6 +6,7 @@ import { db } from '../db.js';
 import { documentJournals, inventory, inventoryCountItems, inventoryCounts, products, warehouses } from '../schema.js';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
 import { lockCount, removeCountEffects, saveCountEffects } from '../services/countPosting.js';
 
 /**
@@ -22,11 +23,11 @@ async function lockDraft(tx: DbClient, orgId: number, id: number) {
 }
 
 export const inventoryCountRouter = router({
-  list: protectedProcedure.query(({ ctx }) => db.query.inventoryCounts.findMany({
+  list: protectedProcedure.query(async ({ ctx }) => withApproval(ctx.user.orgId, 'count', await db.query.inventoryCounts.findMany({
     where: eq(inventoryCounts.orgId, ctx.user.orgId),
     orderBy: [desc(inventoryCounts.createdAt)],
     limit: 100,
-  })),
+  }))),
 
   get: protectedProcedure.input(byId).query(async ({ ctx, input }) => {
     const count = await db.query.inventoryCounts.findFirst({
@@ -37,7 +38,7 @@ export const inventoryCountRouter = router({
       where: eq(inventoryCountItems.countId, input.id),
       orderBy: [asc(inventoryCountItems.sortOrder), asc(inventoryCountItems.id)],
     });
-    return { ...count, items };
+    return { ...(await withApproval(ctx.user.orgId, 'count', [count]))[0], items };
   }),
 
   /** Starts a count with the warehouse's live quantities as they are now. */
@@ -117,7 +118,10 @@ export const inventoryCountRouter = router({
     await db.transaction(async (tx) => {
       const count = await lockDraft(tx, ctx.user.orgId, input.id);
       await assertOpenDays(tx, ctx.user.orgId, count.createdAt);
-      await saveCountEffects(tx, count);
+      const held = await holdForApproval(tx, ctx.user, {
+        table: 'count', id: count.id, screen: 'inventory_count', number: count.countNumber, date: count.createdAt, amount: null, warehouseId: count.warehouseId, journalId: count.journalId,
+      });
+      if (!held) await saveCountEffects(tx, count);
       await tx.update(inventoryCounts).set({ status: 'confirmed', confirmedAt: new Date() }).where(eq(inventoryCounts.id, count.id));
     });
     return { success: true, ...(await postAfterSave(ctx.user, 'count', input.id)) };
@@ -130,6 +134,7 @@ export const inventoryCountRouter = router({
     if (count.status !== 'confirmed') throw new Error('الجرد مفتوح بالفعل');
     await assertOpenDays(tx, ctx.user.orgId, count.createdAt);
     await removeCountEffects(tx, count);
+    await dropApproval(tx, ctx.user.orgId, 'count', count.id);
     await tx.update(inventoryCounts).set({ status: 'draft', confirmedAt: null }).where(eq(inventoryCounts.id, count.id));
     return { success: true };
   })),

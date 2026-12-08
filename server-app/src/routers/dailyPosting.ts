@@ -291,6 +291,10 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     WHERE d.org_id = ${orgId} AND d.date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date ${bookWarehouse}
   `));
   const [rules, { closedUntil }] = await Promise.all([postingRules(orgId), postingSettings(orgId)]);
+  const { rows: open } = await db.execute(sql`
+    SELECT DISTINCT ON (doc_table, document_id) doc_table, document_id, status FROM document_approvals
+    WHERE org_id = ${orgId} ORDER BY doc_table, document_id, id DESC`);
+  const held = new Map(open.filter((row) => row.status !== 'approved').map((row) => [`${row.doc_table}:${row.document_id}`, row.status]));
   const excludedReason = (row: Record<string, unknown>): string | null => {
     const bookMode = row.posting_rule_mode;
     if (row.status === 'draft') return 'مسودة لم تُعتمد بعد. اعتمدها ثم رحّلها.';
@@ -310,7 +314,7 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
       party: String(row.party ?? ''),
       total: Number(row.total ?? 0),
     } satisfies PeriodDocument,
-    reason: excludedReason(row),
+    reason: excludedReason(row) ?? ({ pending: 'بانتظار الاعتماد من شاشة الاعتمادات.', rejected: 'مرفوض من المعتمد، ولسه ما اتعدّلش.' } as Record<string, string>)[String(held.get(`${engineTable(table)}:${row.id}`))] ?? null,
     savedAt: new Date(String(row.created_at)).getTime(),
   });
   const rank = new Map(input.typeOrder.map((type, index) => [type, index]));

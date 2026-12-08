@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../../../../server-app/src/routers/index";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { Label } from "@/core/ui/label";
@@ -15,7 +17,10 @@ import ProductLookupCell from "@/shared/components/ProductLookupCell";
  */
 
 type Item = { productId: number; productName: string; unit?: string; quantity: string };
+/** A saved, unposted voucher opened again. */
+export type EditedVoucher = NonNullable<inferRouterOutputs<AppRouter>["stockVouchers"]["get"]>;
 type Props = {
+  edited?: EditedVoucher;
   type: "issue" | "transfer";
   warehouses: Array<{ id: number; name: string }>;
   products: any[];
@@ -29,15 +34,15 @@ const localToday = () => {
 };
 const SELECT = "w-full h-9 rounded-md border border-input bg-background px-2 text-sm";
 
-export default function StockIssueDialog({ type, warehouses, products, onClose, onSaved }: Props) {
+export default function StockIssueDialog({ type, edited, warehouses, products, onClose, onSaved }: Props) {
   const isTransfer = type === "transfer";
-  const [warehouseId, setWarehouseId] = useState("");
-  const [toWarehouseId, setToWarehouseId] = useState("");
-  const [voucherDate, setVoucherDate] = useState(localToday());
-  const [reason, setReason] = useState("");
-  const [notes, setNotes] = useState("");
+  const [warehouseId, setWarehouseId] = useState(String(edited?.warehouseId ?? ""));
+  const [toWarehouseId, setToWarehouseId] = useState(String(edited?.toWarehouseId ?? ""));
+  const [voucherDate, setVoucherDate] = useState(edited ? new Date(edited.voucherDate).toLocaleDateString("en-CA") : localToday());
+  const [reason, setReason] = useState(edited?.reason ?? "");
+  const [notes, setNotes] = useState(edited?.notes ?? "");
   const [search, setSearch] = useState("");
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<Item[]>(() => (edited?.items ?? []).map(item => ({ productId: item.productId!, productName: item.productName ?? "", unit: item.unit ?? undefined, quantity: String(Number(item.quantity)) })));
   const create = trpc.stockVouchers.create.useMutation({
     onSuccess: (saved) => onSaved(saved),
     onError: (e) => toast.error(e.message),
@@ -51,7 +56,7 @@ export default function StockIssueDialog({ type, warehouses, products, onClose, 
     const bad = items.findIndex((item) => !(Number(item.quantity) > 0));
     if (bad >= 0) return toast.error(`الكمية غير صحيحة في السطر ${bad + 1}`);
     create.mutate({
-      type, voucherDate,
+      type, voucherDate, replacedId: edited?.id,
       warehouseId: Number(warehouseId),
       toWarehouseId: isTransfer ? Number(toWarehouseId) : undefined,
       reason: reason.trim() || undefined,
@@ -63,11 +68,11 @@ export default function StockIssueDialog({ type, warehouses, products, onClose, 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
-        <DialogHeader><DialogTitle>{isTransfer ? "سند تحويل جديد" : "سند صرف جديد"}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{edited ? `تعديل السند ${edited.voucherNumber}` : isTransfer ? "سند تحويل جديد" : "سند صرف جديد"}</DialogTitle></DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="voucher-from">{isTransfer ? "من مخزن *" : "المخزن *"}</Label>
-            <select id="voucher-from" className={SELECT} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+            <select id="voucher-from" className={SELECT} disabled={!!edited} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
               <option value="">اختر المخزن</option>
               {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>

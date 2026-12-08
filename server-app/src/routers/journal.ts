@@ -6,16 +6,17 @@ import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals } 
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
 import { assertOpenDays, KIND_BOOK_TYPES, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertMayReplace, dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
 import { lockManualEntry, removeLiveEffect, saveEntryEffect } from '../services/financialPosting.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 
 export const journalRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
-    return db.query.journalEntries.findMany({
+    return withApproval(ctx.user.orgId, 'entry', await db.query.journalEntries.findMany({
       where: eq(journalEntries.orgId, ctx.user.orgId),
       orderBy: [desc(journalEntries.createdAt)],
       limit: 100,
-    });
+    }));
   }),
 
   get: protectedProcedure
@@ -89,6 +90,7 @@ export const journalRouter = router({
       const isDraft = status === 'draft';
       const entry = await db.transaction(async (tx) => {
         const replaced = replacedId ? await lockManualEntry(tx, orgId, replacedId) : null;
+        if (replaced) await assertMayReplace(ctx.user, 'journal_entry', replaced.userId);
         await assertOpenDays(tx, orgId, replaced?.entryDate, entryDate);
         await assertFiscalDay(tx, orgId, entryDate);
         if (replaced && replaced.status !== 'draft' && replaced.status !== 'unposted') {
@@ -126,7 +128,13 @@ export const journalRouter = router({
             lines.map((l, i) => ({ ...l, entryId: newEntry.id, orgId, sortOrder: l.sortOrder ?? i }))
           );
         }
-        if (!isDraft) await saveEntryEffect(tx, newEntry);
+        if (!isDraft) {
+          const held = await holdForApproval(tx, ctx.user, {
+            table: 'entry', id: newEntry.id, screen: 'journal_entry', number: newEntry.entryNumber, date: newEntry.entryDate, amount: Number(newEntry.totalDebit), journalId: newEntry.journalId,
+          });
+          if (held) await removeLiveEffect(tx, orgId, 'journal_entry', newEntry.id);
+          else await saveEntryEffect(tx, newEntry);
+        }
         return newEntry;
       });
       if (isDraft) return { ...entry, isPosted: false };
@@ -150,6 +158,7 @@ export const journalRouter = router({
       if (entry.status === 'posted') throw new Error('لا يمكن حذف قيد مرحَّل — يجب فك الترحيل أولاً');
       await assertOpenDays(tx, ctx.user.orgId, entry.entryDate);
       await removeLiveEffect(tx, ctx.user.orgId, 'journal_entry', entry.id);
+      await dropApproval(tx, ctx.user.orgId, 'entry', entry.id);
       await tx.update(journalEntries).set({ status: 'cancelled' }).where(eq(journalEntries.id, entry.id));
       return { success: true };
     })),

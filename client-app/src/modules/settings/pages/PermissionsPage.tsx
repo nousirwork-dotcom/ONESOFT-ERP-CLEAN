@@ -17,7 +17,7 @@ type Right = Catalog["rights"][number];
 type ScreenKey = keyof Rights["screens"];
 
 const LABELS: Record<Right, string> = { view: "عرض", add: "إضافة", edit: "تعديل", delete: "حذف", print: "طباعة", post: "اعتماد وترحيل", unpost: "فك الترحيل" };
-const EMPTY: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
+const EMPTY: Rights = { screens: {}, actions: [], approval: [], approvalFrom: 0, maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
 const toggle = <T,>(list: readonly T[], value: T) => list.includes(value) ? list.filter(item => item !== value) : [...list, value];
 
 const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) => (
@@ -210,7 +210,14 @@ function ApprovalTab({ catalog, rights, change }: { catalog: Catalog; rights: Ri
   if (!catalog.screens.some(s => s.approvable)) return <NoApps />;
   return (
     <div className="space-y-3">
-      <Hint>المستند المعلَّم يتحفظ وما يترحّلش، ويستنى اعتماد حد معاه صلاحية «اعتماد وترحيل» للشاشة دي. المعتمد يلاقيه في مركز الترحيل، وكل اعتماد بيتسجل في سجل الترحيل.</Hint>
+      <Hint>
+        المستند المعلَّم يتحفظ «بانتظار الاعتماد»، ولا يأثر على الحسابات ولا المخزون لحد ما حد معاه صلاحية «اعتماد وترحيل» للشاشة دي يعتمده من شاشة الاعتمادات. لو رفضه يرجع لصاحبه بالسبب.
+        محدش يعتمد مستنده بنفسه. وفاتورة المبيعات ومردودها وإشعاراتها بتأثر فورًا لأنها اتسلمت للعميل، واللي بيستنى ترحيلها بس.
+      </Hint>
+      <label className="flex items-center gap-2 text-xs">يحتاج اعتماد من مبلغ
+        <Input type="number" min={0} className="h-8 w-32 text-xs" value={rights.approvalFrom} onChange={e => change({ ...rights, approvalFrom: Math.max(0, Number(e.target.value) || 0) })} />
+        <span className="text-muted-foreground">بالعملة الأساسية. 0 = كل المبالغ</span>
+      </label>
       <div className="grid grid-cols-2 rounded-xl border p-3">
         {catalog.screens.filter(s => s.approvable).map(s => (
           <Check key={s.key} label={`${s.label}: يستنى اعتماد`} checked={(rights.approval as string[]).includes(s.key)}
