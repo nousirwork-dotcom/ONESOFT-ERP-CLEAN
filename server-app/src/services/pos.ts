@@ -95,6 +95,14 @@ export function enterDifference(orgId: number, sessionId: number): Promise<void>
 
 export type TicketLine = { productId: number; name: string; quantity: number; note: string };
 export type Ticket = { id: number; number: number; title: string; note: string; lines: TicketLine[] };
+/** An order's short number, given once: the next in the branch, and from the first again after the last or, when so set, on a new day. */
+export async function orderNumber(tx: Client, register: Register, uuid: string): Promise<number> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(7130, ${register.warehouseId})`); const { rows: [order] } = await tx.execute(sql`SELECT number FROM pos_orders WHERE uuid = ${uuid} AND org_id = ${register.orgId}`); if (order?.number) return n(order.number);
+  const { orderFrom, orderTo, orderReset } = register.settings; const { rows: [last] } = await tx.execute(sql`SELECT o.number, to_char(o.numbered_at, 'YYYY-MM-DD') AS day, to_char(now(), 'YYYY-MM-DD') AS today FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE r.warehouse_id = ${register.warehouseId} AND o.number IS NOT NULL ORDER BY o.numbered_at DESC LIMIT 1`);
+  const next = n(last?.number) + 1; const number = !last || (orderReset === 'day' && last.day !== last.today) || next <= orderFrom || next > orderTo ? n(orderFrom) : next;
+  await tx.execute(sql`UPDATE pos_orders SET number = ${number}, numbered_at = clock_timestamp() WHERE uuid = ${uuid}`); return number;
+}
+
 /** What the kitchen has not been told yet about an order; with `cancel`, all of it is taken back. Null when there is nothing. */
 export async function sendToKitchen(tx: Client, register: Register, uuid: string, cancel = false): Promise<Ticket | null> {
   const { rows: [order] } = await tx.execute(sql`SELECT o.*, t.name AS table_name, t.area FROM pos_orders o LEFT JOIN pos_tables t ON t.id = o.table_id WHERE o.uuid = ${uuid} AND o.org_id = ${register.orgId} FOR UPDATE OF o`); if (!order) return null;
@@ -104,9 +112,8 @@ export async function sendToKitchen(tx: Client, register: Register, uuid: string
   const left = new Map<string, TicketLine>(); const count = (line: TicketLine, sign: number) => { const note = line.note ?? ''; const key = `${line.productId}/${note}`; const was = left.get(key); left.set(key, { productId: line.productId, name: was?.name ?? line.name, note, quantity: Math.round(((was?.quantity ?? 0) + sign * line.quantity) * 1000) / 1000 }); };
   for (const line of asked) if (!groups.length || cooked.has(line.productId) || own.has(line.productId)) count(line, 1); for (const row of before) for (const line of row.lines as TicketLine[]) count(line, -1);
   const lines = [...left.values()].filter((line) => line.quantity !== 0); if (!lines.length) return null;
-  const title = [cancel ? 'إلغاء' : '', order.table_name ? `طاولة ${order.table_name}${order.area ? ` (${order.area})` : ''}` : String(order.name ?? ''), order.order_type].filter(Boolean).join(' - ').slice(0, 150); const day = dayHere();
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(7130, ${register.warehouseId})`);
-  const { rows: [made] } = await tx.execute(sql`INSERT INTO pos_tickets (org_id, warehouse_id, order_uuid, number, day, title, note, lines) SELECT ${register.orgId}, ${register.warehouseId}, ${uuid}, GREATEST(COALESCE(max(number), 0), 0) + 1, ${day}::date, ${title}, ${String(order.kitchen_note)}, ${JSON.stringify(lines)}::jsonb FROM pos_tickets WHERE warehouse_id = ${register.warehouseId} AND day = ${day}::date RETURNING id, number`);
+  const number = await orderNumber(tx, register, uuid); const title = [cancel ? 'إلغاء' : before.length ? 'إضافة' : '', order.table_name ? `طاولة ${order.table_name}${order.area ? ` (${order.area})` : ''}` : String(order.name ?? ''), order.order_type].filter(Boolean).join(' - ').slice(0, 150); const day = dayHere();
+  const { rows: [made] } = await tx.execute(sql`INSERT INTO pos_tickets (org_id, warehouse_id, order_uuid, number, day, title, note, lines) VALUES (${register.orgId}, ${register.warehouseId}, ${uuid}, ${number}, ${day}::date, ${title}, ${String(order.kitchen_note)}, ${JSON.stringify(lines)}::jsonb) RETURNING id, number`);
   return { id: n(made.id), number: n(made.number), title, note: String(order.kitchen_note), lines };
 }
 

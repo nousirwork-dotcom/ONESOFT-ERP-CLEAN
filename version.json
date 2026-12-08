@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0136_pictures",
+  "schemaVersion": "0137_pos_order_numbers",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

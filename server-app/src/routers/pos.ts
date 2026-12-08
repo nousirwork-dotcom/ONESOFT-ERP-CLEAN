@@ -4,7 +4,7 @@ import { ORDER_PLACES, posTotals, readPosSettings } from '../../../client-app/sr
 import { db } from '../db.js';
 import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
-import { cashAccountOf, closeSession, closingOf, postponeClosing, dayHere, enterDifference, findRegister, mailByAmount, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
+import { cashAccountOf, closeSession, closingOf, postponeClosing, dayHere, enterDifference, findRegister, mailByAmount, orderNumber, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
 import { protectedProcedure, router, type Context } from '../trpc.js';
 import { asLateSale } from '../lib/lateSale.js';
 import { discountsOffline } from '../services/discounts.js';
@@ -63,7 +63,7 @@ async function saveOrder(user: PermissionUser, o: Kept, make: () => Promise<{ id
   catch (error) { const saved = await found(); if (saved) return tie(saved); await db.execute(taken.fresh ? sql`DELETE FROM pos_orders WHERE uuid = ${o.uuid} AND state = 'paying'` : sql`UPDATE pos_orders SET state = 'held' WHERE uuid = ${o.uuid} AND state = 'paying'`); throw error; }
 }
 
-const heldOf = (o: Record<string, unknown>) => ({ uuid: String(o.uuid), rev: n(o.rev), tableId: o.table_id ? n(o.table_id) : null, name: String(o.name), total: n(o.total), at: new Date(o.at as string), orderType: String(o.order_type), kitchenNote: String(o.kitchen_note), internalNote: String(o.internal_note), cart: o.cart as { lines: z.infer<typeof line>[]; customerId: number | null; extra?: Partial<z.infer<typeof order>['extra']> } });
+const heldOf = (o: Record<string, unknown>) => ({ number: o.number ? n(o.number) : null, uuid: String(o.uuid), rev: n(o.rev), tableId: o.table_id ? n(o.table_id) : null, name: String(o.name), total: n(o.total), at: new Date(o.at as string), orderType: String(o.order_type), kitchenNote: String(o.kitchen_note), internalNote: String(o.internal_note), cart: o.cart as { lines: z.infer<typeof line>[]; customerId: number | null; extra?: Partial<z.infer<typeof order>['extra']> } });
 /** What of an invoice can still come back. */
 async function returnable(user: PermissionUser, invoiceId: number) {
   const { rows } = await db.execute(sql`SELECT it.id, it.product_id, it.product_name, it.product_code, it.unit, it.quantity, it.unit_price, it.discount_percent, it.tax_percent, it.tax_id, i.customer_id, i.warehouse_id, COALESCE((SELECT sum(b.quantity) FROM sales_invoice_items b JOIN sales_invoices x ON x.id = b.invoice_id WHERE x.org_id = i.org_id AND x.source_document_id = i.id AND x.invoice_type = 'return' AND x.status NOT IN ('draft', 'cancelled') AND b.product_id = it.product_id AND b.unit_price = it.unit_price), 0) AS back FROM sales_invoice_items it JOIN sales_invoices i ON i.id = it.invoice_id WHERE i.id = ${invoiceId} AND i.org_id = ${user.orgId} AND i.invoice_type = 'sale' ORDER BY it.sort_order, it.id`);
@@ -82,7 +82,7 @@ export const posRouter = router({
   saveRegister: protectedProcedure.input(z.object({ id: id.optional(), name: z.string().trim().min(1, 'أدخل اسم نقطة البيع').max(100), warehouseId: id, journalId: id, returnJournalId: id.nullable(), active: z.boolean(), settings: z.record(z.string(), z.unknown()) })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user; const { rows: books } = await db.execute(sql`SELECT id, doc_type, warehouse_id FROM document_journals WHERE org_id = ${orgId} AND id IN (${input.journalId}, ${input.returnJournalId ?? input.journalId})`); const fits = (book: number | null, type: RegExp) => book === null || books.some((one) => n(one.id) === book && type.test(String(one.doc_type)) && (!one.warehouse_id || n(one.warehouse_id) === input.warehouseId));
     const { rows: [place] } = await db.execute(sql`SELECT id FROM warehouses WHERE id = ${input.warehouseId} AND org_id = ${orgId}`); if (!place) throw refuse('الفرع غير موجود'); if (!fits(input.journalId, /^(sales_invoice|sales|sale)$/) || !fits(input.returnJournalId, /^(sales_return|return)$/)) throw refuse('اختر دفترًا مناسبًا لهذا الفرع');
-    const s = readPosSettings(input.settings); const settings = JSON.stringify(s);
+    const s = readPosSettings(input.settings); const settings = JSON.stringify(s); if (s.orderFrom >= s.orderTo) throw refuse('آخر رقم للطلبات يجب أن يكون أكبر من أول رقم');
     if (s.difference) {
       const cash = await cashAccountOf({ orgId, journalId: input.journalId, settings: s }); if (!cash || !s.shortAccount || !s.overAccount) throw refuse('اختر حساب العجز وحساب الزيادة وحساب الصندوق'); if (cash === s.shortAccount || cash === s.overAccount) throw refuse('حساب الصندوق يجب أن يختلف عن حسابي العجز والزيادة');
       const wanted = [...new Set([cash, n(s.shortAccount), n(s.overAccount)])]; const { rows: good } = await db.execute(sql`SELECT id FROM chart_of_accounts WHERE org_id = ${orgId} AND id IN (${sql.join(wanted.map((one) => sql`${one}`), sql`, `)}) AND is_active AND NOT is_parent AND allow_posting IS NOT FALSE`); if (good.length !== wanted.length) throw refuse('اختر حسابات فرعية نشطة تقبل الترحيل');
@@ -217,7 +217,7 @@ export const posRouter = router({
     }); const saved = await saveOrder(ctx.user, { ...input, tableId, lateDay: late && day, total: totals.total, cart: cartOf(input) }, () => (late ? asLateSale(create) : create()));
     void mailByAmount(register, input.sessionId).catch((error) => console.error('[pos] report:', error));
     // The sale stands even when the kitchen could not be told.
-    const ticket = input.kitchen ? await db.transaction((tx) => sendToKitchen(tx as unknown as typeof db, register, input.uuid)).catch((error) => { console.error('[pos] kitchen:', error); return null; }) : null; return { ...saved, ticket };
+    const ticket = late ? null : await db.transaction(async (tx) => { await orderNumber(tx as unknown as Db, register, input.uuid); return input.kitchen ? sendToKitchen(tx as unknown as Db, register, input.uuid) : null; }).catch((error) => { console.error('[pos] kitchen:', error); return null; }); return { ...saved, ticket };
   })),
 
   returnable: protectedProcedure.input(z.object({ invoiceId: id })).query(({ ctx, input }) => returnable(ctx.user, input.invoiceId)),

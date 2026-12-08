@@ -64,10 +64,10 @@ export async function findDocument(orgId: number, ref: DocumentRef): Promise<Fou
   }
 }
 
-/** The short number a customer is called by, when the register prints it: the kitchen's ticket, or in a store the day's count. */
+/** The short number a customer is called by, when the register prints it. */
 async function orderNumber(orgId: number, invoiceId: number): Promise<string> {
-  const { rows: [o] } = await db.execute(sql`SELECT r.settings ->> 'kitchen' = 'true' AS kitchen, (SELECT min(k.number) FROM pos_tickets k WHERE k.order_uuid = o.uuid AND NOT k.hidden) AS ticket, (SELECT count(*) FROM pos_orders x JOIN pos_sessions z ON z.id = x.session_id JOIN sales_invoices i ON i.id = x.invoice_id WHERE z.register_id = r.id AND x.day = o.day AND x.state = 'paid' AND i.invoice_type = 'sale' AND x.invoice_id <= o.invoice_id) AS nth FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.invoice_id = ${invoiceId} AND o.org_id = ${orgId} AND r.settings ->> 'receiptOrderNo' = 'true'`);
-  return o ? String((o.kitchen ? o.ticket : o.nth) ?? '') : '';
+  const { rows: [o] } = await db.execute(sql`SELECT o.number FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.invoice_id = ${invoiceId} AND o.org_id = ${orgId} AND r.settings ->> 'receiptOrderNo' = 'true'`);
+  return String(o?.number ?? '');
 }
 const withOrderNumber = (html: string, number: string) => (number ? html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:0 0 6px;padding:4px">رقم الطلب ${number}</div>`) : html);
 
