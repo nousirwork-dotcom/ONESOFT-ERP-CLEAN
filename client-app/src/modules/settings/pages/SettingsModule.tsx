@@ -2905,7 +2905,7 @@ const FIELD_CATEGORIES = [
   "Document Fields", "Customer Fields", "Vendor Fields", "Item Fields",
   "Inventory Fields", "Accounting Fields", "Sales Fields", "Purchase Fields",
   "Financial Fields", "Employee Fields", "Branch Fields", "Company Fields",
-  "System Fields", "Custom Fields",
+  "System Fields", "Payment Fields", "Print Fields", "Custom Fields",
 ];
 
 const CATEGORY_AR: Record<string, string> = {
@@ -2922,11 +2922,13 @@ const CATEGORY_AR: Record<string, string> = {
   "Branch Fields":    "بيانات الفروع",
   "Company Fields":   "بيانات الشركة",
   "System Fields":    "بيانات النظام",
+  "Payment Fields":   "وسائل الدفع",
+  "Print Fields":     "حقول الطباعة",
   "Custom Fields":    "حقول مخصصة",
 };
 
-type FDRow = { id: number; orgId: number; code: string; nameAr: string; nameEn: string; fieldType: string; category: string; description?: string | null; isSystem: boolean; isActive: boolean; sortOrder: number; createdAt: string; };
-const EMPTY_FD = { code: "", nameAr: "", nameEn: "", fieldType: "Text", category: "Custom Fields", description: "", isActive: true, sortOrder: 0 };
+type FDRow = { id: number; orgId: number; code: string; nameAr: string; nameEn: string; fieldType: string; category: string; description?: string | null; value: string; isSystem: boolean; isActive: boolean; sortOrder: number; createdAt: string; };
+const EMPTY_FD = { code: "", nameAr: "", nameEn: "", fieldType: "Text", category: "Custom Fields", description: "", value: "", isActive: true, sortOrder: 0 };
 
 function FieldDictionaryDialog({
   open, onClose, initial,
@@ -2951,12 +2953,13 @@ function FieldDictionaryDialog({
     if (!form.code.trim()) return toast.error("كود الحقل مطلوب");
     if (!form.nameAr.trim()) return toast.error("الاسم العربي مطلوب");
     if (!form.nameEn.trim()) return toast.error("الاسم الإنجليزي مطلوب");
-    const payload = { code: form.code.trim().toUpperCase(), nameAr: form.nameAr.trim(), nameEn: form.nameEn.trim(), fieldType: form.fieldType, category: form.category, description: form.description || null, isActive: form.isActive, sortOrder: Number(form.sortOrder) || 0 };
+    const payload = { nameAr: form.nameAr.trim(), nameEn: form.nameEn.trim(), fieldType: form.fieldType, category: form.category, description: form.description || null, value: form.value, isActive: form.isActive, sortOrder: Number(form.sortOrder) || 0 };
+    const code = form.code.trim().toUpperCase();
     if (form.id) {
       if (savedForm.nothingToSave(form)) return;
-      updateMut.mutate({ id: form.id, ...payload }, { onSuccess: () => savedForm.mark(form) });
+      updateMut.mutate({ id: form.id, ...payload, ...((initial as any).isSystem ? {} : { code }) }, { onSuccess: () => savedForm.mark(form) });
     } else {
-      createMut.mutate(payload, { onSuccess: (row) => { const saved = { ...form, id: row.id }; setForm(saved); savedForm.mark(saved); } });
+      createMut.mutate({ ...payload, code }, { onSuccess: (row) => { const saved = { ...form, id: row.id }; setForm(saved); savedForm.mark(saved); } });
     }
   }
 
@@ -3011,6 +3014,11 @@ function FieldDictionaryDialog({
               ))}
             </select>
           </div>
+          {!(initial as any).isSystem && <div className="space-y-1">
+            <Label className="text-xs" htmlFor="fd-value">القيمة في الطباعة</Label>
+            <Textarea id="fd-value" value={form.value ?? ""} maxLength={2000} onChange={e => f("value", e.target.value)} className="text-xs resize-none h-16" placeholder="مثلًا رقم الآيبان، أو: فرع {BRANCH_NAME}" />
+            <p className="text-[10px] text-muted-foreground">الكلام ده بيتطبع مكان الكود <span dir="ltr" className="font-mono">{`{${form.code || "CODE"}}`}</span> في أي نموذج. وينفع تحط فيه أكواد حقول تانية. كود وسيلة الدفع بيطبع المبلغ المدفوع بيها.</p>
+          </div>}
           <div className="space-y-1">
             <Label className="text-xs">وصف الحقل (اختياري)</Label>
             <Textarea value={form.description ?? ""} onChange={e => f("description", e.target.value)} className="text-xs resize-none h-16" placeholder="وصف مختصر لاستخدام الحقل..." />
@@ -3042,11 +3050,13 @@ function FieldDictionaryPage() {
     onError: (e) => toast.error(e.message),
   });
 
+  // Fields that came with an update are added to the ones already there.
+  const syncMut = trpc.fieldDictionary.syncSystemFields.useMutation({ onSuccess: (r) => { if (r.added) utils.fieldDictionary.list.invalidate(); } });
   const seededRef = useRef(false);
   useEffect(() => {
-    if (!seededRef.current && listQ.data && listQ.data.length === 0) {
+    if (!seededRef.current && listQ.data) {
       seededRef.current = true;
-      seedMut.mutate();
+      if (listQ.data.length === 0) seedMut.mutate(); else syncMut.mutate();
     }
   }, [listQ.data]);
 
@@ -3058,7 +3068,7 @@ function FieldDictionaryPage() {
 
   function openAdd() { setEditing({ ...EMPTY_FD }); setDlgOpen(true); }
   function openEdit(r: FDRow) {
-    setEditing({ id: r.id, isSystem: r.isSystem, code: r.code, nameAr: r.nameAr, nameEn: r.nameEn, fieldType: r.fieldType, category: r.category, description: r.description ?? "", isActive: r.isActive, sortOrder: r.sortOrder });
+    setEditing({ id: r.id, isSystem: r.isSystem, code: r.code, nameAr: r.nameAr, nameEn: r.nameEn, fieldType: r.fieldType, category: r.category, description: r.description ?? "", value: r.value ?? "", isActive: r.isActive, sortOrder: r.sortOrder });
     setDlgOpen(true);
   }
 
@@ -3075,7 +3085,7 @@ function FieldDictionaryPage() {
       <div className="flex justify-between items-center">
         <div>
           <h3 className="font-semibold text-sm">قاموس الحقول / Field Dictionary</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">تعريف مركزي للحقول يُستخدم في الروابط المحاسبية، القوالب، التقارير، والرسائل</p>
+          <p className="text-xs text-muted-foreground mt-0.5">كل حقل له كود. اكتب الكود بين قوسين زي <span dir="ltr" className="font-mono">{"{CUSTOMER_NAME}"}</span> في أي نموذج طباعة، والبرنامج يحط قيمته.</p>
         </div>
         <Button className="h-8 text-xs gap-1.5" onClick={openAdd}>
           <Plus className="w-3.5 h-3.5" />إضافة حقل

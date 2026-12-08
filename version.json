@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0127_print_designs",
+  "schemaVersion": "0128_field_value",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

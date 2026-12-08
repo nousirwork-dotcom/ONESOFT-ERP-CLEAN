@@ -3,7 +3,7 @@ import { footHtml, signaturesFor } from '../../../client-app/src/shared/lib/sign
 import { z } from 'zod';
 import { designPage, groupFor } from '../../../client-app/src/shared/lib/freeDesign.js';
 import { db } from '../db.js';
-import { freeData, freeDesignOf, freeId } from './free.js';
+import { fillCodes, freeData, freeDesignOf, freeId } from './free.js';
 import { SHIPPED } from '../routers/documentTemplates.js';
 import { purchaseScreen, salesScreen, type ScreenKey } from '../lib/permissions.js';
 import { companyOf, documentValues, printedBy, PRINT_TYPES, type PrintType } from './data.js';
@@ -72,7 +72,8 @@ export async function printDocument(orgId: number, user: { name?: string | null 
   if (!code) return null;
   const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
   if (!values) return null;
-  if (own && code) return { ...designPage(own.design, freeData(type, { ...values, ...printedBy(user) }, company), { title: found.number, draft: found.draft && options.draftWord, foot: own.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(company.signatures, type) }) }), design: code, type, number: found.number, branch: found.branch };
+  const data = await freeData(orgId, type, { ...values, ...printedBy(user) }, company);
+  if (own && code) return { ...designPage(own.design, data, { title: found.number, draft: found.draft && options.draftWord, foot: own.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(company.signatures, type) }) }), design: code, type, number: found.number, branch: found.branch };
   const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signs: signaturesFor(company.signatures, type) });
-  return { ...printed, design: code, type, number: found.number, branch: found.branch };
+  return { ...printed, html: fillCodes(printed.html, data.fields), design: code, type, number: found.number, branch: found.branch };
 }

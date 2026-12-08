@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { BANDS, FONTS, groupFor, GROUPS, KINDS, PAPERS, type Design, type DesignData, type Group } from '../../../client-app/src/shared/lib/freeDesign.js';
+import { asCodes, codesOf, DOC_CODES, NEVER_PRINTED } from '../../../client-app/src/shared/lib/fieldCodes.js';
 import { db } from '../db.js';
 import type { Company, PrintType } from './data.js';
 
@@ -28,8 +29,17 @@ export async function freeDesignOf(orgId: number, code: string | undefined): Pro
 
 type Values = Record<string, any>;
 const s = (value: unknown) => (value === null || value === undefined || value === false ? '' : String(value));
-/** What the library's designs get, by the names a user picks from. */
-export function freeData(type: PrintType, v: Values, company: Company): DesignData {
+const CODE = /\{([A-Z][A-Z0-9_]*)\}/g;
+/** The dictionary's fields that print. Those of the user hold a value of their own. */
+export async function dictionary(orgId: number): Promise<Array<{ code: string; name: string; category: string; value: string; system: boolean }>> {
+  const { rows } = await db.execute(sql`SELECT code, name_ar, category, value, is_system FROM field_dictionary WHERE org_id = ${orgId} AND is_active ORDER BY sort_order, code`);
+  return rows.filter((row) => !NEVER_PRINTED.includes(String(row.code))).map((row) => ({ code: String(row.code), name: String(row.name_ar), category: String(row.category), value: String(row.value), system: Boolean(row.is_system) }));
+}
+/** Codes written in a page that is already drawn, such as in the print options' texts. Words it does not know stay. */
+export const fillCodes = (html: string, fields: Record<string, string>) => html.replace(CODE, (all, code) => (Object.hasOwn(fields, code) ? fields[code].replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`) : all));
+
+/** What the library's designs get, by the short names and by the dictionary's codes. */
+export async function freeData(orgId: number, type: PrintType, v: Values, company: Company): Promise<DesignData> {
   const group = groupFor(type); const co = company.values.co; const own = group === 'commercial' || group === 'receipt' ? (['in_invoice', 'in_refund', 'purchase_order'].includes(type) ? company.seller : v.seller) : company.seller;
   const party = v.party ?? v.customer ?? {}; const contact = v.party_x ?? v.cu_x ?? {};
   const fields: Values = {
@@ -40,7 +50,22 @@ export function freeData(type: PrintType, v: Values, company: Company): DesignDa
     amount: v.amount, method: v.method, check_no: v.check_no, about: v.about, from: v.stock?.src, to: v.stock?.dest, kind: v.kind_ar, book: v.journal, debit: v.total_debit, credit: v.total_credit,
   };
   const rows: Values[] = group === 'stock' ? v.stock.lines.map((line: Values) => ({ ...line, unit: line.uom, qty: line.done })) : group === 'journal' ? v.lines.map((line: Values) => ({ ...line, name: line.account, note: line.label, cost: line.analytic }))
-    : (v.lines ?? []).map(({ values: line }: Values) => ({ no: line.no, code: line.sku, name: s(line.name).replace(`[${line.sku}] `, ''), unit: line.uom, qty: line.quantity, price: line.unit_price, discount: line.discount, discount_pct: `${line.discount_pct}%`, taxable: line.taxable, tax_pct: line.tax_label, tax: line.tax_amount, total: line.total }));
+    : (v.lines ?? []).map(({ values: line }: Values) => ({ no: line.no, barcode: line.barcode, code: line.sku, name: s(line.name).replace(`[${line.sku}] `, ''), unit: line.uom, qty: line.quantity, price: line.unit_price, discount: line.discount, discount_pct: `${line.discount_pct}%`, taxable: line.taxable, tax_pct: line.tax_label, tax: line.tax_amount, total: line.total }));
   const texts = (from: Values) => Object.fromEntries(Object.entries(from).map(([key, value]) => [key, s(value)]));
-  return { fields: texts(fields), lines: rows.map(texts), pictures: { logo: s(company.values.company_logo), qr: s(v.qr), stamp: company.stamp } };
+  const coded = (from: Values, line: boolean) => Object.fromEntries(Object.entries(codesOf(group, line)).filter(([name]) => name in from).map(([name, code]) => [code, from[name]]));
+  const purchase = ['in_invoice', 'in_refund', 'purchase_order', 'picking_in', 'payment_out'].includes(type); const both = group === 'voucher'; const person = (on: boolean) => (on ? fields : {} as Values);
+  const customer = person(!purchase || both); const vendor = person(purchase || both); const [printDay = '', printTime = ''] = s(v.print_dt).split(' ');
+  const codes: Record<string, string> = { ...texts(coded(fields, false)), ...texts({
+    INVOICE_NO: fields.number, INVOICE_DATE: fields.date, CUSTOMER_CODE: customer.party_code, CUSTOMER_NAME: customer.party, CUSTOMER_MOBILE: customer.party_phone, CUSTOMER_PHONE: customer.party_phone, CUSTOMER_EMAIL: purchase ? '' : v.customer_email, CUSTOMER_VAT: customer.party_vat, CUSTOMER_ADDRESS: customer.party_address,
+    VENDOR_CODE: vendor.party_code, VENDOR_NAME: vendor.party, VENDOR_MOBILE: vendor.party_phone, VENDOR_VAT: vendor.party_vat, PAYMENT_TOTAL: fields.paid, PRINT_DATE: printDay, PRINT_TIME: printTime,
+  }) };
+  const paid = (v.payment_codes ?? {}) as Record<string, string>;
+  for (const one of await dictionary(orgId)) {
+    // A payment method's code is what was paid with it.
+    if (one.category === 'Payment Fields' && !(one.code in codes)) codes[one.code] = paid[one.code] ?? paid[one.code.replace(/_AMOUNT$/, '')] ?? paid[`${one.code}_AMOUNT`] ?? '';
+    else if (!one.system && (one.value || !(one.code in codes))) codes[one.code] = one.value;
+  }
+  // A value may name other fields, and those may name more, but not without end.
+  for (let depth = 0; depth < 3; depth++) for (const [code, value] of Object.entries(codes)) if (value.includes('{')) codes[code] = asCodes(value, DOC_CODES).replace(CODE, (all, name) => (name === code ? '' : codes[name] ?? all));
+  return { fields: { ...texts(fields), ...codes }, lines: rows.map((row) => ({ ...texts(row), ...texts(coded(row, true)) })), pictures: { logo: s(company.values.company_logo), qr: s(v.qr), stamp: company.stamp } };
 }

@@ -39,7 +39,8 @@ type Drag = { x: number; y: number; from: Piece[]; resize: boolean } | { y: numb
 /** The designer: bands from top to bottom, and pieces anywhere on them. */
 export default function FreeDesigner({ id: opened, group, name: openedName, design: start, onClose, onSaved }: { id?: number; group: Group; name: string; design: Design; onClose: () => void; onSaved: (id: number) => void }) {
   const utils = trpc.useUtils();
-  const { data } = trpc.printDesigns.sample.useQuery({ group }, { staleTime: 300_000 });
+  const { data } = trpc.printDesigns.sample.useQuery({ group }, { staleTime: 0 });
+  const { data: known } = trpc.printDesigns.fields.useQuery({ group }, { staleTime: 0 });
   const [id, setId] = useState(opened); const [name, setName] = useState(openedName);
   const [design, setDesign] = useState(start); const [chosen, setChosen] = useState<string[]>([]); const [zoom, setZoom] = useState(1); const [names, setNames] = useState(false); const [preview, setPreview] = useState(false); const [dirty, setDirty] = useState(false);
   const past = useRef<Design[]>([]); const future = useRef<Design[]>([]); const drag = useRef<Drag | null>(null); const latest = useRef(design); latest.current = design;
@@ -104,8 +105,11 @@ export default function FreeDesigner({ id: opened, group, name: openedName, desi
     <div className="space-y-1 text-xs"><span>{label}</span><div className="flex items-center gap-1"><input type="color" aria-label={label} className="h-8 w-10 rounded border" value={value === "main" ? design.color : value?.length === 7 ? value : key === "fill" ? "#ffffff" : "#111111"} onChange={e => set({ [key]: e.target.value })} />
       <Button type="button" size="sm" variant={value === "main" ? "default" : "outline"} className="h-8 px-2 text-xs" onClick={() => set({ [key]: "main" })}>لون التصميم</Button>{none && <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => set({ [key]: undefined })}>من غير</Button>}</div></div>); };
   const tool = (Icon: typeof Type, label: string, run: () => void, disabled = false) => <Button type="button" size="sm" variant="outline" className="h-9 gap-1 px-2 text-xs" disabled={disabled} onClick={run}><Icon className="h-4 w-4" />{label}</Button>;
-  const fields = fieldsOf(group, picked[0]?.band ?? "header"); const texts = picked.length > 0 && picked.every(p => p.kind === "text");
+  const inLine = picked[0]?.band === "line"; const all = known ? [...known.line, ...known.page] : []; const labels = { ...fieldsOf(group, "header"), ...fieldsOf(group, "line"), ...Object.fromEntries(all.map(f => [f.code, f.label])) };
+  const options = (title: string, list: typeof all) => list.length > 0 && <optgroup label={title}>{list.map(f => <option key={f.code} value={f.code}>{f.label} ({f.code})</option>)}</optgroup>;
+  const choices = known && <>{inLine && options("بيانات السطر", known.line)}{options("حقولي", known.page.filter(f => f.mine))}{options("بيانات المستند", known.page.filter(f => !f.mine))}</>; const texts = picked.length > 0 && picked.every(p => p.kind === "text");
   const insert = (field: string) => { if (!field) return; if (one?.kind === "text") set({ text: one.text === "اكتب هنا" || !one.text ? `{${field}}` : `${one.text} {${field}}` }); else add("text", { text: `{${field}}` }); };
+  const unknown = known && one?.text ? [...one.text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).filter(code => !Object.hasOwn(labels, code)) : [];
   const css = designCss(design);
 
   return createPortal(
@@ -119,7 +123,7 @@ export default function FreeDesigner({ id: opened, group, name: openedName, desi
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-card px-4 py-2">
         <span className="ml-1 text-xs text-muted-foreground">أضف:</span>{tool(Type, "كلمة", () => add("text"))}
-        <select aria-label="إضافة حقل" className="h-9 w-40 rounded-md border bg-background px-2 text-xs" value="" onChange={e => insert(e.target.value)}><option value="">حقل من البيانات...</option>{Object.entries(fields).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+        <select aria-label="إضافة حقل" className="h-9 w-40 rounded-md border bg-background px-2 text-xs" value="" onChange={e => insert(e.target.value)}><option value="">حقل من البيانات...</option>{choices}</select>
         {tool(Minus, "خط أفقي", () => add("line"))}{tool(SeparatorVertical, "خط رأسي", () => add("line", { w: 0.3, h: picked[0]?.band === "line" ? design.bands.line : 20, y: picked[0]?.band === "line" ? 0 : 2 }))}{tool(Square, "مربع", () => add("box"))}{tool(ImageIcon, "الشعار", () => add("logo"))}
         <label className="flex h-9 cursor-pointer items-center gap-1 rounded-md border bg-background px-2 text-xs focus-within:ring-2 focus-within:ring-ring"><ImageIcon className="h-4 w-4" />صورة<input type="file" accept="image/*" className="sr-only" onChange={e => { void addPicture(e.target.files?.[0]); e.target.value = ""; }} /></label>
         {(group === "commercial" || group === "receipt") && tool(QrCode, "QR", () => add("qr"))}{tool(Stamp, "الختم", () => add("stamp"))}{tool(Barcode, "باركود", () => add("barcode"))}
@@ -130,7 +134,7 @@ export default function FreeDesigner({ id: opened, group, name: openedName, desi
           {picked.length ? <>
             <h3 className="font-semibold">{one ? KINDS[one.kind] : `${picked.length} قطع مختارة`}</h3>
             {one?.kind === "text" && <><label className="block space-y-1 text-xs"><span>الكلام</span><textarea className="h-24 w-full rounded-md border border-input bg-background p-2 text-sm" value={one.text ?? ""} maxLength={3000} onChange={e => set({ text: e.target.value })} /></label>
-              <select aria-label="إدخال حقل" className={SELECT} value="" onChange={e => insert(e.target.value)}><option value="">حط حقل في الكلام...</option>{Object.entries(fields).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></>}
+              <select aria-label="إدخال حقل" className={SELECT} value="" onChange={e => insert(e.target.value)}><option value="">حط حقل في الكلام...</option>{choices}</select><p className="text-[11px] leading-5 text-muted-foreground">أو اكتب كود الحقل بنفسك بين القوسين، زي <span dir="ltr" className="font-mono">{"{CUSTOMER_NAME}"}</span>.</p>{unknown.length > 0 && <p role="alert" className="text-[11px] text-destructive">كود مش معروف: <span dir="ltr">{unknown.join(", ")}</span></p>}</>}
             {texts && <><div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>حجم الخط</span><Input type="number" min={4} max={80} step={0.5} dir="ltr" className="h-8 text-xs" value={picked[0].size ?? 10} onChange={e => { const size = e.target.valueAsNumber; if (size >= 4 && size <= 80) set({ size }); }} /></label><label className="flex items-end gap-2 pb-2 text-xs"><input type="checkbox" checked={!!picked[0].bold} onChange={e => set({ bold: e.target.checked })} />خط تقيل</label></div>
               <div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>المحاذاة</span><select className={SELECT} value={picked[0].align ?? "right"} onChange={e => set({ align: e.target.value as Piece["align"] })}><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></label><label className="space-y-1 text-xs"><span>بالطول</span><select className={SELECT} value={picked[0].top ? "top" : "middle"} onChange={e => set({ top: e.target.value === "top" })}><option value="middle">في النص</option><option value="top">من فوق</option></select></label></div></>}
             {one && <div className="grid grid-cols-2 gap-2">{number("x", "من الشمال (مم)")}{number("y", "من فوق (مم)")}{number("w", "العرض (مم)")}{number("h", "الارتفاع (مم)")}</div>}
@@ -152,7 +156,7 @@ export default function FreeDesigner({ id: opened, group, name: openedName, desi
             {data && bandNames.filter(band => band === "header" || band === "footer" || Object.keys(groupOf(group).line).length > 0).map(band => (
               <div key={band}>
                 <div className="relative bg-white" style={{ height: design.bands[band] * scale }}>
-                  <Drawn css={css} zoom={zoom} html={drawBand(design, band, data, data.lines[0] ?? null, names ? fieldsOf(group, band) : undefined, true)} />
+                  <Drawn css={css} zoom={zoom} html={drawBand(design, band, data, data.lines[0] ?? null, names ? labels : undefined, true)} />
                   {design.pieces.filter(p => p.band === band).map(p => { const on = chosen.includes(p.id); return (
                     <div key={p.id} title={KINDS[p.kind]} className={`absolute cursor-move ${on ? "z-10 outline outline-2 outline-blue-500" : "hover:outline hover:outline-1 hover:outline-blue-400"}`} style={{ left: p.x * scale, top: p.y * scale - (p.h * scale < 5 ? 2 : 0), width: Math.max(5, p.w * scale), height: Math.max(5, p.h * scale) }} onMouseDown={e => grab(e, p)} onDoubleClick={() => { if (p.band === "line" || p.band === "columns") column(p); }}>
                       {on && <span className="absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-se-resize border border-white bg-blue-600" onMouseDown={e => grab(e, p, true)} />}

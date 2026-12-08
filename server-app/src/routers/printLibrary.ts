@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { footHtml, readSignatures, signaturesFor } from '../../../client-app/src/shared/lib/signatures.js';
 import { z } from 'zod';
 import { designPage, groupFor, groupOf, type Design, type Group } from '../../../client-app/src/shared/lib/freeDesign.js';
-import { freeData, freeDesign, freeDesignOf, freeId } from '../print/free.js';
+import { fillCodes, freeData, freeDesign, freeDesignOf, freeId } from '../print/free.js';
 import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { can, forbid, isAdmin, rightsOf, SCREENS, worksIn } from '../lib/permissions.js';
@@ -37,12 +37,14 @@ export const printLibraryRouter = router({
     const free = await freeDesignOf(ctx.user.orgId, input.design ?? own);
     if (free) {
       const type = (input.type && groupFor(input.type) === free.group ? input.type : groupOf(free.group).types[0]) as (typeof printTypes)[number]; const company = await companyOf(ctx.user.orgId, (await printSettings(ctx.user.orgId)).options);
-      return designPage(free.design, freeData(type, { ...(await sampleValues(company, type)), ...printedBy(ctx.user) }, company), { title: free.name, foot: free.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(input.signatures ? readSignatures(input.signatures) : company.signatures, type) }) });
+      return designPage(free.design, await freeData(ctx.user.orgId, type, { ...(await sampleValues(company, type)), ...printedBy(ctx.user) }, company), { title: free.name, foot: free.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(input.signatures ? readSignatures(input.signatures) : company.signatures, type) }) });
     }
     const design = designOf(input.design ?? (freeId(own) ? STANDARD[input.type!] : own) ?? ''); const type = input.type && design?.types.includes(input.type) ? input.type : design?.types.find((one) => one in PRINT_TYPES && !['quotation', 'sale_order'].includes(one)) as typeof input.type;
     if (!design || !type) throw new TRPCError({ code: 'NOT_FOUND', message: 'النموذج غير موجود في المكتبة' });
     const options = input.options ?? (await printSettings(ctx.user.orgId)).options; const company = await companyOf(ctx.user.orgId, options);
-    return printPage(design.code, { ...(await sampleValues(company, type)), ...printedBy(ctx.user) }, options, { title: design.code, stamp: company.stamp, signs: signaturesFor(input.signatures ? readSignatures(input.signatures) : company.signatures, type) });
+    const values = { ...(await sampleValues(company, type)), ...printedBy(ctx.user) };
+    const printed = printPage(design.code, values, options, { title: design.code, stamp: company.stamp, signs: signaturesFor(input.signatures ? readSignatures(input.signatures) : company.signatures, type) });
+    return { ...printed, html: fillCodes(printed.html, (await freeData(ctx.user.orgId, type, values, company)).fields) };
   }),
   document: protectedProcedure.input(documentRef.extend({ design: z.string().max(20).optional() })).query(async ({ ctx, input }) => {
     const found = await findDocument(ctx.user.orgId, input);

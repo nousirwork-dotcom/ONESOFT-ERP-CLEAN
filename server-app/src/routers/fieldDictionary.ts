@@ -4,6 +4,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { fieldDictionary } from '../schema.js';
 import { eq, and, asc } from 'drizzle-orm';
+import { PRINT_CATEGORY, PRINT_FIELDS } from '../../../client-app/src/shared/lib/fieldCodes.js';
 
 const fieldInput = z.object({
   code:        z.string().min(1).max(50).toUpperCase().regex(/^[A-Z0-9_]+$/, 'الكود يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية فقط'),
@@ -12,6 +13,7 @@ const fieldInput = z.object({
   fieldType:   z.string().min(1).max(50),
   category:    z.string().min(1).max(80),
   description: z.string().max(500).optional().nullable(),
+  value:       z.string().max(2000, 'القيمة طويلة').optional(),
   isActive:    z.boolean().default(true),
   sortOrder:   z.number().int().default(0),
 });
@@ -71,6 +73,7 @@ const SEED_FIELDS = [
   { code: 'PAYMENT_TOTAL',   nameAr: 'إجمالي المدفوع',         nameEn: 'Total Paid',          fieldType: 'Amount',   category: 'Payment Fields',   isSystem: true },
   { code: 'PAID',            nameAr: 'المدفوع',                nameEn: 'Paid Amount',         fieldType: 'Amount',   category: 'Payment Fields',   isSystem: true },
   { code: 'REMAINING',       nameAr: 'المتبقي',                nameEn: 'Remaining',           fieldType: 'Amount',   category: 'Payment Fields',   isSystem: true },
+  ...PRINT_FIELDS.map(([code, nameAr, nameEn]) => ({ code, nameAr, nameEn, fieldType: 'Text', category: PRINT_CATEGORY, isSystem: true })),
 ];
 
 export const fieldDictionaryRouter = router({

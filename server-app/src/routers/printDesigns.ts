@@ -1,11 +1,12 @@
 import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { codesOf, DOC_CODES, PRINT_FIELDS } from '../../../client-app/src/shared/lib/fieldCodes.js';
 import { groupOf } from '../../../client-app/src/shared/lib/freeDesign.js';
 import { db } from '../db.js';
 import { companyOf, printedBy, sampleValues, type PrintType } from '../print/data.js';
 import { printSettings } from '../print/document.js';
-import { freeData, freeDesign, freeGroup } from '../print/free.js';
+import { dictionary, freeData, freeDesign, freeGroup } from '../print/free.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 const id = z.number().int().positive();
@@ -13,9 +14,19 @@ export const printDesignsRouter = router({
   /** The company's own name, logo and stamp over sample documents, for the designer. */
   sample: protectedProcedure.input(z.object({ group: freeGroup })).query(async ({ ctx, input }) => {
     const company = await companyOf(ctx.user.orgId, (await printSettings(ctx.user.orgId)).options); const type = groupOf(input.group).types[0] as PrintType;
-    const data = freeData(type, { ...(await sampleValues(company, type)), ...printedBy(ctx.user) }, company);
+    const data = await freeData(ctx.user.orgId, type, { ...(await sampleValues(company, type)), ...printedBy(ctx.user) }, company);
     // Figures of a real size, and what is often long or missing.
-    return { ...data, fields: { ...data.fields, notes: data.fields.notes || 'البضاعة المباعة ترد خلال 7 أيام', company_vat: data.fields.company_vat || '300000000000003', company_cr: data.fields.company_cr || '1010000000', company_phone: data.fields.company_phone || '0500000000', company_address: data.fields.company_address || 'الرياض، حي العليا' } };
+    const usual: Record<string, string> = { notes: 'البضاعة المباعة ترد خلال 7 أيام', company_vat: '300000000000003', company_cr: '1010000000', company_phone: '0500000000', company_address: 'الرياض، حي العليا' };
+    for (const [name, value] of Object.entries(usual)) if (!data.fields[name]) data.fields[name] = data.fields[DOC_CODES[name]] = value;
+    return data;
+  }),
+  /** The dictionary's fields that this kind of document has, for its page and for its line. */
+  fields: protectedProcedure.input(z.object({ group: freeGroup })).query(async ({ ctx, input }) => {
+    const own = groupOf(input.group); const known = await dictionary(ctx.user.orgId); const named = new Map([...PRINT_FIELDS.map(([code, name]) => [code, name] as const), ...known.map((one) => [one.code, one.name] as const)]); const trade = input.group === 'commercial' || input.group === 'receipt';
+    const list = (names: Record<string, string>, line: boolean) => Object.entries(names).map(([name, label]) => { const code = codesOf(input.group, line)[name]; return { code, label: named.get(code) ?? label, mine: false }; });
+    const page = list(own.fields, false); const listed = new Set(page.map((one) => one.code));
+    const people = known.filter((one) => one.system && !listed.has(one.code) && ((trade || input.group === 'voucher') && /^(CUSTOMER|VENDOR)_/.test(one.code) || /^PRINT_(DATE|TIME)$/.test(one.code) || trade && one.category === 'Payment Fields'));
+    return { page: [...known.filter((one) => !one.system && (one.category !== 'Payment Fields' || trade)).map((one) => ({ code: one.code, label: one.name, mine: true })), ...page, ...people.map((one) => ({ code: one.code, label: one.name, mine: false }))], line: list(own.line, true) };
   }),
   save: protectedProcedure.input(z.object({ id: id.optional(), group: freeGroup, name: z.string().trim().min(1, 'اكتب اسم التصميم').max(100), design: freeDesign })).mutation(async ({ ctx, input }) => {
     const design = JSON.stringify(input.design);

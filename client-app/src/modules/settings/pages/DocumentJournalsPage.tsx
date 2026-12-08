@@ -776,7 +776,9 @@ export default function DocumentJournalsPage() {
   const { data: custJournalsList }  = trpc.documentJournals.list.useQuery({ docType: "customers_journal" });
   const { data: suppJournalsList }  = trpc.documentJournals.list.useQuery({ docType: "suppliers_journal" });
   const { data: chartAccounts = [] }   = trpc.accounts.list.useQuery();
-  const { data: fieldDictList = [] }   = trpc.fieldDictionary.list.useQuery();
+  const { data: fieldDictAll }         = trpc.fieldDictionary.list.useQuery();
+  // What only prints is no amount to link an account to.
+  const fieldDictList = useMemo(() => (fieldDictAll ?? []).filter(f => f.category !== "Print Fields"), [fieldDictAll]);
   const syncFieldsMut = trpc.fieldDictionary.syncSystemFields.useMutation();
 
   // ── navigate intent (مطالعة من صفحة أخرى) ──────────────────────────────

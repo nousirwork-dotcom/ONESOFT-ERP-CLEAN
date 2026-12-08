@@ -1,3 +1,4 @@
+import { asCodes, codesOf } from "./fieldCodes.js";
 import type { Band, Design, Group, Piece } from "./freeDesign";
 
 /** Finished designs, made of the same pieces a user puts. Each opens in the designer to be changed. */
@@ -114,8 +115,10 @@ function journal(): Design {
   return { ...A4, font: "plex", color: "#1e3a5f", rows: 10, bands: { header: 67, columns: 9, line: 8, footer: 44 }, pieces: p.pieces };
 }
 
-export const STARTERS: Starter[] = [
+const MADE: Starter[] = [
   { id: "ruled", group: "commercial", name: "فاتورة بجدول مسطر", hint: "الشركة يمين والشعار شمال وبيانات في خانات", design: ruled() }, { id: "modern", group: "commercial", name: "فاتورة عصرية", hint: "شريط ملون وأرقام كبيرة", design: modern() }, { id: "bilingual", group: "commercial", name: "فاتورة عربي وإنجليزي", hint: "كل تفاصيل الفاتورة الضريبية", design: bilingual() },
   { id: "receipt", group: "receipt", name: "إيصال بسيط", hint: "80 مم", design: receipt(false) }, { id: "receipt_box", group: "receipt", name: "إيصال بعنوان أسود", hint: "80 مم", design: receipt(true) },
   { id: "voucher", group: "voucher", name: "سند نصف صفحة", hint: "للقبض والصرف", design: voucher() }, { id: "stock", group: "stock", name: "سند مخزني", hint: "استلام وصرف وتحويل", design: stock() }, { id: "journal", group: "journal", name: "سند قيد", hint: "مدين ودائن وتوقيعات", design: journal() },
 ];
+/** With the field dictionary's codes, which is what the user knows. */
+export const STARTERS: Starter[] = MADE.map(one => ({ ...one, design: { ...one.design, pieces: one.design.pieces.map(p => (p.text ? { ...p, text: asCodes(p.text, codesOf(one.group, p.band === "line")) } : p)) } }));

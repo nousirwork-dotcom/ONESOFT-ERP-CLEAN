@@ -38,7 +38,7 @@ export const GROUPS = {
   commercial: {
     label: "الفواتير والعروض والأوامر", types: ["out_invoice", "out_refund", "quotation", "sale_order", "in_invoice", "in_refund", "purchase_order"],
     fields: { ...DOCUMENT, datetime: "التاريخ والوقت", due: "تاريخ الاستحقاق", payment: "نوع الدفع", warehouse: "الفرع أو المخزن", salesman: "البائع", order_ref: "رقم الأمر أو المرجع", origin: "الفاتورة الأصلية", ...PARTY, subtotal: "الإجمالي قبل الخصم", discount: "الخصم", untaxed: "الإجمالي قبل الضريبة", tax: "الضريبة", total: "الإجمالي النهائي", paid: "المدفوع", remaining: "المتبقي", words: "المبلغ كتابة", words_en: "المبلغ كتابة إنجليزي", currency: "العملة", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY },
-    line: { no: "م", code: "كود الصنف", name: "اسم الصنف", unit: "الوحدة", qty: "الكمية", price: "السعر", discount: "الخصم", discount_pct: "نسبة الخصم", taxable: "قبل الضريبة", tax_pct: "نسبة الضريبة", tax: "الضريبة", total: "الإجمالي" },
+    line: { no: "م", code: "كود الصنف", name: "اسم الصنف", barcode: "باركود الصنف", unit: "الوحدة", qty: "الكمية", price: "السعر", discount: "الخصم", discount_pct: "نسبة الخصم", taxable: "قبل الضريبة", tax_pct: "نسبة الضريبة", tax: "الضريبة", total: "الإجمالي" },
   },
   voucher: { label: "سندات القبض والصرف", types: ["payment_in", "payment_out"], fields: { ...DOCUMENT, ...PARTY, amount: "المبلغ", words: "المبلغ كتابة", currency: "العملة", method: "طريقة الدفع", check_no: "رقم الشيك", about: "وذلك عن", ...COMPANY }, line: {} },
   stock: { label: "سندات المخزون", types: ["picking_in", "picking_out", "picking_int"], fields: { ...DOCUMENT, from: "من", to: "إلى", warehouse: "المخزن", salesman: "المستخدم", order_ref: "المرجع", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY }, line: { no: "م", code: "كود الصنف", name: "اسم الصنف", lot: "التشغيلة والصلاحية", unit: "الوحدة", qty: "الكمية" } },
@@ -62,7 +62,8 @@ export const sizeOf = (d: Pick<Design, "paper" | "landscape">) => { const [w, h]
 /** One band. The line's pieces share a cell of a grid, so a long name makes the whole line taller. `names` shows the fields' names instead of their values; the canvas also shows where a missing picture goes. */
 export function drawBand(d: Design, band: Band, data: DesignData, line: Record<string, string> | null = null, names?: Record<string, string>, canvas = false): string {
   const height = d.bands[band]; const row = band === "line"; const colour = (value?: string) => (value === "main" ? d.color : value && /^#[\da-f]{3,8}$/i.test(value) ? value : "");
-  const values = row ? line : data.fields;
+  // The line's own values come before the document's of the same name.
+  const values = row ? line && { ...data.fields, ...line } : data.fields;
   const pieces = d.pieces.filter(p => p.band === band).map(p => {
     const whole = row && (p.kind === "line" || p.kind === "box") && p.y <= 0.6 && p.y + p.h >= height - 0.6;
     // A rule under the line stays under it when the line grows.

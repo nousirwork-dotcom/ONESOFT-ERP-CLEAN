@@ -1272,6 +1272,7 @@ export const fieldDictionary = pgTable('field_dictionary', {
   fieldType:   varchar('field_type', { length: 50 }).notNull().default('Text'),
   category:    varchar('category', { length: 80 }).notNull().default('Custom Fields'),
   description: text('description'),
+  value:       text('value').notNull().default(''),
   isSystem:    boolean('is_system').notNull().default(false),
   isActive:    boolean('is_active').notNull().default(true),
   sortOrder:   integer('sort_order').notNull().default(0),
