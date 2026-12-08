@@ -1,3 +1,4 @@
+import PosIcon from "@/shared/components/PosIcon";
 import { mayOpen } from "@/shared/lib/rights";
 import { ApprovalsButton } from "@/shared/components/ApprovalState";
 import { AlertsButton } from "@/shared/components/AlertsButton";
@@ -59,7 +60,6 @@ import {
   RotateCcw,
   Settings,
   ShoppingBag,
-  ShoppingCart,
   Store,
   Tag,
   TrendingDown,
@@ -121,7 +121,7 @@ function allNavGroups(lang: "ar" | "en"): NavGroup[] {
       items: [
         { icon: LayoutDashboard, label: t(lang, "dashboard"),        path: "/" },
         { icon: TrendingUp,      label: t(lang, "salesMgmt"),        path: "/sales-module" },
-        { icon: ShoppingCart,    label: t(lang, "pos"),              path: "/pos" },
+        { icon: PosIcon,         label: t(lang, "pos"),              path: "/pos" },
         { icon: ShoppingBag,     label: t(lang, "purchasesMgmt"),    path: "/purchases-module" },
         { icon: Boxes,           label: t(lang, "inventoryMgmt"),    path: "/inventory-module" },
         { icon: Factory,         label: t(lang, "manufacturingMgmt"),path: "/manufacturing-module" },

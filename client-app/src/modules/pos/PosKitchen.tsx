@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from "react";
+import { Check, CheckCheck, Clock, StickyNote, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { trpc } from "@/shared/lib/trpc";
+import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 import { FIELD, Table, useUnsaved } from "./parts";
 
 /** One short tone. A browser that has not been touched yet stays silent. */
 function ring() { try { const audio = new AudioContext(); const tone = audio.createOscillator(); const level = audio.createGain(); level.gain.value = 0.2; tone.frequency.value = 880; tone.connect(level).connect(audio.destination); tone.start(); tone.stop(audio.currentTime + 0.35); tone.onended = () => void audio.close(); } catch { /* no sound here */ } }
 const stored = () => { try { return Number(localStorage.getItem("onesoft_pos_kitchen")) || 0; } catch { return 0; } };
+
+type Ticket = RouterOutputs["pos"]["tickets"][number];
+const LOOKS = { new: ["مطلوب", "border-border", "bg-muted", "text-foreground"], slow: ["متأخر", "border-red-600", "bg-red-100", "text-red-800"], ready: ["جاهز", "border-green-600", "bg-green-100", "text-green-800"], done: ["تم تسليمه", "border-border", "bg-muted", "text-muted-foreground"] } as const;
+const BADGES: Record<string, string> = { "إلغاء": "border-red-300 bg-red-50 text-red-800", "إضافة": "border-amber-300 bg-amber-50 text-amber-900" };
+
+/** One order's paper on the kitchen's screen. */
+function TicketCard({ ticket: t, minutes, late, busy, move }: { ticket: Ticket; minutes: number; late: number; busy: boolean; move: (state: "new" | "ready" | "done") => void }) {
+  const [state, border, head, ink] = LOOKS[t.state === "new" && minutes >= late ? "slow" : (t.state as "new" | "ready" | "done")];
+  return (
+    <article aria-label={`طلب رقم ${t.number}`} className={`flex flex-col overflow-hidden rounded-2xl border-2 bg-card shadow-sm ${border}`}>
+      <header className={`flex items-center gap-3 px-4 py-3 ${head}`}><div className="flex-1"><p className="text-xs text-muted-foreground">رقم الطلب</p><b className="text-3xl leading-none">{t.number}</b></div>
+        <div className="space-y-1 text-left"><p className={`text-sm font-bold ${ink}`}>{state}</p><p className="flex items-center justify-end gap-1 text-sm"><Clock className="h-4 w-4" aria-hidden="true" /><span dir="ltr">{t.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>{t.state !== "done" && <span className="font-semibold">({minutes} دقيقة)</span>}</p></div></header>
+      {t.title && <p className="flex flex-wrap gap-1.5 border-b px-4 py-2 text-sm font-semibold">{t.title.split(" - ").map((part, i) => <span key={i} className={`rounded-md border px-2 py-0.5 ${BADGES[part] ?? "bg-card"}`}>{part}</span>)}</p>}
+      <ul className="flex-1 divide-y px-4 text-lg">{t.lines.map((l, i) => <li key={i} className={`flex items-center gap-3 py-2.5 ${l.quantity < 0 ? "text-red-700" : ""}`}><b dir="ltr" className={`flex h-9 min-w-9 items-center justify-center rounded-md px-1.5 ${l.quantity < 0 ? "bg-red-100" : "bg-primary/10 text-primary"}`}>{l.quantity}</b><span className="min-w-0 flex-1 font-medium"><span className={l.quantity < 0 ? "line-through" : ""}>{l.name}</span>{l.note && <span className="block text-sm font-semibold text-amber-700">{l.note}</span>}</span></li>)}</ul>
+      {t.note && <p className="mx-4 mb-3 flex items-start gap-2 rounded-lg bg-amber-50 p-2 font-semibold text-amber-900"><StickyNote className="mt-1 h-4 w-4 shrink-0" aria-label="ملاحظة" />{t.note}</p>}
+      <footer className="flex gap-2 border-t p-3">{t.state === "new" ? <Button type="button" className="h-12 flex-1 text-base" disabled={busy} onClick={() => move("ready")}><Check className="ml-1 h-5 w-5" />جاهز</Button> : t.state === "ready" ? <><Button type="button" className="h-12 flex-1 text-base" disabled={busy} onClick={() => move("done")}><CheckCheck className="ml-1 h-5 w-5" />تم التسليم</Button><Button type="button" variant="outline" className="h-12" disabled={busy} onClick={() => move("new")}>رجوع</Button></> : <Button type="button" variant="outline" className="h-11 flex-1" disabled={busy} onClick={() => move("ready")}><Undo2 className="ml-1 h-4 w-4" />إعادة إلى المطلوب</Button>}</footer>
+    </article>);
+}
 
 /** What the kitchen has to make, oldest first. A press moves a ticket on. */
 export function PosKitchen() {
@@ -18,9 +37,7 @@ export function PosKitchen() {
   if (registers && !branches.length) return <p className="p-10 text-center text-muted-foreground">فعّل «إرسال الطلبات إلى المطبخ» من التهيئة ← إعدادات نقطة البيع ← المطعم والمطبخ.</p>;
   return <div className="space-y-4"><div className="flex flex-wrap gap-2"><Button type="button" variant={done ? "outline" : "default"} aria-pressed={!done} onClick={() => setDone(false)}>المطلوب</Button><Button type="button" variant={done ? "default" : "outline"} aria-pressed={done} onClick={() => setDone(true)}>تم تسليمه</Button>{branches.length > 1 && <select aria-label="الفرع" className={`${FIELD} !w-52`} value={branch} onChange={e => { setChosen(Number(e.target.value)); localStorage.setItem("onesoft_pos_kitchen", e.target.value); }}>{branches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}</div>
     {error && <p role="alert" className="text-destructive">{error.message}</p>}{tickets && !tickets.length && <p className="p-16 text-center text-xl text-muted-foreground">لا توجد طلبات</p>}
-    <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{tickets?.map(t => { const minutes = Math.max(0, Math.floor((now - t.at.getTime()) / 60_000)); const slow = t.state === "new" && minutes >= late; return <article key={t.id} className={`rounded-2xl border-2 bg-card ${t.state === "ready" ? "border-green-600" : slow ? "border-red-600" : "border-border"}`}><header className={`flex items-center gap-2 rounded-t-xl px-4 py-2 ${t.state === "ready" ? "bg-green-100" : slow ? "bg-red-100" : "bg-muted"}`}><b className="text-2xl">{t.number}</b><span className="min-w-0 flex-1 truncate font-semibold">{t.title}</span><span>{minutes} د</span></header>
-      <ul className="space-y-2 p-4 text-lg">{t.lines.map((l, i) => <li key={i} className={`flex gap-3 ${l.quantity < 0 ? "text-red-700 line-through" : ""}`}><b dir="ltr">{l.quantity}</b><span>{l.name}{l.note && <span className="block text-sm font-semibold text-amber-700">{l.note}</span>}</span></li>)}</ul>{t.note && <p className="mx-4 mb-3 rounded-lg bg-amber-50 p-2 font-semibold text-amber-900">{t.note}</p>}
-      <div className="flex gap-2 p-3 pt-0">{t.state === "new" ? <Button type="button" className="h-12 flex-1 text-base" disabled={move.isPending} onClick={() => move.mutate({ id: t.id, state: "ready" })}>جاهز</Button> : t.state === "ready" ? <><Button type="button" className="h-12 flex-1 text-base" disabled={move.isPending} onClick={() => move.mutate({ id: t.id, state: "done" })}>تم التسليم</Button><Button type="button" variant="outline" className="h-12" disabled={move.isPending} onClick={() => move.mutate({ id: t.id, state: "new" })}>رجوع</Button></> : <Button type="button" variant="outline" className="h-12 flex-1" disabled={move.isPending} onClick={() => move.mutate({ id: t.id, state: "ready" })}>إعادة إلى المطلوب</Button>}</div></article>; })}</div></div>;
+    <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{tickets?.map(t => <TicketCard key={t.id} ticket={t} minutes={Math.max(0, Math.floor((now - t.at.getTime()) / 60_000))} late={late} busy={move.isPending} move={state => move.mutate({ id: t.id, state })} />)}</div></div>;
 }
 
 type Row = { id?: number; area: string; name: string; seats: number };

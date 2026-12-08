@@ -1,3 +1,4 @@
+import PosIcon from "@/shared/components/PosIcon";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
@@ -63,7 +64,7 @@ export const menuSections = [
     label: "نقطة بيع",
     icon: ShoppingCart,
     children: [
-      { id: "pos-screen", label: "نقطة البيع", icon: ShoppingCart, path: "/pos" },
+      { id: "pos-screen", label: "نقطة البيع", icon: PosIcon, path: "/pos" },
     ],
   },
   {

@@ -1,3 +1,4 @@
+import PosIcon from "@/shared/components/PosIcon";
 import { useMemo, useState } from "react";
 import { Search, Star, X } from "lucide-react";
 import { useAuth } from "@/core/hooks/useAuth";
@@ -144,7 +145,7 @@ export default function AppsHome() {
             <div className="max-w-[42rem] mx-auto grid grid-cols-2 min-[480px]:grid-cols-3 sm:grid-cols-4 gap-3 justify-items-center">
               {modules.map((m, i) => {
                 const label = moduleLabel(lang, m);
-                const color = TILE_COLORS[i % TILE_COLORS.length];
+                const color = m.icon === PosIcon ? "bg-white" : TILE_COLORS[i % TILE_COLORS.length];
                 return (
                   <button
                     key={m.path}
@@ -154,7 +155,7 @@ export default function AppsHome() {
                     data-testid={`app-tile-${m.path.replace(/\//g, "_")}`}
                   >
                     <div className={`w-[4.5rem] h-[4.5rem] shrink-0 rounded-2xl ${color} flex items-center justify-center shadow-sm transition-transform duration-150 group-hover:scale-105`}>
-                      <m.icon className="w-9 h-9" />
+                      <m.icon className={m.icon === PosIcon ? "w-14 h-14" : "w-9 h-9"} />
                     </div>
                     <span className="text-[15px] font-semibold text-foreground text-center leading-snug line-clamp-2 min-h-[2.6em] w-full">
                       {label}

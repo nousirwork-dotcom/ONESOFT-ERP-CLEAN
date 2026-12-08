@@ -421,6 +421,8 @@ tr.free-line :is(input, span, td) { color: #047857 !important; }
 .pos-big-scroll * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
 
 /* The till's second look: the order stands a step above the goods. Edges and shades come from the program's own colours. */
+/* The pages around the till: the light grey of the user window. The till keeps its cream. */
+:root:not(.dark) .pos-pages { --background: #f7f6f5; --muted: #eeedeb; --border: #d8d7d4; }
 .pos-raised { --edge: color-mix(in srgb, var(--background) 72%, #6b5a36); --deep: color-mix(in srgb, var(--background) 55%, #6b5a36); --shade: rgb(60 45 20 / 0.3); --x: 1px; }
 .pos-raised .pos-goods { background: color-mix(in srgb, var(--background) 93%, #6b5a36); box-shadow: inset 26px 0 26px -16px var(--shade), inset 0 14px 18px -12px var(--shade); }
 .pos-raised .pos-goods[data-order="right"] { box-shadow: inset -26px 0 26px -16px var(--shade), inset 0 14px 18px -12px var(--shade); }

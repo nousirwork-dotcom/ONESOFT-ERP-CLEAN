@@ -1,8 +1,9 @@
 import { mayOpen, openSections } from "@/shared/lib/rights";
 import {
   Boxes, Calculator, Factory, LayoutDashboard, LifeBuoy, Settings,
-  ShoppingBag, ShoppingCart, TrendingUp, UserCheck, Wrench,
+  ShoppingBag, TrendingUp, UserCheck, Wrench,
 } from "lucide-react";
+import PosIcon from "@/shared/components/PosIcon";
 import { t } from "@/shared/lib/translations";
 import { canViewHelpServices, canViewHsScreen, HS_PATH_PERM } from "@/shared/lib/hsPermissions";
 
@@ -34,7 +35,7 @@ export type AppScreen = {
 // ─── الوحدات الرئيسية ────────────────────────────────────────────────────────
 export const APP_MODULES: AppModule[] = [
   { path: "/sales-module",         labelKey: "salesMgmt",         icon: TrendingUp },
-  { path: "/pos",                  labelKey: "pos",               icon: ShoppingCart },
+  { path: "/pos",                  labelKey: "pos",               icon: PosIcon },
   { path: "/purchases-module",     labelKey: "purchasesMgmt",     icon: ShoppingBag },
   { path: "/inventory-module",     labelKey: "inventoryMgmt",     icon: Boxes },
   { path: "/manufacturing-module", labelKey: "manufacturingMgmt", icon: Factory },
