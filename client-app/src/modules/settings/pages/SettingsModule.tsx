@@ -160,20 +160,6 @@ export const menuSections = [
       { id: "ai-assistant",        label: "المساعد الذكي",        status: "partial", path: "/cfg/ai-assistant"        },
     ],
   },
-  {
-    id: "hr-settings",
-    label: "إعدادات أخرى",
-    color: "#a855f7",
-    emoji: "📁",
-    children: [
-      { id: "missing-doc-numbers", label: "أرقام المستندات المفقودة", status: "partial", path: "/cfg/missing-docs" },
-      { id: "payroll-periods",     label: "فترات الرواتب",            status: "partial", path: "/cfg/payroll-periods" },
-      { id: "org-chart",           label: "ملف الهيكل الإداري",       status: "partial", path: "/cfg/org-chart" },
-      { id: "wage-calendar",       label: "تقويم نظام الأجور",        status: "partial", path: "/cfg/wage-calendar" },
-      { id: "shifts-setup",        label: "ملف الدوامات",             status: "partial", path: "/cfg/shifts" },
-      { id: "report-designer",     label: "أدوات التقارير",           status: "partial", path: "/cfg/report-designer" },
-    ],
-  },
 ];
 
 // ─── Status Icon ──────────────────────────────────────────────────────────────
@@ -197,7 +183,6 @@ function SettingsMenu({ activeId, onSelect }: { activeId: MenuId; onSelect: (id:
     notifications: false,
     system: false,
     messaging: false,
-    "hr-settings": false,
   });
   const toggle = (id: string) => setExpanded(p => ({ ...p, [id]: !p[id] }));
 
@@ -2398,283 +2383,6 @@ function AuditLogPage() {
           </TableBody>
         </Table>
       </Card>
-    </div>
-  );
-}
-
-// ─── Missing Doc Numbers ───────────────────────────────────────────────────────
-
-function MissingDocNumbersPage() {
-  const missing = [
-    { docType: "فاتورة مبيعات",  missing: [12, 15, 23], module: "المبيعات" },
-    { docType: "سند قبض",        missing: [1003],        module: "الحسابات" },
-    { docType: "أمر شراء",       missing: [8, 9],        module: "المشتريات" },
-  ];
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-sm">أرقام المستندات المفقودة</h3>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">نوع المستند</TableHead>
-              <TableHead className="text-xs">الوحدة</TableHead>
-              <TableHead className="text-xs">الأرقام المفقودة</TableHead>
-              <TableHead className="text-xs text-center">العدد</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {missing.map(m => (
-              <TableRow key={m.docType}>
-                <TableCell className="text-xs font-medium">{m.docType}</TableCell>
-                <TableCell className="text-xs">{m.module}</TableCell>
-                <TableCell className="text-xs font-mono text-amber-500">{m.missing.join(", ")}</TableCell>
-                <TableCell className="text-xs text-center">
-                  <Badge variant="secondary" className="text-xs">{m.missing.length}</Badge>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Payroll Periods ───────────────────────────────────────────────────────────
-
-function PayrollPeriodsPage() {
-  const periods = [
-    { id: 1, name: "أبريل 2026",  start: "2026-04-01", end: "2026-04-30", status: "مغلقة",  processed: true },
-    { id: 2, name: "مايو 2026",   start: "2026-05-01", end: "2026-05-31", status: "مفتوحة", processed: false },
-    { id: 3, name: "يونيو 2026",  start: "2026-06-01", end: "2026-06-30", status: "مستقبلية",processed: false },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">فترات مسير الرواتب</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إضافة فترة")}><Plus className="w-3.5 h-3.5 ml-1" />فترة جديدة</Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">الفترة</TableHead>
-              <TableHead className="text-xs">من</TableHead>
-              <TableHead className="text-xs">إلى</TableHead>
-              <TableHead className="text-xs text-center">الحالة</TableHead>
-              <TableHead className="text-xs text-center">تم المعالجة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {periods.map(p => (
-              <TableRow key={p.id}>
-                <TableCell className="text-xs font-bold">{p.name}</TableCell>
-                <TableCell className="text-xs">{p.start}</TableCell>
-                <TableCell className="text-xs">{p.end}</TableCell>
-                <TableCell className="text-center">
-                  <Badge variant={p.status === "مفتوحة" ? "default" : p.status === "مغلقة" ? "secondary" : "outline"} className="text-xs">{p.status}</Badge>
-                </TableCell>
-                <TableCell className="text-center">
-                  {p.processed ? <CheckCircle className="w-4 h-4 text-green-500 mx-auto" /> : <XCircle className="w-4 h-4 text-muted-foreground/30 mx-auto" />}
-                </TableCell>
-                <TableCell>
-                  {p.status === "مفتوحة" && (
-                    <button className="text-primary text-xs hover:underline" onClick={() => toast.info("تشغيل المسير")}>تشغيل المسير</button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Org Chart ─────────────────────────────────────────────────────────────────
-
-function OrgChartPage() {
-  const depts = [
-    { id: 1, name: "الإدارة العامة",    parent: null,  manager: "المدير العام",      employees: 2 },
-    { id: 2, name: "المالية والحسابات", parent: 1,     manager: "المدير المالي",     employees: 5 },
-    { id: 3, name: "المبيعات",          parent: 1,     manager: "مدير المبيعات",     employees: 8 },
-    { id: 4, name: "المشتريات",         parent: 1,     manager: "مدير المشتريات",    employees: 3 },
-    { id: 5, name: "المخازن",           parent: 1,     manager: "مدير المخازن",      employees: 4 },
-    { id: 6, name: "الموارد البشرية",   parent: 1,     manager: "مدير الموارد البشرية", employees: 2 },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">ملف الهيكل الإداري</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إضافة قسم")}><Plus className="w-3.5 h-3.5 ml-1" />قسم جديد</Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">القسم</TableHead>
-              <TableHead className="text-xs">التابع لـ</TableHead>
-              <TableHead className="text-xs">المدير</TableHead>
-              <TableHead className="text-xs text-center">عدد الموظفين</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {depts.map(d => (
-              <TableRow key={d.id}>
-                <TableCell className="text-xs font-medium">{d.name}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  {d.parent ? depts.find(x => x.id === d.parent)?.name : "—"}
-                </TableCell>
-                <TableCell className="text-xs">{d.manager}</TableCell>
-                <TableCell className="text-xs text-center">{d.employees}</TableCell>
-                <TableCell>
-                  <div className="flex gap-2">
-                    <button className="text-primary text-xs hover:underline" onClick={() => toast.info("تعديل")}>تعديل</button>
-                    <button className="text-destructive text-xs hover:underline" onClick={() => toast.error("حذف")}>حذف</button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Wage Calendar ─────────────────────────────────────────────────────────────
-
-function WageCalendarPage() {
-  const [calType, setCalType] = useState("monthly");
-  return (
-    <div className="space-y-4 max-w-xl">
-      <h3 className="font-semibold text-sm">تقويم نظام الأجور</h3>
-      <Card className="border-border/50">
-        <CardContent className="p-5 space-y-4">
-          <div>
-            <Label className="text-xs text-muted-foreground">نوع التقويم</Label>
-            <Select value={calType} onValueChange={setCalType}>
-              <SelectTrigger className="h-8 text-sm mt-1"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="monthly">شهري (30 يوم)</SelectItem>
-                <SelectItem value="hijri">هجري</SelectItem>
-                <SelectItem value="weekly">أسبوعي</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <Label className="text-xs text-muted-foreground">يوم بداية الراتب</Label>
-              <Input defaultValue="1" className="h-8 text-sm mt-1" />
-            </div>
-            <div>
-              <Label className="text-xs text-muted-foreground">يوم نهاية الراتب</Label>
-              <Input defaultValue="30" className="h-8 text-sm mt-1" />
-            </div>
-            <div>
-              <Label className="text-xs text-muted-foreground">يوم صرف الراتب</Label>
-              <Input defaultValue="25" className="h-8 text-sm mt-1" />
-            </div>
-            <div>
-              <Label className="text-xs text-muted-foreground">أيام العمل في الأسبوع</Label>
-              <Input defaultValue="5" className="h-8 text-sm mt-1" />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label className="text-xs text-muted-foreground">أيام الإجازة الأسبوعية</Label>
-            <div className="flex gap-2 flex-wrap">
-              {["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"].map(d => (
-                <label key={d} className="flex items-center gap-1 text-xs cursor-pointer">
-                  <input type="checkbox" defaultChecked={d === "الجمعة" || d === "السبت"} className="w-3 h-3" />
-                  {d}
-                </label>
-              ))}
-            </div>
-          </div>
-          <Button className="w-full h-9" onClick={() => toast.success("تم حفظ تقويم الأجور")}>
-            <Save className="w-4 h-4 ml-2" />حفظ الإعدادات
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Shifts Setup ──────────────────────────────────────────────────────────────
-
-function ShiftsSetupPage() {
-  const shifts = [
-    { id: 1, name: "الدوام الصباحي",  from: "08:00", to: "16:00", break: 60, days: "الأحد - الخميس", active: true },
-    { id: 2, name: "الدوام المسائي",  from: "16:00", to: "00:00", break: 60, days: "الأحد - الخميس", active: true },
-    { id: 3, name: "دوام الليل",      from: "00:00", to: "08:00", break: 60, days: "يومي",           active: false },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">ملف الدوامات</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إضافة دوام")}><Plus className="w-3.5 h-3.5 ml-1" />دوام جديد</Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">اسم الدوام</TableHead>
-              <TableHead className="text-xs text-center">من</TableHead>
-              <TableHead className="text-xs text-center">إلى</TableHead>
-              <TableHead className="text-xs text-center">استراحة (د)</TableHead>
-              <TableHead className="text-xs">أيام العمل</TableHead>
-              <TableHead className="text-xs text-center">الحالة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {shifts.map(s => (
-              <TableRow key={s.id}>
-                <TableCell className="text-xs font-medium">{s.name}</TableCell>
-                <TableCell className="text-xs text-center font-mono">{s.from}</TableCell>
-                <TableCell className="text-xs text-center font-mono">{s.to}</TableCell>
-                <TableCell className="text-xs text-center">{s.break}</TableCell>
-                <TableCell className="text-xs">{s.days}</TableCell>
-                <TableCell className="text-center">
-                  <Badge variant={s.active ? "default" : "secondary"} className="text-xs">{s.active ? "نشط" : "موقوف"}</Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-2">
-                    <button className="text-primary text-xs hover:underline" onClick={() => toast.info("تعديل")}>تعديل</button>
-                    <button className="text-destructive text-xs hover:underline" onClick={() => toast.error("حذف")}>حذف</button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Report Tools Generic ──────────────────────────────────────────────────────
-
-function ReportToolsPage({ title }: { title: string }) {
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-sm">{title}</h3>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {["تقرير المبيعات","تقرير المشتريات","تقرير المخزون","تقرير الحسابات","تقرير الموارد البشرية","تقرير الأصول الثابتة"].map(r => (
-          <Card key={r} className="border-border/50 hover:border-primary/30 transition-colors cursor-pointer" onClick={() => toast.info(`فتح ${r}`)}>
-            <CardContent className="p-4 flex items-center gap-3">
-              <BarChart2 className="w-8 h-8 text-primary/50" />
-              <div>
-                <p className="text-sm font-medium">{r}</p>
-                <p className="text-xs text-muted-foreground">انقر للفتح والتعديل</p>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
     </div>
   );
 }
@@ -5028,14 +4736,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "service-management":   return <ServiceDiagnosticsPage />;
     case "updates":              return <UpdatesPage />;
     // إعدادات الموارد البشرية
-    case "missing-doc-numbers":  return <MissingDocNumbersPage />;
-    case "payroll-periods":      return <PayrollPeriodsPage />;
-    case "org-chart":            return <OrgChartPage />;
-    case "wage-calendar":        return <WageCalendarPage />;
-    case "shifts-setup":         return <ShiftsSetupPage />;
     // أدوات التقارير
-    case "report-designer":      return <ReportToolsPage title="مصمم التقارير" />;
-    case "report-templates":     return <ReportToolsPage title="قوالب التقارير" />;
     case "test-files-setup":     return <ComingSoon title="إعداد ملفات الاختبار" />;
     case "test-files-edit":      return <ComingSoon title="تحرير ملفات الاختبار" />;
     case "field-specs":          return <ComingSoon title="مواصفات الحقول" />;
@@ -5122,12 +4823,6 @@ export function CfgFieldDesignTab()      { return <CfgSubPage activeId="field-de
 export function CfgBackupTab()           { return <CfgSubPage activeId="backup" />; }
 export function CfgAuditLogTab()         { return <CfgSubPage activeId="audit-log" />; }
 export function CfgQrSettingsTab()       { return <ElectronicInvoicingCenter initialTab="qr" />; }
-export function CfgMissingDocsTab()      { return <CfgSubPage activeId="missing-doc-numbers" />; }
-export function CfgPayrollPeriodsTab()   { return <CfgSubPage activeId="payroll-periods" />; }
-export function CfgOrgChartTab()         { return <CfgSubPage activeId="org-chart" />; }
-export function CfgWageCalendarTab()     { return <CfgSubPage activeId="wage-calendar" />; }
-export function CfgShiftsTab()           { return <CfgSubPage activeId="shifts-setup" />; }
-export function CfgReportDesignerTab()   { return <CfgSubPage activeId="report-designer" />; }
 export function CfgTestSetupTab()        { return <CfgSubPage activeId="test-files-setup" />; }
 export function CfgTestEditTab()         { return <CfgSubPage activeId="test-files-edit" />; }
 export function CfgFieldSpecsTab()       { return <CfgSubPage activeId="field-specs" />; }

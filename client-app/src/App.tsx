@@ -64,8 +64,8 @@ import SettingsModule, {
   CfgWarehousesTab,
   CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab,
   CfgFieldDesignTab, CfgBackupTab, CfgAuditLogTab, CfgQrSettingsTab,
-  CfgMissingDocsTab, CfgPayrollPeriodsTab, CfgOrgChartTab, CfgWageCalendarTab,
-  CfgShiftsTab, CfgReportDesignerTab, CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
+     
+    CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
   
   CfgMessagingWhatsAppTab, CfgMessagingTelegramTab, CfgMessagingEmailTab,
   CfgMessagingTemplatesTab, CfgMessagingLogTab, CfgAiAssistantTab,
@@ -286,12 +286,6 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/field-design":      CfgFieldDesignTab,
   "/cfg/backup":            CfgBackupTab,
   "/cfg/audit-log":         CfgAuditLogTab,
-  "/cfg/missing-docs":      CfgMissingDocsTab,
-  "/cfg/payroll-periods":   CfgPayrollPeriodsTab,
-  "/cfg/org-chart":         CfgOrgChartTab,
-  "/cfg/wage-calendar":     CfgWageCalendarTab,
-  "/cfg/shifts":            CfgShiftsTab,
-  "/cfg/report-designer":   CfgReportDesignerTab,
   "/cfg/test-setup":        CfgTestSetupTab,
   "/cfg/test-edit":         CfgTestEditTab,
   "/cfg/field-specs":       CfgFieldSpecsTab,
