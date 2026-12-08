@@ -224,6 +224,12 @@ const PVCH01_CONFIG = JSON.stringify({
   ],
 });
 
+/** The templates that come with the program, as they were made. */
+export const SHIPPED: Record<string, { code: string; layout: string }> = {
+  sales_invoice: { code: 'INV01', layout: INV01_CONFIG }, purchase_invoice: { code: 'PINV01', layout: PINV01_CONFIG }, purchase_order: { code: 'POD01', layout: POD01_CONFIG }, purchase_return: { code: 'PRN01', layout: PRN01_CONFIG },
+  receipt_voucher: { code: 'RVCH01', layout: RVCH01_CONFIG }, payment_voucher: { code: 'PVCH01', layout: PVCH01_CONFIG },
+};
+
 async function ensureSalesReferenceTemplate(
   template: typeof documentTemplates.$inferSelect | null | undefined,
   orgId: number,

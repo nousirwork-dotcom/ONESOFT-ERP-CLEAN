@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db.js';
+import { SHIPPED } from '../routers/documentTemplates.js';
 import { purchaseScreen, salesScreen, type ScreenKey } from '../lib/permissions.js';
 import { companyOf, documentValues, printedBy, PRINT_TYPES, type PrintType } from './data.js';
 import { designOf, printOptions, printPage, type Printed, type PrintOptions } from './library.js';
@@ -12,12 +13,27 @@ export const designsSchema = z.partialRecord(z.enum(printTypes), z.string().max(
   for (const [type, code] of Object.entries(designs)) if (code && !designOf(code)?.types.includes(type)) ctx.addIssue({ code: 'custom', message: `النموذج ${code} مش لـ«${PRINT_TYPES[type as PrintType]}»` });
 });
 export type Designs = z.infer<typeof designsSchema>;
-/** These had no printing of their own before the library. */
-const STANDARD: Designs = { quotation: 'os53', sale_order: 'os53', pos_receipt: 'pos2', picking_in: 'stin1', picking_out: 'stout1', picking_int: 'stint1', confirmation: 'confirm1' };
+/** One set that goes together, for who has chosen nothing. */
+const STANDARD: Designs = {
+  out_invoice: 'os53', out_refund: 'os53', quotation: 'os53', sale_order: 'os53', in_invoice: 'os53', in_refund: 'os53', purchase_order: 'os53', payment_in: 'voucher1', payment_out: 'voucher1', journal_entry: 'journal1', pos_receipt: 'pos2', picking_in: 'stin1', picking_out: 'stout1', picking_int: 'stint1', confirmation: 'confirm1',
+};
+/** What the template designer draws, by its names. */
+const DESIGNER: Partial<Record<PrintType, string>> = { out_invoice: 'sales_invoice', out_refund: 'sales_return', in_invoice: 'purchase_invoice', in_refund: 'purchase_return', purchase_order: 'purchase_order', payment_in: 'receipt_voucher', payment_out: 'payment_voucher' };
+/** The documents whose template someone made or changed in the designer: these keep it until a design is chosen. */
+async function drawnByHand(orgId: number): Promise<Designs> {
+  const { rows } = await db.execute(sql`SELECT doc_type, code, layout_json, updated_at > created_at + interval '1 minute' AS changed FROM document_templates WHERE org_id = ${orgId} AND is_default AND is_active`);
+  const own = new Set(rows.filter((t) => { const shipped = SHIPPED[t.doc_type as string]; return t.layout_json && t.layout_json !== shipped?.layout && (t.code !== shipped?.code || t.changed); }).map((t) => t.doc_type));
+  return Object.fromEntries(Object.entries(DESIGNER).filter(([, name]) => own.has(name)).map(([type]) => [type, '']));
+}
+/** Only what was chosen; '' is the designer's template. */
+export async function chosenDesigns(orgId: number): Promise<Designs> {
+  const { rows: [row] } = await db.execute(sql`SELECT designs FROM print_settings WHERE org_id = ${orgId}`);
+  const designs = designsSchema.safeParse(row?.designs ?? {}); return designs.success ? designs.data : {};
+}
 export async function printSettings(orgId: number): Promise<{ designs: Designs; options: PrintOptions }> {
-  const { rows: [row] } = await db.execute(sql`SELECT designs, options FROM print_settings WHERE org_id = ${orgId}`);
-  const designs = designsSchema.safeParse(row?.designs ?? {}); const options = printOptions.safeParse(row?.options ?? {});
-  return { designs: { ...STANDARD, ...(designs.success ? designs.data : {}) }, options: options.success ? options.data : printOptions.parse({}) };
+  const { rows: [row] } = await db.execute(sql`SELECT options FROM print_settings WHERE org_id = ${orgId}`);
+  const options = printOptions.safeParse(row?.options ?? {});
+  return { designs: { ...STANDARD, ...(await drawnByHand(orgId)), ...(await chosenDesigns(orgId)) }, options: options.success ? options.data : printOptions.parse({}) };
 }
 
 export const documentRef = z.object({ kind: z.enum(['sale', 'purchase', 'stock', 'receipt', 'payment', 'journal', 'customer', 'supplier']), id: z.number().int().positive(), /** The 80 mm receipt of a sale. */ receipt: z.boolean().default(false), toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
@@ -41,10 +57,12 @@ export async function findDocument(orgId: number, ref: DocumentRef): Promise<Fou
   }
 }
 
-/** null: no design is chosen, so the screen prints it as before. `design` tries another without saving it. */
+/** null: it has the designer's template, which the screen draws. `design` tries another without saving it. */
 export async function printDocument(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found, design?: string): Promise<(Printed & { design: string; type: PrintType; number: string; branch: number | null }) | null> {
   const { designs, options } = await printSettings(orgId); const { type } = found;
-  const code = [design, found.bookDesign, designs[type]].find((one) => one && designOf(one)?.types.includes(type));
+  const fits = (one?: string) => !!one && !!designOf(one)?.types.includes(type);
+  // A book may name a template of the designer instead.
+  const code = fits(design) ? design : fits(found.bookDesign) ? found.bookDesign : found.bookDesign && DESIGNER[type] ? '' : designs[type];
   if (!code) return null;
   const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
   if (!values) return null;

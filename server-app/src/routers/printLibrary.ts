@@ -5,7 +5,7 @@ import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { can, forbid, isAdmin, rightsOf, SCREENS, worksIn } from '../lib/permissions.js';
 import { companyOf, printedBy, PRINT_TYPES, sampleValues } from '../print/data.js';
-import { designsSchema, documentRef, findDocument, printDocument, printSettings, printTypes } from '../print/document.js';
+import { chosenDesigns, designsSchema, documentRef, findDocument, printDocument, printSettings, printTypes } from '../print/document.js';
 import { DESIGNS, designOf, printOptions, printPage } from '../print/library.js';
 
 export const printLibraryRouter = router({
@@ -15,7 +15,7 @@ export const printLibraryRouter = router({
   })),
   settings: protectedProcedure.query(({ ctx }) => printSettings(ctx.user.orgId)),
   saveDesigns: protectedProcedure.input(designsSchema).mutation(async ({ ctx, input }) => {
-    const value = JSON.stringify({ ...(await printSettings(ctx.user.orgId)).designs, ...input });
+    const value = JSON.stringify({ ...(await chosenDesigns(ctx.user.orgId)), ...input });
     await db.execute(sql`INSERT INTO print_settings (org_id, designs) VALUES (${ctx.user.orgId}, ${value}::jsonb) ON CONFLICT (org_id) DO UPDATE SET designs = EXCLUDED.designs`);
     return { success: true };
   }),

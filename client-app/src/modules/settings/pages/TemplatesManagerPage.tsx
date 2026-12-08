@@ -107,6 +107,9 @@ const DOC_TYPES = [
   { id: "payment_voucher",  label: "سند صرف",           icon: <Tag className="w-3.5 h-3.5" />,           cat: "finance"  },
 ];
 
+/** These print from the print library only; here they have the screen's look alone. */
+const LIBRARY_ONLY = ["sales_quotation", "stock_receipt", "stock_issue", "stock_transfer"];
+
 const DOC_CATS = [
   { id: "sales",     label: "المبيعات",  color: "#60A5FA" },
   { id: "purchase",  label: "المشتريات", color: "#A78BFA" },
@@ -448,7 +451,7 @@ export default function TemplatesManagerPage() {
               <Layers className="w-3.5 h-3.5 text-white" />
             </div>
             <div>
-              <div className="text-white font-bold text-[12px] leading-tight">إدارة القوالب</div>
+              <div className="text-white font-bold text-[12px] leading-tight">مصمم النماذج</div>
               <div className="text-slate-500 text-[9px]">Templates Manager</div>
             </div>
           </div>
@@ -457,7 +460,7 @@ export default function TemplatesManagerPage() {
         <div className="flex mx-2 mt-2 mb-1 rounded-lg overflow-hidden shrink-0"
           style={{ border: "1px solid #334155" }}>
           {(["print","ui"] as TemplateCategory[]).map(tab => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
+            <button key={tab} onClick={() => { setActiveTab(tab); if (tab === "print" && LIBRARY_ONLY.includes(selectedType)) setSelectedType("sales_invoice"); }}
               className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold transition-colors"
               style={{ background: activeTab === tab ? "#4A6FA5" : "transparent", color: activeTab === tab ? "#fff" : "#64748B" }}>
               {tab === "print" ? <><Printer className="w-3 h-3" />طباعة</> : <><Monitor className="w-3 h-3" />واجهة</>}
@@ -467,7 +470,8 @@ export default function TemplatesManagerPage() {
 
         <div className="flex-1 overflow-y-auto py-1">
           {DOC_CATS.map(cat => {
-            const items  = DOC_TYPES.filter(d => d.cat === cat.id);
+            const items  = DOC_TYPES.filter(d => d.cat === cat.id && (activeTab === "ui" || !LIBRARY_ONLY.includes(d.id)));
+            if (!items.length) return null;
             const isOpen = !collapsedCats[cat.id];
             return (
               <div key={cat.id}>
@@ -497,7 +501,7 @@ export default function TemplatesManagerPage() {
 
         <div className="px-3 py-2 shrink-0 text-[9px] text-slate-600 leading-relaxed"
           style={{ borderTop: "1px solid #334155", background: "#0F172A" }}>
-          {activeTab === "print" ? "صمّم نموذج الطباعة لكل مستند" : "خصّص مظهر الشاشة وإظهار الحقول"}
+          {activeTab === "print" ? "النموذج اللي تعدله هنا بيتطبع بيه مستنده، إلا لو مختار له نموذج من «نماذج الطباعة»" : "خصّص مظهر الشاشة وإظهار الحقول"}
         </div>
       </div>
 

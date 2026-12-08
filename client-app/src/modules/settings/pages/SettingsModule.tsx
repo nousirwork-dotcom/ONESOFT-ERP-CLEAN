@@ -130,7 +130,7 @@ export const menuSections = [
       { id: "print-library",    label: "نماذج الطباعة", status: "done", path: "/cfg/print-library" },
       { id: "logo-stamp",       label: "إعدادات الشعار والختم",          status: "done",    path: "/cfg/logo-stamp"       },
       { id: "signatures",       label: "إعدادات التوقيع الإلكتروني",     status: "done",    path: "/cfg/signatures"       },
-      { id: "document-templates",  label: "المصمم القديم", status: "partial", path: "/cfg/document-templates" },
+      { id: "document-templates",  label: "مصمم النماذج", status: "partial", path: "/cfg/document-templates" },
     ],
   },
   {

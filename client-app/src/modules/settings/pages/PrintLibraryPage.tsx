@@ -69,7 +69,7 @@ function DocumentsTab() {
         return (
           <section key={type} className="flex gap-3 rounded-2xl border bg-muted/20 p-3">
             <div className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">{design ? <img src={picture(design)} alt="" className="h-full w-full object-contain object-top" /> : <Printer className="h-6 w-6 text-muted-foreground" />}</div>
-            <div className="flex min-w-0 flex-1 flex-col gap-2"><h3 className="text-sm font-semibold">{label}</h3><p className="flex-1 text-xs text-muted-foreground">{design ? <span dir="ltr" className="font-mono">{design.code}</span> : "التصميم القديم"}</p>
+            <div className="flex min-w-0 flex-1 flex-col gap-2"><h3 className="text-sm font-semibold">{label}</h3><p className="flex-1 text-xs text-muted-foreground">{design ? <span dir="ltr" className="font-mono">{design.code}</span> : "من مصمم النماذج"}</p>
               <div className="flex flex-wrap gap-1"><Button size="sm" className="h-7 text-xs" onClick={() => setPick({ type, label })}>اختيار</Button>{design && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setPreview({ design: design.code, type })}>معاينة</Button>}</div></div>
           </section>
         );
@@ -79,7 +79,7 @@ function DocumentsTab() {
           <DialogContent dir="rtl" className="flex max-h-[var(--window-max-h)] w-[1080px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-2xl bg-card p-5 sm:max-w-[1080px]">
             <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">نموذج {pick.label}</DialogTitle></DialogHeader>
             <div className="overflow-y-auto p-1"><Gallery designs={library.designs.filter(d => (d.types as string[]).includes(pick.type))} chosen={settings.designs[pick.type]} onPick={design => save.mutate({ [pick.type]: design.code }, { onSuccess: () => setPick(null) })} /></div>
-            {["out_invoice", "out_refund", "in_invoice", "in_refund", "purchase_order", "payment_in", "payment_out", "journal_entry"].includes(pick.type) && settings.designs[pick.type] && <Button variant="outline" className="self-start" onClick={() => save.mutate({ [pick.type]: "" }, { onSuccess: () => setPick(null) })}>رجّع التصميم القديم</Button>}
+            {["out_invoice", "out_refund", "in_invoice", "in_refund", "purchase_order", "payment_in", "payment_out"].includes(pick.type) && settings.designs[pick.type] && <Button variant="outline" className="self-start" onClick={() => save.mutate({ [pick.type]: "" }, { onSuccess: () => setPick(null) })}>استخدم نموذج المصمم</Button>}
           </DialogContent>
         </Dialog>
       )}
