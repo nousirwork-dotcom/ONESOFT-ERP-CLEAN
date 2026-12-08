@@ -41,6 +41,7 @@ import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 import BranchPrices from "./BranchPrices";
+import { onAskedProduct } from "@/shared/lib/askProduct";
 import PosFields from "./PosFields";
 import ProductDiscount from "./ProductDiscount";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
@@ -1911,6 +1912,14 @@ export default function Products() {
       skipFormRef.current = true;
     },
   });
+
+  // Asked for from another screen, such as the point of sale.
+  const openAsked = useRef<(id: number | "new") => void>(() => undefined);
+  openAsked.current = id => centralNavigation.requestTransition(() => {
+    if (id === "new") openCreate();
+    else void utils.products.list.fetch(undefined, { staleTime: 0 }).then(all => { const found = all.find(p => p.id === id); if (found) openEdit(found); });
+  });
+  useEffect(() => { let off = () => {}; const wait = setTimeout(() => { off = onAskedProduct(id => openAsked.current(id)); }); return () => { clearTimeout(wait); off(); }; }, []);
 
   const toolbarTools = useMemo<ToolbarToolItem[]>(() => [
     { id: "activity", label: "نشاط المستخدمين", onClick: () => { toast.info("نشاط المستخدمين"); } },

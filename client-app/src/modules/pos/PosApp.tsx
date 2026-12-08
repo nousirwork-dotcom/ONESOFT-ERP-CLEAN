@@ -5,14 +5,16 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { iconForPath } from "@/shared/lib/navRegistry";
+import { askProduct } from "@/shared/lib/askProduct";
 import { mayOpen } from "@/shared/lib/rights";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
-import { PosConfig } from "./PosConfig";
+import { PosConfig, type ConfigView } from "./PosConfig";
 import { PosKitchen } from "./PosKitchen";
 import { PosOrders } from "./PosOrders";
-import { PosReports } from "./PosReports";
+import { GOODS_SHOWN, PosProducts, type GoodsShown } from "./PosProducts";
+import { PosReports, REPORTS, type ReportTab } from "./PosReports";
 import PosTill from "./PosTill";
-import { Box, money, when } from "./parts";
+import { Box, mayLeave, money, NavMenu, when, type MenuItem } from "./parts";
 
 const SECTIONS = { board: "لوحة البيانات", orders: "الطلبات", kitchen: "المطبخ", products: "المنتجات", reports: "التقارير", config: "التهيئة" };
 type Section = keyof typeof SECTIONS;
@@ -25,13 +27,19 @@ export const toggleFull = () => { if (desk?.setFullScreen) desk.setFullScreen(!f
 export default function PosApp() {
   const { openTab, showDashboard } = useTabManager(); const [section, setSection] = useState<Section>("board"); const [session, setSession] = useState<number | null>(kept.get); const sell = (id: number | null) => { kept.set(id); setSession(id); };
   const { data: registers } = trpc.pos.registers.useQuery(); const cooks = registers?.some(r => r.active && r.settings.kitchen);
+  const [view, setView] = useState<ConfigView>("registers"); const [goods, setGoods] = useState<GoodsShown>("till"); const [report, setReport] = useState<ReportTab>("sales"); const go = (to: Section) => { if (!mayLeave()) return false; setSection(to); return true; };
   const open = (path: string, label: string) => openTab(path, label, iconForPath(path));
+  const settings = mayOpen("/cfg/payment-methods"); const menus: Partial<Record<Section, MenuItem[]>> = {
+    products: [...(Object.keys(GOODS_SHOWN) as GoodsShown[]).filter(key => key !== "off").map(key => ({ label: key === "till" ? "المنتجات المتاحة في نقطة البيع" : GOODS_SHOWN[key], on: section === "products" && goods === key, run: () => { if (go("products")) setGoods(key); } })), ...GOODS.filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))],
+    reports: (Object.keys(REPORTS) as ReportTab[]).map(key => ({ label: REPORTS[key], on: section === "reports" && report === key, run: () => { if (go("reports")) setReport(key); } })),
+    config: [...([["registers", "نقاط البيع"], ["categories", "فئات نقطة البيع"], ["tables", "الطاولات"]] as const).map(([key, label]) => ({ label, on: section === "config" && view === key, run: () => { if (go("config")) setView(key); } })), ...[["/cfg/payment-methods", "وسائل الدفع"], ["/cfg/print-center", "مركز الطباعة"], ["/cfg/document-templates", "مصمم النماذج"], ["/cfg/messaging", "مركز الرسائل"]].filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))],
+  };
   if (session) return <PosTill key={session} sessionId={session} onHome={() => { sell(null); setSection("board"); }} onReports={() => { sell(null); setSection("reports"); }} open={open} />;
   return (
     <div dir="rtl" className="absolute inset-0 flex flex-col bg-background">
-      <header className="flex shrink-0 flex-wrap items-center gap-1 bg-primary px-4 py-2 text-primary-foreground"><Button type="button" size="icon" variant="ghost" aria-label="العودة إلى البرنامج" title="العودة إلى البرنامج" className="!text-white hover:bg-white/15" onClick={showDashboard}><Home className="h-5 w-5" /></Button><h1 className="mx-3 flex items-center gap-2 text-base font-semibold !text-white"><ShoppingCart className="h-5 w-5" />نقطة البيع</h1>
-        <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => (key === "config" ? mayOpen("/cfg/payment-methods") : key !== "kitchen" || cooks || section === "kitchen")).map(key => <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => setSection(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
-      <main className="flex-1 overflow-auto p-5">{section === "board" ? <Board sell={sell} configure={() => setSection("config")} /> : section === "orders" ? <PosOrders /> : section === "kitchen" ? <PosKitchen /> : section === "reports" ? <PosReports /> : section === "config" ? <PosConfig open={open} /> : <Products open={open} />}</main>
+      <header className="flex shrink-0 flex-wrap items-center gap-1 bg-primary px-4 py-2 text-primary-foreground"><Button type="button" size="icon" variant="ghost" aria-label="العودة إلى البرنامج" title="العودة إلى البرنامج" className="!text-white hover:bg-white/15" onClick={() => { if (mayLeave()) showDashboard(); }}><Home className="h-5 w-5" /></Button><h1 className="mx-3 flex items-center gap-2 text-base font-semibold !text-white"><ShoppingCart className="h-5 w-5" />نقطة البيع</h1>
+        <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => (key === "config" ? settings : key !== "kitchen" || cooks || section === "kitchen")).map(key => menus[key]?.length ? <NavMenu key={key} label={SECTIONS[key]} on={key === section} items={menus[key]!} /> : <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => go(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
+      <main className="flex-1 overflow-auto p-5">{section === "board" ? <Board sell={sell} configure={() => setSection("config")} /> : section === "orders" ? <PosOrders /> : section === "kitchen" ? <PosKitchen /> : section === "reports" ? <PosReports tab={report} onTab={setReport} /> : section === "config" ? <PosConfig view={view} onView={setView} /> : <PosProducts shown={goods} onShown={setGoods} openProduct={id => { askProduct(id); open("/inv/products", "دليل الأصناف"); }} />}</main>
     </div>);
 }
 
@@ -57,6 +65,5 @@ export function CloseSession({ sessionId, name, counting, onClose, onDone }: { s
     {counting && <label className="block space-y-1 text-sm"><span>المبلغ الموجود في الصندوق</span><Input autoFocus type="number" min={0} step="0.01" dir="ltr" className="h-12 text-lg" value={counted} onChange={e => setCounted(e.target.value)} />{typed && Math.abs(value - data.expected) > 0.005 && <span className="font-semibold text-destructive">{value < data.expected ? "عجز" : "زيادة"}: {money(Math.abs(value - data.expected))}</span>}</label>}<label className="block space-y-1 text-sm"><span>ملاحظة</span><Input maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label><Button type="submit" disabled={close.isPending || data.held > 0 || (counting && !typed)}>إغلاق الكاشير</Button></form>}</Box>;
 }
 
-function Products({ open }: { open: (path: string, label: string) => void }) {
-  return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[["/inv/products", "دليل الأصناف", "إضافة الأصناف وأسعارها وباركودها"], ["/inv/groups", "مجموعات الأصناف", "الفئات التي تظهر في شاشة البيع"], ["/inv/units", "وحدات الأصناف", "حبة وكرتون وغيرها"], ["/cfg/discounts", "الخصومات والعروض", "تُطبق تلقائيًا في نقطة البيع"], ["/cfg/loyalty", "برنامج الولاء", "النقاط وبطاقات الهدايا"], ["/inv/stock-reports", "تقارير المخزون", "الكميات والحركة"]].filter(([path]) => mayOpen(path)).map(([path, label, help]) => <button key={path} type="button" className="rounded-2xl border bg-card p-5 text-right hover:border-primary focus-visible:ring-2 focus-visible:ring-ring" onClick={() => open(path, label)}><span className="block font-semibold">{label}</span><span className="text-sm text-muted-foreground">{help}</span></button>)}</div>;
-}
+/** Other screens about products. */
+const GOODS = [["/inv/groups", "مجموعات الأصناف"], ["/inv/units", "وحدات الأصناف"], ["/cfg/discounts", "الخصومات والعروض"], ["/cfg/loyalty", "برنامج الولاء"], ["/inv/stock-reports", "تقارير المخزون"]];

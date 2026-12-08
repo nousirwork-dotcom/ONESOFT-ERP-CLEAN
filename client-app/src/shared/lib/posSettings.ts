@@ -10,7 +10,9 @@ export type OrderType = { name: string; place: keyof typeof ORDER_PLACES; active
 type Choice = Record<string, string>;
 type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "categories" | "customer" | "method" | "user" | "account" | "book";
 export type Setting = { key: string; label: string; kind: Kind; usual: boolean | string | number | null | number[]; options?: Choice; min?: number; max?: number; help?: string; /** Shown only while this setting holds one of these. */ when?: [key: string, ...values: Array<string | boolean>] };
-export type SettingsGroup = { title: string; help: string; fields: Setting[] };
+export const POS_TABS = { basic: "البيانات الأساسية", session: "الجلسة والصندوق", screen: "شاشة البيع", pay: "الدفع والطباعة", kitchen: "المطعم والمطبخ", mail: "تقارير البريد" };
+export type PosTab = keyof typeof POS_TABS;
+export type SettingsGroup = { /** Where the settings window shows it. */ tab: PosTab; title: string; help: string; fields: Setting[] };
 
 const check = (key: string, label: string, usual = false, more: Partial<Setting> = {}): Setting => ({ key, label, kind: "check", usual, ...more });
 const choice = (key: string, label: string, options: Choice, usual: string, more: Partial<Setting> = {}): Setting => ({ key, label, kind: "choice", options, usual, ...more });
@@ -19,47 +21,47 @@ const WHO = { off: "مخفي", manager: "مدير النظام فقط", all: "ك
 const SIDES = { left: "يسار", right: "يمين" };
 
 export const POS_SETTINGS: SettingsGroup[] = [
-  { title: "فتح الكاشير وإغلاقه", help: "رقابة الصندوق عند بداية الجلسة ونهايتها.", fields: [
+  { tab: "session", title: "فتح الكاشير وإغلاقه", help: "رقابة الصندوق عند بداية الجلسة ونهايتها.", fields: [
     check("noOpening", "إلغاء الرصيد الافتتاحي وبدء الكاشير بصفر"), check("noCounting", "إلغاء رقابة العجز والزيادة عند إغلاق الكاشير", false, { help: "يُعتمد المبلغ المتوقع تلقائيًا دون عدّ الصندوق." }),
   ] },
-  { title: "قيد العجز والزيادة", help: "قيد محاسبي تلقائي بالفرق بين النقد المتوقع والمعدود عند إغلاق الكاشير.", fields: [
+  { tab: "session", title: "قيد العجز والزيادة", help: "قيد محاسبي تلقائي بالفرق بين النقد المتوقع والمعدود عند إغلاق الكاشير.", fields: [
     check("difference", "تسجيل قيد بالفرق عند الإغلاق"), { key: "shortAccount", label: "حساب عجز الصندوق", kind: "account", usual: null, when: ["difference", true] }, { key: "overAccount", label: "حساب زيادة الصندوق", kind: "account", usual: null, when: ["difference", true] }, { key: "cashAccount", label: "حساب الصندوق", kind: "account", usual: null, when: ["difference", true], help: "دون تحديد يُستخدم حساب النقد في دفتر فواتير المبيعات." }, { key: "differenceBook", label: "دفتر القيد", kind: "book", usual: null, when: ["difference", true], help: "دون تحديد يُستخدم الترقيم العام للقيود." },
   ] },
-  { title: "الإغلاق التلقائي للجلسة", help: "إغلاق الجلسة التي فُتحت قبل الموعد، كل يوم في وقت محدد بساعة الخادم.", fields: [
+  { tab: "session", title: "الإغلاق التلقائي للجلسة", help: "إغلاق الجلسة التي فُتحت قبل الموعد، كل يوم في وقت محدد بساعة الخادم.", fields: [
     check("autoClose", "تفعيل الإغلاق التلقائي"), { key: "autoCloseAt", label: "وقت الإغلاق", kind: "time", usual: "06:00", when: ["autoClose", true] },
     choice("autoCloseMode", "طريقة الإغلاق", { safe: "آمن: لا يتجاوز عدّ الصندوق ولا الطلبات المعلقة", force: "إجباري: يعتمد المبلغ المتوقع" }, "safe", { when: ["autoClose", true] }),
     choice("autoCloseHeld", "عند وجود طلبات معلقة", { cancel: "إلغاء الطلبات المعلقة ومتابعة الإغلاق", block: "عدم الإغلاق" }, "block", { when: ["autoCloseMode", "force"] }),
   ] },
-  { title: "إرسال تقارير المبيعات بالبريد", help: "يستخدم أول قناة بريد مفعّلة في مركز المراسلات.", fields: [
+  { tab: "mail", title: "إرسال تقارير المبيعات بالبريد", help: "يستخدم أول قناة بريد مفعّلة في مركز المراسلات.", fields: [
     check("mail", "تفعيل إرسال التقارير تلقائيًا"), { key: "mailTo", label: "عناوين البريد (افصل بينها بفاصلة)", kind: "text", usual: "", max: 500, when: ["mail", true] },
     choice("mailScope", "نطاق التقرير", { register: "إجمالي نقطة البيع لليوم", session: "الجلسة الحالية", cashier: "كاشير محدد لليوم" }, "register", { when: ["mail", true] }), { key: "mailCashier", label: "الكاشير", kind: "user", usual: null, when: ["mailScope", "cashier"] },
     check("mailSummary", "ملخص المبيعات", true, { when: ["mail", true] }), check("mailDetails", "تفاصيل الأصناف المباعة", false, { when: ["mail", true] }), check("mailInvoices", "تفاصيل الفواتير", false, { when: ["mail", true] }), check("mailCustomers", "أسماء العملاء", false, { when: ["mail", true] }), check("mailTax", "إظهار الضريبة", true, { when: ["mail", true] }), check("mailReturns", "المرتجعات", true, { when: ["mail", true] }), check("mailCancelled", "الطلبات الملغاة", false, { when: ["mail", true] }), check("mailPdf", "إرفاق التقرير PDF", false, { when: ["mail", true] }),
     check("mailDaily", "إرسال يومي في وقت محدد", false, { when: ["mail", true] }), { key: "mailAt", label: "وقت الإرسال", kind: "time", usual: "23:30", when: ["mailDaily", true] }, check("mailOnClose", "إرسال عند إغلاق الجلسة", true, { when: ["mail", true] }),
     check("mailByAmount", "إرسال كلما زادت المبيعات بمبلغ", false, { when: ["mail", true] }), number("mailAmount", "المبلغ", 1000, 1, 10_000_000, { when: ["mailByAmount", true], help: "مثال 1000: يُرسل عند 1000 ثم 2000 ثم 3000. وإذا تجاوزت المبيعات أكثر من حد يُرسل تقرير واحد." }),
   ] },
-  { title: "الأصناف والفئات", help: "شكل شاشة البيع.", fields: [
+  { tab: "screen", title: "الأصناف والفئات", help: "شكل شاشة البيع.", fields: [
     choice("orderSide", "مكان شاشة الطلب", SIDES, "left"), choice("categories", "مكان الفئات", { top: "أفقي أعلى", bottom: "أفقي أسفل", right: "رأسي يمين", left: "رأسي يسار", center: "مركزي: الفئات أولًا ثم أصنافها", center_all: "مركزي: الفئات فوق كل الأصناف" }, "top"),
     choice("productView", "طريقة عرض الأصناف", { separate: "منفصل: أصناف الفئة المختارة", continuous: "متتابع: كل الفئات تحت بعضها" }, "separate"), choice("categoryRows", "طريقة عرض الفئات", { scroll: "سطر واحد بتمرير", wrap: "صفوف ظاهرة" }, "scroll"), { key: "category", label: "الفئة الافتراضية", kind: "category", usual: null },
     choice("cardSize", "حجم كارت الصنف", { small: "صغير", medium: "متوسط", large: "كبير" }, "medium"), choice("columns", "عدد أعمدة الأصناف", { auto: "تلقائي", 3: "3", 4: "4", 5: "5", 6: "6" }, "auto"), number("productZoom", "حجم خط الأصناف (8 هو الطبيعي)", 8, 1, 15), number("categoryZoom", "حجم خط الفئات (8 هو الطبيعي)", 8, 1, 15),
     check("showPrice", "إظهار السعر على الكارت", true), choice("priceTax", "سعر الكارت", { excluded: "بدون الضريبة", included: "شامل الضريبة" }, "included", { when: ["showPrice", true] }), check("showStock", "إظهار كمية المخزون على الكارت"), check("highlight", "تمييز الأصناف المختارة", true),
   ] },
-  { title: "الطلب ولوحة الأرقام", help: "سطور الطلب وأزرار الإدخال.", fields: [check("compact", "عرض الطلب بشكل مضغوط"), check("removeLine", "إظهار زر حذف السطر", true), check("numpad", "إظهار لوحة الأرقام", true), check("priceDiscount", "الخصم بتحديد السعر المطلوب", true, { help: "زر الخصم يقبل السعر المطلوب للصنف أو نسبة الخصم، ويظهر زر «خصم على الفاتورة»." }), check("kitchenNote", "إظهار ملاحظة المطبخ أو التحضير"), check("internalNote", "إظهار الملاحظة الداخلية")] },
-  { title: "أزرار الشريط السفلي", help: "الأزرار التي تظهر أسفل شاشة البيع.", fields: [check("barNew", "طلب جديد", true), check("barHold", "تعليق الطلب", true), check("barHeld", "الطلبات المعلقة", true), check("barCancel", "إلغاء", true), check("barInvoices", "الفواتير", true), check("barQuantities", "الكميات في الفروع", true), check("barReports", "التقارير"), check("barHome", "الرئيسية", true), choice("productsButton", "زر فتح شاشة الأصناف", WHO, "manager")] },
-  { title: "المطعم والمطبخ", help: "الطاولات تُضاف من التهيئة ← الطاولات، وشاشة المطبخ تظهر في قائمة نقطة البيع.", fields: [
+  { tab: "screen", title: "الطلب ولوحة الأرقام", help: "سطور الطلب وأزرار الإدخال.", fields: [check("compact", "عرض الطلب بشكل مضغوط"), check("removeLine", "إظهار زر حذف السطر", true), check("numpad", "إظهار لوحة الأرقام", true), check("priceDiscount", "الخصم بتحديد السعر المطلوب", true, { help: "زر الخصم يقبل السعر المطلوب للصنف أو نسبة الخصم، ويظهر زر «خصم على الفاتورة»." }), check("kitchenNote", "إظهار ملاحظة المطبخ أو التحضير"), check("internalNote", "إظهار الملاحظة الداخلية")] },
+  { tab: "screen", title: "أزرار الشريط السفلي", help: "الأزرار التي تظهر أسفل شاشة البيع.", fields: [check("barNew", "طلب جديد", true), check("barHold", "تعليق الطلب", true), check("barHeld", "الطلبات المعلقة", true), check("barCancel", "إلغاء", true), check("barInvoices", "الفواتير", true), check("barQuantities", "الكميات في الفروع", true), check("barReports", "التقارير"), check("barHome", "الرئيسية", true), choice("productsButton", "زر فتح شاشة الأصناف", WHO, "manager")] },
+  { tab: "kitchen", title: "المطعم والمطبخ", help: "الطاولات تُضاف من التهيئة ← الطاولات، وشاشة المطبخ تظهر في قائمة نقطة البيع.", fields: [
     check("restaurant", "تفعيل الطاولات"), check("tablesFirst", "العودة إلى الطاولات بعد كل طلب", true, { when: ["restaurant", true] }), check("kitchen", "تفعيل إرسال الطلبات إلى المطبخ", false, { help: "يُرسل الجديد فقط في كل مرة، ويُطبع إذا حُددت طابعة لتذاكر المطبخ في مركز الطباعة." }),
     number("kitchenLate", "تنبيه تأخر الطلب بعد (دقيقة)", 15, 1, 240, { when: ["kitchen", true] }), { key: "kitchenGroups", label: "الفئات التي تُرسل إلى المطبخ", kind: "categories", usual: [], when: ["kitchen", true], help: "دون تحديد تُرسل كل الفئات." },
   ] },
-  { title: "الدفع السريع", help: "الدفع بالمبلغ كاملًا بضغطة واحدة.", fields: [
+  { tab: "pay", title: "الدفع السريع", help: "الدفع بالمبلغ كاملًا بضغطة واحدة.", fields: [
     check("cashPrint", "زر نقدًا وطباعة", true), check("cardPrint", "زر شبكة وطباعة", true), check("cashSave", "زر نقدًا بدون طباعة"), check("cardSave", "زر شبكة بدون طباعة"), { key: "cashMethod", label: "طريقة الدفع النقدية", kind: "method", usual: "CASH" }, { key: "cardMethod", label: "طريقة دفع الشبكة", kind: "method", usual: "CARD" },
     check("shortcuts", "اختصارات: F10 نقدًا وطباعة، F9 شبكة وطباعة، F8 نقدًا، F7 شبكة", true), number("cashCopies", "نسخ الإيصال مع النقد", 1, 1, 5), number("cardCopies", "نسخ الإيصال مع الشبكة", 1, 1, 5), check("cashKitchen", "إرسال إلى المطبخ مع النقد"), check("cardKitchen", "إرسال إلى المطبخ مع الشبكة"),
   ] },
-  { title: "الطباعة بعد البيع", help: "كل عملية بيع تُحفظ كفاتورة ضريبية. هنا تختار ما يُطبع منها.", fields: [
+  { tab: "pay", title: "الطباعة بعد البيع", help: "كل عملية بيع تُحفظ كفاتورة ضريبية. هنا تختار ما يُطبع منها.", fields: [
     choice("print", "ما يُطبع", { receipt: "إيصال", invoice: "فاتورة A4", both: "إيصال وفاتورة A4", none: "بدون طباعة تلقائية" }, "receipt"), check("preview", "معاينة ثم طباعة", false, { help: "دون المعاينة يُرسل إلى الطابعة المحددة في مركز الطباعة، وإن لم توجد تظهر نافذة الطباعة." }),
   ] },
-  { title: "وضع الباركود", help: "لمن يبيع بقارئ الباركود: يختفي عرض الأصناف ويملأ الطلب الشاشة.", fields: [
+  { tab: "screen", title: "وضع الباركود", help: "لمن يبيع بقارئ الباركود: يختفي عرض الأصناف ويملأ الطلب الشاشة.", fields: [
     check("barcodeMode", "وضع الباركود افتراضيًا"), choice("barcodeLook", "شكل الشاشة", { order: "الطلب يملأ الشاشة", last: "آخر صنف بخط كبير" }, "last"), check("barcodeBar", "إظهار الشريط السفلي", true), choice("sessionTotal", "إظهار إجمالي الجلسة", WHO, "manager"), check("typedBarcode", "إدخال الباركود يدويًا بمفتاح F6", true),
   ] },
-  { title: "العميل وأنواع الطلب", help: "ما يُوضع على كل طلب جديد.", fields: [{ key: "customer", label: "العميل الافتراضي", kind: "customer", usual: null }, check("orderTypes", "إظهار أنواع الطلب")] },
+  { tab: "basic", title: "العميل وأنواع الطلب", help: "ما يُوضع على كل طلب جديد.", fields: [{ key: "customer", label: "العميل الافتراضي", kind: "customer", usual: null }, check("orderTypes", "إظهار أنواع الطلب")] },
 ];
 
 export const ALL_SETTINGS = POS_SETTINGS.flatMap(group => group.fields);
