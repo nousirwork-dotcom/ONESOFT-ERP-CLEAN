@@ -1,0 +1,103 @@
+import { isPicture } from "./signatures.js";
+import { BarcodeService } from "./print/BarcodeService.js";
+
+/**
+ * Free designs: a page of bands, each with pieces put anywhere on it. The
+ * header prints once, the column titles on every page, the line once for each
+ * item, and the footer after the last one. The designer's canvas and the
+ * server's print draw from here, so what is seen is what prints.
+ * Millimetres; x is from the left of the paper, y from the top of the band.
+ */
+
+export const BANDS = { header: "رأس المستند", columns: "عناوين الأعمدة، بتتكرر في كل صفحة", line: "سطر الصنف، بيتكرر لكل صنف", footer: "الإجماليات والذيل" };
+export type Band = keyof typeof BANDS;
+export const KINDS = { text: "كلمة أو حقل", line: "خط", box: "مربع", logo: "شعار الشركة", qr: "رمز QR", stamp: "ختم الشركة", image: "صورة", barcode: "باركود رقم المستند" };
+export type Kind = keyof typeof KINDS;
+export type Piece = {
+  id: string; band: Band; kind: Kind; x: number; y: number; w: number; h: number;
+  /** Words, with fields as {name}. */ text?: string; size?: number; bold?: boolean; align?: "right" | "center" | "left"; top?: boolean;
+  /** #hex, or "main" for the design's colour. */ color?: string; fill?: string; border?: number; src?: string;
+};
+export const PAPERS = { A4: [210, 297], A5: [148, 210], Letter: [216, 279], R80: [80, 0], R58: [58, 0] } as const;
+export type Design = { paper: keyof typeof PAPERS; landscape: boolean; font: keyof typeof FONTS; color: string; /** Empty lines fill the table up to this many. */ rows: number; bands: Record<Band, number>; pieces: Piece[] };
+/** `pictures` are data addresses. */
+export type DesignData = { fields: Record<string, string>; lines: Array<Record<string, string>>; pictures: { logo?: string; qr?: string; stamp?: string } };
+
+export const FONTS = {
+  tajawal: { label: "تجوال", regular: "OS Tajawal 500", bold: "OS Tajawal 700", files: ["OS-Tajawal-500", "OS-Tajawal-700"] }, plex: { label: "بلكس", regular: "OS1588 Arabic R", bold: "OS1588 Arabic B", files: ["OS1588-Arabic-Regular", "OS1588-Arabic-SemiBold"] },
+  naskh: { label: "نسخ", regular: "OS Naskh R", bold: "OS Naskh B", files: ["OS-Naskh-Regular", "OS-Naskh-Bold"] }, tahoma: { label: "تاهوما", regular: "Tahoma", bold: "Tahoma", files: [] as string[] },
+};
+export const fontFaces = (font: keyof typeof FONTS) => FONTS[font].files.map((file, i) => `@font-face{font-family:'${i ? FONTS[font].bold : FONTS[font].regular}';src:url('/print-library/fonts/${file}.ttf') format('truetype')}`).join("");
+
+// ── Fields ────────────────────────────────────────────────────────────────────
+
+const COMPANY = { company: "اسم الشركة", company_en: "اسم الشركة إنجليزي", company_vat: "الرقم الضريبي للشركة", company_cr: "السجل التجاري", company_phone: "جوال الشركة", company_email: "بريد الشركة", company_address: "عنوان الشركة" };
+const DOCUMENT = { title: "عنوان المستند", title_en: "عنوان المستند إنجليزي", number: "رقم المستند", date: "التاريخ", notes: "ملاحظات", printed_by: "اسم اللي طبع", printed_at: "وقت الطباعة" };
+const PARTY = { party_label: "كلمة العميل أو المورد", party: "اسم العميل أو المورد", party_vat: "رقمه الضريبي", party_code: "كوده", party_phone: "جواله", party_address: "عنوانه" };
+export const GROUPS = {
+  commercial: {
+    label: "الفواتير والعروض والأوامر", types: ["out_invoice", "out_refund", "quotation", "sale_order", "in_invoice", "in_refund", "purchase_order"],
+    fields: { ...DOCUMENT, datetime: "التاريخ والوقت", due: "تاريخ الاستحقاق", payment: "نوع الدفع", warehouse: "الفرع أو المخزن", salesman: "البائع", order_ref: "رقم الأمر أو المرجع", origin: "الفاتورة الأصلية", ...PARTY, subtotal: "الإجمالي قبل الخصم", discount: "الخصم", untaxed: "الإجمالي قبل الضريبة", tax: "الضريبة", total: "الإجمالي النهائي", paid: "المدفوع", remaining: "المتبقي", words: "المبلغ كتابة", words_en: "المبلغ كتابة إنجليزي", currency: "العملة", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY },
+    line: { no: "م", code: "كود الصنف", name: "اسم الصنف", unit: "الوحدة", qty: "الكمية", price: "السعر", discount: "الخصم", discount_pct: "نسبة الخصم", taxable: "قبل الضريبة", tax_pct: "نسبة الضريبة", tax: "الضريبة", total: "الإجمالي" },
+  },
+  voucher: { label: "سندات القبض والصرف", types: ["payment_in", "payment_out"], fields: { ...DOCUMENT, ...PARTY, amount: "المبلغ", words: "المبلغ كتابة", currency: "العملة", method: "طريقة الدفع", check_no: "رقم الشيك", about: "وذلك عن", ...COMPANY }, line: {} },
+  stock: { label: "سندات المخزون", types: ["picking_in", "picking_out", "picking_int"], fields: { ...DOCUMENT, from: "من", to: "إلى", warehouse: "المخزن", salesman: "المستخدم", order_ref: "المرجع", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY }, line: { no: "م", code: "كود الصنف", name: "اسم الصنف", lot: "التشغيلة والصلاحية", unit: "الوحدة", qty: "الكمية" } },
+  journal: { label: "قيود اليومية", types: ["journal_entry"], fields: { ...DOCUMENT, kind: "نوع القيد", book: "الدفتر", order_ref: "المرجع", debit: "إجمالي المدين", credit: "إجمالي الدائن", words: "المبلغ كتابة", ...COMPANY }, line: { no: "م", code: "كود الحساب", name: "اسم الحساب", note: "البيان", cost: "مركز التكلفة", debit: "مدين", credit: "دائن" } },
+} as const;
+export type Group = keyof typeof GROUPS | "receipt";
+/** The 80 mm receipt has the invoice's fields. */
+export const groupOf = (group: Group) => (group === "receipt" ? { ...GROUPS.commercial, label: "إيصال 80 مم", types: ["pos_receipt"] as const } : GROUPS[group]);
+export const groupFor = (type: string) => (type === "pos_receipt" ? "receipt" : (Object.keys(GROUPS) as Array<keyof typeof GROUPS>).find(group => (GROUPS[group].types as readonly string[]).includes(type))) as Group | undefined;
+export const fieldsOf = (group: Group, band: Band): Record<string, string> => (band === "line" ? groupOf(group).line : groupOf(group).fields);
+
+// ── Drawing ───────────────────────────────────────────────────────────────────
+
+const escape = (value: string) => value.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const FIELD = /\{(\w+)\}/g;
+const within = (value: number, most: number) => Math.max(0, Math.min(most, value));
+
+export const designCss = (d: Design) => `.fd{direction:ltr;width:${sizeOf(d).width}mm;color:#111;font-family:'${FONTS[d.font].regular}',Tahoma,sans-serif;font-size:10pt;line-height:1.3;background:#fff}.fd *{box-sizing:border-box;margin:0;padding:0}.fd b{font-weight:${FONTS[d.font].files.length ? "normal" : "bold"};font-family:'${FONTS[d.font].bold}',Tahoma,sans-serif}.fd img{display:block;width:100%;height:100%;object-fit:contain}.fd table{width:100%;border-collapse:collapse;table-layout:fixed}.fd thead{display:table-header-group}.fd tr{break-inside:avoid}.fd td{border:0}.fd .b{position:relative;overflow:visible}.fd .r{display:grid;grid-template-columns:minmax(0,1fr)}`;
+export const sizeOf = (d: Pick<Design, "paper" | "landscape">) => { const [w, h] = PAPERS[d.paper]; return h && d.landscape ? { width: h, height: w } : { width: w, height: h }; };
+
+/** One band. The line's pieces share a cell of a grid, so a long name makes the whole line taller. `names` shows the fields' names instead of their values; the canvas also shows where a missing picture goes. */
+export function drawBand(d: Design, band: Band, data: DesignData, line: Record<string, string> | null = null, names?: Record<string, string>, canvas = false): string {
+  const height = d.bands[band]; const row = band === "line"; const colour = (value?: string) => (value === "main" ? d.color : value && /^#[\da-f]{3,8}$/i.test(value) ? value : "");
+  const values = row ? line : data.fields;
+  const pieces = d.pieces.filter(p => p.band === band).map(p => {
+    const whole = row && (p.kind === "line" || p.kind === "box") && p.y <= 0.6 && p.y + p.h >= height - 0.6;
+    // A rule under the line stays under it when the line grows.
+    const under = row && !whole && p.kind === "line" && p.w > p.h && p.y + p.h >= height - 0.6;
+    const place = under ? `grid-area:1/1;margin-left:${p.x}mm;width:${p.w}mm;height:${p.h}mm;align-self:end` : row ? `grid-area:1/1;margin-left:${p.x}mm;margin-top:${p.y}mm;width:${p.w}mm;${whole ? "align-self:stretch" : `align-self:start;min-height:${p.h}mm`}` : `position:absolute;left:${p.x}mm;top:${p.y}mm;width:${p.w}mm;height:${p.h}mm`;
+    const edge = p.border ? `border:${within(p.border, 5)}mm solid ${colour(p.kind === "box" || !p.fill ? p.color : "") || "#111"};` : ""; const fill = colour(p.fill) ? `background:${colour(p.fill)};` : "";
+    const put = (style: string, inside = "") => `<div style="${place};${style}">${inside}</div>`;
+    const picture = (src: string | undefined, label: string) => (isPicture(src) ? put(`${edge}${fill}${row ? `height:${p.h}mm` : ""}`, `<img src="${src}" alt="">`) : canvas ? put("border:0.2mm dashed #94a3b8;color:#64748b;font-size:8pt;display:flex;align-items:center;justify-content:center", label) : "");
+    switch (p.kind) {
+      case "line": return put(`background:${colour(p.color) || "#111"}`);
+      case "box": return put(`${edge}${fill}`);
+      case "logo": return picture(data.pictures.logo, KINDS.logo);
+      case "qr": return picture(data.pictures.qr, KINDS.qr);
+      case "stamp": return picture(data.pictures.stamp, KINDS.stamp);
+      case "image": return picture(p.src, KINDS.image);
+      case "barcode": return put("", data.fields.number ? BarcodeService.generateSvg(data.fields.number, { height: 50, textSize: 14 }).replace("<svg ", '<svg style="width:100%;height:100%" ') : "");
+      default: {
+        // A line of words whose fields are all empty is left out, words and all.
+        const text = (p.text ?? "").split("\n").map(words => { const used = [...words.matchAll(FIELD)].map(m => m[1]); if (!names && used.length && (!values || used.every(name => !values[name]))) return null; return escape(words.replace(FIELD, (_all, name) => (names ? `«${names[name] ?? name}»` : values?.[name] ?? ""))); }).filter(words => words !== null).join("<br>");
+        if (!text && !edge && !fill) return "";
+        return put(`${edge}${fill}direction:rtl;display:flex;flex-direction:column;justify-content:${p.top ? "flex-start" : "center"};text-align:${p.align ?? "right"};padding:0 1mm;overflow-wrap:anywhere;color:${colour(p.color) || "#111"};font-size:${Math.max(4, Math.min(80, p.size ?? 10))}pt`, p.bold ? `<b>${text}</b>` : `<div>${text}</div>`);
+      }
+    }
+  }).join("");
+  return row ? `<div class="r" style="min-height:${height}mm">${pieces}</div>` : `<div class="b" style="height:${height}mm">${pieces}</div>`;
+}
+
+/** The whole document, ready for a browser. `foot` is drawn under it. Fonts are addresses. */
+export function designPage(d: Design, data: DesignData, extra: { title: string; draft?: boolean; foot?: string }): { html: string; paper: { width: number; height: number } } {
+  const { width, height } = sizeOf(d); const roll = !height; const edge = roll ? 2 : 5; const table = d.bands.line > 0 && d.pieces.some(p => p.band === "line");
+  // A roll is cut where the receipt ends; a driver that asks first is told a length that surely holds it.
+  const tall = (line: Record<string, string>) => Math.max(d.bands.line, ...d.pieces.filter(p => p.band === "line" && p.kind === "text").map(p => { const size = p.size ?? 10; const letters = (p.text ?? "").replace(FIELD, (_all, name) => line[name] ?? "").length; return p.y + Math.ceil((letters * size * 0.21) / Math.max(2, p.w - 2)) * size * 0.47; }));
+  const long = roll ? Math.ceil(d.bands.header + d.bands.columns + data.lines.reduce((sum, line) => sum + tall(line), 0) + Math.max(0, d.rows - data.lines.length) * d.bands.line + d.bands.footer + (extra.foot ? 45 : 0) + 2 * edge + 4) : height;
+  const rows = table ? [...data.lines, ...Array.from({ length: Math.max(0, d.rows - data.lines.length) }, () => null)] : [];
+  const body = `<div class="fd">${drawBand(d, "header", data)}${table ? `<table>${d.bands.columns ? `<thead><tr><td>${drawBand(d, "columns", data)}</td></tr></thead>` : ""}<tbody>${rows.map(line => `<tr><td>${drawBand(d, "line", data, line)}</td></tr>`).join("")}</tbody></table>` : drawBand(d, "columns", data)}<div style="break-inside:avoid">${drawBand(d, "footer", data)}${extra.foot ? `<div style="padding:0 8mm">${extra.foot}</div>` : ""}</div></div>`;
+  const draft = extra.draft ? '<div style="position:fixed;left:0;right:0;top:90mm;z-index:-1;text-align:center;font:bold 64pt Tahoma;color:#e6e6e6">مسودة</div>' : "";
+  return { paper: { width, height: roll ? 200 : height }, html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escape(extra.title)}</title><style>${fontFaces(d.font)}${designCss(d)}body{margin:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}${draft ? ".fd{background:none}" : ""}@page{size:${width}mm ${long}mm;margin:${edge}mm 0}@media screen{body{width:${width}mm;margin:0 auto;padding:${edge}mm 0${roll ? "" : `;min-height:${height - 1}mm`}}}</style></head><body>${draft}${body}</body></html>` };
+}

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "@/core/ui/button";
 import { trpc } from "@/shared/lib/trpc";
 import { DocumentDesign, useSaveDesigns, type Type } from "./PrintLibraryPage";
+import MyDesigns from "./MyDesigns";
 import TemplatePreview from "./TemplatePreview";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
@@ -107,12 +108,15 @@ const DOC_TYPES = [
   { id: "stock_transfer",   label: "تحويل مخزني",       icon: <ArrowLeftRight className="w-3.5 h-3.5" />,cat: "inventory"},
   { id: "receipt_voucher",  label: "سند قبض",           icon: <Tag className="w-3.5 h-3.5" />,           cat: "finance"  },
   { id: "payment_voucher",  label: "سند صرف",           icon: <Tag className="w-3.5 h-3.5" />,           cat: "finance"  },
+  { id: "journal_entry",    label: "قيد يومية",         icon: <BookOpen className="w-3.5 h-3.5" />,      cat: "finance"  },
 ];
 
 /** The same documents by the print library's names. */
-const PRINTED_AS: Record<string, Type> = { sales_invoice: "out_invoice", sales_quotation: "quotation", pos_receipt: "pos_receipt", sales_return: "out_refund", purchase_invoice: "in_invoice", purchase_order: "purchase_order", purchase_return: "in_refund", stock_receipt: "picking_in", stock_issue: "picking_out", stock_transfer: "picking_int", receipt_voucher: "payment_in", payment_voucher: "payment_out" };
+const PRINTED_AS: Record<string, Type> = { sales_invoice: "out_invoice", sales_quotation: "quotation", pos_receipt: "pos_receipt", sales_return: "out_refund", purchase_invoice: "in_invoice", purchase_order: "purchase_order", purchase_return: "in_refund", stock_receipt: "picking_in", stock_issue: "picking_out", stock_transfer: "picking_int", receipt_voucher: "payment_in", payment_voucher: "payment_out", journal_entry: "journal_entry" };
+/** The templates the old designer came with. */
+const CAME_WITH = ["INV01", "PINV01", "POD01", "PRN01", "RVCH01", "PVCH01", "POS01"];
 /** The designer does not draw these: they print from the library alone. */
-const LIBRARY_ONLY = ["sales_quotation", "stock_receipt", "stock_issue", "stock_transfer"];
+const LIBRARY_ONLY = ["journal_entry", "pos_receipt", "sales_quotation", "stock_receipt", "stock_issue", "stock_transfer"];
 
 const DOC_CATS = [
   { id: "sales",     label: "المبيعات",  color: "#60A5FA" },
@@ -282,6 +286,7 @@ export default function TemplatesManagerPage() {
   const { data: printSettings } = trpc.printLibrary.settings.useQuery();
   const designed = printSettings ? !printSettings.designs[PRINTED_AS[selectedType]] : false;
   const saveDesigns = useSaveDesigns();
+  const oldOnes = !LIBRARY_ONLY.includes(selectedType) && (designed || templates.some(t => !CAME_WITH.includes(t.code) && !t.code.startsWith("UI-")));
   const printWith = async (t: Tpl) => {
     try { if (!t.isDefault) await updateMut.mutateAsync({ id: t.id, docType: selectedType, isDefault: true }); saveDesigns.mutate({ [PRINTED_AS[selectedType]]: "" }); } catch { /* already told */ }
   };
@@ -472,7 +477,7 @@ export default function TemplatesManagerPage() {
         <div className="flex mx-2 mt-2 mb-1 rounded-lg overflow-hidden shrink-0"
           style={{ border: "1px solid #334155" }}>
           {(["print","ui"] as TemplateCategory[]).map(tab => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
+            <button key={tab} onClick={() => { setActiveTab(tab); if (tab === "ui" && selectedType === "journal_entry") setSelectedType("sales_invoice"); }}
               className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold transition-colors"
               style={{ background: activeTab === tab ? "#4A6FA5" : "transparent", color: activeTab === tab ? "#fff" : "#64748B" }}>
               {tab === "print" ? <><Printer className="w-3 h-3" />طباعة</> : <><Monitor className="w-3 h-3" />واجهة</>}
@@ -482,7 +487,7 @@ export default function TemplatesManagerPage() {
 
         <div className="flex-1 overflow-y-auto py-1">
           {DOC_CATS.map(cat => {
-            const items  = DOC_TYPES.filter(d => d.cat === cat.id);
+            const items  = DOC_TYPES.filter(d => d.cat === cat.id && (activeTab === "print" || d.id !== "journal_entry"));
             const isOpen = !collapsedCats[cat.id];
             return (
               <div key={cat.id}>
@@ -534,7 +539,7 @@ export default function TemplatesManagerPage() {
           </div>
           <div className="flex-1" />
 
-          {activeTab === "print" && (
+          {activeTab === "print" && view !== "list" && (
             <>
               {view === "form" && (
                 <>
@@ -597,9 +602,10 @@ export default function TemplatesManagerPage() {
             {view === "list" ? (
               <div className="flex-1 overflow-y-auto p-4">
                 <div className="mb-5 max-w-xl"><DocumentDesign key={selectedType} type={PRINTED_AS[selectedType]} title={`${currentTypeMeta?.label} بيتطبع بالنموذج ده`} /></div>
-                {!LIBRARY_ONLY.includes(selectedType) && <h3 className="mb-2 text-sm font-semibold">نماذج المصمم <span className="text-xs font-normal text-muted-foreground">{selectedType === "pos_receipt" ? "لإيصال شاشة نقاط البيع" : designed ? "بيتطبع منها اللي عليه النجمة" : "مش مستخدمة دلوقتي"}</span></h3>}
+                <MyDesigns key={`my-${selectedType}`} type={PRINTED_AS[selectedType]} />
+                {oldOnes && <h3 className="mb-2 mt-6 text-sm font-semibold">نماذج المصمم القديم <span className="text-xs font-normal text-muted-foreground">{designed ? "بيتطبع منها اللي عليه النجمة" : "مش مستخدمة دلوقتي"}</span></h3>}
 
-                {LIBRARY_ONLY.includes(selectedType) ? null : listQuery.isLoading ? (
+                {!oldOnes ? null : listQuery.isLoading ? (
                   <div className="text-center text-slate-400 text-[11px] py-8">جاري التحميل…</div>
                 ) : templates.length === 0 ? (
                   <div className="text-center py-16">

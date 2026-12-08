@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { signaturesFor } from '../../../client-app/src/shared/lib/signatures.js';
+import { footHtml, signaturesFor } from '../../../client-app/src/shared/lib/signatures.js';
 import { z } from 'zod';
+import { designPage, groupFor } from '../../../client-app/src/shared/lib/freeDesign.js';
 import { db } from '../db.js';
+import { freeData, freeDesignOf, freeId } from './free.js';
 import { SHIPPED } from '../routers/documentTemplates.js';
 import { purchaseScreen, salesScreen, type ScreenKey } from '../lib/permissions.js';
 import { companyOf, documentValues, printedBy, PRINT_TYPES, type PrintType } from './data.js';
@@ -11,7 +13,7 @@ import { designOf, printOptions, printPage, type Printed, type PrintOptions } fr
 
 export const printTypes = Object.keys(PRINT_TYPES) as [PrintType, ...PrintType[]];
 export const designsSchema = z.partialRecord(z.enum(printTypes), z.string().max(20)).superRefine((designs, ctx) => {
-  for (const [type, code] of Object.entries(designs)) if (code && !designOf(code)?.types.includes(type)) ctx.addIssue({ code: 'custom', message: `النموذج ${code} مش لـ«${PRINT_TYPES[type as PrintType]}»` });
+  for (const [type, code] of Object.entries(designs)) if (code && !freeId(code) && !designOf(code)?.types.includes(type)) ctx.addIssue({ code: 'custom', message: `النموذج ${code} مش لـ«${PRINT_TYPES[type as PrintType]}»` });
 });
 export type Designs = z.infer<typeof designsSchema>;
 /** One set that goes together, for who has chosen nothing. */
@@ -62,11 +64,15 @@ export async function findDocument(orgId: number, ref: DocumentRef): Promise<Fou
 export async function printDocument(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found, design?: string): Promise<(Printed & { design: string; type: PrintType; number: string; branch: number | null }) | null> {
   const { designs, options } = await printSettings(orgId); const { type } = found;
   const fits = (one?: string) => !!one && !!designOf(one)?.types.includes(type);
-  // A book may name a template of the designer instead.
-  const code = fits(design) ? design : fits(found.bookDesign) ? found.bookDesign : found.bookDesign && DESIGNER[type] ? '' : designs[type];
+  // A book may name a template of the old designer instead.
+  let code = [design, found.bookDesign].find((one) => one && (freeId(one) || fits(one))) ?? (found.bookDesign && DESIGNER[type] ? '' : designs[type]);
+  const free = await freeDesignOf(orgId, code); const own = free && free.group === groupFor(type) ? free : null;
+  // A design of the user that was deleted: back to the usual one.
+  if (freeId(code) && !own) code = STANDARD[type];
   if (!code) return null;
   const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
   if (!values) return null;
+  if (own && code) return { ...designPage(own.design, freeData(type, { ...values, ...printedBy(user) }, company), { title: found.number, draft: found.draft && options.draftWord, foot: own.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(company.signatures, type) }) }), design: code, type, number: found.number, branch: found.branch };
   const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signs: signaturesFor(company.signatures, type) });
   return { ...printed, design: code, type, number: found.number, branch: found.branch };
 }

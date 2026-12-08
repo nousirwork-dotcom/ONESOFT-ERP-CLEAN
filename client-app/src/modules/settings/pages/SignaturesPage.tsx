@@ -6,24 +6,13 @@ import { Input } from "@/core/ui/input";
 import { Switch } from "@/core/ui/switch";
 import { FormSection, FormTitle, FormWindow, ListTable } from "@/shared/components/FormWindow";
 import { readSignatures, SIDES, signaturesFor, SIGNATURES_KEY, SIGNED_DOCS, SIGNED_GROUPS, withFoot, type Side, type Signature, type SignPlace } from "@/shared/lib/signatures";
+import { smallerPicture } from "@/shared/lib/smallerPicture";
 import { trpc } from "@/shared/lib/trpc";
 import { PrintPreview, type Type } from "./PrintLibraryPage";
 
 const SELECT = "h-9 w-full min-w-32 rounded-md border border-input bg-background px-2 text-xs";
 const nameOf = (doc: string) => SIGNED_GROUPS[doc]?.label ?? SIGNED_DOCS[doc] ?? doc;
 const REPORTS = ["customer", "supplier", "balances", "financial"];
-
-/** Small enough to print many times: a phone's photo is several megabytes. */
-async function smaller(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image(); image.src = url; await image.decode();
-    const scale = Math.min(1, 700 / Math.max(image.naturalWidth, image.naturalHeight, 1)); const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/png");
-  } finally { URL.revokeObjectURL(url); }
-}
 
 function SignaturePreview({ signature, doc, onClose }: { signature: Signature; doc: string; onClose: () => void }) {
   const list = [{ ...signature, active: true }];
@@ -54,7 +43,7 @@ function SignatureWindow({ signature, taken, saving, onSave, onClose }: { signat
       <FormSection title="بيانات التوقيع">
         {field("label", "اسم التوقيع", true, "مثلًا: توقيع المدير المالي")}{field("code", "الكود", true, "S01", 20)}{field("name", "اسم صاحب التوقيع", false, "بيتكتب تحت التوقيع")}{field("jobTitle", "المسمى الوظيفي", false, "بيتكتب تحت الاسم")}
         <div className="flex items-center gap-4"><div className="flex h-24 w-44 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed bg-white">{form.image ? <img src={form.image} alt="التوقيع" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-muted-foreground">لسه مفيش صورة</span>}</div>
-          <label className="cursor-pointer rounded-md border bg-background px-3 py-2 text-xs focus-within:ring-2 focus-within:ring-ring">{form.image ? "تغيير الصورة" : "رفع الصورة"}<input type="file" accept="image/*" className="sr-only" onChange={async e => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { set({ image: await smaller(file) }); } catch { toast.error("الملف ده مش صورة"); } }} /></label></div>
+          <label className="cursor-pointer rounded-md border bg-background px-3 py-2 text-xs focus-within:ring-2 focus-within:ring-ring">{form.image ? "تغيير الصورة" : "رفع الصورة"}<input type="file" accept="image/*" className="sr-only" onChange={async e => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { set({ image: await smallerPicture(file) }); } catch { toast.error("الملف ده مش صورة"); } }} /></label></div>
         <label className="flex h-10 cursor-pointer items-center gap-3 text-sm"><Switch checked={form.active} onCheckedChange={active => set({ active })} />{form.active ? "شغال" : "متوقف، مش هيتطبع"}</label>
       </FormSection>
       <section className="space-y-3 rounded-2xl border bg-muted/20 p-4">

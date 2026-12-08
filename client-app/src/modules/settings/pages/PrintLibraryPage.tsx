@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dial
 import { Input } from "@/core/ui/input";
 import { Textarea } from "@/core/ui/textarea";
 import { PaperFrame } from "@/shared/components/DocumentPrintWindow";
+import FreeDesigner, { DesignThumb } from "@/shared/components/FreeDesigner";
+import { groupFor, type Group } from "@/shared/lib/freeDesign";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { FormSection, FormTitle } from "@/shared/components/FormWindow";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
@@ -14,8 +16,8 @@ type Design = RouterOutputs["printLibrary"]["catalogue"]["designs"][number];
 export type Type = RouterOutputs["printLibrary"]["catalogue"]["types"][number]["type"];
 type Options = RouterOutputs["printLibrary"]["settings"]["options"];
 const SELECT = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
-const CATEGORIES: Record<Design["category"], string> = { commercial: "فواتير وعروض وأوامر", voucher: "سندات قبض وصرف", stock: "مخزون", pos: "إيصالات 80 مم", journal: "قيود يومية", confirmation: "مصادقات رصيد" };
-const picture = (design: Design) => `/print-library/${design.picture}`;
+const CATEGORIES: Record<Design["category"], string> = { mine: "تصميماتي", commercial: "فواتير وعروض وأوامر", voucher: "سندات قبض وصرف", stock: "مخزون", pos: "إيصالات 80 مم", journal: "قيود يومية", confirmation: "مصادقات رصيد" };
+const Picture = ({ design, width }: { design: Design; width: number }) => (design.free ? <DesignThumb design={design.free} group={groupFor(design.types[0]) as Group} width={width} /> : <img loading="lazy" src={`/print-library/${design.picture}`} alt="" className="h-full w-full object-contain object-top" />);
 const Field = ({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) => <label className={`block space-y-1.5 text-sm ${wide ? "col-span-2" : ""}`}><span>{label}</span>{children}{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</label>;
 const failed = (e: { message: string }) => { let text = e.message; try { text = JSON.parse(text)[0]?.message ?? text; } catch { /* already words */ } toast.error(text); };
 
@@ -49,8 +51,8 @@ function Gallery({ designs, chosen, onPick }: { designs: Design[]; chosen?: stri
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {designs.map(design => (
           <div key={design.code} className={`overflow-hidden rounded-xl border bg-card ${chosen === design.code ? "border-primary ring-2 ring-primary" : ""}`}>
-            <button type="button" className="block h-52 w-full overflow-hidden bg-white" aria-label={`اختيار ${design.code}`} aria-pressed={chosen === design.code} onClick={() => onPick(design)}><img loading="lazy" src={picture(design)} alt="" className="h-full w-full object-contain object-top" /></button>
-            <div className="flex items-center gap-1 border-t p-2 text-xs"><span className="font-mono font-semibold" dir="ltr">{design.code}</span><span className="text-muted-foreground">{design.paper}</span><Button type="button" size="sm" variant="ghost" className="mr-auto h-7 px-2" aria-label={`معاينة ${design.code}`} onClick={() => setPreview(design.code)}><Eye className="h-4 w-4" /></Button></div>
+            <button type="button" className="block h-52 w-full overflow-hidden bg-white" aria-label={`اختيار ${design.code}`} aria-pressed={chosen === design.code} onClick={() => onPick(design)}><Picture design={design} width={190} /></button>
+            <div className="flex items-center gap-1 border-t p-2 text-xs"><span className="truncate font-semibold">{design.name}</span><span className="text-muted-foreground">{design.paper}</span><Button type="button" size="sm" variant="ghost" className="mr-auto h-7 px-2" aria-label={`معاينة ${design.code}`} onClick={() => setPreview(design.code)}><Eye className="h-4 w-4" /></Button></div>
           </div>
         ))}
       </div>
@@ -61,31 +63,28 @@ function Gallery({ designs, chosen, onPick }: { designs: Design[]; chosen?: stri
 
 // ── Documents: the design of each ─────────────────────────────────────────────
 
-/** What the template designer draws too. */
-const DESIGNED: Type[] = ["out_invoice", "out_refund", "in_invoice", "in_refund", "purchase_order", "payment_in", "payment_out"];
-
 /** The design a document prints with: its picture, a preview, and another choice. */
 export function DocumentDesign({ type, title }: { type: Type; title?: string }) {
   const { data: library } = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
   const { data: settings } = trpc.printLibrary.settings.useQuery();
   const save = useSaveDesigns();
-  const [open, setOpen] = useState<"pick" | "preview" | null>(null); const close = () => setOpen(null);
+  const [open, setOpen] = useState<"pick" | "preview" | "edit" | null>(null); const close = () => setOpen(null);
   if (!library || !settings) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;
   const label = library.types.find(t => t.type === type)?.label; const design = library.designs.find(d => d.code === settings.designs[type]);
   return (
     <section className="flex gap-3 rounded-2xl border bg-muted/20 p-3">
-      <button type="button" disabled={!design} aria-label={`معاينة ${label}`} className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white" onClick={() => setOpen("preview")}>{design ? <img src={picture(design)} alt="" className="h-full w-full object-contain object-top" /> : <Printer className="h-6 w-6 text-muted-foreground" />}</button>
-      <div className="flex min-w-0 flex-1 flex-col gap-2"><h3 className="text-sm font-semibold">{title ?? label}</h3><p className="flex-1 text-xs text-muted-foreground">{design ? <span dir="ltr" className="font-mono">{design.code}</span> : "من مصمم النماذج"}</p>
-        <div className="flex flex-wrap gap-1">{design && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen("preview")}>معاينة الطباعة</Button>}<Button type="button" size="sm" className="h-7 text-xs" onClick={() => setOpen("pick")}>{design ? "تغيير" : "اختيار من المكتبة"}</Button></div></div>
+      <button type="button" disabled={!design} aria-label={`معاينة ${label}`} className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white" onClick={() => setOpen("preview")}>{design ? <Picture design={design} width={94} /> : <Printer className="h-6 w-6 text-muted-foreground" />}</button>
+      <div className="flex min-w-0 flex-1 flex-col gap-2"><h3 className="text-sm font-semibold">{title ?? label}</h3><p className="flex-1 text-xs text-muted-foreground">{design?.name ?? "من المصمم القديم"}</p>
+        <div className="flex flex-wrap gap-1">{design && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen("preview")}>معاينة الطباعة</Button>}{design?.free && <Button type="button" size="sm" className="h-7 text-xs" onClick={() => setOpen("edit")}>تعديل</Button>}<Button type="button" size="sm" variant={design?.free ? "outline" : "default"} className="h-7 text-xs" onClick={() => setOpen("pick")}>{design ? "تغيير" : "اختيار من المكتبة"}</Button></div></div>
       {open === "pick" && (
         <Dialog open onOpenChange={on => { if (!on) close(); }}>
           <DialogContent dir="rtl" className="flex max-h-[var(--window-max-h)] w-[1080px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-2xl bg-card p-5 sm:max-w-[1080px]">
             <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">نموذج {label}</DialogTitle></DialogHeader>
             <div className="overflow-y-auto p-1"><Gallery designs={library.designs.filter(d => (d.types as string[]).includes(type))} chosen={settings.designs[type]} onPick={one => save.mutate({ [type]: one.code }, { onSuccess: close })} /></div>
-            {DESIGNED.includes(type) && design && <Button type="button" variant="outline" className="self-start" onClick={() => save.mutate({ [type]: "" }, { onSuccess: close })}>استخدم نموذج المصمم</Button>}
           </DialogContent>
         </Dialog>
       )}
+      {open === "edit" && design?.free && <FreeDesigner id={Number(design.code.slice(3))} name={design.name} design={design.free} group={groupFor(type) as Group} onClose={close} onSaved={() => undefined} />}
       {open === "preview" && design && <PreviewWindow design={design.code} type={type} onClose={close} />}
     </section>
   );
@@ -111,7 +110,7 @@ function LibraryTab() {
       {apply && (
         <Dialog open onOpenChange={open => { if (!open) setApply(null); }}>
           <DialogContent dir="rtl" className="max-w-md rounded-2xl bg-card p-6">
-            <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">استخدام {apply.design.code} في</DialogTitle></DialogHeader>
+            <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">استخدام {apply.design.name} في</DialogTitle></DialogHeader>
             {library.types.filter(t => (apply.design.types as string[]).includes(t.type)).map(t => <label key={t.type} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={apply.types.includes(t.type)} onChange={e => setApply({ ...apply, types: e.target.checked ? [...apply.types, t.type] : apply.types.filter(x => x !== t.type) })} />{t.label}</label>)}
             <Button disabled={!apply.types.length || save.isPending} onClick={() => save.mutate(Object.fromEntries(apply.types.map(t => [t, apply.design.code])), { onSuccess: () => setApply(null) })}>حفظ</Button>
           </DialogContent>
@@ -139,7 +138,7 @@ function OptionsTab({ part }: { part: "look" | "texts" }) {
   const save = trpc.printLibrary.saveOptions.useMutation({ onSuccess: async () => { toast.success("تم حفظ شكل الطباعة"); await utils.printLibrary.settings.invalidate(); setEdited(null); }, onError: failed });
   const preview = trpc.printLibrary.preview.useMutation();
   const [drawn, setDrawn] = useState<typeof preview.data>(); // the last good page stays while the next one is drawn
-  const o = edited ?? settings?.options; const shown = design || settings?.designs.out_invoice || "os53"; const key = JSON.stringify(o);
+  const o = edited ?? settings?.options; const shown = design || (settings?.designs.out_invoice?.startsWith("my-") ? "" : settings?.designs.out_invoice) || "os53"; const key = JSON.stringify(o);
   useEffect(() => { if (!o) return; const wait = setTimeout(() => preview.mutate({ design: shown, options: { ...o, texts: o.texts.filter(t => t.source.trim()), extras: o.extras.filter(t => t.text.trim()) } }, { onSuccess: setDrawn }), 500); return () => clearTimeout(wait); }, [key, shown]);
   if (!o || !library) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;
   const set = (values: Partial<Options>) => setEdited({ ...o, ...values });
@@ -149,7 +148,7 @@ function OptionsTab({ part }: { part: "look" | "texts" }) {
   const words = (name: "nameAr" | "nameEn" | "taglineAr" | "taglineEn" | "watermark", label: string) => <Field label={label}><Input value={o[name]} onChange={e => set({ [name]: e.target.value })} /></Field>;
   const number = (value: number, onChange: (value: number) => void, props: { min?: number; max?: number } = {}) => <Input type="number" step="0.5" dir="ltr" {...props} value={value || ""} placeholder="0" onChange={e => onChange(Number(e.target.value) || 0)} />;
   const colour = (value: string, onChange: (value: string) => void) => <span className="flex gap-1"><input type="color" aria-label="اللون" className="h-10 w-12 rounded border" value={/^#[\da-f]{6}$/i.test(value) ? value : "#000000"} onChange={e => onChange(e.target.value)} /><Button type="button" variant="outline" disabled={!value} onClick={() => onChange("")}>زي النموذج</Button></span>;
-  const designSelect = (value: string, onChange: (value: string) => void, all = true) => <select className={SELECT} value={value} onChange={e => onChange(e.target.value)}>{all && <option value="">كل النماذج</option>}{library.designs.filter(d => d.category !== "pos").map(d => <option key={d.code} value={d.code}>{d.code}</option>)}</select>;
+  const designSelect = (value: string, onChange: (value: string) => void, all = true) => <select className={SELECT} value={value} onChange={e => onChange(e.target.value)}>{all && <option value="">كل النماذج</option>}{library.designs.filter(d => d.category !== "pos" && d.category !== "mine").map(d => <option key={d.code} value={d.code}>{d.code}</option>)}</select>;
   const upload = (file?: File) => { if (!file) return; if (file.size > 2 * 1024 * 1024) { toast.error("أقصى حجم 2 ميجا"); return; } const reader = new FileReader(); reader.onload = () => set({ background: String(reader.result) }); reader.readAsDataURL(file); };
   const change = <K extends "positions" | "texts" | "extras">(name: K, at: number, values: Partial<Options[K][number]> | null) => set({ [name]: values ? o[name].map((row, i) => (i === at ? { ...row, ...values } : row)) : o[name].filter((_row, i) => i !== at) } as Partial<Options>);
   const drop = (name: "positions" | "texts" | "extras", at: number) => <Button type="button" variant="ghost" size="icon" aria-label="حذف السطر" onClick={() => change(name, at, null)}><X className="h-4 w-4" /></Button>;

@@ -1,0 +1,178 @@
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { Barcode, Copy, Image as ImageIcon, Minus, Printer, QrCode, Redo2, Save, SeparatorVertical, Square, Stamp, Trash2, Type, Undo2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/core/ui/button";
+import { Input } from "@/core/ui/input";
+import { PaperFrame } from "@/shared/components/DocumentPrintWindow";
+import { BANDS, designCss, designPage, drawBand, fieldsOf, fontFaces, FONTS, groupOf, KINDS, PAPERS, sizeOf, type Band, type Design, type DesignData, type Group, type Kind, type Piece } from "@/shared/lib/freeDesign";
+import { PdfExporter } from "@/shared/lib/print/PdfExporter";
+import { smallerPicture } from "@/shared/lib/smallerPicture";
+import { trpc } from "@/shared/lib/trpc";
+
+const PX = 96 / 25.4;
+const SELECT = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
+const round = (value: number) => Math.round(value * 10) / 10;
+const bandNames = Object.keys(BANDS) as Band[];
+
+/** A font used inside a shadow tree is declared in the page around it. */
+const useFont = (font: Design["font"]) => useEffect(() => { const id = `free-font-${font}`; if (document.getElementById(id)) return; const style = document.createElement("style"); style.id = id; style.textContent = fontFaces(font); document.head.appendChild(style); }, [font]);
+
+/** Drawn apart from the program's styles, as it prints. */
+function Drawn({ css, html, zoom }: { css: string; html: string; zoom: number }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const root = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: "open" }); root.innerHTML = `<style>:host{all:initial}${css}</style><div class="fd" style="background:none">${html}</div>`; }, [css, html]);
+  return <div dir="ltr" className="pointer-events-none absolute left-0 top-0" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}><div ref={host} /></div>;
+}
+
+/** A small picture of a design with sample data. */
+export function DesignThumb({ design, group, width = 96 }: { design: Design; group: Group; width?: number }) {
+  useFont(design.font);
+  const { data } = trpc.printDesigns.sample.useQuery({ group }, { staleTime: 300_000 });
+  const paper = sizeOf(design).width; const zoom = width / (paper * PX);
+  const rows = data && design.bands.line ? [...data.lines, ...Array.from({ length: Math.max(0, design.rows - data.lines.length) }, () => null)] : [];
+  return <div className="relative h-full w-full overflow-hidden bg-white">{data && <Drawn css={designCss(design)} zoom={zoom} html={drawBand(design, "header", data) + drawBand(design, "columns", data) + rows.map(line => drawBand(design, "line", data, line)).join("") + drawBand(design, "footer", data)} />}</div>;
+}
+
+type Drag = { x: number; y: number; from: Piece[]; resize: boolean } | { y: number; band: Band; height: number };
+
+/** The designer: bands from top to bottom, and pieces anywhere on them. */
+export default function FreeDesigner({ id: opened, group, name: openedName, design: start, onClose, onSaved }: { id?: number; group: Group; name: string; design: Design; onClose: () => void; onSaved: (id: number) => void }) {
+  const utils = trpc.useUtils();
+  const { data } = trpc.printDesigns.sample.useQuery({ group }, { staleTime: 300_000 });
+  const [id, setId] = useState(opened); const [name, setName] = useState(openedName);
+  const [design, setDesign] = useState(start); const [chosen, setChosen] = useState<string[]>([]); const [zoom, setZoom] = useState(1); const [names, setNames] = useState(false); const [preview, setPreview] = useState(false); const [dirty, setDirty] = useState(false);
+  const past = useRef<Design[]>([]); const future = useRef<Design[]>([]); const drag = useRef<Drag | null>(null); const latest = useRef(design); latest.current = design;
+  useFont(design.font);
+  const save = trpc.printDesigns.save.useMutation({ onError: e => { let text = e.message; try { text = JSON.parse(text)[0]?.message ?? text; } catch { /* already words */ } toast.error(text); } });
+
+  const remember = () => { past.current = [...past.current.slice(-59), latest.current]; future.current = []; setDirty(true); };
+  const change = (next: Design) => { remember(); setDesign(next); };
+  const step = (from: typeof past, to: typeof past) => { const next = from.current.at(-1); if (!next) return; from.current = from.current.slice(0, -1); to.current = [...to.current, design]; setDesign(next); setDirty(true); };
+  const undo = () => step(past, future); const redo = () => step(future, past);
+  const picked = design.pieces.filter(p => chosen.includes(p.id)); const one = picked.length === 1 ? picked[0] : null;
+  const set = (values: Partial<Piece>) => change({ ...design, pieces: design.pieces.map(p => (chosen.includes(p.id) ? { ...p, ...values } : p)) });
+  const newId = () => `p${Math.max(0, ...latest.current.pieces.map(p => Number(p.id.slice(1)) || 0)) + 1}`;
+  const { width } = sizeOf(design); const scale = PX * zoom;
+
+  const add = (kind: Kind, more: Partial<Piece> = {}) => {
+    const band = picked[0]?.band ?? "header"; const sizes: Record<Kind, [number, number]> = { text: [50, 7], line: [60, 0.3], box: [50, 15], logo: [45, 22], qr: [32, 32], stamp: [35, 35], image: [40, 25], barcode: [50, 15] }; const [w, h] = sizes[kind];
+    const piece: Piece = { id: newId(), band, kind, x: round(Math.max(2, (Math.min(width, 210) - w) / 2)), y: 2, w: Math.min(w, width - 4), h, ...(kind === "text" ? { text: "اكتب هنا", size: 10 } : kind === "box" ? { border: 0.3, color: "#111111" } : kind === "line" ? { color: "#111111" } : {}), ...more };
+    change({ ...design, bands: { ...design.bands, [band]: Math.max(design.bands[band], band === "line" ? 0 : piece.y + piece.h) }, pieces: [...design.pieces, piece] }); setChosen([piece.id]);
+  };
+  const addPicture = async (file?: File) => { if (!file) return; try { add("image", { src: await smallerPicture(file, 1200) }); } catch { toast.error("الملف ده مش صورة"); } };
+  const remove = () => { if (!picked.length) return; change({ ...design, pieces: design.pieces.filter(p => !chosen.includes(p.id)) }); setChosen([]); };
+  const duplicate = () => { let n = Number(newId().slice(1)); const copies = picked.map(p => ({ ...p, id: `p${n++}`, x: p.x + 3, y: p.y + 3 })); if (!copies.length) return; change({ ...design, pieces: [...design.pieces, ...copies] }); setChosen(copies.map(p => p.id)); };
+  const layer = (front: boolean) => { const rest = design.pieces.filter(p => !chosen.includes(p.id)); change({ ...design, pieces: front ? [...rest, ...picked] : [...picked, ...rest] }); };
+  /** Its title, its field and the lines at its edges. */
+  const column = (piece: Piece) => setChosen(design.pieces.filter(p => p.id === piece.id || ((p.band === "columns" || p.band === "line") && p.w <= piece.w + 1 && p.x >= piece.x - 0.5 && p.x < piece.x + piece.w - 0.5)).map(p => p.id));
+
+  useEffect(() => {
+    const move = (e: MouseEvent) => {
+      const d = drag.current; if (!d) return;
+      if ("band" in d) { setDesign(now => ({ ...now, bands: { ...now.bands, [d.band]: round(Math.max(0, d.height + (e.clientY - d.y) / scale)) } })); return; }
+      const dx = round((e.clientX - d.x) / scale); const dy = round((e.clientY - d.y) / scale);
+      setDesign(now => ({ ...now, pieces: now.pieces.map(p => { const from = d.from.find(one => one.id === p.id); if (!from) return p; const thin = p.kind === "line"; return d.resize ? { ...p, w: thin && from.w < from.h ? from.w : round(Math.max(0.2, from.w + dx)), h: thin && from.h <= from.w ? from.h : round(Math.max(0.2, from.h + (d.from.length > 1 ? 0 : dy))) } : { ...p, x: round(from.x + dx), y: round(from.y + dy) }; }) }));
+    };
+    const up = () => { drag.current = null; };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+    return () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+  }, [scale]);
+  const grab = (e: ReactMouseEvent, piece: Piece, resize = false) => {
+    e.stopPropagation(); if (e.button) return; (document.activeElement as HTMLElement | null)?.blur(); e.preventDefault();
+    if (e.shiftKey || e.ctrlKey) { setChosen(now => (now.includes(piece.id) ? now.filter(x => x !== piece.id) : [...now, piece.id])); return; }
+    const ids = chosen.includes(piece.id) ? chosen : [piece.id]; setChosen(ids); remember();
+    drag.current = { x: e.clientX, y: e.clientY, from: design.pieces.filter(p => ids.includes(p.id)), resize };
+  };
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keys.current = e => {
+    if (preview || (e.target as HTMLElement).closest("input,textarea,select")) return;
+    const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]; const ctrl = e.ctrlKey || e.metaKey;
+    if (arrow && picked.length) { const by = e.shiftKey ? 5 : e.ctrlKey ? 0.2 : 1; change({ ...design, pieces: design.pieces.map(p => (chosen.includes(p.id) ? { ...p, x: round(p.x + arrow[0] * by), y: round(p.y + arrow[1] * by) } : p)) }); }
+    else if (e.key === "Delete") remove(); else if (ctrl && e.code === "KeyZ") undo(); else if (ctrl && e.code === "KeyY") redo(); else if (ctrl && e.code === "KeyD") duplicate(); else if (e.key === "Escape") setChosen([]); else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  useEffect(() => { const press = (e: KeyboardEvent) => keys.current(e); window.addEventListener("keydown", press, true); return () => window.removeEventListener("keydown", press, true); }, []);
+
+  const store = () => {
+    if (!name.trim()) return toast.error("اكتب اسم التصميم");
+    save.mutate({ id, group, name, design }, { onSuccess: ({ id: saved }) => { setId(saved); setDirty(false); toast.success("تم حفظ التصميم"); if ((group === "commercial" || group === "receipt") && !design.pieces.some(p => p.kind === "qr")) toast.warning("التصميم من غير QR. الفاتورة الضريبية لازم يكون عليها."); void utils.printLibrary.invalidate(); onSaved(saved); } });
+  };
+  const leave = () => { if (!dirty || window.confirm("فيه تعديل لسه ما اتحفظش. تقفل من غير حفظ؟")) onClose(); };
+  const number = (key: "x" | "y" | "w" | "h", label: string) => one && <label className="space-y-1 text-xs"><span>{label}</span><Input type="number" step={0.5} dir="ltr" className="h-8 text-xs" value={one[key]} onChange={e => { const value = e.target.valueAsNumber; if (Number.isFinite(value)) set({ [key]: key === "w" || key === "h" ? Math.max(0.1, value) : value }); }} /></label>;
+  const colour = (key: "color" | "fill", label: string, none?: boolean) => { const value = picked[0]?.[key]; return (
+    <div className="space-y-1 text-xs"><span>{label}</span><div className="flex items-center gap-1"><input type="color" aria-label={label} className="h-8 w-10 rounded border" value={value === "main" ? design.color : value?.length === 7 ? value : key === "fill" ? "#ffffff" : "#111111"} onChange={e => set({ [key]: e.target.value })} />
+      <Button type="button" size="sm" variant={value === "main" ? "default" : "outline"} className="h-8 px-2 text-xs" onClick={() => set({ [key]: "main" })}>لون التصميم</Button>{none && <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => set({ [key]: undefined })}>من غير</Button>}</div></div>); };
+  const tool = (Icon: typeof Type, label: string, run: () => void, disabled = false) => <Button type="button" size="sm" variant="outline" className="h-9 gap-1 px-2 text-xs" disabled={disabled} onClick={run}><Icon className="h-4 w-4" />{label}</Button>;
+  const fields = fieldsOf(group, picked[0]?.band ?? "header"); const texts = picked.length > 0 && picked.every(p => p.kind === "text");
+  const insert = (field: string) => { if (!field) return; if (one?.kind === "text") set({ text: one.text === "اكتب هنا" || !one.text ? `{${field}}` : `${one.text} {${field}}` }); else add("text", { text: `{${field}}` }); };
+  const css = designCss(design);
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="مصمم النماذج" dir="rtl" className="fixed inset-x-0 bottom-0 top-[var(--titlebar-h)] z-[10050] flex flex-col bg-neutral-200 text-sm">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card px-4 py-2 shadow">
+        <Input aria-label="اسم التصميم" className="h-9 w-56 font-semibold" value={name} maxLength={100} onChange={e => { setName(e.target.value); setDirty(true); }} /><span className="ml-auto text-xs text-muted-foreground">{groupOf(group).label}{dirty ? "، فيه تعديل لسه ما اتحفظش" : ""}</span>
+        <Button type="button" size="icon" variant="outline" className="h-9 w-9" aria-label="تراجع" disabled={!past.current.length} onClick={undo}><Undo2 className="h-4 w-4" /></Button><Button type="button" size="icon" variant="outline" className="h-9 w-9" aria-label="إعادة" disabled={!future.current.length} onClick={redo}><Redo2 className="h-4 w-4" /></Button>
+        <select aria-label="التكبير" className="h-9 rounded-md border bg-background px-2 text-xs" value={zoom} onChange={e => setZoom(Number(e.target.value))}>{[0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}</select>
+        <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={names} onChange={e => setNames(e.target.checked)} />أسماء الحقول</label>
+        <Button type="button" variant="outline" className="h-9" disabled={!data} onClick={() => setPreview(true)}><Printer className="ml-1 h-4 w-4" />معاينة الطباعة</Button><Button type="button" className="h-9" disabled={save.isPending} onClick={store}><Save className="ml-1 h-4 w-4" />{save.isPending ? "جاري الحفظ..." : "حفظ"}</Button><Button type="button" size="icon" variant="outline" className="h-9 w-9" aria-label="إغلاق المصمم" onClick={leave}><X className="h-4 w-4" /></Button>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-card px-4 py-2">
+        <span className="ml-1 text-xs text-muted-foreground">أضف:</span>{tool(Type, "كلمة", () => add("text"))}
+        <select aria-label="إضافة حقل" className="h-9 w-40 rounded-md border bg-background px-2 text-xs" value="" onChange={e => insert(e.target.value)}><option value="">حقل من البيانات...</option>{Object.entries(fields).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+        {tool(Minus, "خط أفقي", () => add("line"))}{tool(SeparatorVertical, "خط رأسي", () => add("line", { w: 0.3, h: picked[0]?.band === "line" ? design.bands.line : 20, y: picked[0]?.band === "line" ? 0 : 2 }))}{tool(Square, "مربع", () => add("box"))}{tool(ImageIcon, "الشعار", () => add("logo"))}
+        <label className="flex h-9 cursor-pointer items-center gap-1 rounded-md border bg-background px-2 text-xs focus-within:ring-2 focus-within:ring-ring"><ImageIcon className="h-4 w-4" />صورة<input type="file" accept="image/*" className="sr-only" onChange={e => { void addPicture(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        {(group === "commercial" || group === "receipt") && tool(QrCode, "QR", () => add("qr"))}{tool(Stamp, "الختم", () => add("stamp"))}{tool(Barcode, "باركود", () => add("barcode"))}
+        <span className="mx-2 h-6 border-r" />{tool(Copy, "نسخ", duplicate, !picked.length)}{tool(Trash2, "حذف", remove, !picked.length)}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <aside className="w-64 shrink-0 space-y-3 overflow-y-auto border-l bg-card p-3">
+          {picked.length ? <>
+            <h3 className="font-semibold">{one ? KINDS[one.kind] : `${picked.length} قطع مختارة`}</h3>
+            {one?.kind === "text" && <><label className="block space-y-1 text-xs"><span>الكلام</span><textarea className="h-24 w-full rounded-md border border-input bg-background p-2 text-sm" value={one.text ?? ""} maxLength={3000} onChange={e => set({ text: e.target.value })} /></label>
+              <select aria-label="إدخال حقل" className={SELECT} value="" onChange={e => insert(e.target.value)}><option value="">حط حقل في الكلام...</option>{Object.entries(fields).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></>}
+            {texts && <><div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>حجم الخط</span><Input type="number" min={4} max={80} step={0.5} dir="ltr" className="h-8 text-xs" value={picked[0].size ?? 10} onChange={e => { const size = e.target.valueAsNumber; if (size >= 4 && size <= 80) set({ size }); }} /></label><label className="flex items-end gap-2 pb-2 text-xs"><input type="checkbox" checked={!!picked[0].bold} onChange={e => set({ bold: e.target.checked })} />خط تقيل</label></div>
+              <div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>المحاذاة</span><select className={SELECT} value={picked[0].align ?? "right"} onChange={e => set({ align: e.target.value as Piece["align"] })}><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></label><label className="space-y-1 text-xs"><span>بالطول</span><select className={SELECT} value={picked[0].top ? "top" : "middle"} onChange={e => set({ top: e.target.value === "top" })}><option value="middle">في النص</option><option value="top">من فوق</option></select></label></div></>}
+            {one && <div className="grid grid-cols-2 gap-2">{number("x", "من الشمال (مم)")}{number("y", "من فوق (مم)")}{number("w", "العرض (مم)")}{number("h", "الارتفاع (مم)")}</div>}
+            {picked.some(p => p.kind === "text" || p.kind === "line" || p.kind === "box") && colour("color", "اللون")}{picked.every(p => p.kind !== "line" && p.kind !== "barcode") && <>{colour("fill", "الخلفية", true)}<label className="block space-y-1 text-xs"><span>سمك الإطار (مم)</span><Input type="number" min={0} max={5} step={0.1} dir="ltr" className="h-8 text-xs" value={picked[0].border ?? 0} onChange={e => { const border = e.target.valueAsNumber; if (border >= 0 && border <= 5) set({ border }); }} /></label></>}
+            {one && <label className="block space-y-1 text-xs"><span>في قسم</span><select className={SELECT} value={one.band} onChange={e => set({ band: e.target.value as Band, y: 1 })}>{bandNames.map(band => <option key={band} value={band}>{BANDS[band]}</option>)}</select></label>}
+            <div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => layer(true)}>هاته قدام</Button><Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => layer(false)}>وديه ورا</Button>{one && (one.band === "line" || one.band === "columns") && <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => column(one)}>اختار العمود كله</Button>}</div>
+          </> : <>
+            <h3 className="font-semibold">التصميم كله</h3>
+            <label className="block space-y-1 text-xs"><span>اللون الرئيسي</span><input type="color" className="h-9 w-full rounded border" value={design.color} onChange={e => change({ ...design, color: e.target.value })} /></label>
+            <label className="block space-y-1 text-xs"><span>الخط</span><select className={SELECT} value={design.font} onChange={e => change({ ...design, font: e.target.value as Design["font"] })}>{Object.entries(FONTS).map(([key, font]) => <option key={key} value={key}>{font.label}</option>)}</select></label>
+            <label className="block space-y-1 text-xs"><span>الورق</span><select className={SELECT} value={design.paper} onChange={e => change({ ...design, paper: e.target.value as Design["paper"] })}>{(Object.keys(PAPERS) as Array<Design["paper"]>).map(key => <option key={key} value={key}>{key === "R80" ? "رول 80 مم" : key === "R58" ? "رول 58 مم" : key}</option>)}</select></label>
+            {!!PAPERS[design.paper][1] && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={design.landscape} onChange={e => change({ ...design, landscape: e.target.checked })} />بالعرض</label>}
+            {Object.keys(groupOf(group).line).length > 0 && <label className="block space-y-1 text-xs"><span>أقل عدد سطور في الجدول</span><Input type="number" min={0} max={60} dir="ltr" className="h-8 text-xs" value={design.rows} onChange={e => { const rows = e.target.valueAsNumber; if (rows >= 0 && rows <= 60) change({ ...design, rows: Math.round(rows) }); }} /></label>}
+            <ul className="list-disc space-y-1 pr-4 text-xs leading-5 text-muted-foreground"><li>دوس على أي حاجة في الورقة عشان تعدلها.</li><li>اسحبها تتحرك، واسحب المربع الأزرق تكبر.</li><li>الأسهم بتحركها 1 مم.</li><li>Shift مع الضغط بيختار أكتر من قطعة.</li><li>اسحب الشريط الرمادي يكبر القسم اللي فوقه.</li><li>Ctrl+Z تراجع.</li></ul>
+          </>}
+        </aside>
+        <div className="flex-1 overflow-auto p-6" dir="ltr" onMouseDown={() => setChosen([])}>
+          <div className="mx-auto shadow-xl" style={{ width: width * scale }}>
+            {data && bandNames.filter(band => band === "header" || band === "footer" || Object.keys(groupOf(group).line).length > 0).map(band => (
+              <div key={band}>
+                <div className="relative bg-white" style={{ height: design.bands[band] * scale }}>
+                  <Drawn css={css} zoom={zoom} html={drawBand(design, band, data, data.lines[0] ?? null, names ? fieldsOf(group, band) : undefined, true)} />
+                  {design.pieces.filter(p => p.band === band).map(p => { const on = chosen.includes(p.id); return (
+                    <div key={p.id} title={KINDS[p.kind]} className={`absolute cursor-move ${on ? "z-10 outline outline-2 outline-blue-500" : "hover:outline hover:outline-1 hover:outline-blue-400"}`} style={{ left: p.x * scale, top: p.y * scale - (p.h * scale < 5 ? 2 : 0), width: Math.max(5, p.w * scale), height: Math.max(5, p.h * scale) }} onMouseDown={e => grab(e, p)} onDoubleClick={() => { if (p.band === "line" || p.band === "columns") column(p); }}>
+                      {on && <span className="absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-se-resize border border-white bg-blue-600" onMouseDown={e => grab(e, p, true)} />}
+                    </div>); })}
+                </div>
+                <div className="flex h-5 cursor-ns-resize select-none items-center justify-center bg-neutral-500 text-[11px] text-white" title="اسحب لتغيير ارتفاع القسم" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); remember(); drag.current = { y: e.clientY, band, height: design.bands[band] }; }}><span dir="rtl">↑ {BANDS[band]}</span></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {preview && data && <DesignPreview design={design} data={data} name={name} onClose={() => setPreview(false)} />}
+    </div>, document.body);
+}
+
+export function DesignPreview({ design, data, name, onClose }: { design: Design; data: DesignData; name: string; onClose: () => void }) {
+  const { html, paper } = designPage(design, data, { title: name });
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={`معاينة ${name}`} dir="rtl" className="fixed inset-x-0 bottom-0 top-[var(--titlebar-h)] z-[10060] flex flex-col bg-neutral-600">
+      <div className="flex shrink-0 items-center gap-3 border-b bg-card px-5 py-3"><h2 className="ml-auto text-base font-semibold">معاينة {name} ببيانات تجريبية</h2><Button type="button" onClick={() => PdfExporter.print(html)}>طباعة تجربة / PDF</Button><Button type="button" autoFocus variant="outline" onClick={onClose}>رجوع</Button></div>
+      <div className="flex flex-1 items-start justify-center overflow-auto p-6"><PaperFrame html={html} width={paper.width} title={name} /></div>
+    </div>, document.body);
+}

@@ -1589,7 +1589,7 @@ export default function DocumentJournalsPage() {
                             {t.code} — {t.nameAr}
                           </SelectItem>
                         ))}
-                        {(printDesigns?.designs ?? []).filter(d => (d.types as string[]).some(type => (LIBRARY_TYPES[selectedType] ?? []).includes(type))).map(d => <SelectItem key={d.code} value={d.code}>{d.code} — مكتبة النماذج</SelectItem>)}
+                        {(printDesigns?.designs ?? []).filter(d => (d.types as string[]).some(type => (LIBRARY_TYPES[selectedType] ?? []).includes(type))).map(d => <SelectItem key={d.code} value={d.code}>{d.name} — {d.free ? "تصميماتي" : "مكتبة النماذج"}</SelectItem>)}
                       </FS>
                     </R>
                     <R label="النموذج الثانوي">
