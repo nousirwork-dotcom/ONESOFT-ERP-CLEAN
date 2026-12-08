@@ -1019,6 +1019,12 @@ async function main() {
     const [dUsed] = await caller.discounts.log();
     assert(Number(dUsed.amount) === 20 && dUsed.name === 'coupon', 'what a rule gave is recorded');
     await refused(() => dSell('20', 'SAVE20'), 'العدد المسموح', 'a coupon used up');
+    // A discount agreed in a quotation holds in its invoice, and nothing above it.
+    const dQuote = await caller.sales.create({ invoiceNumber: 'DQT', invoiceType: 'quote', invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '100', discountAmount: '30', total: '70', status: 'confirmed',
+      items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: '30', discountAmount: '30', total: '70' }] } as any);
+    const fromQuote = (percent: string) => seller.call.sales.create({ invoiceNumber: 'DQI', invoiceType: 'sale', invoiceDate: day, warehouseId, customerId: dCustomer, sourceDocumentId: dQuote.id, subtotal: '100', discountAmount: percent, total: String(100 - Number(percent)), paidAmount: String(100 - Number(percent)), status: 'paid',
+      items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: percent, discountAmount: percent, total: String(100 - Number(percent)) }] } as any);
+    await refused(() => fromQuote('45'), 'أكبر من المسموح', 'more than the quotation gave'); await fromQuote('30');
     const sold = Number((await q(client, "SELECT sum((total - COALESCE(tax_amount, 0)) * base_rate) AS n FROM sales_invoices WHERE customer_id = $1 AND invoice_type = 'sale'", [dCustomer])).rows[0].n);
     const byTier = await rule('tier', { period: 'year', tiers: [{ name: 'a', minAmount: sold, value: 3 }, { name: 'b', minAmount: sold + 150, value: 6 }] });
     assert(pct(await off()) === '3,3', 'the tier reached by past purchases');

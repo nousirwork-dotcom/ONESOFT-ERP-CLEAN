@@ -74,6 +74,7 @@ export interface CartLine {
   unitPrice: number;
   taxRate: number;
   discountPercent: number;
+  discountNames?: string[];
   imageUrl?: string | null;
   notes?: string;
   modifiers: ModifierChoice[];

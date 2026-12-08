@@ -23,6 +23,7 @@ interface RuntimeState extends POSState {
   suspendedOrders: SuspendedOrder[];
   notice: string | null;
   suspendCounter: number;
+  coupon: string;
 }
 
 type Action =
@@ -47,6 +48,8 @@ type Action =
   | { type: 'REJECT_EXTERNAL_ORDER_WITH_REASON'; orderId: string; reason: string }
   | { type: 'RETRY_EXTERNAL_ORDER_SYNC'; orderId: string }
   | { type: 'SET_NOTICE'; notice: string | null }
+  | { type: 'SET_COUPON'; coupon: string }
+  | { type: 'SET_DISCOUNTS'; lines: Array<{ percent: number; names: string[] }> }
   | { type: 'NEW_ORDER' }
   | { type: 'SUSPEND_ORDER' }
   | { type: 'RESTORE_ORDER'; orderId: string };
@@ -94,6 +97,7 @@ const initialState: RuntimeState = {
   suspendedOrders: [],
   notice: null,
   suspendCounter: 0,
+  coupon: '',
 };
 
 function lineTotal(line: CartLine): number {
@@ -240,9 +244,17 @@ function reducer(state: RuntimeState, action: Action): RuntimeState {
       return { ...state, cart: [...state.cart, action.line] };
     case 'SET_NOTICE':
       return { ...state, notice: action.notice };
+    case 'SET_COUPON':
+      return { ...state, coupon: action.coupon };
+    case 'SET_DISCOUNTS': {
+      const same = (line: CartLine, i: number) => line.discountPercent === action.lines[i]?.percent && (line.discountNames ?? []).join() === action.lines[i].names.join();
+      if (state.cart.length !== action.lines.length || state.cart.every(same)) return state;
+      return { ...state, cart: state.cart.map((line, i) => ({ ...line, discountPercent: action.lines[i].percent, discountNames: action.lines[i].names })) };
+    }
     case 'NEW_ORDER':
       return {
         ...state,
+        coupon: '',
         cart: [],
         customer: state.cashCustomer ?? null,
         selectedTableId: null,
@@ -271,6 +283,7 @@ function reducer(state: RuntimeState, action: Action): RuntimeState {
         suspendedOrders: [...state.suspendedOrders, suspended],
         suspendCounter: counter,
         cart: [],
+        coupon: '',
         customer: state.cashCustomer ?? null,
         selectedTableId: null,
         guestCount: 1,

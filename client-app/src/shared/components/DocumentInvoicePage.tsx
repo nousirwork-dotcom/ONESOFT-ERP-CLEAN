@@ -8,6 +8,7 @@ import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { useDocumentCurrency } from "@/shared/hooks/useDocumentCurrency";
+import { typedDiscount, useAutomaticDiscounts, withDiscounts } from "@/shared/hooks/useAutomaticDiscounts";
 import { trpc } from "@/shared/lib/trpc";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import ContextSelectInput from "@/shared/components/ContextSelectInput";
@@ -56,6 +57,8 @@ interface InvoiceLine {
   expiryDate: string;
   productId?: number;
   taxId?: number;
+  ownDiscount?: boolean;
+  discountNames?: string[];
 }
 
 type PaymentType = "cash" | "credit";
@@ -537,6 +540,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
          batchNumber: item.batchNumber ?? "",
          expiryDate: item.expiryDate ?? "",
         productId: item.productId ?? undefined,
+        ownDiscount: true,
       })));
     } else {
       setLines([EMPTY_LINE()]);
@@ -634,7 +638,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         productCode: i.productCode, productName: i.productName, unit: i.unit || "",
         quantity: i.quantity, unitPrice: i.unitPrice, discountPct: i.discountPct,
         discountAmt: i.discountAmt, taxPct: i.taxPct, taxAmt: i.taxAmt,
-        total: i.total, productId: i.productId ?? undefined, batchNumber: "", expiryDate: "",
+        total: i.total, productId: i.productId ?? undefined, ownDiscount: true, batchNumber: "", expiryDate: "",
       })));
     }
     toast.success(`✓ تم استيراد بيانات المستند ${src.number}`);
@@ -750,18 +754,26 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   const paidAmount = paymentType === "cash" ? netTotal : parseFloat(paidAmountOverride || "0");
   const remainingAmount = Math.max(0, netTotal - paidAmount);
 
+  // Quotations and orders show the customer the discounts the invoice will have.
+  const { data: automatic, pending: discountsPending } = useAutomaticDiscounts({
+    enabled: config.docCategory === "sales" && ["quote", "order"].includes(config.invoiceType) && erpMode !== "view", date: invoiceDate, warehouseId, customerId: partyId, invoiceId: savedInvoiceId,
+    rate: currency === money.base ? 1 : parseFloat(exchangeRate),
+    lines: lines.map(l => ({ productId: l.productId, quantity: parseFloat(l.quantity), price: parseFloat(l.unitPrice) })),
+  });
+  useEffect(() => { if (automatic) setLines(prev => withDiscounts(prev, automatic, calcLineTotal)); }, [automatic]);
+
   // ── Line Ops ───────────────────────────────────────────────────────────────
   const updateLine = useCallback((idx: number, field: keyof InvoiceLine, value: string) => {
     setLines(prev => {
       const updated = [...prev];
-      const line = { ...updated[idx], [field]: value };
+      const line = typedDiscount({ ...updated[idx], [field]: value }, field, value);
       if (["discountPct", "quantity", "unitPrice"].includes(field)) {
         const qty   = parseFloat(field === "quantity"   ? value : line.quantity)   || 0;
         const price = parseFloat(field === "unitPrice"  ? value : line.unitPrice)  || 0;
         const disc  = parseFloat(field === "discountPct"? value : line.discountPct)|| 0;
         line.discountAmt = (qty * price * disc / 100).toFixed(3);
       }
-      if (["taxPct", "quantity", "unitPrice", "discountPct"].includes(field)) {
+      if (["taxPct", "quantity", "unitPrice", "discountPct", "discountAmt"].includes(field)) {
         const qty   = parseFloat(line.quantity)  || 0;
         const price = parseFloat(line.unitPrice) || 0;
         const disc  = parseFloat(line.discountPct) || 0;
@@ -790,12 +802,12 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     updateLine(idx, "productCode", code);
     if (!code) return;
     const found = (productsQuery.data ?? []).find(p =>
-      (p as any).sku === code || p.barcode === code || String(p.id) === code);
+      p.code === code.trim() || (!!p.barcode && p.barcode === code.trim()));
     if (found) {
       setLines(prev => {
         const u = [...prev];
         const l = { ...u[idx] };
-        l.productCode = (found as any).sku ?? found.barcode ?? code;
+        l.productCode = found.code ?? found.barcode ?? code;
         l.productName = found.name;
         l.productId   = found.id;
         l.taxId       = (found as any).taxId ?? undefined;
@@ -1073,6 +1085,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     }
     const validLines = lines.filter(l => l.productName.trim() !== "");
     if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return; }
+    if (discountsPending) { toast.info("بيحسب الخصومات، احفظ تاني بعد ثانية"); return; }
     for (const l of validLines) {
       if (!l.unitPrice || parseFloat(l.unitPrice) === 0) {
         toast.error(`سعر الصنف "${l.productName}" يجب أن يكون أكبر من صفر`); return;
@@ -1149,7 +1162,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     notes, lines, subtotal, totalDiscount, totalTax, netTotal, sourceDocumentId,
     salesCreateMutation, purchaseCreateMutation, journalId, nextJournalNumberMutation,
      docTypeId, docTypesQuery.data, salesperson, stockQuery.data, config, branchId,
-     savedInvoiceId, documentStatus,
+     savedInvoiceId, documentStatus, discountsPending,
   ]);
 
   /* ── نسخة مماثلة ── */
@@ -2015,7 +2028,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                 </td>
                 <td data-f="inv_discount" className="inv-td p-0">
                   <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }} type="number"
-                    value={line.discountPct} onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
+                    value={line.discountPct} title={line.discountNames?.join(" + ") || undefined} onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 5)}
                     className="inv-cell text-center" min="0" max="100" />
                 </td>

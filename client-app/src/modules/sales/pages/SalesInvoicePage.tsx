@@ -14,6 +14,7 @@ import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { useDocumentCurrency } from "@/shared/hooks/useDocumentCurrency";
+import { typedDiscount, useAutomaticDiscounts, withDiscounts } from "@/shared/hooks/useAutomaticDiscounts";
 import { trpc } from "@/shared/lib/trpc";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useAuth } from "@/core/hooks/useAuth";
@@ -917,13 +918,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const updateLine = useCallback((idx: number, field: keyof InvoiceLine, value: string) => {
     setLines(prev => {
       const updated = [...prev];
-      const line = { ...updated[idx], [field]: value };
-      // Typed by hand; emptied, it goes back to the automatic discount.
-      if (field === "discountPct" || field === "discountAmt") { line.ownDiscount = value.trim() !== ""; line.discountNames = undefined; }
-      if (field === "discountAmt") {
-        const gross = (parseFloat(line.quantity) || 0) * (parseFloat(line.unitPrice) || 0);
-        line.discountPct = gross > 0 ? String(Number(Math.min(100, (parseFloat(value) || 0) / gross * 100).toFixed(6))) : "0";
-      }
+      const line = typedDiscount({ ...updated[idx], [field]: value }, field, value);
       if (field === "discountPct" || field === "quantity" || field === "unitPrice") {
         const qty = parseFloat(field === "quantity" ? value : line.quantity) || 0;
         const price = parseFloat(field === "unitPrice" ? value : line.unitPrice) || 0;
@@ -947,32 +942,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   // ── Automatic discounts ───────────────────────────────────────────────────
   const [couponCode, setCouponCode] = useState("");
-  const discountInput = useMemo(() => JSON.stringify({
-    date: invoiceDate, warehouseId: warehouseId ?? null, customerId: customerId ?? null, coupon: couponCode.trim() || null,
-    rate: currency === money.base ? 1 : parseFloat(exchangeRate) || 1, invoiceId: savedInvoiceId ?? null,
-    lines: lines.map(l => ({ productId: l.productId ?? null, quantity: parseFloat(l.quantity) || 0, price: parseFloat(l.unitPrice) || 0 })),
-  }), [invoiceDate, warehouseId, customerId, couponCode, currency, money.base, exchangeRate, savedInvoiceId, lines]);
-  const [askedInput, setAskedInput] = useState(discountInput);
-  useEffect(() => { const timer = setTimeout(() => setAskedInput(discountInput), 250); return () => clearTimeout(timer); }, [discountInput]);
-  const discountsOn = erpMode !== "view" && !isPosted && !!invoiceDate && lines.some(l => l.productId);
-  const automaticQuery = trpc.discounts.calculate.useQuery(JSON.parse(askedInput), { enabled: discountsOn, staleTime: 15_000, retry: false });
-  const automatic = askedInput === discountInput ? automaticQuery.data : undefined;
-  const discountsPending = discountsOn && !automatic && !automaticQuery.isError;
-  useEffect(() => {
-    if (!discountsOn || !automatic) return;
-    const changed = (line: InvoiceLine, i: number) => !!line.productId && !line.ownDiscount && !!automatic.lines[i]
-      && (Math.abs((parseFloat(line.discountPct) || 0) - automatic.lines[i].percent) > 1e-7 || (line.discountNames ?? []).join() !== automatic.lines[i].names.join());
-    setLines(prev => !prev.some(changed) ? prev : prev.map((line, i) => {
-      if (!changed(line, i)) return line;
-      const next = { ...line, discountPct: String(automatic.lines[i].percent), discountNames: automatic.lines[i].names };
-      const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
-      const discount = gross * automatic.lines[i].percent / 100;
-      next.discountAmt = discount.toFixed(3);
-      next.taxAmt = ((gross - discount) * (parseFloat(next.taxPct) || 0) / 100).toFixed(3);
-      next.total = calcLineTotal(next);
-      return next;
-    }));
-  }, [automatic, discountsOn]);
+  const { data: automatic, pending: discountsPending } = useAutomaticDiscounts({
+    enabled: erpMode !== "view" && !isPosted, date: invoiceDate, warehouseId, customerId, coupon: couponCode, invoiceId: savedInvoiceId,
+    rate: currency === money.base ? 1 : parseFloat(exchangeRate),
+    lines: lines.map(l => ({ productId: l.productId, quantity: parseFloat(l.quantity), price: parseFloat(l.unitPrice) })),
+  });
+  useEffect(() => { if (automatic) setLines(prev => withDiscounts(prev, automatic, calcLineTotal)); }, [automatic]);
 
   const addLine = useCallback(() => {
     setLines(prev => [...prev, EMPTY_LINE()]);

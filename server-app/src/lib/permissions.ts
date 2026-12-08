@@ -423,6 +423,14 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
     const gross = quantity * price;
     return { ...line, quantity, price, gross, byRules: gross * (automatic[index] ?? 0) / 100, discount: Math.max(Number(line.discountAmount) || 0, gross * (Number(line.discountPercent) || 0) / 100) };
   });
+  if (sale.invoiceType === 'sale' && sale.sourceDocumentId) {
+    // What its quotation or order already gave the customer is not the seller's either.
+    const { rows } = await db.execute(sql`
+      SELECT i.product_id, max(i.discount_percent) AS percent FROM sales_invoice_items i JOIN sales_invoices d ON d.id = i.invoice_id
+      WHERE d.id = ${sale.sourceDocumentId} AND d.org_id = ${user.orgId} AND d.invoice_type IN ('quote', 'order') GROUP BY i.product_id`);
+    const agreed = new Map(rows.map((row) => [Number(row.product_id), Number(row.percent)]));
+    for (const line of priced) line.byRules = Math.max(line.byRules, line.gross * (agreed.get(line.productId ?? 0) ?? 0) / 100);
+  }
   const gross = priced.reduce((sum, line) => sum + line.gross, 0);
   const onLines = priced.reduce((sum, line) => sum + line.discount, 0);
   // Screens send the document discount with the lines' discounts in it.
@@ -449,7 +457,7 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
   const { rows } = await db.execute(sql`
     SELECT p.id, p.sale_price, p.branch_prices ->> ${String(sale.warehouseId ?? '')} AS branch_price,
       (SELECT i.avg_cost FROM inventory i WHERE i.product_id = p.id AND i.org_id = p.org_id AND i.warehouse_id IS NOT DISTINCT FROM ${sale.warehouseId ?? null}::int LIMIT 1) AS cost,
-      (SELECT array_agg(s.unit_price) FROM sales_invoice_items s JOIN sales_invoices d ON d.id = s.invoice_id
+      (SELECT json_agg(s.unit_price) FROM sales_invoice_items s JOIN sales_invoices d ON d.id = s.invoice_id
         WHERE d.id = ${sale.sourceDocumentId ?? null}::int AND d.org_id = p.org_id AND s.product_id = p.id) AS agreed
     FROM products p WHERE p.org_id = ${user.orgId} AND p.id = ANY(${`{${products.map((line) => line.productId).join(',')}}`}::int[])
   `);

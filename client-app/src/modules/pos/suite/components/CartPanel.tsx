@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useAutomaticDiscounts } from '@/shared/hooks/useAutomaticDiscounts';
+import { usePOSCatalog } from '../catalog-context';
 import { usePOS } from '../state';
 import { StatusBadge } from './StatusBadge';
 import { Modal } from './Modal';
@@ -13,6 +15,12 @@ type PaymentMethod = typeof PAYMENT_METHODS[number];
 
 export function CartPanel() {
   const { state, dispatch, totals } = usePOS();
+  const { selectedWarehouseId } = usePOSCatalog();
+  const { data: automatic, pending: discountsPending } = useAutomaticDiscounts({
+    enabled: true, date: new Date().toLocaleDateString('en-CA'), warehouseId: selectedWarehouseId, customerId: state.customer?.id, coupon: state.coupon, rate: 1,
+    lines: state.cart.map((line) => ({ productId: line.productId, quantity: line.quantity, price: line.unitPrice })),
+  });
+  useEffect(() => { if (automatic) dispatch({ type: 'SET_DISCOUNTS', lines: automatic.lines }); }, [automatic, dispatch]);
 
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [openOrdersOpen, setOpenOrdersOpen] = useState(false);
@@ -110,6 +118,7 @@ export function CartPanel() {
                   {line.modifiers.length ? (
                     <em>{line.modifiers.map((item) => item.name).join('، ')}</em>
                   ) : null}
+                  {line.discountPercent > 0 ? <em>خصم {Number(line.discountPercent.toFixed(2))}%: {line.discountNames?.join(' + ')}</em> : null}
                   {line.notes ? <em>ملاحظة: {line.notes}</em> : null}
                 </div>
                 {state.mode === 'restaurant' ? <StatusBadge status={line.kitchenStatus} /> : null}
@@ -147,13 +156,19 @@ export function CartPanel() {
           <div><dt>الإجمالي قبل الضريبة</dt><dd>{money(totals.subtotal - totals.discount)} ر.س</dd></div>
           <div><dt>الخصم</dt><dd>{money(totals.discount)} ر.س</dd></div>
           <div><dt>الضريبة</dt><dd>{money(totals.tax)} ر.س</dd></div>
+          {state.cart.length > 0 && (
+            <div>
+              <dt><label htmlFor="pos-coupon">كوبون</label>{automatic?.couponError ? <small role="alert" style={{ color: '#b91c1c', marginInlineStart: 6 }}>{automatic.couponError}</small> : null}</dt>
+              <dd><input id="pos-coupon" dir="ltr" maxLength={40} value={state.coupon} onChange={(e) => dispatch({ type: 'SET_COUPON', coupon: e.target.value })} style={{ width: 96, textTransform: 'uppercase' }} /></dd>
+            </div>
+          )}
           <div className="is-total"><dt>الإجمالي النهائي</dt><dd>{money(totals.total)} ر.س</dd></div>
         </dl>
         <button
           type="button"
           className="pos-pay-button"
           onClick={handleOpenPayment}
-          disabled={!state.cart.length}
+          disabled={!state.cart.length || discountsPending || !!automatic?.couponError}
         >
           الدفع • {money(totals.total)} ر.س
         </button>
