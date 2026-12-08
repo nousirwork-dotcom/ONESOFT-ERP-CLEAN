@@ -498,7 +498,6 @@ export default function Users() {
   const { data: countInfo } = trpc.users.getUserCountInfo.useQuery(undefined, { enabled: canManageUsers });
   const { data: userGroups = [] } = trpc.users.listUserGroups.useQuery(undefined, { enabled: canManageUsers });
   const { data: warehousesList = [] } = trpc.warehouses.list.useQuery(undefined, { enabled: canManageUsers });
-  const { data: categoriesList = [] } = trpc.userCategories.list.useQuery(undefined, { enabled: canManageUsers });
 
   const PASSWORDLESS_KEY = "security.allow_passwordless_users";
   const { data: passwordlessPolicy } = trpc.appSettings.get.useQuery({ key: PASSWORDLESS_KEY });
@@ -612,7 +611,6 @@ export default function Users() {
         fullName: user.name ?? "",
         loginName: user.username ?? "",
         userType: user.role ?? "cashier",
-        categoryId: user.categoryId ? String(user.categoryId) : undefined,
         mobile: user.phone ?? undefined,
         email: user.email ?? undefined,
         allowLogin: user.allowLogin !== false,
@@ -652,7 +650,6 @@ export default function Users() {
         fullName: selectedUser.name ? `نسخة - ${selectedUser.name}` : "",
         loginName: "",
         userType: selectedUser.role ?? "cashier",
-        categoryId: selectedUser.categoryId ? String(selectedUser.categoryId) : undefined,
         allowLogin: selectedUser.allowLogin !== false,
         loginMethod: (selectedUser.loginMethod as UserLoginMethod) ?? 'username',
       });
@@ -684,7 +681,6 @@ export default function Users() {
       fullName: u.name ?? "",
       loginName: u.username ?? "",
       userType: u.role ?? "cashier",
-      categoryId: u.categoryId ? String(u.categoryId) : undefined,
       mobile: u.phone ?? undefined,
       email: u.email ?? undefined,
       allowLogin: u.allowLogin !== false,
@@ -741,7 +737,6 @@ export default function Users() {
         username: value.loginName,
         password: value.password,
         role: value.userType as any,
-        categoryId: value.categoryId ? Number(value.categoryId) : undefined,
         allowLogin: value.allowLogin,
         loginMethod: value.loginMethod,
       });
@@ -753,7 +748,6 @@ export default function Users() {
         email: value.email || null,
         username: value.loginName,
         role: value.userType,
-        categoryId: value.categoryId ? Number(value.categoryId) : null,
         defaultWarehouseId: null,
         defaultLanguage: null,
         allowLogin: value.allowLogin,
@@ -772,7 +766,6 @@ export default function Users() {
         fullName: value.fullName,
         loginName: value.loginName,
         userType: value.userType,
-        categoryId: value.categoryId,
         mobile: value.mobile,
         email: value.email,
         allowLogin: value.allowLogin,
@@ -1353,11 +1346,6 @@ export default function Users() {
             onSubmit={handleDialogSubmit}
             hasSideChanges={mode === "edit" && (recoveryDirty || permsDirty)}
             onSaveSideChanges={saveSideSettings}
-            categories={(categoriesList as any[]).map(c => ({
-              id: c.id,
-              name: c.name,
-              autoNumbering: c.autoNumbering ?? false,
-            }))}
             loginTabExtension={loginTabExtension}
             workTabContent={workTabContent}
             permissionsTabContent={permissionsTabContent}

@@ -56,7 +56,7 @@ import { fiscalPeriodsRouter }      from './fiscalPeriods.js';
 import { partyAccountsRouter }      from './partyAccounts.js';
 import { documentToolsRouter }      from './documentTools.js';
 import {
-  userGroupsRouter, userCategoriesRouter, groupMembersRouter,
+  userGroupsRouter, groupMembersRouter,
   qrSettingsRouter, branchesRouter, unitsRouter, freeProductsRouter,
 } from './settings.js';
 
@@ -80,7 +80,6 @@ const baseConfig = {
   orgs:                orgsRouter,
   users:               usersRouter,
   userGroups:          userGroupsRouter,
-  userCategories:      userCategoriesRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,
   dashboard:           dashboardRouter,

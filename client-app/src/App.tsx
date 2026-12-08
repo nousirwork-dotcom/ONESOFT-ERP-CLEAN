@@ -60,7 +60,7 @@ import InventoryModule, {
 } from "@/modules/inventory/pages/InventoryModule";
 import SettingsModule, {
   CfgCompanyTab, CfgCurrenciesTab, CfgTaxesTab, CfgFiscalTab,
-  CfgUserCategoriesTab, CfgUsersTab, CfgUserGroupsTab, CfgPermissionsTab,
+  CfgUsersTab, CfgUserGroupsTab, CfgPermissionsTab,
   CfgApproveInvoiceTab, CfgApprovePurchaseTab, CfgApproveDiscountTab,
   CfgApproveInventoryTab, CfgApproveJournalTab, CfgApprovalsLogTab, CfgApprovalPathsTab,
   CfgNotifStockTab, CfgNotifCreditTab, CfgNotifOverdueTab, CfgNotifExpiryTab,
@@ -260,7 +260,6 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/fiscal":            CfgFiscalTab,
   "/cfg/field-dictionary":  CfgFieldDictionaryTab,
   "/cfg/payment-methods":   CfgPaymentMethodsTab,
-  "/cfg/user-categories":   CfgUserCategoriesTab,
   "/cfg/users":             CfgUsersTab,
   "/cfg/user-groups":       CfgUserGroupsTab,
   "/cfg/permissions":       CfgPermissionsTab,

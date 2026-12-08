@@ -4,7 +4,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
 import { fmtDate, fmtDateTime } from "@/shared/utils/dateUtils";
-import { useTabManager } from "@/core/contexts/TabManagerContext";
+import { useIsTabInFront, useTabManager } from "@/core/contexts/TabManagerContext";
 import { trpc } from "@/shared/lib/trpc";
 import Warehouses from "./Warehouses";
 import DocumentJournalsPage from "./DocumentJournalsPage";
@@ -46,6 +46,7 @@ import { Switch } from "@/core/ui/switch";
 import { toast } from "sonner";
 import { notifyNoChanges, useSavedForm } from "@/shared/hooks/useSavedForm";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
+import { DesktopWorkWindow } from "@/components/work-window/DesktopWorkWindow";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
 type MenuId = string;
@@ -95,7 +96,6 @@ export const menuSections = [
     color: "#406B93",
     emoji: "👥",
     children: [
-      { id: "user-categories", label: "فئات المستخدمين",          status: "done",    path: "/cfg/user-categories" },
       { id: "users-list",      label: "المستخدمين",               status: "missing", path: "/cfg/users"           },
       { id: "user-groups",     label: "مجموعات المستخدمين",       status: "missing", path: "/cfg/user-groups"     },
       { id: "permissions",     label: "صلاحيات المستخدمين",       status: "missing", path: "/cfg/permissions"     },
@@ -757,276 +757,6 @@ function UsersListPage() {
   return <UsersPage />;
 }
 
-// ─── User Categories ───────────────────────────────────────────────────────────
-
-function buildCatPreview(prefix: string, totalDigits: number, firstNum: number, inc: number) {
-  if (!prefix || totalDigits <= prefix.length) return null;
-  const seqLen = totalDigits - prefix.length;
-  const first = String(firstNum).padStart(seqLen, "0");
-  const second = String(firstNum + inc).padStart(seqLen, "0");
-  return { first: prefix + first, second: prefix + second, seqLen };
-}
-
-const emptyCatForm = {
-  code: "", name: "",
-  autoNumbering: true, firstNumber: 1, lastNumber: 99999, increment: 1, codeDigits: 5,
-};
-
-function CatNumberingSection({ form, set }: { form: typeof emptyCatForm; set: (k: string, v: any) => void }) {
-  const preview = buildCatPreview(form.code, form.codeDigits, form.firstNumber, form.increment);
-  return (
-    <div className="border border-border/60 rounded-md overflow-hidden mt-3">
-      <div className="px-3 py-1.5 bg-primary/5 text-xs font-semibold text-primary border-b border-border/60 flex items-center justify-between">
-        <span>إعدادات الترقيم التلقائي</span>
-        <label className="flex items-center gap-1.5 cursor-pointer font-normal">
-          <Checkbox checked={form.autoNumbering} onCheckedChange={v => set("autoNumbering", !!v)} />
-          <span className="text-xs">تفعيل تسلسل تلقائي</span>
-        </label>
-      </div>
-      <div className={`${!form.autoNumbering ? "opacity-40 pointer-events-none" : ""}`}>
-        <div className="grid grid-cols-4 divide-x divide-x-reverse divide-border/60 border-b border-border/60">
-          <div className="px-2 py-1">
-            <p className="text-[10px] text-muted-foreground mb-0.5">أول رقم</p>
-            <Input type="number" min={1} value={form.firstNumber}
-              onChange={e => set("firstNumber", parseInt(e.target.value) || 1)}
-              className="h-7 text-xs border-0 p-0 focus-visible:ring-0 bg-transparent font-mono" dir="ltr" />
-          </div>
-          <div className="px-2 py-1">
-            <p className="text-[10px] text-muted-foreground mb-0.5">آخر رقم</p>
-            <Input type="number" min={1} value={form.lastNumber}
-              onChange={e => set("lastNumber", parseInt(e.target.value) || 99999)}
-              className="h-7 text-xs border-0 p-0 focus-visible:ring-0 bg-transparent font-mono" dir="ltr" />
-          </div>
-          <div className="px-2 py-1">
-            <p className="text-[10px] text-muted-foreground mb-0.5">معدل الزيادة</p>
-            <Input type="number" min={1} value={form.increment}
-              onChange={e => set("increment", parseInt(e.target.value) || 1)}
-              className="h-7 text-xs border-0 p-0 focus-visible:ring-0 bg-transparent font-mono" dir="ltr" />
-          </div>
-          <div className="px-2 py-1">
-            <p className="text-[10px] text-muted-foreground mb-0.5">عدد الخانات</p>
-            <Input type="number" min={2} max={12} value={form.codeDigits}
-              onChange={e => set("codeDigits", parseInt(e.target.value) || 5)}
-              className="h-7 text-xs border-0 p-0 focus-visible:ring-0 bg-transparent font-mono" dir="ltr" />
-          </div>
-        </div>
-        {preview && form.code && (
-          <div className="px-3 py-2 bg-emerald-50/60 flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] text-muted-foreground">معاينة:</span>
-            <code className="font-mono text-xs font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">{preview.first}</code>
-            <span className="text-muted-foreground text-xs">،</span>
-            <code className="font-mono text-xs font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">{preview.second}</code>
-            <span className="text-[10px] text-muted-foreground mr-auto">
-              بادئة: <b>{form.code}</b> | تسلسل: <b>{preview.seqLen}</b> خانة
-            </span>
-          </div>
-        )}
-        {form.autoNumbering && form.code && form.codeDigits <= form.code.length && (
-          <p className="text-[11px] text-red-500 px-3 pb-2">⚠️ عدد الخانات أقل من أو يساوي طول البادئة!</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function UserCategoriesPage() {
-  const utils = trpc.useUtils();
-  const { data: cats = [], isLoading } = trpc.userCategories.list.useQuery();
-  const createCat = trpc.userCategories.create.useMutation({
-    onSuccess: () => { utils.userCategories.list.invalidate(); toast.success("تم الحفظ"); },
-    onError: (e) => toast.error(e.message),
-  });
-  const updateCat = trpc.userCategories.update.useMutation({
-    onSuccess: () => { utils.userCategories.list.invalidate(); toast.success("تم الحفظ"); },
-    onError: (e) => toast.error(e.message),
-  });
-  const deleteCat = trpc.userCategories.delete.useMutation({
-    onSuccess: () => { utils.userCategories.list.invalidate(); toast.success("تم حذف الفئة"); },
-    onError: (e) => toast.error(e.message),
-  });
-
-  const [showAdd, setShowAdd] = useState(false);
-  const [addForm, setAddForm] = useState({ ...emptyCatForm });
-  const [editId, setEditId] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState({ ...emptyCatForm });
-  const savedForm = useSavedForm<typeof editForm>();
-
-  const setAdd = (k: string, v: any) => setAddForm(p => ({ ...p, [k]: v }));
-  const setEdit = (k: string, v: any) => setEditForm(p => ({ ...p, [k]: v }));
-
-  const addCodeDup = !!addForm.code.trim() && (cats as any[]).some((c: any) => c.code === addForm.code.trim());
-  const editCodeDup = !!editForm.code.trim() && (cats as any[]).some((c: any) => c.code === editForm.code.trim() && c.id !== editId);
-
-  const handleCreate = () => {
-    if (!addForm.name.trim()) return toast.error("اسم الفئة مطلوب");
-    if (addCodeDup) return toast.error("الكود مكرر — يوجد فئة بنفس الكود");
-    createCat.mutate({
-      code: addForm.code.trim() || undefined,
-      name: addForm.name.trim(),
-      autoNumbering: addForm.autoNumbering,
-      firstNumber: addForm.firstNumber,
-      lastNumber: addForm.lastNumber,
-      increment: addForm.increment,
-      codeDigits: addForm.codeDigits,
-    }, {
-      // كمّل التعديل على نفس الفئة بعد إضافتها
-      onSuccess: (created) => {
-        setShowAdd(false); setAddForm({ ...emptyCatForm });
-        setEditId(created.id); setEditForm(addForm); savedForm.mark(addForm);
-      },
-    });
-  };
-
-  const handleUpdate = () => {
-    if (!editId) return;
-    if (!editForm.name.trim()) return toast.error("اسم الفئة مطلوب");
-    if (editCodeDup) return toast.error("الكود مكرر — يوجد فئة بنفس الكود");
-    if (savedForm.nothingToSave(editForm)) return;
-    updateCat.mutate({
-      id: editId,
-      code: editForm.code.trim() || undefined,
-      name: editForm.name.trim(),
-      autoNumbering: editForm.autoNumbering,
-      firstNumber: editForm.firstNumber,
-      lastNumber: editForm.lastNumber,
-      increment: editForm.increment,
-      codeDigits: editForm.codeDigits,
-    }, { onSuccess: () => savedForm.mark(editForm) });
-  };
-
-  return (
-    <div className="space-y-4" dir="rtl">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">فئات المستخدمين</h3>
-        <Button className="h-8 text-sm" onClick={() => { setShowAdd(v => !v); setEditId(null); }}>
-          <Plus className="w-3.5 h-3.5 ml-1" />فئة جديدة
-        </Button>
-      </div>
-
-      {showAdd && (
-        <Card className="border-indigo-200 bg-indigo-50/40 p-4">
-          <div className="grid grid-cols-2 gap-3 mb-1">
-            <div>
-              <Label className="text-xs mb-1 block">الكود / البادئة</Label>
-              <Input
-                className={`h-8 text-sm font-mono ${addCodeDup ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                value={addForm.code} onChange={e => setAdd("code", e.target.value)}
-                placeholder="CAT" autoFocus dir="ltr" />
-              {addCodeDup && <p className="text-[10px] text-destructive mt-0.5">الكود مكرر</p>}
-            </div>
-            <div>
-              <Label className="text-xs mb-1 block">اسم الفئة *</Label>
-              <Input className="h-8 text-sm" value={addForm.name} onChange={e => setAdd("name", e.target.value)} placeholder="مثال: المحاسبون" />
-            </div>
-          </div>
-          <CatNumberingSection form={addForm} set={setAdd} />
-          <div className="flex gap-2 mt-3">
-            <Button size="sm" className="h-7 text-xs" disabled={!addForm.name.trim() || addCodeDup || createCat.isPending} onClick={handleCreate}>
-              {createCat.isPending ? "جارٍ الحفظ..." : "حفظ"}
-            </Button>
-            <Button size="sm" variant="outline" className="h-7 text-xs"
-              onClick={() => { setShowAdd(false); setAddForm({ ...emptyCatForm }); }}>
-              إلغاء
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {editId !== null && (
-        <Card className="border-amber-200 bg-amber-50/30 p-4">
-          <p className="text-xs font-semibold text-amber-700 mb-2">تعديل الفئة</p>
-          <div className="grid grid-cols-2 gap-3 mb-1">
-            <div>
-              <Label className="text-xs mb-1 block">الكود / البادئة</Label>
-              <Input
-                className={`h-8 text-sm font-mono ${editCodeDup ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                value={editForm.code} onChange={e => setEdit("code", e.target.value)}
-                autoFocus dir="ltr" />
-              {editCodeDup && <p className="text-[10px] text-destructive mt-0.5">الكود مكرر</p>}
-            </div>
-            <div>
-              <Label className="text-xs mb-1 block">اسم الفئة *</Label>
-              <Input className="h-8 text-sm" value={editForm.name} onChange={e => setEdit("name", e.target.value)} />
-            </div>
-          </div>
-          <CatNumberingSection form={editForm} set={setEdit} />
-          <div className="flex gap-2 mt-3">
-            <Button size="sm" className="h-7 text-xs" disabled={!editForm.name.trim() || editCodeDup || updateCat.isPending} onClick={handleUpdate}>
-              {updateCat.isPending ? "جارٍ الحفظ..." : "حفظ"}
-            </Button>
-            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setEditId(null)}>إلغاء</Button>
-          </div>
-        </Card>
-      )}
-
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs w-24">الكود</TableHead>
-              <TableHead className="text-xs">اسم الفئة</TableHead>
-              <TableHead className="text-xs text-center">الترقيم</TableHead>
-              <TableHead className="text-xs text-center">خانات</TableHead>
-              <TableHead className="text-xs">معاينة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && (
-              <TableRow><TableCell colSpan={6} className="text-xs text-center text-muted-foreground py-6">جارٍ التحميل...</TableCell></TableRow>
-            )}
-            {!isLoading && (cats as any[]).length === 0 && (
-              <TableRow><TableCell colSpan={6} className="text-xs text-center text-muted-foreground py-6">لا توجد فئات — أضف فئة جديدة</TableCell></TableRow>
-            )}
-            {(cats as any[]).map((c: any) => {
-              const pv = buildCatPreview(c.code ?? "", c.codeDigits ?? 5, c.firstNumber ?? 1, c.increment ?? 1);
-              return (
-                <TableRow key={c.id} className={editId === c.id ? "bg-amber-50/40" : ""}>
-                  <TableCell className="text-xs font-mono text-muted-foreground">{c.code ?? "—"}</TableCell>
-                  <TableCell className="text-xs font-medium">{c.name}</TableCell>
-                  <TableCell className="text-center">
-                    <Badge variant={c.autoNumbering ? "default" : "outline"} className="text-[9px] h-4">
-                      {c.autoNumbering ? "تلقائي" : "يدوي"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-center font-mono text-xs">{c.codeDigits ?? 5}</TableCell>
-                  <TableCell>
-                    {pv && c.autoNumbering
-                      ? <code className="font-mono text-[10px] text-emerald-600">{pv.first}، {pv.second}...</code>
-                      : <span className="text-muted-foreground text-xs">—</span>}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex gap-2">
-                      <button className="text-primary text-xs hover:underline"
-                        onClick={() => {
-                          setEditId(c.id);
-                          setEditForm({
-                            code: c.code ?? "", name: c.name,
-                            autoNumbering: c.autoNumbering ?? true,
-                            firstNumber: c.firstNumber ?? 1,
-                            lastNumber: c.lastNumber ?? 99999,
-                            increment: c.increment ?? 1,
-                            codeDigits: c.codeDigits ?? 5,
-                          });
-                          setShowAdd(false);
-                        }}>
-                        تعديل
-                      </button>
-                      <button className="text-destructive text-xs hover:underline" onClick={() => deleteCat.mutate({ id: c.id })}>
-                        حذف
-                      </button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
 // ─── Group Members — Search Input ─────────────────────────────────────────────
 
 type ResolvedMember = { id: number; name: string; code: string | null; type: 'user' | 'group' };
@@ -1121,7 +851,6 @@ function SelectUsersDialog({
                 <th className="text-right px-2 py-2 font-medium text-muted-foreground">الكود</th>
                 <th className="text-right px-2 py-2 font-medium text-muted-foreground">الاسم الكامل</th>
                 <th className="text-right px-2 py-2 font-medium text-muted-foreground">اسم الدخول</th>
-                <th className="text-right px-2 py-2 font-medium text-muted-foreground">الفئة</th>
                 <th className="text-right px-2 py-2 font-medium text-muted-foreground">الحالة</th>
               </tr>
             </thead>
@@ -1155,7 +884,6 @@ function SelectUsersDialog({
                     {isPending && <Badge variant="outline" className="mr-2 text-[9px] h-4 px-1 border-amber-300 text-amber-700">في الانتظار</Badge>}
                   </td>
                   <td className="px-2 py-1.5 text-muted-foreground font-mono text-[11px]">{u.username}</td>
-                  <td className="px-2 py-1.5 text-muted-foreground">{u.categoryName ?? '—'}</td>
                   <td className="px-2 py-1.5">
                     {u.isActive
                       ? <span className="text-[10px] text-green-700 bg-green-50 border border-green-200 px-1.5 py-0.5 rounded">نشط</span>
@@ -1629,9 +1357,16 @@ function ExpandedSubRows({ memberGroupId, groupName, depth = 1 }: {
   );
 }
 
+/** Puts a screen's commands in the toolbar of the window it is rendered in. */
+function WindowToolbar({ actions }: { actions: Parameters<typeof useToolbarActions>[0] }) {
+  useToolbarActions(actions);
+  return null;
+}
+
 function UserGroupsPage() {
   const utils = trpc.useUtils();
-  const tabManager = useTabManager();
+  const inFront = useIsTabInFront();
+  const [windowOpen, setWindowOpen] = useState(false);
   const { data: groups = [], isLoading } = trpc.userGroups.list.useQuery();
 
   // ── Mutations ─────────────────────────────────────────────────────────────────
@@ -1876,7 +1611,7 @@ function UserGroupsPage() {
 
   function handleNew() {
     centralNav.requestTransition(() => {
-      setShowNew(true); setSelectedId(null);
+      setWindowOpen(true); setShowNew(true); setSelectedId(null);
       setNewCode(''); setNewName(''); setNewDesc('');
       resetDirtyState(); setEditing(false);
     });
@@ -1898,12 +1633,14 @@ function UserGroupsPage() {
     if (g && g.id !== selectedId) centralNav.requestRecordNavigation(g.id);
   }
 
-  function handleClose() { centralNav.requestTransition(() => tabManager.closeTab('user-groups')); }
+  function handleClose() { centralNav.requestTransition(() => { setWindowOpen(false); setShowNew(false); selectGroup(null); }); }
 
   // Keyboard shortcuts via ref to avoid stale closures
   const handlersRef = useRef({ handleSave, handleNew, handleDelete, handleNav, handleClose });
   useEffect(() => { handlersRef.current = { handleSave, handleNew, handleDelete, handleNav, handleClose }; });
+  // Only while its window is open and its tab is the one in front.
   useEffect(() => {
+    if (!windowOpen || !inFront) return;
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       const inInput = ['INPUT', 'SELECT', 'TEXTAREA'].includes(tag);
@@ -1919,7 +1656,7 @@ function UserGroupsPage() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [windowOpen, inFront]);
 
   // Unsaved changes save+navigate
   function handleUnsavedSave() {
@@ -1978,10 +1715,36 @@ function UserGroupsPage() {
       exit: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => _ugRef.current.handleClose() },
     };
   }, [selectedGroup, isDirty, saveAllMut.isPending, currentGroupIndex, totalGroups]);
-  useToolbarActions(toolbarActions);
 
   return (
-    <div className="flex flex-col h-full overflow-hidden" dir="rtl">
+    <div className="space-y-3" dir="rtl">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-sm font-semibold">مجموعات المستخدمين</h3>
+          <p className="text-[11px] text-muted-foreground">{totalGroups} مجموعة</p>
+        </div>
+        <Button className="h-8 gap-1 text-xs" onClick={handleNew}><Plus className="h-3.5 w-3.5" />مجموعة جديدة</Button>
+      </div>
+      {isLoading ? <p className="py-12 text-center text-xs text-muted-foreground">جاري التحميل…</p>
+        : totalGroups === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">لا توجد مجموعات. اضغط «مجموعة جديدة» لإضافة أول مجموعة.</p> : (
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {(groups as any[]).map((g: any) => (
+            <button key={g.id} type="button" onClick={() => { selectGroup(g.id); setShowNew(false); setWindowOpen(true); }}
+              className="flex items-center gap-3 rounded-lg border border-border bg-card p-3 text-right transition-all hover:border-primary/40 hover:shadow-md">
+              <Shield className="h-4 w-4 shrink-0 text-purple-500" />
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{g.name}</span>
+              <span className="text-[11px] text-muted-foreground">{g.directMemberCount} عضو</span>
+              <code className="rounded bg-muted px-1.5 py-0.5 text-[10px]">{g.code}</code>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {windowOpen && (
+      <DesktopWorkWindow title={selectedGroup ? displayName : 'مجموعة جديدة'} preset="standard" defaultSize={{ width: 1080, height: 650 }}
+        autoMaximize={false} fitMode="clamp" minWidth={900} minHeight={500} widthPad={40} heightPad={32} onClose={handleClose}>
+      <WindowToolbar actions={toolbarActions} />
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden" dir="rtl">
 
       {/* ── Main flex row: sidebar + content ──────────────────────────────────── */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -2379,6 +2142,9 @@ function UserGroupsPage() {
         onCancel={() => { setShowUnsaved(false); setPendingNavAction(null); }}
         isSaving={saveAllMut.isPending}
       />
+      </div>
+      </DesktopWorkWindow>
+      )}
     </div>
   );
 }
@@ -5896,7 +5662,6 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "fiscal-periods":       return <FiscalPeriodsPage />;
     case "field-dictionary":     return <FieldDictionaryPage />;
     case "payment-methods":      return <PaymentMethodsPage />;
-    case "user-categories":      return <UserCategoriesPage />;
     // المستخدمون والصلاحيات
     case "users-list":           return <UsersListPage />;
     case "user-groups":          return <UserGroupsPage />;
@@ -6019,7 +5784,6 @@ export function CfgCompanyTab()          { return <CfgSubPage activeId="company-
 export function CfgCurrenciesTab()       { return <CfgSubPage activeId="currencies" />; }
 export function CfgTaxesTab()            { return <CfgSubPage activeId="taxes" />; }
 export function CfgFiscalTab()           { return <CfgSubPage activeId="fiscal-periods" />; }
-export function CfgUserCategoriesTab()   { return <CfgSubPage activeId="user-categories" />; }
 export function CfgUsersTab()            { return <CfgSubPage activeId="users-list" />; }
 export function CfgUserGroupsTab()       { return <CfgSubPage activeId="user-groups" />; }
 export function CfgPermissionsTab()      { return <CfgSubPage activeId="permissions" />; }

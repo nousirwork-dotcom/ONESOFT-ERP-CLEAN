@@ -5,7 +5,7 @@ import { db } from '../db.js';
 import {
   users, organizations, salesInvoices, purchaseInvoices, journalEntries,
   vouchers, receiptVouchers, paymentVouchers, stockVouchers, inventoryCounts,
-  userCategories, appSettings, userGroups, warehouses,
+  appSettings, userGroups, warehouses,
   userWarehouseAssignments, userGroupMembers, userAuditLogs,
 } from '../schema.js';
 import { hashPassword } from '../auth.js';
@@ -70,6 +70,14 @@ async function countAllLinkedRefs(orgId: number, userId: number): Promise<number
   `);
   const row = (result as any).rows?.[0] ?? (result as any)[0] ?? {};
   return Number(row.total ?? 0);
+}
+
+/** Codes with letters, from the old categories or typed by hand, are left out of the count. */
+async function nextUserCode(orgId: number): Promise<string> {
+  const { rows: [row] } = await db.execute(sql`
+    SELECT COALESCE(max(code::bigint), 0) + 1 AS next FROM users WHERE org_id = ${orgId} AND code ~ '^[0-9]{1,15}$'
+  `);
+  return String(row.next).padStart(3, '0');
 }
 
 export const usersRouter = router({
@@ -207,14 +215,13 @@ export const usersRouter = router({
   // إضافة مستخدم جديد
   create: adminProcedure
     .input(z.object({
-      code: z.string().optional(),
+      code: z.string().trim().optional(),
       username: z.string().min(3),
       password: z.string().default(''),
       name: z.string().min(2),
       email: z.string().email().optional(),
       phone: z.string().optional(),
       role: z.enum(['admin', 'cashier', 'accountant', 'warehouse_manager', 'viewer']),
-      categoryId: z.number().int().positive().optional(),
       userGroupId: z.number().int().positive().nullable().optional(),
       defaultBranchId: z.number().int().positive().nullable().optional(),
       defaultWarehouseId: z.number().int().positive().nullable().optional(),
@@ -289,31 +296,8 @@ export const usersRouter = router({
         }
       }
 
-      // if category has autoNumbering and no code provided, generate next code
-      let finalCode = input.code;
-      if (!finalCode && input.categoryId) {
-        const cats = await db.select().from(userCategories)
-          .where(and(eq(userCategories.id, input.categoryId), eq(userCategories.orgId, ctx.user.orgId)))
-          .limit(1);
-        if (cats.length && cats[0].autoNumbering) {
-          const c = cats[0];
-          const prefix = c.code ?? "";
-          const numDigits = Math.max(c.codeDigits - prefix.length, 1);
-          const catUsers = await db.select({ code: users.code }).from(users)
-            .where(and(eq(users.orgId, ctx.user.orgId), eq(users.categoryId, input.categoryId), eq(users.isActive, true)));
-          let maxNum = c.firstNumber - c.increment;
-          for (const u of catUsers) {
-            if (!u.code) continue;
-            const numPart = prefix && u.code.startsWith(prefix) ? u.code.slice(prefix.length) : u.code;
-            const n = parseInt(numPart, 10);
-            if (!isNaN(n) && n > maxNum) maxNum = n;
-          }
-          const nextNum = maxNum < c.firstNumber ? c.firstNumber : maxNum + c.increment;
-          if (nextNum <= c.lastNumber) {
-            finalCode = prefix + String(nextNum).padStart(numDigits, '0');
-          }
-        }
-      }
+      // Left empty, the code is the next number in the organization (001, 002...).
+      const finalCode = input.code || await nextUserCode(ctx.user.orgId);
 
       const passwordHash = await hashPassword(input.password);
       try {
@@ -326,7 +310,6 @@ export const usersRouter = router({
           email: input.email,
           phone: input.phone,
           role: input.role,
-          categoryId: input.categoryId,
           userGroupId: input.userGroupId ?? null,
           defaultBranchId: input.defaultBranchId ?? null,
           defaultWarehouseId: input.defaultWarehouseId ?? null,

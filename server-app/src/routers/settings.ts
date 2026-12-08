@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { userGroups, userGroupMembers, userCategories, users, qrSettings, branches, units, freeProducts, warehouses, salesInvoices, inventoryCounts } from '../schema.js';
+import { userGroups, userGroupMembers, users, qrSettings, branches, units, freeProducts, warehouses, salesInvoices, inventoryCounts } from '../schema.js';
 import { eq, and, desc, asc, ilike, or, ne, isNotNull, inArray, sql } from 'drizzle-orm';
 import { assertCanUpdate, assertCanDelete } from '../lib/foundation-framework.js';
 
@@ -327,100 +327,6 @@ export const userGroupsRouter = router({
     }),
 });
 
-export const userCategoriesRouter = router({
-  list: protectedProcedure.query(async ({ ctx }) => {
-    return db.select().from(userCategories)
-      .where(and(eq(userCategories.orgId, ctx.user.orgId), eq(userCategories.isActive, true)))
-      .orderBy(userCategories.name);
-  }),
-
-  create: protectedProcedure
-    .input(z.object({
-      code:          z.string().optional(),
-      name:          z.string().min(1),
-      autoNumbering: z.boolean().optional(),
-      firstNumber:   z.number().optional(),
-      lastNumber:    z.number().optional(),
-      increment:     z.number().optional(),
-      codeDigits:    z.number().optional(),
-    }))
-    .mutation(async ({ ctx, input }) => {
-      if (input.code) {
-        const dup = await db.select({ id: userCategories.id }).from(userCategories)
-          .where(and(eq(userCategories.orgId, ctx.user.orgId), eq(userCategories.code, input.code), eq(userCategories.isActive, true)))
-          .limit(1);
-        if (dup.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الكود مكرر — يوجد فئة بنفس الكود' });
-      }
-      const [c] = await db.insert(userCategories).values({
-        orgId:         ctx.user.orgId,
-        code:          input.code,
-        name:          input.name,
-        autoNumbering: input.autoNumbering ?? true,
-        firstNumber:   input.firstNumber   ?? 1,
-        lastNumber:    input.lastNumber    ?? 99999,
-        increment:     input.increment     ?? 1,
-        codeDigits:    input.codeDigits    ?? 5,
-      }).returning();
-      return c;
-    }),
-
-  update: protectedProcedure
-    .input(z.object({
-      id:            z.number(),
-      code:          z.string().optional(),
-      name:          z.string().optional(),
-      autoNumbering: z.boolean().optional(),
-      firstNumber:   z.number().optional(),
-      lastNumber:    z.number().optional(),
-      increment:     z.number().optional(),
-      codeDigits:    z.number().optional(),
-    }))
-    .mutation(async ({ ctx, input }) => {
-      const { id, ...rest } = input;
-      if (rest.code) {
-        const dup = await db.select({ id: userCategories.id }).from(userCategories)
-          .where(and(eq(userCategories.orgId, ctx.user.orgId), eq(userCategories.code, rest.code), eq(userCategories.isActive, true)))
-          .limit(1);
-        if (dup.length && dup[0].id !== id) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الكود مكرر — يوجد فئة بنفس الكود' });
-      }
-      await db.update(userCategories).set(rest)
-        .where(and(eq(userCategories.id, id), eq(userCategories.orgId, ctx.user.orgId)));
-      return { success: true };
-    }),
-
-  delete: protectedProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      await db.update(userCategories).set({ isActive: false })
-        .where(and(eq(userCategories.id, input.id), eq(userCategories.orgId, ctx.user.orgId)));
-      return { success: true };
-    }),
-
-  nextCode: protectedProcedure
-    .input(z.object({ categoryId: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const cat = await db.select().from(userCategories)
-        .where(and(eq(userCategories.id, input.categoryId), eq(userCategories.orgId, ctx.user.orgId)))
-        .limit(1);
-      if (!cat.length || !cat[0].autoNumbering) return null;
-      const c        = cat[0];
-      const prefix   = c.code ?? "";
-      const numDigits = Math.max(c.codeDigits - prefix.length, 1);
-      const catUsers  = await db.select({ code: users.code }).from(users)
-        .where(and(eq(users.orgId, ctx.user.orgId), eq(users.categoryId, input.categoryId), eq(users.isActive, true)));
-      let maxNum = c.firstNumber - c.increment;
-      for (const u of catUsers) {
-        if (!u.code) continue;
-        const numPart = prefix && u.code.startsWith(prefix) ? u.code.slice(prefix.length) : u.code;
-        const n = parseInt(numPart, 10);
-        if (!isNaN(n) && n > maxNum) maxNum = n;
-      }
-      const nextNum = maxNum < c.firstNumber ? c.firstNumber : maxNum + c.increment;
-      if (nextNum > c.lastNumber) return null;
-      return { code: prefix + String(nextNum).padStart(numDigits, '0'), category: c };
-    }),
-});
-
 export const groupMembersRouter = router({
   list: protectedProcedure
     .input(z.object({ groupId: z.number() }))
@@ -641,29 +547,14 @@ export const groupMembersRouter = router({
 
       const q = input.query?.trim() ? `%${input.query.trim()}%` : null;
 
-      // Pre-fetch all categories for this org (used for both name search and display)
-      const allCategories = await db
-        .select({ id: userCategories.id, name: userCategories.name })
-        .from(userCategories)
-        .where(eq(userCategories.orgId, orgId));
-      const catMap: Record<number, string> = {};
-      allCategories.forEach(c => { catMap[c.id] = c.name; });
-
-      // Category IDs matching the search query (for filtering by category name)
-      const matchingCatIds = q
-        ? allCategories.filter(c => c.name.toLowerCase().includes(input.query!.trim().toLowerCase())).map(c => c.id)
-        : [];
-
       const baseConditions: any[] = [eq(users.orgId, orgId)];
       if (!input.showInactive) baseConditions.push(eq(users.isActive, true));
       if (q) {
-        const nameCodeCondition = or(ilike(users.name, q), ilike(users.code, q), ilike(users.username, q));
-        const catCondition = matchingCatIds.length ? inArray(users.categoryId, matchingCatIds) : undefined;
-        baseConditions.push(catCondition ? or(nameCodeCondition, catCondition) : nameCodeCondition);
+        baseConditions.push(or(ilike(users.name, q), ilike(users.code, q), ilike(users.username, q)));
       }
 
       const allUsers = await db
-        .select({ id: users.id, name: users.name, code: users.code, username: users.username, isActive: users.isActive, categoryId: users.categoryId })
+        .select({ id: users.id, name: users.name, code: users.code, username: users.username, isActive: users.isActive })
         .from(users)
         .where(and(...baseConditions))
         .orderBy(asc(users.name))
@@ -672,7 +563,6 @@ export const groupMembersRouter = router({
       return allUsers.map(u => ({
         id: u.id, name: u.name, code: u.code, username: u.username,
         isActive: u.isActive,
-        categoryName: u.categoryId ? (catMap[u.categoryId] ?? null) : null,
         alreadyAdded: existingUserIds.has(u.id),
       }));
     }),

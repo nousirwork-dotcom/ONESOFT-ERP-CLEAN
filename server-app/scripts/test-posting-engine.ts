@@ -833,6 +833,10 @@ async function main() {
     pass('account statement: balance brought forward, opening entries first');
     pass('income statement, balance sheet and cash flows: posted, compared, balanced');
 
+    const codeOf = async (username: string, code?: string) => (await fy.users.create({ username, name: username, password: 'x1', role: 'cashier', code })).code;
+    assert(await codeOf('u-one') === '001' && await codeOf('u-two', 'CA-07') === 'CA-07' && await codeOf('u-three', '41') === '41' && await codeOf('u-four') === '042', 'user codes number themselves');
+    pass('user codes');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);
