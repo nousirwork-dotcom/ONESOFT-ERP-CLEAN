@@ -4,6 +4,7 @@ import { useTabManagerSafe } from "@/core/contexts/TabManagerContext";
 
 type ExitApi = {
   onExitRequest?: (callback: () => void) => () => void;
+  ackExitRequest?: () => void;
   respondToExitRequest?: (response: "confirm" | "cancel") => void;
 };
 
@@ -25,7 +26,13 @@ export default function ApplicationExitGuard() {
   useEffect(() => {
     const api = getExitApi();
     if (!api?.onExitRequest) return;
-    return api.onExitRequest(() => setOpen(true));
+    // A request the page was asked before it reloaded or failed would never be
+    // answered, and the close button would stay dead: answer it now.
+    api.respondToExitRequest?.("cancel");
+    return api.onExitRequest(() => {
+      setOpen(true);
+      api.ackExitRequest?.();
+    });
   }, []);
 
   useEffect(() => {

@@ -491,17 +491,41 @@ ipcMain.handle('restart-server',   ()  => {
   return { ok: true };
 });
 
+// الشاشة تعرض رسالة الإغلاق وتؤكد ظهورها. لو ما أكدتش (صفحة واقفة أو فاضية)
+// نسأل من النافذة نفسها، حتى لا يبقى البرنامج غير قابل للإغلاق.
+let exitShownTimer = null;
+let exitDialogOpen = false;
 function requestApplicationExit() {
-  if (isQuitting || exitRequestPending || !mainWin || mainWin.isDestroyed()) return;
+  if (isQuitting || exitDialogOpen || !mainWin || mainWin.isDestroyed()) return;
   exitRequestPending = true;
   mainWin.show();
   mainWin.focus();
   mainWin.webContents.send('app:exit-request');
+  clearTimeout(exitShownTimer);
+  exitShownTimer = setTimeout(confirmExitFromWindow, 2000);
 }
+
+async function confirmExitFromWindow() {
+  if (isQuitting || exitDialogOpen || !mainWin || mainWin.isDestroyed()) return;
+  exitDialogOpen = true;
+  try {
+    const { response } = await dialog.showMessageBox(mainWin, {
+      type: 'warning', title: 'OneSoft ERP', message: 'الشاشة لا تستجيب. هل تريد إنهاء البرنامج؟',
+      buttons: ['لا، رجوع', 'نعم، إنهاء البرنامج'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    exitRequestPending = false;
+    if (response === 1) { isQuitting = true; app.quit(); }
+  } finally {
+    exitDialogOpen = false;
+  }
+}
+
+ipcMain.on('app:exit-shown', () => clearTimeout(exitShownTimer));
 
 ipcMain.on('app:exit-response', (_event, response) => {
   if (!exitRequestPending) return;
   exitRequestPending = false;
+  clearTimeout(exitShownTimer);
   if (response === 'cancel') return;
   if (response === 'confirm') {
     isQuitting = true;

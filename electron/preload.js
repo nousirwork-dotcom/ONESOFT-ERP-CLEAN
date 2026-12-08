@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('erpAPI', {
     ipcRenderer.on('app:exit-request', listener);
     return () => ipcRenderer.removeListener('app:exit-request', listener);
   },
+  ackExitRequest:       () => ipcRenderer.send('app:exit-shown'),
   respondToExitRequest: (response) => ipcRenderer.send('app:exit-response', response),
   onFullScreenChange:  (cb) => {
     const listener = (_e, v) => cb(v);
