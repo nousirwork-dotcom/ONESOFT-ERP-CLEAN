@@ -666,7 +666,7 @@ export function UserFormDialog({
             onEscapeKeyDown={(e) => { e.preventDefault(); requestClose(); }}
             onPointerDownOutside={(e) => { e.preventDefault(); attractAttention(); }}
             onInteractOutside={(e) => e.preventDefault()}
-            className="h-[640px] max-h-[calc(100vh-32px)] w-[920px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl"
+            className="h-[640px] max-h-[var(--window-max-h)] w-[920px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl"
           >
             {formBodyInner}
           </DialogContent>

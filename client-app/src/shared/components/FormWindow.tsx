@@ -11,16 +11,10 @@ export function FormWindow({ icon: Icon, title, hint, saving, submitLabel = "ح�
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
       <DialogContent dir="rtl" showCloseButton={false} className="w-[720px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[720px]">
-        <div className="flex max-h-[calc(100vh-32px)] flex-col">
+        <div className="flex max-h-[var(--window-max-h)] flex-col">
           <DialogHeader className="shrink-0 border-b px-6 py-4 text-right">
             <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="h-5 w-5" /></div>
-                <div>
-                  <DialogTitle className="text-xl">{title}</DialogTitle>
-                  {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-                </div>
-              </div>
+              <FormTitle icon={Icon} title={<DialogTitle className="text-xl">{title}</DialogTitle>} hint={hint} />
               <Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={onClose}><X className="h-4 w-4" /></Button>
             </div>
           </DialogHeader>
@@ -35,6 +29,26 @@ export function FormWindow({ icon: Icon, title, hint, saving, submitLabel = "ح�
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const FormTitle = ({ icon: Icon, title, hint }: { icon: ElementType; title: ReactNode; hint?: string }) => (
+  <div className="flex items-center gap-3">
+    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="h-5 w-5" /></div>
+    <div>{title}{hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}</div>
+  </div>
+);
+
+/** The same look for a form that is a page of its own. */
+export function FormPage({ icon, title, hint, saving, disabled, onSubmit, children }: {
+  icon: ElementType; title: string; hint?: string; saving: boolean; disabled?: boolean; onSubmit: () => void; children: ReactNode;
+}) {
+  return (
+    <form dir="rtl" className="mx-auto w-full max-w-4xl overflow-clip rounded-2xl border border-border bg-card shadow-lg" onSubmit={e => { e.preventDefault(); onSubmit(); }}>
+      <div className="border-b px-6 py-4"><FormTitle icon={icon} title={<h2 className="text-xl font-semibold leading-none">{title}</h2>} hint={hint} /></div>
+      <div className="space-y-4 px-6 py-5">{children}</div>
+      <div className="sticky bottom-0 border-t bg-card px-6 py-4"><Button type="submit" disabled={saving || disabled}>{saving ? "جاري الحفظ..." : "حفظ"}</Button></div>
+    </form>
   );
 }
 

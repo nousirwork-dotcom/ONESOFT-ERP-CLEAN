@@ -50,6 +50,7 @@ import { DesktopWorkWindow } from "@/components/work-window/DesktopWorkWindow";
 import PermissionsPage from "./PermissionsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
+import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { openSections } from "@/shared/lib/rights";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
@@ -418,48 +419,33 @@ function CompanyInfoPage() {
   ];
   const missing = required.filter(([key]) => !form[key]?.trim()).map(([, label]) => label);
   if (orgQ.isLoading) return <div className="p-5 text-sm text-muted-foreground">جارٍ تحميل معلومات الشركة من قاعدة البيانات...</div>;
+  const field = (key: keyof CompanyForm, label: string) => (
+    <label key={key} className="block space-y-1.5 text-sm">
+      <span>{label}{required.some(([name]) => name === key) && <span className="text-destructive"> *</span>}</span>
+      {key === "country" ? (
+        <select value={country?.nameAr ?? form.country} disabled={!canEdit} onChange={e => update(key, e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+          <option value="">اختر الدولة</option>
+          {form.country && !country && <option value={form.country}>{form.country}</option>}
+          {countries?.list.map(c => <option key={c.code} value={c.nameAr}>{c.nameAr} — {c.currencyName}</option>)}
+        </select>
+      ) : <Input value={form[key] ?? ""} disabled={!canEdit} onChange={e => update(key, e.target.value)} />}
+      {key === "country" && currencyNote && <span className="block text-xs text-muted-foreground">{currencyNote}</span>}
+    </label>
+  );
+  const contact: Array<keyof CompanyForm> = ["phone", "email"];
+  const identity: Array<keyof CompanyForm> = ["legalName", "englishName", "vatNumber", "commercialReg", "activity"];
+  const fields = (keep: (key: keyof CompanyForm) => boolean) => COMPANY_FIELD_LABELS.filter(([key]) => keep(key)).map(([key, label]) => field(key, label));
   return (
-    <div className="space-y-4 max-w-2xl">
-      <h3 className="font-semibold text-sm">معلومات الشركة</h3>
-      <div className={`rounded-lg border px-4 py-3 text-xs ${missing.length ? "border-orange-200 bg-orange-50 text-orange-900" : "border-green-200 bg-green-50 text-green-900"}`}>
-        <strong>{missing.length ? "بيانات المنشأة غير مكتملة" : "بيانات المنشأة مكتملة"}</strong>
-        {missing.length > 0 && <div className="mt-1">الحقول الناقصة: {missing.join("، ")}</div>}
-        <div className="mt-1 text-[11px] opacity-80">المصدر: قاعدة بيانات النظام، وليس Local Storage.</div>
-      </div>
-      {!canEdit && meQ.data && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
-          هذا الحساب للعرض فقط؛ لا تملك صلاحية تعديل معلومات الشركة.
-        </div>
-      )}
-      <Card className="border-border/50">
-        <CardContent className="p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            {COMPANY_FIELD_LABELS.map(([k, l]) => (
-              <div key={k}>
-                <Label className="text-xs text-muted-foreground">{l}</Label>
-                {k === "country" ? (
-                  <>
-                    <select aria-label={l} value={country?.nameAr ?? form.country} disabled={!canEdit} onChange={e => update(k, e.target.value)}
-                      className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-sm">
-                      <option value="">اختر الدولة</option>
-                      {form.country && !country && <option value={form.country}>{form.country}</option>}
-                      {countries?.list.map(c => <option key={c.code} value={c.nameAr}>{c.nameAr} — {c.currencyName}</option>)}
-                    </select>
-                    {currencyNote && <p className="mt-1 text-[11px] text-muted-foreground">{currencyNote}</p>}
-                  </>
-                ) : (
-                  <Input value={form[k] ?? ""} onChange={e => update(k, e.target.value)} className="h-8 text-sm mt-1" />
-                )}
-              </div>
-            ))}
-          </div>
-          <Button className="w-full h-9" onClick={() => { if (!savedForm.nothingToSave(form)) saveM.mutate({ ...form }); }} disabled={saveM.isPending || !orgQ.data || !canEdit}>
-            {saveM.isPending ? "جارٍ الحفظ..." : "حفظ معلومات الشركة"}
-            <Save className="w-4 h-4 ml-2" />
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
+    <FormPage icon={Building2} title="معلومات الشركة" hint="بتظهر على الفواتير والتقارير والفوترة الإلكترونية." saving={saveM.isPending} disabled={!orgQ.data || !canEdit}
+      onSubmit={() => { if (!savedForm.nothingToSave(form)) saveM.mutate({ ...form }); }}>
+      <p className={`rounded-2xl border px-4 py-3 text-xs ${missing.length ? "border-orange-200 bg-orange-50 text-orange-900" : "border-green-200 bg-green-50 text-green-900"}`}>
+        <strong>{missing.length ? "بيانات المنشأة غير مكتملة" : "بيانات المنشأة مكتملة"}</strong>{missing.length > 0 && <span className="mt-1 block">الناقص: {missing.join("، ")}</span>}
+      </p>
+      {!canEdit && meQ.data && <p className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">هذا الحساب للعرض فقط؛ لا تملك صلاحية تعديل معلومات الشركة.</p>}
+      <FormSection title="هوية الشركة" hint="الاسم والأرقام الرسمية.">{fields(key => identity.includes(key))}</FormSection>
+      <FormSection title="العنوان الوطني" hint="مطلوب كامل للفوترة الإلكترونية.">{fields(key => !identity.includes(key) && !contact.includes(key))}</FormSection>
+      <FormSection title="التواصل">{fields(key => contact.includes(key))}</FormSection>
+    </FormPage>
   );
 }
 
@@ -596,7 +582,7 @@ function TaxesPage() {
           showCloseButton={false}
           className="w-[620px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl"
         >
-          <div className="flex max-h-[calc(100vh-32px)] flex-col">
+          <div className="flex max-h-[var(--window-max-h)] flex-col">
             <DialogHeader className="shrink-0 border-b px-6 py-4 text-right">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">

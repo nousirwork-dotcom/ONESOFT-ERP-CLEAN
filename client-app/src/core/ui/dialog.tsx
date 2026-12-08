@@ -162,8 +162,8 @@ function DialogContent({
           hasFullscreen
             ? ""
             : hasCustomSize
-              ? "top-[50%] left-[50%] translate-x-[-50%] translate-y-[-50%] rounded-lg border"
-              : "top-[50%] left-[50%] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 sm:max-w-lg",
+              ? "top-[calc(50%+(var(--shell-top)-var(--shell-bottom))/2)] left-[50%] translate-x-[-50%] translate-y-[-50%] rounded-lg border"
+              : "top-[calc(50%+(var(--shell-top)-var(--shell-bottom))/2)] left-[50%] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 sm:max-w-lg",
           className
         )}
         onEscapeKeyDown={handleEscapeKeyDown}

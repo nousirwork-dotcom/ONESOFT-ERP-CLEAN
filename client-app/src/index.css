@@ -396,7 +396,14 @@ html.view-wide .erp-table-cell   { font-size: 14px; }
 }
 
 /* ─── Electron custom titlebar: reserve a dedicated 32px strip ─────────────── */
-:root { --titlebar-h: 0px; }
+:root {
+  --titlebar-h: 0px;
+  /* Windows open between the menu bar and the taskbar, touching neither. */
+  --shell-top: calc(var(--titlebar-h) + 44px);
+  --shell-bottom: 40px;
+  --window-max-h: calc(100vh - var(--shell-top) - var(--shell-bottom) - 20px);
+}
+[data-slot="dialog-content"]:is([class*="max-h-[8"], [class*="max-h-[9"]) { max-height: var(--window-max-h); }
 html.electron-shell { --titlebar-h: 32px; }
 html.electron-shell [data-slot="sidebar-container"] {
   top: var(--titlebar-h) !important;
