@@ -8,7 +8,7 @@ export const ORDER_PLACES = { inside: "داخل المحل", outside: "خارج 
 export type OrderType = { name: string; place: keyof typeof ORDER_PLACES; active: boolean };
 
 type Choice = Record<string, string>;
-type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "categories" | "customer" | "method" | "user";
+type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "categories" | "customer" | "method" | "user" | "account" | "book";
 export type Setting = { key: string; label: string; kind: Kind; usual: boolean | string | number | null | number[]; options?: Choice; min?: number; max?: number; help?: string; /** Shown only while this setting holds one of these. */ when?: [key: string, ...values: Array<string | boolean>] };
 export type SettingsGroup = { title: string; help: string; fields: Setting[] };
 
@@ -21,6 +21,9 @@ const SIDES = { left: "يسار", right: "يمين" };
 export const POS_SETTINGS: SettingsGroup[] = [
   { title: "فتح الكاشير وإغلاقه", help: "رقابة الصندوق عند بداية الجلسة ونهايتها.", fields: [
     check("noOpening", "إلغاء الرصيد الافتتاحي وبدء الكاشير بصفر"), check("noCounting", "إلغاء رقابة العجز والزيادة عند إغلاق الكاشير", false, { help: "يُعتمد المبلغ المتوقع تلقائيًا دون عدّ الصندوق." }),
+  ] },
+  { title: "قيد العجز والزيادة", help: "قيد محاسبي تلقائي بالفرق بين النقد المتوقع والمعدود عند إغلاق الكاشير.", fields: [
+    check("difference", "تسجيل قيد بالفرق عند الإغلاق"), { key: "shortAccount", label: "حساب عجز الصندوق", kind: "account", usual: null, when: ["difference", true] }, { key: "overAccount", label: "حساب زيادة الصندوق", kind: "account", usual: null, when: ["difference", true] }, { key: "cashAccount", label: "حساب الصندوق", kind: "account", usual: null, when: ["difference", true], help: "دون تحديد يُستخدم حساب النقد في دفتر فواتير المبيعات." }, { key: "differenceBook", label: "دفتر القيد", kind: "book", usual: null, when: ["difference", true], help: "دون تحديد يُستخدم الترقيم العام للقيود." },
   ] },
   { title: "الإغلاق التلقائي للجلسة", help: "إغلاق الجلسة التي فُتحت قبل الموعد، كل يوم في وقت محدد بساعة الخادم.", fields: [
     check("autoClose", "تفعيل الإغلاق التلقائي"), { key: "autoCloseAt", label: "وقت الإغلاق", kind: "time", usual: "06:00", when: ["autoClose", true] },
@@ -66,7 +69,7 @@ export type PosSettings = Record<string, any> & { types: OrderType[] };
 export function readPosSettings(stored: any): PosSettings {
   const from = stored && typeof stored === "object" ? stored : {}; const out: PosSettings = { types: [] };
   for (const s of ALL_SETTINGS) {
-    const value = from[s.key]; const id = s.kind === "category" || s.kind === "customer" || s.kind === "user";
+    const value = from[s.key]; const id = s.kind === "category" || s.kind === "customer" || s.kind === "user" || s.kind === "account" || s.kind === "book";
     const good = s.kind === "check" ? typeof value === "boolean" : s.kind === "choice" ? typeof value === "string" && Object.hasOwn(s.options!, value) : s.kind === "categories" ? Array.isArray(value) && value.length <= 500 && value.every(one => Number.isInteger(one) && one > 0) : s.kind === "number" ? Number.isFinite(value) && value >= s.min! && value <= s.max! : id ? value === null || (Number.isInteger(value) && value > 0) : typeof value === "string" && value.length <= (s.max ?? 50) && (s.kind !== "time" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
     out[s.key] = good ? value : s.usual;
   }

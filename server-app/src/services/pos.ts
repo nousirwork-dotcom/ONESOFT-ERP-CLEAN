@@ -57,6 +57,38 @@ export async function closeSession(orgId: number, id: number, how: { userId: num
   });
 }
 
+// ── The difference ────────────────────────────────────────────────────────────
+
+/** Where the register's cash goes: the account chosen for it, or the one its sales are posted to. */
+export async function cashAccountOf(register: Pick<Register, 'orgId' | 'journalId' | 'settings'>): Promise<number | null> {
+  if (register.settings.cashAccount) return n(register.settings.cashAccount);
+  const { rows: [book] } = await db.execute(sql`SELECT cash_account_id, payment_types_config FROM document_journals WHERE id = ${register.journalId} AND org_id = ${register.orgId}`); const links = ((book?.payment_types_config as any)?.accountLinks ?? []) as Array<{ accountId?: number; postingName?: string; postingSide?: string }>;
+  return n(links.find((link) => ['CASH_AMOUNT', 'CASH'].includes(String(link.postingName)) && link.postingSide === 'debit')?.accountId ?? book?.cash_account_id) || null;
+}
+type NewEntry = { journalId?: number; entryDate: string; description: string; reference: string; totalDebit: string; totalCredit: string; status: 'posted'; lines: Array<{ accountId: number; accountCode: string; accountName: string; description: string; debit: string; credit: string; sortOrder: number }> };
+const entering = new Map<number, Promise<void>>();
+/** Its journal entry, once. What stops it is kept on the session, and it can be asked for again. */
+export function enterDifference(orgId: number, sessionId: number): Promise<void> {
+  const now = entering.get(sessionId); if (now) return now;
+  const work = async () => {
+    const { rows: [session] } = await db.execute(sql`SELECT s.*, r.name AS register, r.id AS register_key, to_char(s.closed_at, 'YYYY-MM-DD HH24:MI') AS closed FROM pos_sessions s JOIN pos_registers r ON r.id = s.register_id WHERE s.id = ${sessionId} AND s.org_id = ${orgId} AND s.closed_at IS NOT NULL`); if (!session || session.entry_id) return;
+    const difference = cents(n(session.counted_cash) - n(session.expected_cash)); const register = await findRegister(orgId, n(session.register_key)); const s = register.settings; if (!difference || !s.difference) return;
+    try {
+      const reference = `POS-${sessionId}`; const { rows: [made] } = await db.execute(sql`SELECT id FROM journal_entries WHERE org_id = ${orgId} AND reference = ${reference} ORDER BY id DESC LIMIT 1`); let id = n(made?.id);
+      if (!id) {
+        const cash = await cashAccountOf(register); const other = n(difference < 0 ? s.shortAccount : s.overAccount); if (!cash || !other) throw new Error('حدد حسابات العجز والزيادة والصندوق في إعدادات نقطة البيع');
+        const { rows: [by] } = await db.execute(sql`SELECT id FROM users WHERE org_id = ${orgId} AND id IN (${n(session.closed_by)}, ${n(session.opened_by)}) ORDER BY id = ${n(session.closed_by)} DESC LIMIT 1`); if (!by) throw new Error('مستخدم الجلسة غير موجود');
+        // The administrator's settings decide this entry, not the cashier's right to write entries.
+        const { journalRouter } = (await import('../routers/journal.js')) as { journalRouter: { createCaller: (ctx: unknown) => { create: (input: NewEntry) => Promise<{ id: number }> } } }; const caller = journalRouter.createCaller({ req: {}, res: {}, user: { id: n(by.id), orgId, role: 'admin' } });
+        const { rows: accounts } = await db.execute(sql`SELECT id, code, name FROM chart_of_accounts WHERE org_id = ${orgId} AND id IN (${cash}, ${other})`); const amount = Math.abs(difference).toFixed(2); const description = `${difference < 0 ? 'عجز' : 'زيادة'} صندوق ${register.name}، إغلاق ${session.closed}`; const line = (accountId: number, debit: boolean, sortOrder: number) => { const account = accounts.find((one) => n(one.id) === accountId); return { accountId, accountCode: String(account?.code ?? ''), accountName: String(account?.name ?? ''), description, debit: debit ? amount : '0', credit: debit ? '0' : amount, sortOrder }; };
+        const entry = await caller.create({ journalId: s.differenceBook ?? undefined, entryDate: dayHere(new Date(session.closed_at as string)), description, reference, totalDebit: amount, totalCredit: amount, status: 'posted', lines: difference < 0 ? [line(other, true, 0), line(cash, false, 1)] : [line(cash, true, 0), line(other, false, 1)] }); id = n(entry.id);
+      }
+      await db.execute(sql`UPDATE pos_sessions SET entry_id = ${id}, entry_error = '' WHERE id = ${sessionId}`);
+    } catch (error) { await db.execute(sql`UPDATE pos_sessions SET entry_error = ${(error instanceof Error ? error.message : String(error)).slice(0, 500)} WHERE id = ${sessionId}`); }
+  };
+  const next = work().finally(() => entering.delete(sessionId)); entering.set(sessionId, next); return next;
+}
+
 // ── Kitchen ───────────────────────────────────────────────────────────────────
 
 export type TicketLine = { productId: number; name: string; quantity: number; note: string };
