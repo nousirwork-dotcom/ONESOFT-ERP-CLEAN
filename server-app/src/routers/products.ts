@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { pictureInput, savePicture } from '../lib/pictures.js';
+import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { PRODUCT_EXTRAS, stockTypeOf } from '../../../client-app/src/shared/lib/productExtras.js';
 import { hidesCost } from '../lib/permissions.js';
 import { products, productGroups, taxDefinitions, warehouses } from '../schema.js';
@@ -320,6 +320,15 @@ export const productsRouter = router({
       const inserted = await db.insert(products).values(values).returning({ id: products.id });
       return { count: inserted.length };
     }),
+
+  /** A saved product's picture is kept as soon as it is chosen. */
+  setPicture: protectedProcedure.input(z.object({ id: z.number().int().positive(), image: z.string().max(4_000_000, 'الصورة كبيرة') })).mutation(async ({ ctx, input }) => {
+    const mine = and(eq(products.id, input.id), eq(products.orgId, ctx.user.orgId));
+    if (!await db.query.products.findFirst({ where: mine, columns: { id: true } })) throw new TRPCError({ code: 'NOT_FOUND', message: 'الصنف غير موجود' });
+    await savePicture(db, 'product', ctx.user.orgId, input.id, input.image);
+    const saved = await db.query.products.findFirst({ where: mine, columns: { pictureAt: true } });
+    return { image: pictureUrl('product', input.id, saved?.pictureAt) ?? '' };
+  }),
 
   update: protectedProcedure
     .input(z.object({

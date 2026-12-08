@@ -354,6 +354,7 @@ export function ProductCard({
   nameRef,
   fieldErrors,
   readOnly = false,
+  onPicture,
 }: {
   form: ProductForm;
   setForm: React.Dispatch<React.SetStateAction<ProductForm>>;
@@ -365,6 +366,8 @@ export function ProductCard({
   nameRef?: React.RefObject<HTMLInputElement | null>;
   fieldErrors?: { sku?: boolean; name?: boolean };
   readOnly?: boolean;
+  /** Keeps the chosen picture of a saved product at once. */
+  onPicture?: (image: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState<string>("main");
   const imagePreview = form.image || null;
@@ -1172,7 +1175,7 @@ export function ProductCard({
                   const file = e.target.files?.[0];
                   if (!file) return;
                   e.target.value = "";
-                  smallerPicture(file, 500).then(setImagePreview, () => toast.error("الملف ليس صورة"));
+                  smallerPicture(file, 500).then(image => { setImagePreview(image); if (productId) onPicture?.(image); }, () => toast.error("الملف ليس صورة"));
                 }} />
             </div>
 
@@ -1730,6 +1733,27 @@ export default function Products() {
     },
     onError: (e) => toast.error(e.message),
   });
+
+  const setPicture = trpc.products.setPicture.useMutation();
+  const keepPicture = async (image: string) => {
+    if (!editId) return;
+    const before = formRef.current;
+    try {
+      const saved = await setPicture.mutateAsync({ id: editId, image });
+      // Only while the card still shows this picture.
+      const now = formRef.current;
+      if (now.image === image) {
+        skipFormRef.current = true;
+        if (!isDirty && (Object.keys(before) as Array<keyof ProductForm>).every(key => key === "image" || before[key] === now[key])) setIsDirty(false);
+        setForm(f => (f.image === image ? { ...f, image: saved.image } : f));
+      }
+      utils.products.invalidate();
+      utils.pos.invalidate();
+      toast.success("تم حفظ الصورة");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
 
   const deleteProduct = trpc.products.delete.useMutation({
     onSuccess: () => {
@@ -2840,6 +2864,7 @@ export default function Products() {
                   skuRef={skuRef}
                   nameRef={nameRef}
                   fieldErrors={fieldErrors}
+                  onPicture={keepPicture}
                 />
               </div>
 
