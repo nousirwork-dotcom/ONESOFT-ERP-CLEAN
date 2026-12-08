@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { sendTo, type PrintKind } from "@/shared/lib/print/directPrint";
+import { ListPicker } from "./FormWindow";
+import type { PosPrinter } from "@/shared/lib/posSettings";
 import { trpc } from "@/shared/lib/trpc";
 
 const SELECT = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -33,6 +35,19 @@ export function AddNetworkPrinter({ devices, onAdded }: { devices: Array<{ id: n
       <p className="text-xs text-muted-foreground">لطابعات الإيصالات والمطبخ الحرارية. طابعات A4 تُضاف من إعدادات ويندوز.</p>
     </div>
   );
+}
+
+/** More printers of a register, kept with its settings. With `categories` each one prepares what is chosen for it. */
+export function PrinterList({ label, help, value, onChange, categories, products = [] }: { label: string; help?: string; value: PosPrinter[]; onChange: (value: PosPrinter[]) => void; categories?: Array<{ id: number; name: string }>; products?: Array<{ id: number; name: string }> }) {
+  const { data } = trpc.printCenter.overview.useQuery(); const set = (at: number, values: Partial<PosPrinter>) => onChange(value.map((p, i) => (i === at ? { ...p, ...values } : p))); const first = data?.devices.find(d => d.printers.length);
+  return (
+    <div className="space-y-2 sm:col-span-2"><p className="text-sm font-medium">{label}</p>{help && <p className="text-xs text-muted-foreground">{help}</p>}
+      {value.map((p, i) => <div key={i} className="grid items-start gap-2 rounded-xl border border-border bg-background p-3 sm:grid-cols-[1fr_auto]"><div className="grid gap-2 sm:grid-cols-2">
+        {categories && <Input aria-label="اسم طابعة التجهيز" placeholder="اسم الطابعة، مثل: المشويات" maxLength={50} className="h-9" value={p.name} onChange={e => set(i, { name: e.target.value })} />}
+        <select aria-label="الطابعة" className={SELECT} value={`${p.onDevice}/${p.windowsName}`} onChange={e => { const cut = e.target.value.indexOf("/"); set(i, { onDevice: Number(e.target.value.slice(0, cut)), windowsName: e.target.value.slice(cut + 1) }); }}>{!data?.devices.some(d => d.id === p.onDevice && d.printers.includes(p.windowsName)) && <option value={`${p.onDevice}/${p.windowsName}`}>{p.windowsName} (غير متاحة)</option>}{data?.devices.map(d => <optgroup key={d.id} label={d.name}>{d.printers.map(name => <option key={name} value={`${d.id}/${name}`}>{name}</option>)}</optgroup>)}</select>
+        {categories && <><ListPicker label="الفئات التي تُطبع" empty="بدون فئات" options={categories} value={p.groups} onChange={groups => set(i, { groups })} /><ListPicker label="أصناف محددة" empty="بدون أصناف محددة" options={products} value={p.products} onChange={products => set(i, { products })} />{!p.groups.length && !p.products.length && <p className="text-xs text-amber-700 sm:col-span-2">اختر فئة أو صنفًا واحدًا على الأقل ليُطبع على هذه الطابعة.</p>}</>}
+      </div><Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => onChange(value.filter((_, at) => at !== i))}>حذف</Button></div>)}
+      <Button type="button" size="sm" variant="outline" disabled={!first || value.length >= 20} onClick={() => onChange([...value, { name: "", onDevice: first!.id, windowsName: first!.printers[0], groups: [], products: [] }])}>{categories ? "إضافة طابعة تجهيز" : "إضافة طابعة"}</Button></div>);
 }
 
 /** Which printer a branch's receipts or kitchen tickets go to. Kept at once, beside what the print center holds. */

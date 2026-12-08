@@ -4,7 +4,7 @@ import { ORDER_PLACES, posTotals, readPosSettings } from '../../../client-app/sr
 import { db } from '../db.js';
 import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
-import { cashAccountOf, closeSession, dayHere, enterDifference, findRegister, mailByAmount, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
+import { cashAccountOf, closeSession, closingOf, postponeClosing, dayHere, enterDifference, findRegister, mailByAmount, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
 import { protectedProcedure, router, type Context } from '../trpc.js';
 import { assertPosCategory } from './products.js';
 import type { salesRouter } from './sales.js';
@@ -162,7 +162,17 @@ export const posRouter = router({
       await tx.execute(sql`UPDATE pos_tickets SET order_uuid = ${input.into} WHERE order_uuid = ${input.uuid} AND org_id = ${user.orgId}`); const { rows: [done] } = await tx.execute(sql`UPDATE pos_orders SET cart = ${JSON.stringify({ ...cart, lines, extra: { ...cart.extra, guests } })}::jsonb, total = ${posTotals(lines).total}, rev = rev + 1, at = now() WHERE uuid = ${input.into} RETURNING *`); return heldOf(done);
     });
   }),
-  held: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => { await openSession(ctx.user, input.sessionId); return (await db.execute(sql`SELECT * FROM pos_orders WHERE session_id = ${input.sessionId} AND state = 'held' ORDER BY at`)).rows.map(heldOf); }),
+  /** Its own, and those of the branch's other registers that share theirs too. */
+  held: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => {
+    const { register } = await openSession(ctx.user, input.sessionId); const share = register.settings.shareOrders ? sql`OR (s.closed_at IS NULL AND r.warehouse_id = ${register.warehouseId} AND r.settings ->> 'shareOrders' = 'true')` : sql``;
+    const { rows } = await db.execute(sql`SELECT o.*, r.name AS register_name FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.org_id = ${ctx.user.orgId} AND o.state = 'held' AND (o.session_id = ${input.sessionId} ${share}) ORDER BY o.at`); return rows.map((row) => ({ ...heldOf(row), from: n(row.session_id) === input.sessionId ? '' : String(row.register_name) }));
+  }),
+  /** How long until this session is closed by itself; null when it will not be. */
+  closing: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => {
+    const { register } = await openSession(ctx.user, input.sessionId); const next = closingOf(register); const s = register.settings; if (!next || (s.autoCloseMode === 'safe' && !s.noCounting)) return null;
+    const { rows: [session] } = await db.execute(sql`SELECT opened_at FROM pos_sessions WHERE id = ${input.sessionId}`); return new Date(session.opened_at as string) < next.for ? { seconds: Math.max(0, Math.round((next.at.getTime() - Date.now()) / 1000)) } : null;
+  }),
+  postpone: protectedProcedure.input(z.object({ sessionId: id, /** null: not today. */ minutes: z.union([z.literal(60), z.literal(120)]).nullable() })).mutation(async ({ ctx, input }) => { await sell(ctx.user); const { register } = await openSession(ctx.user, input.sessionId); await postponeClosing(register, input.minutes); return { success: true }; }),
   cancelHeld: protectedProcedure.input(z.object({ uuid: z.uuid() })).mutation(async ({ ctx, input }) => {
     await sell(ctx.user); const { rows: [row] } = await db.execute(sql`SELECT r.* FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.uuid = ${input.uuid} AND o.org_id = ${ctx.user.orgId} AND o.state = 'held'`); if (!row) return { ticket: null }; const register = registerOf(row); if (!(await worksIn(ctx.user, register.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك');
     return db.transaction(async (tx) => { const ticket = await sendToKitchen(tx as unknown as typeof db, register, input.uuid, true); await tx.execute(sql`UPDATE pos_orders SET state = 'cancelled', at = now() WHERE uuid = ${input.uuid} AND state = 'held'`); return { ticket }; });

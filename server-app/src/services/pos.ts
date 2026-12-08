@@ -98,10 +98,11 @@ export type Ticket = { id: number; number: number; title: string; note: string; 
 /** What the kitchen has not been told yet about an order; with `cancel`, all of it is taken back. Null when there is nothing. */
 export async function sendToKitchen(tx: Client, register: Register, uuid: string, cancel = false): Promise<Ticket | null> {
   const { rows: [order] } = await tx.execute(sql`SELECT o.*, t.name AS table_name, t.area FROM pos_orders o LEFT JOIN pos_tables t ON t.id = o.table_id WHERE o.uuid = ${uuid} AND o.org_id = ${register.orgId} FOR UPDATE OF o`); if (!order) return null;
-  const groups = register.settings.kitchenGroups as number[]; const asked = cancel ? [] : (((order.cart as any)?.lines ?? []) as Array<TicketLine>); const { rows: before } = await tx.execute(sql`SELECT lines FROM pos_tickets WHERE order_uuid = ${uuid}`);
+  // What has a preparation printer is made too, whatever the general list says.
+  const main = register.settings.kitchenGroups as number[]; const stations = register.settings.kitchenStations as Array<{ groups: number[]; products: number[] }>; const groups = main.length ? [...new Set([...main, ...stations.flatMap((one) => one.groups)])] : []; const own = new Set(stations.flatMap((one) => one.products)); const asked = cancel ? [] : (((order.cart as any)?.lines ?? []) as Array<TicketLine>); const { rows: before } = await tx.execute(sql`SELECT lines FROM pos_tickets WHERE order_uuid = ${uuid}`);
   const { rows: allowed } = asked.length && groups.length ? await tx.execute(sql`SELECT p.id FROM products p WHERE p.id IN (${sql.join(asked.map((l) => sql`${l.productId}`), sql`, `)}) AND ${posCategory} IN (${sql.join(groups.map((g) => sql`${g}`), sql`, `)})`) : { rows: [] }; const cooked = new Set(allowed.map((row) => n(row.id)));
   const left = new Map<string, TicketLine>(); const count = (line: TicketLine, sign: number) => { const note = line.note ?? ''; const key = `${line.productId}/${note}`; const was = left.get(key); left.set(key, { productId: line.productId, name: was?.name ?? line.name, note, quantity: Math.round(((was?.quantity ?? 0) + sign * line.quantity) * 1000) / 1000 }); };
-  for (const line of asked) if (!groups.length || cooked.has(line.productId)) count(line, 1); for (const row of before) for (const line of row.lines as TicketLine[]) count(line, -1);
+  for (const line of asked) if (!groups.length || cooked.has(line.productId) || own.has(line.productId)) count(line, 1); for (const row of before) for (const line of row.lines as TicketLine[]) count(line, -1);
   const lines = [...left.values()].filter((line) => line.quantity !== 0); if (!lines.length) return null;
   const title = [cancel ? 'إلغاء' : '', order.table_name ? `طاولة ${order.table_name}${order.area ? ` (${order.area})` : ''}` : String(order.name ?? ''), order.order_type].filter(Boolean).join(' - ').slice(0, 150); const day = dayHere();
   await tx.execute(sql`SELECT pg_advisory_xact_lock(7130, ${register.warehouseId})`);
@@ -142,15 +143,27 @@ export async function mailByAmount(register: Register, sessionId: number) {
   if (rows.length) await mailReport(register, `بلغت المبيعات ${money(net)}`, sessionId);
 }
 
+/** When a register closes by itself next, today or postponed. `for` is the closing it stands for. */
+export function closingOf(register: Pick<Register, 'settings' | 'status'>, now = new Date()): { at: Date; for: Date } | null {
+  const { settings: s, status } = register; if (!s.autoClose) return null;
+  if (status.closeHold) return { at: new Date(status.closeHold), for: new Date(status.closeHoldFor ?? status.closeHold) };
+  if (status.closeDay === dayHere(now)) return null; const [h, m] = String(s.autoCloseAt).split(':').map(Number); const at = new Date(now); at.setHours(h, m, 0, 0); return { at, for: at };
+}
+/** Later by so many minutes, or with null not today. */
+export async function postponeClosing(register: Register, minutes: number | null, now = new Date()) {
+  const next = closingOf(register, now); if (!next) throw refuse('لا يوجد إغلاق تلقائي قادم اليوم');
+  await keepStatus(register.id, minutes === null ? { closeDay: dayHere(next.for), closeHold: null, closeHoldFor: null } : { closeHold: new Date(now.getTime() + minutes * 60_000).toISOString(), closeHoldFor: next.for.toISOString() });
+}
+
 // ── By itself ─────────────────────────────────────────────────────────────────
 
 /** Each register's daily closing and report, once their time has come today. */
 export async function posTick(now = new Date()) {
   const { rows } = await db.execute(sql`SELECT * FROM pos_registers WHERE active AND (settings ->> 'autoClose' = 'true' OR settings ->> 'mail' = 'true')`); const day = dayHere(now); const due = (time: string) => { const [h, m] = time.split(':').map(Number); const at = new Date(now); at.setHours(h, m, 0, 0); return now >= at ? at : null; };
   for (const register of rows.map(registerOf)) try {
-    const s = register.settings; const closing = s.autoClose && register.status.closeDay !== day && due(s.autoCloseAt);
+    const s = register.settings; const next = closingOf(register, now); const closing = next && now >= next.at ? next.for : null;
     if (closing) {
-      await keepStatus(register.id, { closeDay: day }); const { rows: [open] } = await db.execute(sql`SELECT id FROM pos_sessions WHERE register_id = ${register.id} AND closed_at IS NULL AND opened_at < ${closing.toISOString()}::timestamptz`);
+      await keepStatus(register.id, { closeDay: dayHere(closing), closeHold: null, closeHoldFor: null }); const { rows: [open] } = await db.execute(sql`SELECT id FROM pos_sessions WHERE register_id = ${register.id} AND closed_at IS NULL AND opened_at < ${closing.toISOString()}::timestamptz`);
       let result = 'لا توجد جلسة مفتوحة';
       if (open) { if (s.autoCloseMode === 'safe' && !s.noCounting) result = 'لم يتم الإغلاق: يلزم عدّ الصندوق'; else try { await closeSession(register.orgId, n(open.id), { userId: null, counted: null, note: 'إغلاق تلقائي', cancelHeld: s.autoCloseMode === 'force' && s.autoCloseHeld === 'cancel' }); result = 'تم الإغلاق'; if (s.mail && s.mailOnClose) await mailReport(register, 'إغلاق الجلسة تلقائيًا', n(open.id)); } catch (error) { result = `لم يتم الإغلاق: ${(error as Error).message}`; } }
       await keepStatus(register.id, { closeAt: now.toISOString(), closeResult: result });

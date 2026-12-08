@@ -64,6 +64,13 @@ export async function findDocument(orgId: number, ref: DocumentRef): Promise<Fou
   }
 }
 
+/** The short number a customer is called by, when the register prints it: the kitchen's ticket, or in a store the day's count. */
+async function orderNumber(orgId: number, invoiceId: number): Promise<string> {
+  const { rows: [o] } = await db.execute(sql`SELECT r.settings ->> 'kitchen' = 'true' AS kitchen, (SELECT min(k.number) FROM pos_tickets k WHERE k.order_uuid = o.uuid AND NOT k.hidden) AS ticket, (SELECT count(*) FROM pos_orders x JOIN pos_sessions z ON z.id = x.session_id JOIN sales_invoices i ON i.id = x.invoice_id WHERE z.register_id = r.id AND x.day = o.day AND x.state = 'paid' AND i.invoice_type = 'sale' AND x.invoice_id <= o.invoice_id) AS nth FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.invoice_id = ${invoiceId} AND o.org_id = ${orgId} AND r.settings ->> 'receiptOrderNo' = 'true'`);
+  return o ? String((o.kitchen ? o.ticket : o.nth) ?? '') : '';
+}
+const withOrderNumber = (html: string, number: string) => (number ? html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:0 0 6px;padding:4px">رقم الطلب ${number}</div>`) : html);
+
 /** null: it has the designer's template, which the screen draws. `design` tries another without saving it. */
 export async function printDocument(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found, design?: string): Promise<(Printed & { design: string; type: PrintType; number: string; branch: number | null; second: string }) | null> {
   const { designs, options } = await printSettings(orgId); const { type } = found;
@@ -78,7 +85,8 @@ export async function printDocument(orgId: number, user: { name?: string | null 
   const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
   if (!values) return null;
   const data = await freeData(orgId, type, { ...values, ...printedBy(user) }, company);
-  if (own && code) return { ...designPage(own.design, data, { title: found.number, draft: found.draft && options.draftWord, foot: own.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(company.signatures, type) }) }), design: code, type, number: found.number, branch: found.branch, second };
+  const order = type === 'pos_receipt' ? await orderNumber(orgId, ref.id) : '';
+  if (own && code) { const drawn = designPage(own.design, data, { title: found.number, draft: found.draft && options.draftWord, foot: own.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(company.signatures, type) }) }); return { ...drawn, html: withOrderNumber(drawn.html, order), design: code, type, number: found.number, branch: found.branch, second }; }
   const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signs: signaturesFor(company.signatures, type) });
-  return { ...printed, html: fillCodes(printed.html, data.fields), design: code, type, number: found.number, branch: found.branch, second };
+  return { ...printed, html: withOrderNumber(fillCodes(printed.html, data.fields), order), design: code, type, number: found.number, branch: found.branch, second };
 }

@@ -6,6 +6,7 @@ import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
+import CustomerDisplay from "@/modules/pos/CustomerDisplay";
 import "./index.css";
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
 
@@ -65,7 +66,8 @@ const trpcClient = trpc.createClient({
   ],
 });
 
-createRoot(document.getElementById("root")!).render(
+// The customer's screen signs no one in: the till tells it what to show.
+createRoot(document.getElementById("root")!).render(location.pathname === "/customer-display" ? <CustomerDisplay /> :
   <trpc.Provider client={trpcClient} queryClient={queryClient}>
     <QueryClientProvider client={queryClient}>
       <App />

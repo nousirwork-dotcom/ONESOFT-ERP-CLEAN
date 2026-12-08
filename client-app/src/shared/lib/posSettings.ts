@@ -8,8 +8,11 @@ export const ORDER_PLACES = { inside: "داخل المحل", outside: "خارج 
 export type OrderType = { name: string; place: keyof typeof ORDER_PLACES; active: boolean };
 
 type Choice = Record<string, string>;
-type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "categories" | "customer" | "method" | "user" | "account" | "book";
-export type Setting = { key: string; label: string; kind: Kind; usual: boolean | string | number | null | number[]; options?: Choice; min?: number; max?: number; help?: string; /** Shown only while this setting holds one of these. */ when?: [key: string, ...values: Array<string | boolean>] };
+type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "categories" | "customer" | "method" | "user" | "account" | "book" | "printers";
+/** Another printer. A preparation printer takes these categories, and these products whatever their category. */
+export type PosPrinter = { name: string; onDevice: number; windowsName: string; groups: number[]; products: number[] };
+export const DRAWER_PAGE = "<!--onesoft:drawer-->";
+export type Setting = { key: string; label: string; kind: Kind; usual: boolean | string | number | null | number[] | PosPrinter[]; options?: Choice; min?: number; max?: number; help?: string; /** Shown only while this setting holds one of these. */ when?: [key: string, ...values: Array<string | boolean>] };
 export const POS_TABS = { basic: "البيانات الأساسية", session: "الجلسة والصندوق", screen: "شاشة البيع", pay: "الدفع والطباعة", kitchen: "المطعم والمطبخ", mail: "تقارير البريد" };
 export type PosTab = keyof typeof POS_TABS;
 export type SettingsGroup = { /** Where the settings window shows it. */ tab: PosTab; title: string; help: string; fields: Setting[] };
@@ -23,6 +26,9 @@ const SIDES = { left: "يسار", right: "يمين" };
 export const POS_SETTINGS: SettingsGroup[] = [
   { tab: "session", title: "فتح الكاشير وإغلاقه", help: "رقابة الصندوق عند بداية الجلسة ونهايتها.", fields: [
     check("noOpening", "إلغاء الرصيد الافتتاحي وبدء الكاشير بصفر"), check("noCounting", "إلغاء رقابة العجز والزيادة عند إغلاق الكاشير", false, { help: "يُعتمد المبلغ المتوقع تلقائيًا دون عدّ الصندوق." }),
+  ] },
+  { tab: "session", title: "الكاشير والطلبات", help: "العمل بأكثر من موظف أو أكثر من نقطة بيع في الفرع.", fields: [
+    check("switchCashier", "تبديل الكاشير من شاشة البيع", true, { help: "يدخل الموظف الآخر باسمه وكلمة مروره، ويبقى الطلب الحالي مفتوحًا." }), check("shareOrders", "مشاركة الطلبات المعلقة مع نقاط بيع الفرع", false, { help: "تظهر الطلبات بين نقاط البيع التي فُعّل فيها هذا الخيار." }),
   ] },
   { tab: "session", title: "قفل الشاشة", help: "واجهة بالشعار والساعة تغطي شاشة البيع. يبقى الطلب كما هو حتى إلغاء القفل.", fields: [
     check("welcome", "إظهار واجهة القفل عند فتح الكاشير", true), check("lockSleep", "القفل بعد سكون الجهاز", true), number("lockAfter", "القفل بعد التوقف عن الاستخدام (دقيقة، 0 دون قفل)", 10, 0, 480), check("lockPassword", "طلب كلمة المرور لإلغاء القفل", false, { help: "كلمة مرور المستخدم الذي سجل الدخول على الجهاز." }),
@@ -53,6 +59,7 @@ export const POS_SETTINGS: SettingsGroup[] = [
   { tab: "kitchen", title: "المطعم والمطبخ", help: "الطاولات تُضاف من التهيئة ← الطاولات، وشاشة المطبخ تظهر في قائمة نقطة البيع.", fields: [
     check("restaurant", "تفعيل الطاولات"), check("tablesFirst", "العودة إلى الطاولات بعد كل طلب", true, { when: ["restaurant", true] }), check("kitchen", "تفعيل إرسال الطلبات إلى المطبخ", false, { help: "يُرسل الجديد فقط في كل مرة، ويُطبع على طابعة المطبخ المحددة أسفل هذه الصفحة." }),
     number("kitchenLate", "تنبيه تأخر الطلب بعد (دقيقة)", 15, 1, 240, { when: ["kitchen", true] }), { key: "kitchenGroups", label: "الفئات التي تُرسل إلى المطبخ", kind: "categories", usual: [], when: ["kitchen", true], help: "دون تحديد تُرسل كل الفئات." },
+    { key: "kitchenStations", label: "طابعات التجهيز", kind: "printers", usual: [], when: ["kitchen", true], help: "لكل قسم طابعته، مثل المشويات والمشروبات: حدد الفئات أو الأصناف التي تُطبع عليها. ما ليس له طابعة تجهيز يُطبع على طابعة المطبخ الأساسية." },
   ] },
   { tab: "pay", title: "الدفع السريع", help: "الدفع بالمبلغ كاملًا بضغطة واحدة.", fields: [
     check("cashPrint", "زر نقدًا وطباعة", true), check("cardPrint", "زر شبكة وطباعة", true), check("cashSave", "زر نقدًا بدون طباعة"), check("cardSave", "زر شبكة بدون طباعة"), { key: "cashMethod", label: "طريقة الدفع النقدية", kind: "method", usual: "CASH" }, { key: "cardMethod", label: "طريقة دفع الشبكة", kind: "method", usual: "CARD" },
@@ -60,6 +67,14 @@ export const POS_SETTINGS: SettingsGroup[] = [
   ] },
   { tab: "pay", title: "الطباعة بعد البيع", help: "كل عملية بيع تُحفظ كفاتورة ضريبية. هنا تختار ما يُطبع منها.", fields: [
     choice("print", "ما يُطبع", { receipt: "إيصال", invoice: "فاتورة A4", both: "إيصال وفاتورة A4", none: "بدون طباعة تلقائية" }, "receipt"), check("preview", "معاينة ثم طباعة", false, { help: "دون المعاينة يُرسل إلى الطابعة المحددة في مركز الطباعة، وإن لم توجد تظهر نافذة الطباعة." }),
+    check("receiptOrderNo", "إظهار رقم الطلب على الإيصال", false, { help: "رقم قصير يُنادى به العميل: رقم تذكرة المطبخ، أو تسلسل فواتير اليوم في المتجر. رقم الفاتورة يبقى ظاهرًا لأنه من متطلبات الفاتورة الضريبية." }),
+    { key: "receiptPrinters", label: "طابعات إضافية للإيصال", kind: "printers", usual: [], help: "يُطبع عليها الإيصال نفسه مرة واحدة بعد الطابعة الأساسية." },
+  ] },
+  { tab: "pay", title: "درج النقدية", help: "الدرج المتصل بطابعة الإيصالات الحرارية. يلزم تحديد هذه الطابعة، ولا تفعّله مع طابعة عادية.", fields: [
+    check("drawer", "فتح الدرج مع كل دفع نقدي"), choice("drawerButton", "زر فتح الدرج (داخل الإجراء)", WHO, "off", { help: "يُسجل كل فتح باسم المستخدم في سجل الطباعة." }),
+  ] },
+  { tab: "screen", title: "شاشة العميل واللمس", help: "شاشة ثانية تعرض للعميل أصناف طلبه والإجمالي والباقي.", fields: [
+    check("display", "فتح شاشة العميل مع الكاشير"), { key: "displayText", label: "عبارة الترحيب", kind: "text", usual: "أهلًا وسهلًا بكم", max: 200 }, check("bigScroll", "أشرطة تمرير كبيرة لشاشات اللمس"),
   ] },
   { tab: "screen", title: "وضع الباركود", help: "لمن يبيع بقارئ الباركود: يختفي عرض الأصناف ويملأ الطلب الشاشة.", fields: [
     check("barcodeMode", "وضع الباركود افتراضيًا"), choice("barcodeLook", "شكل الشاشة", { order: "الطلب يملأ الشاشة", last: "آخر صنف بخط كبير" }, "last"), check("barcodeBar", "إظهار الشريط السفلي", true), choice("sessionTotal", "إظهار إجمالي الجلسة", WHO, "manager"), check("typedBarcode", "إدخال الباركود يدويًا بمفتاح F6", true),
@@ -70,10 +85,12 @@ export const POS_SETTINGS: SettingsGroup[] = [
 export const ALL_SETTINGS = POS_SETTINGS.flatMap(group => group.fields);
 export type PosSettings = Record<string, any> & { types: OrderType[] };
 
+const idsOf = (value: unknown): number[] => (Array.isArray(value) ? value : []).filter(one => Number.isInteger(one) && one > 0).slice(0, 2000);
 /** Whatever is stored, with the usual value for what is missing or cannot be. */
 export function readPosSettings(stored: any): PosSettings {
   const from = stored && typeof stored === "object" ? stored : {}; const out: PosSettings = { types: [] };
   for (const s of ALL_SETTINGS) {
+    if (s.kind === "printers") { out[s.key] = (Array.isArray(from[s.key]) ? from[s.key] as any[] : []).filter(p => Number.isInteger(p?.onDevice) && p.onDevice > 0 && typeof p.windowsName === "string" && p.windowsName).slice(0, 20).map((p): PosPrinter => ({ name: String(p.name ?? "").trim().slice(0, 50), onDevice: p.onDevice, windowsName: p.windowsName.slice(0, 300), groups: idsOf(p.groups), products: idsOf(p.products) })); continue; }
     const value = from[s.key]; const id = s.kind === "category" || s.kind === "customer" || s.kind === "user" || s.kind === "account" || s.kind === "book";
     const good = s.kind === "check" ? typeof value === "boolean" : s.kind === "choice" ? typeof value === "string" && Object.hasOwn(s.options!, value) : s.kind === "categories" ? Array.isArray(value) && value.length <= 500 && value.every(one => Number.isInteger(one) && one > 0) : s.kind === "number" ? Number.isFinite(value) && value >= s.min! && value <= s.max! : id ? value === null || (Number.isInteger(value) && value > 0) : typeof value === "string" && value.length <= (s.max ?? 50) && (s.kind !== "time" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
     out[s.key] = good ? value : s.usual;

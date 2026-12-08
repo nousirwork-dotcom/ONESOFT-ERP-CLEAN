@@ -503,11 +503,15 @@ ipcMain.handle('print:html', (event, job) => {
   return result;
 });
 const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
+const { sendRaw } = require('./rawPrint');
+// نبضة فتح درج النقدية المتصل بطابعة الإيصالات
+const DRAWER = Buffer.from([0x1b, 0x70, 0, 25, 250]);
 const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
 async function printHtml({ html, printer, copies }) {
   const network = parseNetworkPrinter(printer);
   if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
   if (!network && !(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
+  if (html.includes('<!--onesoft:drawer-->')) return { error: network ? await sendToPrinter(network, DRAWER) : await sendRaw(printer, DRAWER) };
   const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
   const win = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   try {
@@ -537,6 +541,22 @@ async function printHtml({ html, printer, copies }) {
     fs.rm(file, { force: true }, () => {});
   }
 }
+// ── شاشة العميل: على الشاشة الثانية إن وجدت، وإلا نافذة عادية ──
+let displayWin = null;
+const closeDisplay = () => { if (displayWin && !displayWin.isDestroyed()) displayWin.destroy(); displayWin = null; };
+ipcMain.handle('display:close', (event) => { if (fromMainWindow(event)) closeDisplay(); });
+ipcMain.handle('display:open', async (event) => {
+  if (!fromMainWindow(event)) return { second: false };
+  const { screen } = require('electron'); const here = screen.getDisplayMatching(mainWin.getBounds()); const other = screen.getAllDisplays().find((d) => d.id !== here.id);
+  if (!displayWin || displayWin.isDestroyed()) {
+    displayWin = new BrowserWindow({ ...(other ? other.bounds : { width: 900, height: 600 }), fullscreen: !!other, autoHideMenuBar: true, title: 'شاشة العميل', webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    displayWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); displayWin.webContents.on('will-navigate', (e) => e.preventDefault());
+    mainWin.once('closed', closeDisplay);
+    await displayWin.loadURL(new URL('/customer-display', mainWin.webContents.getURL()).href).catch((err) => writeLog('ERROR', `customer display: ${err.message}`));
+    if (!mainWin.isDestroyed()) mainWin.focus();
+  }
+  return { second: !!other };
+});
 ipcMain.handle('open-browser',     ()  => shell.openExternal(SERVER_URL));
 ipcMain.handle('get-server-status',()  => ({ running: !!serverProc, ready: serverReady, url: SERVER_URL }));
 ipcMain.handle('window:minimize',  ()  => {

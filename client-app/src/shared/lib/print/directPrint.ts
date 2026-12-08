@@ -47,16 +47,22 @@ export const printHere = async (job: { uuid: string; html: string; printer: stri
 };
 
 /** Sends to one printer and says how it went. */
-export async function sendTo(printer: Pick<PrintRoute, "printerId" | "copies" | "online">, job: Pick<Job, "html" | "name">): Promise<boolean> {
+export async function sendTo(printer: Pick<PrintRoute, "printerId" | "copies" | "online">, job: Pick<Job, "html" | "name">, { quiet = false } = {}): Promise<boolean> {
   try {
     const uuid = newId(); const html = await withPictures(job.html);
     const sent = await client!.printCenter.submit.mutate({ uuid, printerId: printer.printerId, html, name: job.name, copies: printer.copies, key: desktopKey() });
     const error = sent.html ? await printHere({ uuid, html: sent.html, printer: sent.printer, copies: printer.copies, name: job.name }) : "";
     if (error) { toast.error(`تعذرت الطباعة على ${sent.printer}`, { description: error }); return false; }
+    if (quiet) return true;
     if (sent.html || printer.online) toast.success(`تم الإرسال إلى الطابعة ${sent.printer}`);
     else toast.warning(`الجهاز المتصل بالطابعة ${sent.printer} غير متاح`, { description: "سيُطبع المستند عند اتصال الجهاز خلال 15 دقيقة، ثم يُلغى." });
     return true;
   } catch (e) { toast.error("تعذرت الطباعة", { description: (e as Error).message }); return false; }
+}
+
+/** To a printer named in the settings of a register. */
+export async function sendToPrinterOf(printer: { onDevice: number; windowsName: string }, job: Pick<Job, "html" | "name">): Promise<boolean> {
+  try { return await sendTo({ copies: 1, ...(await client!.printCenter.addPrinter.mutate({ deviceId: printer.onDevice, windowsName: printer.windowsName })) }, job); } catch (e) { toast.error(`تعذرت الطباعة على ${printer.windowsName}`, { description: (e as Error).message }); return false; }
 }
 
 export const routeFor = (job: Omit<Job, "html" | "name">): Promise<PrintRoute | null> => client?.printCenter.route.query({ kind: job.kind, branchId: job.branchId ?? null, ...whereIAm() }).catch(() => null) ?? Promise.resolve(null);

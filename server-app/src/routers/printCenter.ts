@@ -84,9 +84,9 @@ export const printCenterRouter = router({
   }),
   addPrinter: protectedProcedure.input(z.object({ deviceId: id, windowsName })).mutation(async ({ ctx, input }) => {
     await checkPrinter(ctx.user.orgId, input.deviceId, input.windowsName);
-    const { rows } = await db.execute(sql`INSERT INTO print_printers (org_id, device_id, windows_name) SELECT org_id, id, ${input.windowsName} FROM print_devices WHERE id = ${input.deviceId} AND org_id = ${ctx.user.orgId} ON CONFLICT (device_id, windows_name) DO UPDATE SET windows_name = EXCLUDED.windows_name RETURNING id`);
+    const { rows } = await db.execute(sql`INSERT INTO print_printers (org_id, device_id, windows_name) SELECT org_id, id, ${input.windowsName} FROM print_devices WHERE id = ${input.deviceId} AND org_id = ${ctx.user.orgId} ON CONFLICT (device_id, windows_name) DO UPDATE SET windows_name = EXCLUDED.windows_name RETURNING id, (SELECT ${ONLINE} FROM print_devices d WHERE d.id = device_id) AS online`);
     if (!rows.length) throw missing('الجهاز غير موجود');
-    return { printerId: Number(rows[0].id) };
+    return { printerId: Number(rows[0].id), online: Boolean(rows[0].online) };
   }),
   removePrinter: protectedProcedure.input(z.object({ deviceId: id, windowsName })).mutation(async ({ ctx, input }) => {
     await db.execute(sql`DELETE FROM print_printers WHERE org_id = ${ctx.user.orgId} AND device_id = ${input.deviceId} AND windows_name = ${input.windowsName}`);
@@ -131,6 +131,7 @@ export const printCenterRouter = router({
     const { orgId } = ctx.user;
     const { rows: [p] } = await db.execute(sql`SELECT p.id, p.windows_name, d.id AS device_id, d.kind, d.key_hash FROM print_printers p JOIN print_devices d ON d.id = p.device_id WHERE p.org_id = ${orgId} AND p.id = ${input.printerId}`);
     if (!p) throw missing('الطابعة غير مضافة في مركز الطباعة');
+    if (p.kind === 'hub' && input.html.includes('<!--onesoft:drawer-->')) throw bad('فتح الدرج متاح من طابعات أجهزة برنامج سطح المكتب');
     await tidyJobs(orgId);
     const here = p.kind === 'desktop' && !!input.key && p.key_hash === desktopHash(orgId, input.key);
     const pdf = p.kind === 'hub' ? await pdfOf(withFonts(input.html)) : null;
