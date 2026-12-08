@@ -1135,6 +1135,7 @@ export function ProductCard({
                     </div>
                   )}
                 </div>
+                {imagePreview?.startsWith("data:") && <p role="status" className="relative z-10 bg-amber-100 px-2 py-1 text-center text-xs font-semibold text-amber-900">الصورة لم تُحفظ بعد. اضغط «حفظ».</p>}
                 {/* شريط الأزرار السفلي */}
                 <div className="relative z-10 flex items-center justify-center gap-1 p-1.5 bg-white/80 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-700 backdrop-blur-sm">
                   {/* رفع */}
@@ -1634,6 +1635,7 @@ export default function Products() {
   const createProduct = trpc.products.create.useMutation({
     onSuccess: () => {
       utils.products.list.invalidate();
+      utils.pos.invalidate();
       toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
@@ -1723,6 +1725,7 @@ export default function Products() {
   const updateProduct = trpc.products.update.useMutation({
     onSuccess: () => {
       utils.products.list.invalidate();
+      utils.pos.invalidate();
       toast.success("تم الحفظ");
     },
     onError: (e) => toast.error(e.message),
@@ -1860,14 +1863,21 @@ export default function Products() {
       foundationKey:      form.foundationKey || undefined,
     };
 
+    let id = editId;
     if (editId) {
       await updateProduct.mutateAsync({ id: editId, ...data } as any);
     } else {
       const created = await createProduct.mutateAsync(data as any);
+      id = created.id;
       setEditId(created.id);
     }
     // Anything typed while the save was running is still unsaved.
-    if (formRef.current === form) setIsDirty(false);
+    if (formRef.current !== form) return;
+    setIsDirty(false);
+    if (form.image.startsWith("data:")) {
+      skipFormRef.current = true;
+      setForm({ ...form, image: `/api/pictures/product/${id}?v=${Date.now()}` });
+    }
   };
 
   const formatCurrency = (val: string | number | null) =>
