@@ -33,6 +33,7 @@ function localDateValue(date = new Date()): string {
 }
 import PostingPreviewModal from "@/shared/components/PostingPreviewModal";
 import InvoicePrintModal from "@/shared/components/InvoicePrintModal";
+import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import SendDocumentPanel from "@/shared/components/SendDocumentPanel";
 import PaymentModal from "@/shared/components/PaymentModal";
 import { PrintEngine, QRCodeService, QR_CODE_PRINT_PX } from "@/shared/lib/print";
@@ -1629,6 +1630,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         toast.error(sellerSnapshotWarning);
         return null;
       }
+      const printed = savedInvoiceId ? await utils.printLibrary.document.fetch({ kind: "sale", id: savedInvoiceId }, { staleTime: 0 }) : null;
+      if (printed) return printed.html;
       const qrResult = await QRCodeService.resolveForInvoice(
         qrSettingsQuery.data ? {
           isEnabled: qrSettingsQuery.data.isEnabled,
@@ -1705,7 +1708,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       toast.error("تعذّر توليد PDF");
       return null;
     }
-  }, [invoiceNumber, invoiceDate, customerName, customerCode, customerTaxNumber, sellerUserId, salespersonsQuery.data,
+  }, [savedInvoiceId, invoiceNumber, invoiceDate, customerName, customerCode, customerTaxNumber, sellerUserId, salespersonsQuery.data,
       paymentType, currency, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
       paidAmount, remainingAmount, effectiveSellerLegalName, effectiveSellerTaxNumber,
        canUseSellerIdentityForPrint, sellerSnapshotWarning, orgQuery.data, qrSettingsQuery.data, templateConfig, zatcaQrCodeSnapshot, zatcaPhase2]);
@@ -2923,7 +2926,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       {showSendPanel && savedInvoiceId && <SendDocumentPanel invoiceId={savedInvoiceId} getHtml={invoiceHtml} onPrint={() => void handleDownloadPdf()} onClose={() => setShowSendPanel(false)} />}
 
       {showPrintModal && canUseSellerIdentityForPrint && (
-        <InvoicePrintModal
+        <PrintSaved id={savedInvoiceId} kind="sale" onClose={() => setShowPrintModal(false)}><InvoicePrintModal
           open={showPrintModal}
           onClose={() => setShowPrintModal(false)}
           templateConfig={templateConfig}
@@ -2984,7 +2987,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             sellerAddress: String(orgQuery.data?.address ?? "") || undefined,
             sellerPhone: String(orgQuery.data?.phone ?? "") || undefined,
           }}
-        />
+        /></PrintSaved>
       )}
 
       {/* ── نافذة إضافة عميل جديد ──────────────────────────────────────── */}

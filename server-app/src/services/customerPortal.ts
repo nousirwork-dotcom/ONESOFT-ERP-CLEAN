@@ -12,6 +12,8 @@ import { db } from '../db.js';
 import { ENV } from '../env.js';
 import { statementOf } from '../routers/partyAccounts.js';
 import { baseCurrencyCode } from './baseCurrency.js';
+import { findDocument, printDocument } from '../print/document.js';
+import { withFonts } from '../print/library.js';
 import { pdfOf } from './pdf.js';
 
 /**
@@ -127,6 +129,10 @@ ${v.phone ? `<p class="muted">للاستفسار: <span dir="ltr">${esc(v.phone)
 
 /** The invoice as the program prints it. Null when it is not this customer's, or its seller's details were never kept. */
 async function invoicePage(v: Visitor, id: number): Promise<{ html: string; number: string } | null> {
+  const { rows: [mine] } = await db.execute(sql`SELECT 1 FROM sales_invoices WHERE id = ${id} AND org_id = ${v.orgId} AND customer_id = ${v.customerId} AND invoice_type = 'sale' AND status NOT IN ('draft', 'cancelled') AND seller_legal_name <> '' AND seller_tax_number <> ''`);
+  if (!mine) return null;
+  const ref = { kind: 'sale' as const, id, receipt: false }; const found = await findDocument(v.orgId, ref); const printed = found && await printDocument(v.orgId, {}, ref, found);
+  if (printed) return { number: printed.number, html: withFonts(printed.html) };
   const [{ rows: [d] }, { rows: items }, { rows: [template] }, { rows: [qr] }, base] = await Promise.all([
     db.execute(sql`SELECT d.*, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, to_char(d.created_at, 'HH24:MI:SS') AS time, w.name AS warehouse, u.name AS seller, c.code, c.building_number, c.address AS street, c.city, c.postal_code, c.short_address,
         o.commercial_reg, o.address AS org_address, o.phone AS org_phone, j.zatca_pos_unit_id IS NOT NULL OR (d.zatca_qr_code <> '' AND d.zatca_xml <> '' AND d.zatca_hash <> '') AS phase2

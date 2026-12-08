@@ -2,6 +2,7 @@
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
+import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { Plus, X } from "lucide-react";
@@ -1326,7 +1327,6 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         disabledReason: "احفظ المستند أولًا للطباعة",
         onClick: () => {
           const s = _tbRef.current;
-          if (!s.isPrintEnabled) { toast.info("جاري الطباعة..."); return; }
           if (!s.canUseSellerIdentityForPrint) { toast.error(s.sellerSnapshotWarning); return; }
           s.setShowPrintModal(true);
         },
@@ -2291,8 +2291,8 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       )}
 
       {/* ── Print Modal (Purchase Invoice / Sales Return) ──────────────────── */}
-      {showPrintModal && isPrintEnabled && canUseSellerIdentityForPrint && (
-        <InvoicePrintModal
+      {showPrintModal && canUseSellerIdentityForPrint && (
+        <PrintSaved id={savedInvoiceId} kind={config.docCategory === "purchase" ? "purchase" : "sale"} onClose={() => setShowPrintModal(false)}><InvoicePrintModal
           open={showPrintModal}
           onClose={() => setShowPrintModal(false)}
            docType={printDocType as "sales_invoice" | "sales_return" | "credit_note" | "debit_note" | "purchase_invoice" | "purchase_order" | "purchase_return"}
@@ -2350,7 +2350,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
             sellerAddress: String(orgQuery.data?.address ?? "") || undefined,
             sellerPhone: String(orgQuery.data?.phone ?? "") || undefined,
           }}
-        />
+        /></PrintSaved>
       )}
     </div>
   );

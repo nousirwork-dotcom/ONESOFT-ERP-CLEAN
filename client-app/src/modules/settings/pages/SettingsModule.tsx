@@ -53,6 +53,7 @@ import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
 import AlertSettingsPage from "./AlertSettingsPage";
 import MessagingPage from "./MessagingPage";
 import PortalPage from "./PortalPage";
+import PrintLibraryPage from "./PrintLibraryPage";
 import RemindersPage from "./RemindersPage";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { openSections } from "@/shared/lib/rights";
@@ -124,10 +125,10 @@ export const menuSections = [
     color: "#0ea5e9",
     emoji: "🖨️",
     children: [
-      { id: "document-templates",  label: "نماذج وقوالب المستندات",         status: "partial", path: "/cfg/document-templates" },
-      { id: "print-settings",   label: "إعدادات الطباعة",                status: "done",    path: "/cfg/print-settings"   },
+      { id: "print-library",    label: "نماذج الطباعة", status: "done", path: "/cfg/print-library" },
       { id: "logo-stamp",       label: "إعدادات الشعار والختم",          status: "done",    path: "/cfg/logo-stamp"       },
       { id: "signatures",       label: "إعدادات التوقيع الإلكتروني",     status: "done",    path: "/cfg/signatures"       },
+      { id: "document-templates",  label: "المصمم القديم", status: "partial", path: "/cfg/document-templates" },
     ],
   },
   {
@@ -2780,159 +2781,6 @@ function QRSettingsPage() {
   );
 }
 
-// ─── Print Settings ────────────────────────────────────────────────────────────
-
-const PRINT_KEY = "print_settings";
-type PrintCfg = {
-  paperSize: string; paperOrientation: string; copies: number;
-  marginTop: number; marginBottom: number; marginLeft: number; marginRight: number;
-  previewBeforePrint: boolean; autoPrintAfterSave: boolean;
-  thermalEnabled: boolean; thermalWidth: number; thermalFont: number;
-};
-const PRINT_DEFAULT: PrintCfg = {
-  paperSize: "A4", paperOrientation: "portrait", copies: 1,
-  marginTop: 10, marginBottom: 10, marginLeft: 10, marginRight: 10,
-  previewBeforePrint: true, autoPrintAfterSave: false,
-  thermalEnabled: false, thermalWidth: 80, thermalFont: 12,
-};
-
-function PrintSettingsPage() {
-  const utils = trpc.useUtils();
-  const settingQ = trpc.appSettings.get.useQuery({ key: PRINT_KEY });
-  const setMut = trpc.appSettings.set.useMutation({
-    onSuccess: () => { toast.success("تم حفظ إعدادات الطباعة"); utils.appSettings.get.invalidate(); },
-    onError: (e) => toast.error(e.message),
-  });
-
-  const cfg: PrintCfg = { ...PRINT_DEFAULT, ...(settingQ.data ?? {}) };
-  const [form, setForm] = useState<PrintCfg>(cfg);
-  const savedForm = useSavedForm<PrintCfg>();
-
-  useEffect(() => {
-    if (!settingQ.data) return;
-    const loaded = { ...PRINT_DEFAULT, ...settingQ.data };
-    setForm(loaded);
-    savedForm.mark(loaded);
-  }, [settingQ.data]);
-
-  const up = (k: keyof PrintCfg, v: unknown) => setForm(f => ({ ...f, [k]: v }));
-
-  function save() { if (!savedForm.nothingToSave(form)) setMut.mutate({ key: PRINT_KEY, value: form }); }
-
-  return (
-    <div className="space-y-5 max-w-2xl" dir="rtl">
-      <h3 className="font-semibold text-sm flex items-center gap-2">
-        <span className="text-lg">🖨️</span> إعدادات الطباعة
-      </h3>
-
-      <Card className="border-border/50">
-        <CardHeader className="pb-2 pt-4 px-4">
-          <CardTitle className="text-sm">إعدادات الورق</CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 grid grid-cols-2 gap-4">
-          <div className="space-y-1">
-            <Label className="text-xs">حجم الورق</Label>
-            <Select value={form.paperSize} onValueChange={v => up("paperSize", v)}>
-              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="A4">A4</SelectItem>
-                <SelectItem value="A5">A5</SelectItem>
-                <SelectItem value="Letter">Letter</SelectItem>
-                <SelectItem value="Legal">Legal</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">اتجاه الورق</Label>
-            <Select value={form.paperOrientation} onValueChange={v => up("paperOrientation", v)}>
-              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="portrait">عمودي (Portrait)</SelectItem>
-                <SelectItem value="landscape">أفقي (Landscape)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">عدد النسخ الافتراضي</Label>
-            <Input type="number" value={form.copies} min={1} max={10}
-              onChange={e => up("copies", Number(e.target.value))} className="h-8 text-xs" dir="ltr" />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="border-border/50">
-        <CardHeader className="pb-2 pt-4 px-4">
-          <CardTitle className="text-sm">الهوامش (مم)</CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 grid grid-cols-2 gap-4">
-          {(["marginTop","marginBottom","marginLeft","marginRight"] as const).map(k => (
-            <div key={k} className="space-y-1">
-              <Label className="text-xs">
-                {k === "marginTop" ? "أعلى" : k === "marginBottom" ? "أسفل" : k === "marginLeft" ? "يسار" : "يمين"}
-              </Label>
-              <Input type="number" value={(form as any)[k]} min={0} max={50}
-                onChange={e => up(k, Number(e.target.value))} className="h-8 text-xs" dir="ltr" />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border-border/50">
-        <CardHeader className="pb-2 pt-4 px-4">
-          <CardTitle className="text-sm">خيارات الطباعة</CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 space-y-3">
-          <div className="flex items-center gap-3">
-            <Switch checked={form.previewBeforePrint} onCheckedChange={v => up("previewBeforePrint", v)} />
-            <Label className="text-xs">معاينة قبل الطباعة</Label>
-          </div>
-          <div className="flex items-center gap-3">
-            <Switch checked={form.autoPrintAfterSave} onCheckedChange={v => up("autoPrintAfterSave", v)} />
-            <Label className="text-xs">الطباعة التلقائية بعد الحفظ</Label>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="border-border/50">
-        <CardHeader className="pb-2 pt-4 px-4">
-          <CardTitle className="text-sm">إعدادات الطباعة الحرارية</CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 space-y-3">
-          <div className="flex items-center gap-3">
-            <Switch checked={form.thermalEnabled} onCheckedChange={v => up("thermalEnabled", v)} />
-            <Label className="text-xs">تفعيل الطباعة الحرارية</Label>
-          </div>
-          {form.thermalEnabled && (
-            <div className="grid grid-cols-2 gap-4 pt-1">
-              <div className="space-y-1">
-                <Label className="text-xs">عرض الورق (مم)</Label>
-                <Select value={String(form.thermalWidth)} onValueChange={v => up("thermalWidth", Number(v))}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="58">58 مم</SelectItem>
-                    <SelectItem value="80">80 مم</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">حجم الخط</Label>
-                <Input type="number" value={form.thermalFont} min={8} max={16}
-                  onChange={e => up("thermalFont", Number(e.target.value))} className="h-8 text-xs" dir="ltr" />
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="flex justify-end">
-        <Button onClick={save} disabled={setMut.isPending} className="h-8 text-xs gap-1.5">
-          <Save className="w-3.5 h-3.5" />{setMut.isPending ? "جاري الحفظ..." : "حفظ الإعدادات"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 // ─── Logo & Stamp Settings ──────────────────────────────────────────────────────
 
 const LOGO_KEY = "logo_stamp_settings";
@@ -3956,11 +3804,11 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "gazt-config":          return <ComingSoon title="الزكاة والدخل (GAZT)" />;
     // مركز الرسائل والتكاملات
     case "messaging-center":     return <MessagingPage />;
+    case "print-library":        return <PrintLibraryPage />;
     case "reminders":            return <RemindersPage />;
     case "customer-portal":      return <PortalPage />;
     case "ai-assistant":         return <AISettingsPage />;
     // التصميم والطباعة
-    case "print-settings":       return <PrintSettingsPage />;
     case "logo-stamp":           return <LogoStampPage />;
     case "signatures":           return <SignatureSettingsPage />;
     default:                     return <SettingsOverview onSelect={onSelect} />;
@@ -4017,7 +3865,6 @@ export function CfgZatcaCenterTab()        { return <ElectronicInvoicingStandalo
 export function CfgElectronicInvoicingCenterTab() { return <ElectronicInvoicingCenter />; }
 export function CfgElectronicInvoicingQrTab() { return <ElectronicInvoicingStandalone tab="qr" />; }
 export function CfgElectronicInvoicingZatcaTab() { return <ElectronicInvoicingStandalone tab="zatca" />; }
-export function CfgPrintSettingsTab()      { return <CfgSubPage activeId="print-settings" />; }
 export function CfgLogoStampTab()          { return <CfgSubPage activeId="logo-stamp" />; }
 export function CfgSignaturesTab()         { return <CfgSubPage activeId="signatures" />; }
 export function CfgFieldDictionaryTab()   { return <CfgSubPage activeId="field-dictionary" />; }

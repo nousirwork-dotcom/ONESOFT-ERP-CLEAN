@@ -69,7 +69,7 @@ import SettingsModule, {
   
  
   CfgAiAssistantTab,
-  CfgPrintSettingsTab, CfgLogoStampTab, CfgSignaturesTab,
+  CfgLogoStampTab, CfgSignaturesTab,
   CfgFieldDictionaryTab, CfgPaymentMethodsTab,
   CfgElectronicInvoicingCenterTab, CfgElectronicInvoicingQrTab, CfgElectronicInvoicingZatcaTab,
   CfgZatcaCenterTab,
@@ -84,6 +84,7 @@ import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
 import MessagingPage from "@/modules/settings/pages/MessagingPage";
 import PortalPage from "@/modules/settings/pages/PortalPage";
+import PrintLibraryPage from "@/modules/settings/pages/PrintLibraryPage";
 import RemindersPage from "@/modules/settings/pages/RemindersPage";
 import { AlertSettingsTab } from "@/modules/settings/pages/AlertSettingsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
@@ -295,9 +296,9 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/loyalty":           LoyaltyPage,
   "/cfg/messaging":         MessagingPage,
   "/cfg/portal":            PortalPage,
+  "/cfg/print-library":     PrintLibraryPage,
   "/cfg/reminders":         RemindersPage,
   "/cfg/ai-assistant":           CfgAiAssistantTab,
-  "/cfg/print-settings":         CfgPrintSettingsTab,
   "/cfg/logo-stamp":             CfgLogoStampTab,
   "/cfg/signatures":             CfgSignaturesTab,
   "/cfg/zatca-center":           CfgZatcaCenterTab,

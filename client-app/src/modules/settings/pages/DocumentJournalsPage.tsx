@@ -22,6 +22,9 @@ import { useAuth } from "@/core/hooks/useAuth";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 
+/** A book's documents, by the print library's names. */
+const LIBRARY_TYPES: Record<string, string[]> = { sales_invoice: ["out_invoice"], sales_return: ["out_refund"], credit_note: ["out_refund"], debit_note: ["out_invoice"], quotation: ["quotation"], sales_order: ["sale_order"], purchase_invoice: ["in_invoice"], purchase_return: ["in_refund"], purchase_order: ["purchase_order"], receipt_voucher: ["payment_in"], payment_voucher: ["payment_out"], journal_entry: ["journal_entry"] };
+
 /* ──────────────── types ──────────────── */
 type JournalForm = {
   nameAr: string; nameEn: string; fixedPart: string; docType: string;
@@ -768,6 +771,7 @@ export default function DocumentJournalsPage() {
   const { data: warehousesList } = trpc.warehouses.list.useQuery();
   const { data: userGroupsList }  = trpc.userGroups.list.useQuery();
   const { data: users }           = trpc.users.listBasic.useQuery();
+  const { data: printDesigns }    = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
   const { data: templates }       = trpc.documentTemplates.list.useQuery({ docType: selectedType });
   const { data: custJournalsList }  = trpc.documentJournals.list.useQuery({ docType: "customers_journal" });
   const { data: suppJournalsList }  = trpc.documentJournals.list.useQuery({ docType: "suppliers_journal" });
@@ -1121,8 +1125,8 @@ export default function DocumentJournalsPage() {
     suppliersJournal:          { path: "/cfg/document-journals",  label: "دفاتر المستندات",     icon: BookOpen },
     issuanceJournalBookId:     { path: "/cfg/document-journals",  label: "دفاتر المستندات",     icon: BookOpen },
     issuanceInventoryDocBookId:{ path: "/cfg/document-journals",  label: "دفاتر المستندات",     icon: BookOpen },
-    printTemplate:             { path: "/cfg/print-settings",     label: "نماذج الطباعة",       icon: Printer },
-    printTemplate2:            { path: "/cfg/print-settings",     label: "نماذج الطباعة",       icon: Printer },
+    printTemplate:             { path: "/cfg/print-library",     label: "نماذج الطباعة",       icon: Printer },
+    printTemplate2:            { path: "/cfg/print-library",     label: "نماذج الطباعة",       icon: Printer },
   };
 
   const handleMutalaah = useCallback(() => {
@@ -1585,6 +1589,7 @@ export default function DocumentJournalsPage() {
                             {t.code} — {t.nameAr}
                           </SelectItem>
                         ))}
+                        {(printDesigns?.designs ?? []).filter(d => (d.types as string[]).some(type => (LIBRARY_TYPES[selectedType] ?? []).includes(type))).map(d => <SelectItem key={d.code} value={d.code}>{d.code} — مكتبة النماذج</SelectItem>)}
                       </FS>
                     </R>
                     <R label="النموذج الثانوي">

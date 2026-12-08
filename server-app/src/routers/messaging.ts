@@ -8,6 +8,7 @@ import { addressOf, channelKey, channelOf, channelsOf, channelSettings, checkCha
 import { dueTurn, newInvoices, renderReport, reportSettings } from '../services/messageReports.js';
 import { audienceOf, campaignSettings, enqueue, pullSubscribers, runReport, sendNext } from '../services/messaging.js';
 import { customerLink } from '../services/customerPortal.js';
+import { withFonts } from '../print/library.js';
 import { pdfOf } from '../services/pdf.js';
 
 const id = z.number().int().positive();
@@ -259,7 +260,7 @@ export const messagingRouter = router({
       return { status: 'opened' as const, error: null, url: `https://wa.me/${to}?text=${encodeURIComponent(input.body)}` };
     }
     if (!using?.enabled) throw refuse('القناة دي مقفولة. شغّلها من مركز الرسائل.');
-    const file = input.html ? { name: `${number.replace(/[^\w.-]+/g, '-')}.pdf`, content: await told(pdfOf(input.html)) } : null;
+    const file = input.html ? { name: `${number.replace(/[^\w.-]+/g, '-')}.pdf`, content: await told(pdfOf(withFonts(input.html))) } : null;
     return { ...(await sendNext(await enqueue({ ...message, file })) ?? { status: 'queued' as const, error: null }), url: null };
   }),
 });

@@ -30,10 +30,12 @@ export const PdfExporter = {
     win.document.close();
     win.focus();
 
-    setTimeout(() => {
+    // The library's fonts are files: printed before they arrive, the page has others.
+    const ready = Promise.race([win.document.fonts.ready, new Promise(done => setTimeout(done, 5000))]);
+    void Promise.all([ready, new Promise(done => setTimeout(done, delayMs))]).then(() => {
       win.print();
       if (autoClose) setTimeout(() => win.close(), 300);
-    }, delayMs);
+    });
 
     return true;
   },

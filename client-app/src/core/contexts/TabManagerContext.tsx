@@ -152,6 +152,7 @@ function normalizeTabTarget(path: string, label: string): { path: string; label:
   }
   if (path === "/sales/discounts") return { path: "/cfg/discounts", label };
   if (path.startsWith("/cfg/messaging-") || path === "/cfg/email-pdf") return { path: "/cfg/messaging", label: "مركز الرسائل" };
+  if (path === "/cfg/print-settings") return { path: "/cfg/print-library", label: "نماذج الطباعة" };
   if (path.startsWith("/cfg/notif-")) return { path: "/cfg/alerts", label: "إعدادات التنبيهات" };
   if (/^\/cfg\/loyalty-(points|tiers|messages)$/.test(path)) return { path: "/cfg/loyalty", label: "نقاط الولاء وكروت الهدايا" };
   if (path === LEGACY_QR_PATH) {

@@ -44,6 +44,7 @@ import ClosingEntryPage from "./ClosingEntryPage";
 import { fiscalYearOf, useFiscalYears, type FiscalYear } from "@/shared/hooks/useFiscalYear";
 import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
 import { PrintEngine } from "@/shared/lib/print";
+import DocumentPrintWindow, { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import { usePrintStamp, type PrintStamp } from "@/shared/components/usePrintStamp";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
@@ -739,7 +740,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     deleteMutation.mutate({ id: savedEntryId });
   }, [savedEntryId, savedEntryNumber, deleteMutation]);
 
-  const handlePrint = useCallback(() => {
+  const [printing, setPrinting] = useState(false);
+  const printPlain = useCallback(() => {
     const root = document.getElementById("je-print-root") ?? document.createElement("div");
     root.id = "je-print-root";
     root.innerHTML = `
@@ -773,6 +775,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
     window.print();
     setTimeout(() => root.remove(), 500);
   }, [lines, description, entryDate, savedEntryNumber, totalDebit, totalCredit, voucherType, titleMap]);
+  // A saved entry prints in the library's design, when one is chosen for entries.
+  const handlePrint = useCallback(() => { if (savedEntryId) setPrinting(true); else printPlain(); }, [savedEntryId, printPlain]);
 
   // ── F2 / Ctrl+K / Ctrl+S / Ctrl+D / Ctrl+P / F3 ──────────────────────────
   useEffect(() => {
@@ -920,6 +924,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
 
         <div className="w-px h-5 bg-border/60 mx-1" />
 
+        {printing && savedEntryId && <DocumentPrintWindow doc={{ kind: "journal", id: savedEntryId }} onClose={() => setPrinting(false)} fallback={<PlainPrint print={printPlain} onDone={() => setPrinting(false)} />} />}
         {/* Group: Print / PDF */}
         <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-slate-100"
           onClick={handlePrint} title="Ctrl+P">
@@ -1264,6 +1269,11 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
 
 const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+function PlainPrint({ print, onDone }: { print: () => void; onDone: () => void }) {
+  useEffect(() => { print(); onDone(); }, []);
+  return null;
+}
+
 // ─── Voucher Print Helper ─────────────────────────────────────────────────────
 function buildVoucherHtml(v: {
   voucherNumber: string;
@@ -1337,6 +1347,7 @@ ${v.notes ? `<div class="row"><div class="field" style="flex:2"><label>ملاح�
 
 // ─── VoucherPrintModal ─────────────────────────────────────────────────────────
 interface VoucherPrintData {
+  id: number;
   voucherNumber: string;
   voucherDate: string | Date;
   party: string;
@@ -1647,6 +1658,7 @@ function ReceiptVoucherPage() {
                   }} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => {
                     setPrintVoucher({
+                      id: v.id,
                       voucherNumber: v.voucherNumber,
                       voucherDate: v.voucherDate,
                       party: v.receivedFrom ?? "",
@@ -1665,11 +1677,11 @@ function ReceiptVoucherPage() {
       </Card>
 
       {printVoucher && (
-        <VoucherPrintModal
+        <PrintSaved kind="receipt" id={printVoucher.id} onClose={() => setPrintVoucher(null)}><VoucherPrintModal
           data={printVoucher}
           docType="receipt_voucher"
           onClose={() => setPrintVoucher(null)}
-        />
+        /></PrintSaved>
       )}
 
       {/* Form Dialog */}
@@ -1899,6 +1911,7 @@ function PaymentVoucherPage() {
                   }} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => {
                     setPrintVoucher({
+                      id: v.id,
                       voucherNumber: v.voucherNumber,
                       voucherDate: v.voucherDate,
                       party: v.paidTo ?? "",
@@ -1917,11 +1930,11 @@ function PaymentVoucherPage() {
       </Card>
 
       {printVoucher && (
-        <VoucherPrintModal
+        <PrintSaved kind="payment" id={printVoucher.id} onClose={() => setPrintVoucher(null)}><VoucherPrintModal
           data={printVoucher}
           docType="payment_voucher"
           onClose={() => setPrintVoucher(null)}
-        />
+        /></PrintSaved>
       )}
 
       <Dialog open={showForm} onOpenChange={v => { if (!v) setDirty(false); setShowForm(v); }}>

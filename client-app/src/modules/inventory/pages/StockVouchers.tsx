@@ -1,3 +1,4 @@
+import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import { useRef, useState } from "react";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
@@ -61,6 +62,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     catch (e) { toast.error(e instanceof Error ? e.message : "تعذر فتح السند"); }
   };
   const [details, setDetails] = useState<any>(null);
+  const [printId, setPrintId] = useState<number | null>(null);
   const closeReceiptRef = useRef<() => void>(() => setCreating(false));
 
   const done = (message: string) => ({
@@ -122,6 +124,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
                   <TableCell>
                     <div className="flex gap-1">
                       <Button size="sm" variant="outline" className="h-7" onClick={() => setDetails(v)}>عرض</Button>
+                      <Button size="sm" variant="outline" className="h-7" onClick={() => setPrintId(v.id)}>طباعة</Button>
                       {!generated && !v.isPosted && (
                         <>
                           {!v.approval && <Button size="sm" className="h-7" disabled={busy} onClick={() => post.mutate({ id: v.id })}>ترحيل</Button>}
@@ -160,6 +163,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
       {creating && type !== "receipt" && (
         <StockIssueDialog type={type} edited={editing} warehouses={warehouses as any} products={products as any[]} onClose={() => setCreating(false)} onSaved={saved} />
       )}
+      {printId && <DocumentPrintWindow doc={{ kind: "stock", id: printId }} onClose={() => setPrintId(null)} />}
       {details && <VoucherDetails voucher={details} onClose={() => setDetails(null)} />}
     </div>
   );
