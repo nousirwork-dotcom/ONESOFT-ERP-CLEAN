@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0111_fiscal_start_month",
+  "schemaVersion": "0112_fiscal_year_dates",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

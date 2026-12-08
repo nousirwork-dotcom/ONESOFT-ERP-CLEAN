@@ -12,9 +12,9 @@ const money = (value: number) => value ? value.toLocaleString("en-US", { minimum
 export default function ClosingEntryPage() {
   const { data, error } = trpc.fiscalPeriods.list.useQuery(undefined, { staleTime: 0 });
   const { data: org } = trpc.orgs.currentOrg.useQuery();
-  const [chosen, setChosen] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const closed = data?.years.filter(row => row.isClosed) ?? [];
-  const year = closed.find(row => row.year === chosen) ?? closed[0];
+  const year = closed.find(row => row.to === chosen) ?? closed[0];
   const entry = trpc.journal.get.useQuery({ id: year?.entryId ?? 0 }, { enabled: !!year?.entryId, staleTime: 0 });
   const lines = (year?.entryId && entry.data?.lines || []).map(line => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) }));
   const debit = lines.reduce((sum, line) => sum + line.debit, 0);
@@ -36,8 +36,8 @@ export default function ClosingEntryPage() {
       {!year ? <Card className="p-6 text-center text-sm text-muted-foreground">لا توجد سنة مقفولة.</Card> : <>
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <label htmlFor="closing-year" className="font-semibold">السنة</label>
-          <select id="closing-year" value={year.year} onChange={e => setChosen(Number(e.target.value))} className="h-8 w-32 rounded-md border border-input bg-background px-2 text-xs">
-            {closed.map(row => <option key={row.year} value={row.year}>{row.label}</option>)}
+          <select id="closing-year" value={year.to} onChange={e => setChosen(e.target.value)} className="h-8 w-48 rounded-md border border-input bg-background px-2 text-xs">
+            {closed.map(row => <option key={row.to} value={row.to}>{row.label}</option>)}
           </select>
           {year.entryId && <>
             <span>قيد رقم <b>{year.entryNumber}</b></span>

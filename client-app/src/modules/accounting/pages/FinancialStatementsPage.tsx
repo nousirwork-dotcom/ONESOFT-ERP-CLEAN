@@ -4,7 +4,7 @@ import { Button } from "@/core/ui/button";
 import { Card } from "@/core/ui/card";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
-import { fiscalYearOf, useFiscalStartMonth } from "@/shared/hooks/useFiscalYear";
+import { fiscalYearBefore, fiscalYearOf, useFiscalYears } from "@/shared/hooks/useFiscalYear";
 import { exportStatement } from "@/shared/utils/chartOfAccountsExport";
 import { balanceSheet, cashFlows, incomeStatement, type BalanceRow, type StatementLine } from "./financialStatements";
 
@@ -57,9 +57,9 @@ const HEADINGS = { income: "قائمة الدخل", balance: "الميزانية
 export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind: keyof typeof HEADINGS; onOpenAccount: OpenAccount }) {
   const overPeriod = kind !== "balance";
   const now = new Date();
-  const startMonth = useFiscalStartMonth();
-  const thisYear = fiscalYearOf(iso(now), startMonth);
-  const lastYear = fiscalYearOf(iso(now), startMonth, -1);
+  const fiscalYears = useFiscalYears();
+  const thisYear = fiscalYearOf(iso(now), fiscalYears);
+  const lastYear = fiscalYearBefore(thisYear, fiscalYears);
   const [chosenFrom, setFrom] = useState<string | null>(null);
   const from = chosenFrom ?? thisYear.from;
   const [toDate, setToDate] = useState(iso(now));
@@ -69,7 +69,7 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const [comparing, setComparing] = useState(false);
   const [withUnposted, setWithUnposted] = useState(false);
 
-  const fromDate = overPeriod ? from : toDate && fiscalYearOf(toDate, startMonth).from;
+  const fromDate = overPeriod ? from : toDate && fiscalYearOf(toDate, fiscalYears).from;
   const filters = { warehouseId: branchId, currency: currency || undefined, postedOnly: !withUnposted };
   const ready = !!fromDate && !!toDate && fromDate <= toDate;
   const current = trpc.accounting.trialBalance.useQuery({ fromDate: new Date(fromDate), toDate: new Date(toDate), ...filters }, { enabled: ready, staleTime: 0 });
