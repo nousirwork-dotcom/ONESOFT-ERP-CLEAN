@@ -45,6 +45,9 @@ export async function closeSession(orgId: number, id: number, how: { userId: num
   return db.transaction(async (tx) => {
     const { rows: [session] } = await tx.execute(sql`SELECT * FROM pos_sessions WHERE id = ${id} AND org_id = ${orgId} FOR UPDATE`);
     if (!session) throw refuse('الجلسة غير موجودة', 'NOT_FOUND'); if (session.closed_at) throw refuse('تم إغلاق هذه الجلسة من قبل', 'CONFLICT');
+    // A saving the server stopped in: its invoice if it got that far, or else the order as it was.
+    await tx.execute(sql`UPDATE pos_orders o SET invoice_id = i.id, state = 'paid' FROM sales_invoices i WHERE o.session_id = ${id} AND o.state = 'paying' AND o.at < now() - interval '3 minutes' AND i.org_id = o.org_id AND i.draft_number = o.uuid::text`);
+    await tx.execute(sql`UPDATE pos_orders SET state = 'held' WHERE session_id = ${id} AND state = 'paying' AND at < now() - interval '3 minutes'`);
     const { rows: [busy] } = await tx.execute(sql`SELECT count(*) FILTER (WHERE state = 'paying')::int AS paying, count(*) FILTER (WHERE state = 'held')::int AS held FROM pos_orders WHERE session_id = ${id}`);
     if (n(busy.paying)) throw refuse('توجد عملية بيع قيد الحفظ. أعد المحاولة بعد لحظات.', 'CONFLICT');
     if (n(busy.held)) { if (!how.cancelHeld) throw refuse(`توجد طلبات معلقة (${busy.held}). أكملها أو ألغها قبل الإغلاق.`, 'CONFLICT'); await tx.execute(sql`UPDATE pos_orders SET state = 'cancelled', at = now() WHERE session_id = ${id} AND state = 'held'`); }
@@ -52,6 +55,24 @@ export async function closeSession(orgId: number, id: number, how: { userId: num
     await tx.execute(sql`UPDATE pos_sessions SET closed_at = now(), closed_by = ${how.userId}, expected_cash = ${expected}, counted_cash = ${counted}, note = ${(how.note ?? '').slice(0, 500)} WHERE id = ${id}`);
     return { registerId: n(session.register_id), expected, counted, difference: cents(counted - expected), totals };
   });
+}
+
+// ── Kitchen ───────────────────────────────────────────────────────────────────
+
+export type TicketLine = { productId: number; name: string; quantity: number; note: string };
+export type Ticket = { id: number; number: number; title: string; note: string; lines: TicketLine[] };
+/** What the kitchen has not been told yet about an order; with `cancel`, all of it is taken back. Null when there is nothing. */
+export async function sendToKitchen(tx: Client, register: Register, uuid: string, cancel = false): Promise<Ticket | null> {
+  const { rows: [order] } = await tx.execute(sql`SELECT o.*, t.name AS table_name, t.area FROM pos_orders o LEFT JOIN pos_tables t ON t.id = o.table_id WHERE o.uuid = ${uuid} AND o.org_id = ${register.orgId} FOR UPDATE OF o`); if (!order) return null;
+  const groups = register.settings.kitchenGroups as number[]; const asked = cancel ? [] : (((order.cart as any)?.lines ?? []) as Array<TicketLine>); const { rows: before } = await tx.execute(sql`SELECT lines FROM pos_tickets WHERE order_uuid = ${uuid}`);
+  const { rows: allowed } = asked.length && groups.length ? await tx.execute(sql`SELECT id FROM products WHERE id IN (${sql.join(asked.map((l) => sql`${l.productId}`), sql`, `)}) AND group_id IN (${sql.join(groups.map((g) => sql`${g}`), sql`, `)})`) : { rows: [] }; const cooked = new Set(allowed.map((row) => n(row.id)));
+  const left = new Map<string, TicketLine>(); const count = (line: TicketLine, sign: number) => { const note = line.note ?? ''; const key = `${line.productId}/${note}`; const was = left.get(key); left.set(key, { productId: line.productId, name: was?.name ?? line.name, note, quantity: Math.round(((was?.quantity ?? 0) + sign * line.quantity) * 1000) / 1000 }); };
+  for (const line of asked) if (!groups.length || cooked.has(line.productId)) count(line, 1); for (const row of before) for (const line of row.lines as TicketLine[]) count(line, -1);
+  const lines = [...left.values()].filter((line) => line.quantity !== 0); if (!lines.length) return null;
+  const title = [cancel ? 'إلغاء' : '', order.table_name ? `طاولة ${order.table_name}${order.area ? ` (${order.area})` : ''}` : String(order.name ?? ''), order.order_type].filter(Boolean).join(' - ').slice(0, 150); const day = dayHere();
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(7130, ${register.warehouseId})`);
+  const { rows: [made] } = await tx.execute(sql`INSERT INTO pos_tickets (org_id, warehouse_id, order_uuid, number, day, title, note, lines) SELECT ${register.orgId}, ${register.warehouseId}, ${uuid}, COALESCE(max(number), 0) + 1, ${day}::date, ${title}, ${String(order.kitchen_note)}, ${JSON.stringify(lines)}::jsonb FROM pos_tickets WHERE warehouse_id = ${register.warehouseId} AND day = ${day}::date RETURNING id, number`);
+  return { id: n(made.id), number: n(made.number), title, note: String(order.kitchen_note), lines };
 }
 
 // ── Reports by email ──────────────────────────────────────────────────────────

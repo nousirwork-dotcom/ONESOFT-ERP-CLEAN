@@ -8,8 +8,8 @@ export const ORDER_PLACES = { inside: "داخل المحل", outside: "خارج 
 export type OrderType = { name: string; place: keyof typeof ORDER_PLACES; active: boolean };
 
 type Choice = Record<string, string>;
-type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "customer" | "method" | "user";
-export type Setting = { key: string; label: string; kind: Kind; usual: boolean | string | number | null; options?: Choice; min?: number; max?: number; help?: string; /** Shown only while this setting holds one of these. */ when?: [key: string, ...values: Array<string | boolean>] };
+type Kind = "check" | "choice" | "number" | "text" | "time" | "category" | "categories" | "customer" | "method" | "user";
+export type Setting = { key: string; label: string; kind: Kind; usual: boolean | string | number | null | number[]; options?: Choice; min?: number; max?: number; help?: string; /** Shown only while this setting holds one of these. */ when?: [key: string, ...values: Array<string | boolean>] };
 export type SettingsGroup = { title: string; help: string; fields: Setting[] };
 
 const check = (key: string, label: string, usual = false, more: Partial<Setting> = {}): Setting => ({ key, label, kind: "check", usual, ...more });
@@ -42,9 +42,13 @@ export const POS_SETTINGS: SettingsGroup[] = [
   ] },
   { title: "الطلب ولوحة الأرقام", help: "سطور الطلب وأزرار الإدخال.", fields: [check("compact", "عرض الطلب بشكل مضغوط"), check("removeLine", "إظهار زر حذف السطر", true), check("numpad", "إظهار لوحة الأرقام", true), check("priceDiscount", "الخصم بتحديد السعر المطلوب", true, { help: "زر الخصم يقبل السعر المطلوب للصنف أو نسبة الخصم، ويظهر زر «خصم على الفاتورة»." }), check("kitchenNote", "إظهار ملاحظة المطبخ أو التحضير"), check("internalNote", "إظهار الملاحظة الداخلية")] },
   { title: "أزرار الشريط السفلي", help: "الأزرار التي تظهر أسفل شاشة البيع.", fields: [check("barNew", "طلب جديد", true), check("barHold", "تعليق الطلب", true), check("barHeld", "الطلبات المعلقة", true), check("barCancel", "إلغاء", true), check("barInvoices", "الفواتير", true), check("barQuantities", "الكميات في الفروع", true), check("barReports", "التقارير"), check("barHome", "الرئيسية", true), choice("productsButton", "زر فتح شاشة الأصناف", WHO, "manager")] },
+  { title: "المطعم والمطبخ", help: "الطاولات تُضاف من التهيئة ← الطاولات، وشاشة المطبخ تظهر في قائمة نقطة البيع.", fields: [
+    check("restaurant", "تفعيل الطاولات"), check("tablesFirst", "العودة إلى الطاولات بعد كل طلب", true, { when: ["restaurant", true] }), check("kitchen", "تفعيل إرسال الطلبات إلى المطبخ", false, { help: "يُرسل الجديد فقط في كل مرة، ويُطبع إذا حُددت طابعة لتذاكر المطبخ في مركز الطباعة." }),
+    number("kitchenLate", "تنبيه تأخر الطلب بعد (دقيقة)", 15, 1, 240, { when: ["kitchen", true] }), { key: "kitchenGroups", label: "الفئات التي تُرسل إلى المطبخ", kind: "categories", usual: [], when: ["kitchen", true], help: "دون تحديد تُرسل كل الفئات." },
+  ] },
   { title: "الدفع السريع", help: "الدفع بالمبلغ كاملًا بضغطة واحدة.", fields: [
     check("cashPrint", "زر نقدًا وطباعة", true), check("cardPrint", "زر شبكة وطباعة", true), check("cashSave", "زر نقدًا بدون طباعة"), check("cardSave", "زر شبكة بدون طباعة"), { key: "cashMethod", label: "طريقة الدفع النقدية", kind: "method", usual: "CASH" }, { key: "cardMethod", label: "طريقة دفع الشبكة", kind: "method", usual: "CARD" },
-    check("shortcuts", "اختصارات: F10 نقدًا وطباعة، F9 شبكة وطباعة، F8 نقدًا، F7 شبكة", true), number("cashCopies", "نسخ الإيصال مع النقد", 1, 1, 5), number("cardCopies", "نسخ الإيصال مع الشبكة", 1, 1, 5), check("cashKitchen", "طباعة تذكرة المطبخ مع النقد"), check("cardKitchen", "طباعة تذكرة المطبخ مع الشبكة"),
+    check("shortcuts", "اختصارات: F10 نقدًا وطباعة، F9 شبكة وطباعة، F8 نقدًا، F7 شبكة", true), number("cashCopies", "نسخ الإيصال مع النقد", 1, 1, 5), number("cardCopies", "نسخ الإيصال مع الشبكة", 1, 1, 5), check("cashKitchen", "إرسال إلى المطبخ مع النقد"), check("cardKitchen", "إرسال إلى المطبخ مع الشبكة"),
   ] },
   { title: "الطباعة بعد البيع", help: "كل عملية بيع تُحفظ كفاتورة ضريبية. هنا تختار ما يُطبع منها.", fields: [
     choice("print", "ما يُطبع", { receipt: "إيصال", invoice: "فاتورة A4", both: "إيصال وفاتورة A4", none: "بدون طباعة تلقائية" }, "receipt"), check("preview", "معاينة ثم طباعة", false, { help: "دون المعاينة يُرسل إلى الطابعة المحددة في مركز الطباعة، وإن لم توجد تظهر نافذة الطباعة." }),
@@ -63,7 +67,7 @@ export function readPosSettings(stored: any): PosSettings {
   const from = stored && typeof stored === "object" ? stored : {}; const out: PosSettings = { types: [] };
   for (const s of ALL_SETTINGS) {
     const value = from[s.key]; const id = s.kind === "category" || s.kind === "customer" || s.kind === "user";
-    const good = s.kind === "check" ? typeof value === "boolean" : s.kind === "choice" ? typeof value === "string" && Object.hasOwn(s.options!, value) : s.kind === "number" ? Number.isFinite(value) && value >= s.min! && value <= s.max! : id ? value === null || (Number.isInteger(value) && value > 0) : typeof value === "string" && value.length <= (s.max ?? 50) && (s.kind !== "time" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
+    const good = s.kind === "check" ? typeof value === "boolean" : s.kind === "choice" ? typeof value === "string" && Object.hasOwn(s.options!, value) : s.kind === "categories" ? Array.isArray(value) && value.length <= 500 && value.every(one => Number.isInteger(one) && one > 0) : s.kind === "number" ? Number.isFinite(value) && value >= s.min! && value <= s.max! : id ? value === null || (Number.isInteger(value) && value > 0) : typeof value === "string" && value.length <= (s.max ?? 50) && (s.kind !== "time" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
     out[s.key] = good ? value : s.usual;
   }
   const types = Array.isArray(from.types) ? from.types : [{ name: "سفري", place: "outside", active: true }, { name: "محلي", place: "inside", active: true }, { name: "توصيل", place: "outside", active: true }];

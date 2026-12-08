@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { ORDER_PLACES, posTotals, readPosSettings } from '../../../client-app/src/shared/lib/posSettings.js';
 import { db } from '../db.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
-import { closeSession, dayHere, findRegister, mailByAmount, mailReport, refuse, registerOf, reportOf, totalsOf } from '../services/pos.js';
+import { closeSession, dayHere, findRegister, mailByAmount, mailReport, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
 import { protectedProcedure, router, type Context } from '../trpc.js';
 import type { salesRouter } from './sales.js';
 
 const id = z.number().int().positive(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const n = (value: unknown) => Number(value ?? 0);
-const line = z.object({ productId: id, name: z.string().max(500), code: z.string().max(100).default(''), unit: z.string().max(100).default(''), quantity: z.number().positive().max(1_000_000), price: z.number().min(0).max(1e9), discount: z.number().min(0).max(100), tax: z.number().min(0).max(100), free: z.boolean().optional(), note: z.string().max(200).optional() });
-const order = z.object({ uuid: z.uuid(), sessionId: id, lines: z.array(line).min(1, 'الطلب فارغ').max(500), customerId: id.nullable(), orderType: z.string().max(50).default(''), orderPlace: z.enum(Object.keys(ORDER_PLACES) as [keyof typeof ORDER_PLACES, ...Array<keyof typeof ORDER_PLACES>]).or(z.literal('')).default(''), kitchenNote: z.string().max(500).default(''), internalNote: z.string().max(500).default('') });
+const line = z.object({ productId: id, name: z.string().max(500), code: z.string().max(100).default(''), unit: z.string().max(100).default(''), quantity: z.number().positive().max(1_000_000), price: z.number().min(0).max(1e9), discount: z.number().min(0).max(100), tax: z.number().min(0).max(100), free: z.boolean().optional(), own: z.boolean().optional(), note: z.string().max(200).optional() });
+const order = z.object({ uuid: z.uuid(), sessionId: id, lines: z.array(line).min(1, 'الطلب فارغ').max(500), customerId: id.nullable(), orderType: z.string().max(50).default(''), orderPlace: z.enum(Object.keys(ORDER_PLACES) as [keyof typeof ORDER_PLACES, ...Array<keyof typeof ORDER_PLACES>]).or(z.literal('')).default(''), kitchenNote: z.string().max(500).default(''), internalNote: z.string().max(500).default(''), name: z.string().max(100).default(''), tableId: id.nullable().default(null), /** As this till last saw it; 0 before it was ever kept. */ rev: z.number().int().min(0).default(0) });
 
 async function sell(user: PermissionUser) { if (user.role !== 'admin' && !can(await rightsOf(user), 'sales_invoice', 'add')) throw refuse('ليس لديك صلاحية البيع'); }
 /** An open session at a register of the user's branches. */
@@ -22,9 +22,22 @@ async function openSession(user: PermissionUser, sessionId: number) {
 const sales = async (ctx: Context) => ((await import('./index.js')) as { appRouter: { createCaller: (ctx: Context) => unknown } }).appRouter.createCaller(ctx) as { salesInvoices: ReturnType<typeof salesRouter.createCaller> };
 
 /** Two requests for the same order share one saving. */
-const saving = new Map<string, Promise<{ id: number; number: string }>>();
-function once(uuid: string, work: () => Promise<{ id: number; number: string }>) { const now = saving.get(uuid); if (now) return now; const next = work().finally(() => saving.delete(uuid)); saving.set(uuid, next); return next; }
-type Kept = { uuid: string; sessionId: number; total: number; cart: unknown; orderType?: string; orderPlace?: string; kitchenNote?: string; internalNote?: string };
+type Saved = { id: number; number: string; ticket?: Ticket | null };
+const saving = new Map<string, Promise<Saved>>();
+function once(uuid: string, work: () => Promise<Saved>) { const now = saving.get(uuid); if (now) return now; const next = work().finally(() => saving.delete(uuid)); saving.set(uuid, next); return next; }
+const CHANGED = 'تم تعديل هذا الطلب أو إنهاؤه من جهاز آخر. افتحه من جديد.';
+type Kept = { uuid: string; sessionId: number; total: number; cart: unknown; name?: string; tableId?: number | null; rev?: number; orderType?: string; orderPlace?: string; kitchenNote?: string; internalNote?: string };
+function busyTable(error: unknown): never { for (let one: any = error; one; one = one.cause) if (one.constraint === 'pos_orders_table_uidx') throw refuse('على هذه الطاولة طلب آخر', 'CONFLICT'); throw error; }
+async function branchTable(user: PermissionUser, tableId: number | null, warehouseId: number) { if (!tableId) return; const { rows } = await db.execute(sql`SELECT id FROM pos_tables WHERE id = ${tableId} AND warehouse_id = ${warehouseId} AND org_id = ${user.orgId}`); if (!rows.length) throw refuse('الطاولة غير موجودة في هذا الفرع'); }
+/** Keeps an open order. With `kitchen`, the kitchen gets what is new in it. */
+async function keep(user: PermissionUser, o: z.infer<typeof order>, kitchen: boolean) {
+  await sell(user); const { register } = await openSession(user, o.sessionId); await branchTable(user, o.tableId, register.warehouseId); const { total } = posTotals(o.lines);
+  return db.transaction(async (tx) => {
+    const { rows: [row] } = await tx.execute(sql`INSERT INTO pos_orders (uuid, org_id, session_id, state, name, table_id, cart, total, order_type, order_place, kitchen_note, internal_note, user_id, day) VALUES (${o.uuid}, ${user.orgId}, ${o.sessionId}, 'held', ${o.name}, ${o.tableId}, ${JSON.stringify({ lines: o.lines, customerId: o.customerId })}::jsonb, ${total}, ${o.orderType}, ${o.orderPlace}, ${o.kitchenNote}, ${o.internalNote}, ${user.id}, ${dayHere()}::date)
+      ON CONFLICT (uuid) DO UPDATE SET session_id = EXCLUDED.session_id, name = EXCLUDED.name, table_id = EXCLUDED.table_id, cart = EXCLUDED.cart, total = EXCLUDED.total, order_type = EXCLUDED.order_type, order_place = EXCLUDED.order_place, kitchen_note = EXCLUDED.kitchen_note, internal_note = EXCLUDED.internal_note, rev = pos_orders.rev + 1, at = now() WHERE pos_orders.org_id = EXCLUDED.org_id AND pos_orders.state = 'held' AND pos_orders.rev = ${o.rev} RETURNING rev`).catch(busyTable);
+    if (!row) throw refuse(CHANGED, 'CONFLICT'); return { rev: n(row.rev), ticket: kitchen ? await sendToKitchen(tx as unknown as typeof db, register, o.uuid) : null };
+  });
+}
 /** Takes the order, saves its invoice, and ties them. The invoice carries the order's number, so a saving cut short is found again. */
 async function saveOrder(user: PermissionUser, o: Kept, make: () => Promise<{ id: number; invoiceNumber: string }>) {
   const found = async () => { const { rows: [row] } = await db.execute(sql`SELECT id, invoice_number FROM sales_invoices WHERE org_id = ${user.orgId} AND draft_number = ${o.uuid}`); return row ? { id: n(row.id), number: String(row.invoice_number) } : null; };
@@ -32,14 +45,15 @@ async function saveOrder(user: PermissionUser, o: Kept, make: () => Promise<{ id
   const before = await found(); if (before) return tie(before);
   const taken = await db.transaction(async (tx) => {
     const { rows: [session] } = await tx.execute(sql`SELECT id FROM pos_sessions WHERE id = ${o.sessionId} AND closed_at IS NULL FOR SHARE`); if (!session) throw refuse('تم إغلاق جلسة الكاشير. افتح جلسة جديدة.', 'CONFLICT');
-    const { rows } = await tx.execute(sql`INSERT INTO pos_orders (uuid, org_id, session_id, state, total, cart, order_type, order_place, kitchen_note, internal_note, user_id, day) VALUES (${o.uuid}, ${user.orgId}, ${o.sessionId}, 'paying', ${o.total}, ${JSON.stringify(o.cart)}::jsonb, ${o.orderType ?? ''}, ${o.orderPlace ?? ''}, ${o.kitchenNote ?? ''}, ${o.internalNote ?? ''}, ${user.id}, ${dayHere()}::date)
-      ON CONFLICT (uuid) DO UPDATE SET session_id = EXCLUDED.session_id, state = 'paying', total = EXCLUDED.total, cart = EXCLUDED.cart, order_type = EXCLUDED.order_type, order_place = EXCLUDED.order_place, kitchen_note = EXCLUDED.kitchen_note, internal_note = EXCLUDED.internal_note, user_id = EXCLUDED.user_id, day = EXCLUDED.day, at = now() WHERE pos_orders.org_id = EXCLUDED.org_id AND pos_orders.state IN ('held', 'paying') RETURNING uuid`); return rows.length > 0;
+    const { rows } = await tx.execute(sql`INSERT INTO pos_orders (uuid, org_id, session_id, state, name, table_id, total, cart, order_type, order_place, kitchen_note, internal_note, user_id, day) VALUES (${o.uuid}, ${user.orgId}, ${o.sessionId}, 'paying', ${o.name ?? ''}, ${o.tableId ?? null}, ${o.total}, ${JSON.stringify(o.cart)}::jsonb, ${o.orderType ?? ''}, ${o.orderPlace ?? ''}, ${o.kitchenNote ?? ''}, ${o.internalNote ?? ''}, ${user.id}, ${dayHere()}::date)
+      ON CONFLICT (uuid) DO UPDATE SET session_id = EXCLUDED.session_id, state = 'paying', total = EXCLUDED.total, cart = EXCLUDED.cart, order_type = EXCLUDED.order_type, order_place = EXCLUDED.order_place, kitchen_note = EXCLUDED.kitchen_note, internal_note = EXCLUDED.internal_note, user_id = EXCLUDED.user_id, day = EXCLUDED.day, at = now() WHERE pos_orders.org_id = EXCLUDED.org_id AND pos_orders.state IN ('held', 'paying') AND (pos_orders.state = 'paying' OR pos_orders.rev = ${o.rev ?? 0}) RETURNING (xmax = 0) AS fresh`).catch(busyTable); return rows[0] ?? null;
   });
-  if (!taken) throw refuse('تم إلغاء هذا الطلب أو حفظه من قبل', 'CONFLICT');
+  if (!taken) throw refuse(CHANGED, 'CONFLICT');
   try { const invoice = await make(); return await tie({ id: invoice.id, number: invoice.invoiceNumber }); }
-  catch (error) { const saved = await found(); if (saved) return tie(saved); await db.execute(sql`DELETE FROM pos_orders WHERE uuid = ${o.uuid} AND state = 'paying'`); throw error; }
+  catch (error) { const saved = await found(); if (saved) return tie(saved); await db.execute(taken.fresh ? sql`DELETE FROM pos_orders WHERE uuid = ${o.uuid} AND state = 'paying'` : sql`UPDATE pos_orders SET state = 'held' WHERE uuid = ${o.uuid} AND state = 'paying'`); throw error; }
 }
 
+const heldOf = (o: Record<string, unknown>) => ({ uuid: String(o.uuid), rev: n(o.rev), tableId: o.table_id ? n(o.table_id) : null, name: String(o.name), total: n(o.total), at: new Date(o.at as string), orderType: String(o.order_type), kitchenNote: String(o.kitchen_note), internalNote: String(o.internal_note), cart: o.cart as { lines: z.infer<typeof line>[]; customerId: number | null } });
 /** What of an invoice can still come back. */
 async function returnable(user: PermissionUser, invoiceId: number) {
   const { rows } = await db.execute(sql`SELECT it.id, it.product_id, it.product_name, it.product_code, it.unit, it.quantity, it.unit_price, it.discount_percent, it.tax_percent, it.tax_id, i.customer_id, i.warehouse_id, COALESCE((SELECT sum(b.quantity) FROM sales_invoice_items b JOIN sales_invoices x ON x.id = b.invoice_id WHERE x.org_id = i.org_id AND x.source_document_id = i.id AND x.invoice_type = 'return' AND x.status NOT IN ('draft', 'cancelled') AND b.product_id = it.product_id AND b.unit_price = it.unit_price), 0) AS back FROM sales_invoice_items it JOIN sales_invoices i ON i.id = it.invoice_id WHERE i.id = ${invoiceId} AND i.org_id = ${user.orgId} AND i.invoice_type = 'sale' ORDER BY it.sort_order, it.id`);
@@ -87,16 +101,39 @@ export const posRouter = router({
     const result = await closeSession(ctx.user.orgId, input.sessionId, { userId: ctx.user.id, counted: register.settings.noCounting ? null : input.counted, note: input.note }); if (register.settings.mail && register.settings.mailOnClose) void mailReport(register, 'إغلاق الجلسة', input.sessionId).catch((error) => console.error('[pos] report:', error)); return result;
   }),
 
-  hold: protectedProcedure.input(order.extend({ name: z.string().max(100).default('') })).mutation(async ({ ctx, input }) => {
-    await sell(ctx.user); await openSession(ctx.user, input.sessionId); const { total } = posTotals(input.lines);
-    const { rows } = await db.execute(sql`INSERT INTO pos_orders (uuid, org_id, session_id, state, name, cart, total, order_type, order_place, kitchen_note, internal_note, user_id, day) VALUES (${input.uuid}, ${ctx.user.orgId}, ${input.sessionId}, 'held', ${input.name}, ${JSON.stringify({ lines: input.lines, customerId: input.customerId })}::jsonb, ${total}, ${input.orderType}, ${input.orderPlace}, ${input.kitchenNote}, ${input.internalNote}, ${ctx.user.id}, ${dayHere()}::date)
-      ON CONFLICT (uuid) DO UPDATE SET name = EXCLUDED.name, cart = EXCLUDED.cart, total = EXCLUDED.total, order_type = EXCLUDED.order_type, order_place = EXCLUDED.order_place, kitchen_note = EXCLUDED.kitchen_note, internal_note = EXCLUDED.internal_note, at = now() WHERE pos_orders.org_id = EXCLUDED.org_id AND pos_orders.state = 'held' RETURNING uuid`); if (!rows.length) throw refuse('تم إلغاء هذا الطلب أو حفظه من قبل', 'CONFLICT'); return { success: true };
+  hold: protectedProcedure.input(order).mutation(({ ctx, input }) => keep(ctx.user, input, false)),
+  kitchen: protectedProcedure.input(order).mutation(({ ctx, input }) => keep(ctx.user, input, true)),
+  held: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => { await openSession(ctx.user, input.sessionId); return (await db.execute(sql`SELECT * FROM pos_orders WHERE session_id = ${input.sessionId} AND state = 'held' ORDER BY at`)).rows.map(heldOf); }),
+  cancelHeld: protectedProcedure.input(z.object({ uuid: z.uuid() })).mutation(async ({ ctx, input }) => {
+    await sell(ctx.user); const { rows: [row] } = await db.execute(sql`SELECT r.* FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.uuid = ${input.uuid} AND o.org_id = ${ctx.user.orgId} AND o.state = 'held'`); if (!row) return { ticket: null }; const register = registerOf(row); if (!(await worksIn(ctx.user, register.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك');
+    return db.transaction(async (tx) => { const ticket = await sendToKitchen(tx as unknown as typeof db, register, input.uuid, true); await tx.execute(sql`UPDATE pos_orders SET state = 'cancelled', at = now() WHERE uuid = ${input.uuid} AND state = 'held'`); return { ticket }; });
   }),
-  held: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => { await openSession(ctx.user, input.sessionId); const { rows } = await db.execute(sql`SELECT * FROM pos_orders WHERE session_id = ${input.sessionId} AND state = 'held' ORDER BY at`); return rows.map((o) => ({ uuid: String(o.uuid), name: String(o.name), total: n(o.total), at: new Date(o.at as string), orderType: String(o.order_type), orderPlace: String(o.order_place) as z.infer<typeof order>['orderPlace'], kitchenNote: String(o.kitchen_note), internalNote: String(o.internal_note), cart: o.cart as { lines: z.infer<typeof line>[]; customerId: number | null } })); }),
-  cancelHeld: protectedProcedure.input(z.object({ uuid: z.uuid() })).mutation(async ({ ctx, input }) => { await sell(ctx.user); await db.execute(sql`UPDATE pos_orders SET state = 'cancelled', at = now() WHERE uuid = ${input.uuid} AND org_id = ${ctx.user.orgId} AND state = 'held'`); return { success: true }; }),
 
-  pay: protectedProcedure.input(order.extend({ payments: z.record(z.string().max(50), z.number().positive()), coupon: z.string().max(40).optional() })).mutation(({ ctx, input }) => once(input.uuid, async () => {
-    const { register } = await openSession(ctx.user, input.sessionId); const totals = posTotals(input.lines); const paid = Math.round(Object.values(input.payments).reduce((sum, value) => sum + value, 0) * 100) / 100; if (Math.abs(paid - totals.total) > 0.011) throw refuse('المبلغ المدفوع لا يساوي إجمالي الفاتورة');
+  /** A branch's tables, each with the order on it and how far the kitchen is. */
+  tables: protectedProcedure.input(z.object({ warehouseId: id })).query(async ({ ctx, input }) => {
+    if (!(await worksIn(ctx.user, input.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك');
+    const { rows } = await db.execute(sql`SELECT t.id AS table_key, t.area, t.name AS table_name, t.seats, o.*, (SELECT count(*) FROM pos_tickets k WHERE k.order_uuid = o.uuid AND k.state = 'new')::int AS cooking, (SELECT count(*) FROM pos_tickets k WHERE k.order_uuid = o.uuid AND k.state = 'ready')::int AS ready FROM pos_tables t LEFT JOIN pos_orders o ON o.table_id = t.id AND o.state IN ('held', 'paying') WHERE t.org_id = ${ctx.user.orgId} AND t.warehouse_id = ${input.warehouseId} ORDER BY t.sort, t.id`);
+    return rows.map((row) => ({ id: n(row.table_key), area: String(row.area), name: String(row.table_name), seats: n(row.seats), paying: row.state === 'paying', cooking: n(row.cooking), ready: n(row.ready), order: row.uuid ? heldOf(row) : null }));
+  }),
+  saveTables: protectedProcedure.input(z.object({ warehouseId: id, tables: z.array(z.object({ id: id.optional(), area: z.string().trim().max(50), name: z.string().trim().min(1, 'أدخل رقم الطاولة أو اسمها').max(50), seats: z.number().int().min(1).max(100) })).max(500) })).mutation(async ({ ctx, input }) => {
+    const { orgId } = ctx.user; const { rows: [branch] } = await db.execute(sql`SELECT id FROM warehouses WHERE id = ${input.warehouseId} AND org_id = ${orgId}`); if (!branch) throw refuse('الفرع غير موجود'); if (new Set(input.tables.map((one) => `${one.area}/${one.name}`)).size !== input.tables.length) throw refuse('توجد طاولة مكررة في القسم نفسه');
+    await db.transaction(async (tx) => {
+      const kept = input.tables.flatMap((one) => (one.id ? [one.id] : [])); const gone = sql`org_id = ${orgId} AND warehouse_id = ${input.warehouseId} ${kept.length ? sql`AND id NOT IN (${sql.join(kept.map((one) => sql`${one}`), sql`, `)})` : sql``}`;
+      const { rows: [used] } = await tx.execute(sql`SELECT name FROM pos_tables WHERE ${gone} AND id IN (SELECT table_id FROM pos_orders WHERE state IN ('held', 'paying') AND table_id IS NOT NULL)`); if (used) throw refuse(`على الطاولة ${used.name} طلب مفتوح`, 'CONFLICT'); await tx.execute(sql`DELETE FROM pos_tables WHERE ${gone}`);
+      for (const [sort, one] of input.tables.entries()) await tx.execute(one.id ? sql`UPDATE pos_tables SET area = ${one.area}, name = ${one.name}, seats = ${one.seats}, sort = ${sort} WHERE id = ${one.id} AND org_id = ${orgId} AND warehouse_id = ${input.warehouseId}` : sql`INSERT INTO pos_tables (org_id, warehouse_id, area, name, seats, sort) VALUES (${orgId}, ${input.warehouseId}, ${one.area}, ${one.name}, ${one.seats}, ${sort})`);
+    }); return { success: true };
+  }),
+  /** The kitchen's screen: what is to be made, or what went out in the last hours. */
+  tickets: protectedProcedure.input(z.object({ warehouseId: id, done: z.boolean().default(false) })).query(async ({ ctx, input }) => {
+    if (!(await worksIn(ctx.user, input.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك'); const { rows } = await db.execute(sql`SELECT * FROM pos_tickets WHERE org_id = ${ctx.user.orgId} AND warehouse_id = ${input.warehouseId} AND ${input.done ? sql`state = 'done' AND changed_at > now() - interval '6 hours' ORDER BY changed_at DESC LIMIT 60` : sql`state <> 'done' AND at > now() - interval '24 hours' ORDER BY at LIMIT 300`}`);
+    return rows.map((row) => ({ id: n(row.id), number: n(row.number), title: String(row.title), note: String(row.note), lines: row.lines as TicketLine[], state: String(row.state) as 'new' | 'ready' | 'done', at: new Date(row.at as string) }));
+  }),
+  moveTicket: protectedProcedure.input(z.object({ id, state: z.enum(['new', 'ready', 'done']) })).mutation(async ({ ctx, input }) => {
+    const { rows: [row] } = await db.execute(sql`SELECT warehouse_id FROM pos_tickets WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}`); if (!row) throw refuse('التذكرة غير موجودة', 'NOT_FOUND'); if (!(await worksIn(ctx.user, n(row.warehouse_id)))) throw refuse('هذا الفرع خارج صلاحياتك'); await db.execute(sql`UPDATE pos_tickets SET state = ${input.state}, changed_at = now() WHERE id = ${input.id}`); return { success: true };
+  }),
+
+  pay: protectedProcedure.input(order.extend({ payments: z.record(z.string().max(50), z.number().positive()), kitchen: z.boolean().default(false), coupon: z.string().max(40).optional() })).mutation(({ ctx, input }) => once(input.uuid, async () => {
+    const { register } = await openSession(ctx.user, input.sessionId); await branchTable(ctx.user, input.tableId, register.warehouseId); const totals = posTotals(input.lines); const paid = Math.round(Object.values(input.payments).reduce((sum, value) => sum + value, 0) * 100) / 100; if (Math.abs(paid - totals.total) > 0.011) throw refuse('المبلغ المدفوع لا يساوي إجمالي الفاتورة');
     const { rows: known } = await db.execute(sql`SELECT code FROM payment_methods WHERE org_id = ${ctx.user.orgId} AND is_active`); if (Object.keys(input.payments).some((code) => !known.some((one) => one.code === code))) throw refuse('طريقة الدفع غير مفعّلة');
     const account = input.payments.ACCOUNT ?? 0; if (account && !input.customerId) throw refuse('اختر العميل للبيع الآجل'); const { rows: [customer] } = input.customerId ? await db.execute(sql`SELECT name, tax_number FROM customers WHERE id = ${input.customerId} AND org_id = ${ctx.user.orgId}`) : { rows: [] }; if (input.customerId && !customer) throw refuse('العميل غير موجود');
     const saved = await saveOrder(ctx.user, { ...input, total: totals.total, cart: { lines: input.lines, customerId: input.customerId } }, async () => (await sales(ctx)).salesInvoices.create({
@@ -104,7 +141,9 @@ export const posRouter = router({
       subtotal: totals.subtotal.toFixed(2), discountAmount: totals.discount.toFixed(2), taxAmount: totals.tax.toFixed(2), total: totals.total.toFixed(2), paidAmount: (totals.total - account).toFixed(2), remainingAmount: account.toFixed(2), paymentMethod: account >= totals.total && account > 0 ? 'credit' : 'cash', paymentBreakdown: input.payments, status: account ? 'confirmed' : 'paid',
       items: input.lines.map((l, sortOrder) => ({ productId: l.productId, productCode: l.code, productName: l.name, unit: l.unit, quantity: String(l.quantity), unitPrice: String(l.price), discountPercent: String(l.discount), discountAmount: (l.quantity * l.price * l.discount / 100).toFixed(4), isFree: l.free || undefined, total: '0', sortOrder })),
     }));
-    void mailByAmount(register, input.sessionId).catch((error) => console.error('[pos] report:', error)); return saved;
+    void mailByAmount(register, input.sessionId).catch((error) => console.error('[pos] report:', error));
+    // The sale stands even when the kitchen could not be told.
+    const ticket = input.kitchen ? await db.transaction((tx) => sendToKitchen(tx as unknown as typeof db, register, input.uuid)).catch((error) => { console.error('[pos] kitchen:', error); return null; }) : null; return { ...saved, ticket };
   })),
 
   returnable: protectedProcedure.input(z.object({ invoiceId: id })).query(({ ctx, input }) => returnable(ctx.user, input.invoiceId)),

@@ -8,12 +8,13 @@ import { iconForPath } from "@/shared/lib/navRegistry";
 import { mayOpen } from "@/shared/lib/rights";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 import { PosConfig } from "./PosConfig";
+import { PosKitchen } from "./PosKitchen";
 import { PosOrders } from "./PosOrders";
 import { PosReports } from "./PosReports";
 import PosTill from "./PosTill";
 import { Box, money, when } from "./parts";
 
-const SECTIONS = { board: "لوحة البيانات", orders: "الطلبات", products: "المنتجات", reports: "التقارير", config: "التهيئة" };
+const SECTIONS = { board: "لوحة البيانات", orders: "الطلبات", kitchen: "المطبخ", products: "المنتجات", reports: "التقارير", config: "التهيئة" };
 type Section = keyof typeof SECTIONS;
 const kept = { get: () => { try { return Number(sessionStorage.getItem("onesoft_pos_session")) || null; } catch { return null; } }, set: (id: number | null) => { if (id) sessionStorage.setItem("onesoft_pos_session", String(id)); else sessionStorage.removeItem("onesoft_pos_session"); } };
 const desk = (window as any).erpAPI as { setFullScreen?: (on: boolean) => void; onFullScreenChange?: (changed: (on: boolean) => void) => void } | undefined;
@@ -23,13 +24,14 @@ export const toggleFull = () => { if (desk?.setFullScreen) desk.setFullScreen(!f
 /** The point of sale, on a screen of its own: its board and menus, and the till. */
 export default function PosApp() {
   const { openTab, showDashboard } = useTabManager(); const [section, setSection] = useState<Section>("board"); const [session, setSession] = useState<number | null>(kept.get); const sell = (id: number | null) => { kept.set(id); setSession(id); };
+  const { data: registers } = trpc.pos.registers.useQuery(); const cooks = registers?.some(r => r.active && r.settings.kitchen);
   const open = (path: string, label: string) => openTab(path, label, iconForPath(path));
   if (session) return <PosTill key={session} sessionId={session} onHome={() => { sell(null); setSection("board"); }} onReports={() => { sell(null); setSection("reports"); }} open={open} />;
   return (
     <div dir="rtl" className="absolute inset-0 flex flex-col bg-background">
       <header className="flex shrink-0 flex-wrap items-center gap-1 bg-primary px-4 py-2 text-primary-foreground"><Button type="button" size="icon" variant="ghost" aria-label="العودة إلى البرنامج" title="العودة إلى البرنامج" className="!text-white hover:bg-white/15" onClick={showDashboard}><Home className="h-5 w-5" /></Button><h1 className="mx-3 flex items-center gap-2 text-base font-semibold !text-white"><ShoppingCart className="h-5 w-5" />نقطة البيع</h1>
-        <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => key !== "config" || mayOpen("/cfg/payment-methods")).map(key => <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => setSection(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
-      <main className="flex-1 overflow-auto p-5">{section === "board" ? <Board sell={sell} configure={() => setSection("config")} /> : section === "orders" ? <PosOrders /> : section === "reports" ? <PosReports /> : section === "config" ? <PosConfig open={open} /> : <Products open={open} />}</main>
+        <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => (key === "config" ? mayOpen("/cfg/payment-methods") : key !== "kitchen" || cooks || section === "kitchen")).map(key => <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => setSection(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
+      <main className="flex-1 overflow-auto p-5">{section === "board" ? <Board sell={sell} configure={() => setSection("config")} /> : section === "orders" ? <PosOrders /> : section === "kitchen" ? <PosKitchen /> : section === "reports" ? <PosReports /> : section === "config" ? <PosConfig open={open} /> : <Products open={open} />}</main>
     </div>);
 }
 

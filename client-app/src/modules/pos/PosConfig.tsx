@@ -5,15 +5,17 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { isSettingShown, ORDER_PLACES, POS_SETTINGS, readPosSettings, type OrderType, type PosSettings, type Setting } from "@/shared/lib/posSettings";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
+import { TablesForm } from "./PosKitchen";
 import { Box, FIELD, Table, when } from "./parts";
 
 type Register = RouterOutputs["pos"]["registers"][number];
 
 /** The registers, and everything about how each one sells. */
 export function PosConfig({ open }: { open: (path: string, label: string) => void }) {
-  const utils = trpc.useUtils(); const { data: registers } = trpc.pos.registers.useQuery(); const [edit, setEdit] = useState<Register | "new" | null>(null); const remove = trpc.pos.removeRegister.useMutation({ onSuccess: () => { toast.success("تم الحذف"); void utils.pos.invalidate(); }, onError: e => toast.error(e.message) });
+  const utils = trpc.useUtils(); const { data: registers } = trpc.pos.registers.useQuery(); const [edit, setEdit] = useState<Register | "new" | "tables" | null>(null); const remove = trpc.pos.removeRegister.useMutation({ onSuccess: () => { toast.success("تم الحذف"); void utils.pos.invalidate(); }, onError: e => toast.error(e.message) });
+  if (edit === "tables") return <TablesForm onClose={() => setEdit(null)} />;
   if (edit) return <RegisterForm key={edit === "new" ? 0 : edit.id} register={edit === "new" ? null : edit} like={edit === "new" ? registers?.[0] : undefined} onClose={() => setEdit(null)} />;
-  return <div className="space-y-4"><div className="flex flex-wrap gap-2"><Button type="button" onClick={() => setEdit("new")}><Plus className="ml-1 h-4 w-4" />نقطة بيع جديدة</Button>{[["/cfg/payment-methods", "وسائل الدفع"], ["/cfg/print-center", "مركز الطباعة"], ["/cfg/document-templates", "مصمم النماذج"], ["/cfg/messaging", "مركز الرسائل"]].map(([path, label]) => <Button key={path} type="button" variant="outline" onClick={() => open(path, label)}>{label}</Button>)}</div>
+  return <div className="space-y-4"><div className="flex flex-wrap gap-2"><Button type="button" onClick={() => setEdit("new")}><Plus className="ml-1 h-4 w-4" />نقطة بيع جديدة</Button><Button type="button" variant="outline" disabled={!registers?.length} onClick={() => setEdit("tables")}>الطاولات</Button>{[["/cfg/payment-methods", "وسائل الدفع"], ["/cfg/print-center", "مركز الطباعة"], ["/cfg/document-templates", "مصمم النماذج"], ["/cfg/messaging", "مركز الرسائل"]].map(([path, label]) => <Button key={path} type="button" variant="outline" onClick={() => open(path, label)}>{label}</Button>)}</div>
     <Table empty="أضف أول نقطة بيع" head={["الاسم", "الفرع", "الحالة", "آخر إغلاق تلقائي", "آخر تقرير بالبريد", ""]} rows={(registers ?? []).map(r => [<b>{r.name}</b>, r.warehouse, r.active ? "نشطة" : "متوقفة", r.status.closeAt ? `${when(r.status.closeAt)} ${r.status.closeResult}` : "", r.status.mailAt ? `${when(r.status.mailAt)} ${r.status.mailError || r.status.mailWhy}` : "", <div className="flex gap-1"><Button type="button" size="sm" onClick={() => setEdit(r)}>الإعدادات</Button><Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => { if (window.confirm(`هل تريد حذف «${r.name}»؟`)) remove.mutate({ id: r.id }); }}>حذف</Button></div>])} /></div>;
 }
 
@@ -26,6 +28,7 @@ function RegisterForm({ register, like, onClose }: { register: Register | null; 
   const lists: Partial<Record<Setting["kind"], Array<[string | number, string]>>> = { category: (groups ?? []).map(g => [g.id, g.name]), customer: (customers ?? []).map(c => [c.id, c.name]), user: (users ?? []).map(u => [u.id, u.name ?? ""]), method: (methods ?? []).map(m => [m.code, m.nameAr]) };
   const control = (f: Setting) => {
     if (f.kind === "check") return <label key={f.key} className="flex items-start gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" className="mt-1" checked={s[f.key]} onChange={e => set({ [f.key]: e.target.checked })} /><span>{f.label}{f.help && <span className="block text-xs text-muted-foreground">{f.help}</span>}</span></label>;
+    if (f.kind === "categories") return <fieldset key={f.key} className="rounded-lg border p-3 text-sm md:col-span-2"><legend className="px-1">{f.label}</legend><div className="flex flex-wrap gap-4">{(groups ?? []).map(g => <label key={g.id} className="flex items-center gap-2"><input type="checkbox" checked={s[f.key].includes(g.id)} onChange={e => set({ [f.key]: e.target.checked ? [...s[f.key], g.id] : s[f.key].filter((x: number) => x !== g.id) })} />{g.name}</label>)}</div>{f.help && <p className="mt-2 text-xs text-muted-foreground">{f.help}</p>}</fieldset>;
     const list = f.kind === "choice" ? Object.entries(f.options!) : lists[f.kind]; const ids = f.kind !== "choice" && f.kind !== "method";
     return <label key={f.key} className="space-y-1 text-sm"><span>{f.label}</span>{list ? <select className={FIELD} value={s[f.key] ?? ""} onChange={e => set({ [f.key]: ids ? Number(e.target.value) || null : e.target.value })}>{ids && <option value="">بدون تحديد</option>}{list.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select> : <Input type={f.kind === "text" ? "text" : f.kind} dir="ltr" min={f.min} max={f.max} maxLength={f.max} value={Number.isNaN(s[f.key]) ? "" : s[f.key]} onChange={e => set({ [f.key]: f.kind === "number" ? e.target.valueAsNumber : e.target.value })} />}{f.help && <span className="block text-xs text-muted-foreground">{f.help}</span>}</label>;
   };
