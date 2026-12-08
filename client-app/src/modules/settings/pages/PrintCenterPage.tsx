@@ -5,6 +5,7 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { Switch } from "@/core/ui/switch";
 import { FormPage, ListTable } from "@/shared/components/FormWindow";
+import { AddNetworkPrinter, isNetworkPrinter, printerTestPage } from "@/shared/components/PrinterPicker";
 import { browserDevice, desktop, sendTo } from "@/shared/lib/print/directPrint";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 
@@ -67,8 +68,6 @@ function AddHubPrinter({ deviceId, onAdd }: { deviceId: number; onAdd: (name: st
   );
 }
 
-const testPage = (printer: string) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تجربة طباعة</title><style>@page{size:80mm 70mm;margin:3mm}body{margin:0;width:74mm;font:bold 12pt Tahoma;text-align:center}p{margin:3mm 0}small{font-weight:normal}</style></head><body><p>تجربة طباعة OneSoft</p><p>${printer.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</p><p><small>${new Date().toLocaleString("ar-EG-u-nu-latn")}</small></p></body></html>`;
-
 function DevicesTab() {
   const utils = trpc.useUtils();
   const { data } = useOverview();
@@ -76,7 +75,7 @@ function DevicesTab() {
   const refresh = { onSuccess: () => { void utils.printCenter.invalidate(); }, onError: failed };
   const add = trpc.printCenter.addPrinter.useMutation(refresh); const remove = trpc.printCenter.removePrinter.useMutation(refresh); const removeDevice = trpc.printCenter.removeDevice.useMutation(refresh);
   const pair = trpc.printCenter.pairingCode.useMutation({ onError: failed });
-  const test = async (deviceId: number, windowsName: string, online: boolean) => { try { const { printerId } = await add.mutateAsync({ deviceId, windowsName }); await sendTo({ printerId, copies: 1, online }, { html: testPage(windowsName), name: "تجربة طباعة" }); void utils.printCenter.jobs.invalidate(); } catch { /* already told */ } };
+  const test = async (deviceId: number, windowsName: string, online: boolean) => { try { const { printerId } = await add.mutateAsync({ deviceId, windowsName }); await sendTo({ printerId, copies: 1, online }, { html: printerTestPage(windowsName), name: "تجربة طباعة" }); void utils.printCenter.jobs.invalidate(); } catch { /* already told */ } };
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <section className="rounded-2xl border bg-card p-4 text-sm leading-7">
@@ -94,9 +93,10 @@ function DevicesTab() {
             <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={() => { if (window.confirm(`هل تريد إزالة ${d.name} مع طابعاته وتوجيهاته؟${d.kind === "hub" ? " سيلزم ربطه من جديد." : ""}`)) removeDevice.mutate({ id: d.id }); }}>إزالة الجهاز</Button></div>
           <div className="mb-3 flex flex-wrap gap-2">
             {d.printers.map(name => <span key={name} className="flex items-center gap-2 rounded-lg border bg-background py-1 pl-1 pr-3 text-xs">{name}<Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={add.isPending} onClick={() => void test(d.id, name, d.online)}>تجربة</Button>
-              {d.kind === "hub" && <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={`إزالة ${name}`} onClick={() => { if (window.confirm(`هل تريد إزالة ${name} مع توجيهاتها؟`)) remove.mutate({ deviceId: d.id, windowsName: name }); }}><X className="h-3 w-3" /></Button>}</span>)}
+              {(d.kind === "hub" || isNetworkPrinter(name)) && <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={`إزالة ${name}`} onClick={() => { if (window.confirm(`هل تريد إزالة ${name} مع توجيهاتها؟`)) remove.mutate({ deviceId: d.id, windowsName: name }); }}><X className="h-3 w-3" /></Button>}</span>)}
             {!d.printers.length && <span className="text-xs text-muted-foreground">لا توجد طابعات على هذا الجهاز.</span>}
           </div>
+          {d.kind === "desktop" && <AddNetworkPrinter devices={[d]} />}
           {d.kind === "hub" && <AddHubPrinter deviceId={d.id} onAdd={windowsName => add.mutate({ deviceId: d.id, windowsName })} />}
         </section>
       ))}

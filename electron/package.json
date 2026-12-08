@@ -30,6 +30,7 @@
     },
     "files": [
       "main.js",
+      "networkPrint.js",
       "splash.html",
       "preload.js",
       "assets/**",

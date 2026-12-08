@@ -11,6 +11,18 @@ import { pdfOf } from '../services/pdf.js';
 const id = z.number().int().positive();
 const key = z.string().uuid();
 const windowsName = z.string().trim().min(1, 'أدخل اسم الطابعة').max(300);
+/** A thermal printer by its address: "IP 192.168.1.50:9100", or with " 58mm". The desktop program prints to it. */
+const NETWORK = /^IP (\d{1,3}(?:\.\d{1,3}){3}):91\d\d( 58mm)?$/; const LOCAL = /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/;
+const bad = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
+async function checkPrinter(orgId: number, deviceId: number, name: string, forKind?: string) {
+  if (!name.startsWith('IP ')) return;
+  const ip = NETWORK.exec(name)?.[1];
+  if (!ip || ip.split('.').some((part) => Number(part) > 255)) throw bad('عنوان الطابعة غير صحيح. اكتبه بهذا الشكل 192.168.1.50 والمنفذ 9100.');
+  if (!LOCAL.test(ip)) throw bad('يجب أن تكون الطابعة على الشبكة الداخلية');
+  if (forKind && forKind !== 'receipt' && forKind !== 'kitchen') throw bad('الطابعة المضافة بعنوان IP تطبع الإيصالات وتذاكر المطبخ فقط');
+  const { rows } = await db.execute(sql`SELECT 1 FROM print_devices WHERE id = ${deviceId} AND org_id = ${orgId} AND kind = 'desktop'`);
+  if (!rows.length) throw bad('الطباعة بعنوان IP متاحة من أجهزة برنامج سطح المكتب');
+}
 const PRINT_KINDS = { document: 'كل المستندات A4', receipt: 'إيصال 80 مم', kitchen: 'تذاكر المطبخ', sales: 'المبيعات', purchases: 'المشتريات', accounts: 'السندات والقيود والكشوف', stock: 'المخزون' } as const;
 type Kind = keyof typeof PRINT_KINDS;
 const kind = z.enum(Object.keys(PRINT_KINDS) as [Kind, ...Kind[]]);
@@ -38,12 +50,27 @@ export const printCenterRouter = router({
       if (rows.length !== asked.length) throw missing('الفرع أو الجهاز غير موجود. حدّث الصفحة.');
     };
     await own('warehouses', input.map((r) => r.branchId)); await own('print_devices', input.flatMap((r) => [r.deviceId, r.onDevice]));
+    for (const r of input) await checkPrinter(orgId, r.onDevice, r.windowsName, r.kind);
     await db.transaction(async (tx) => {
       await tx.execute(sql`DELETE FROM print_rules WHERE org_id = ${orgId}`);
       for (const r of input) {
         const { rows: [printer] } = await tx.execute(sql`INSERT INTO print_printers (org_id, device_id, windows_name) VALUES (${orgId}, ${r.onDevice}, ${r.windowsName}) ON CONFLICT (device_id, windows_name) DO UPDATE SET windows_name = EXCLUDED.windows_name RETURNING id`);
         await tx.execute(sql`INSERT INTO print_rules (org_id, kind, branch_id, device_id, printer_id, copies, preview) VALUES (${orgId}, ${r.kind}, ${r.branchId}, ${r.deviceId}, ${printer.id}, ${r.copies}, ${r.preview})`);
       }
+    });
+    return { success: true };
+  }),
+
+  /** One branch's printer for receipts or kitchen tickets; null leaves it to the general rule. The other rules stay. */
+  setRule: protectedProcedure.input(z.object({ kind: z.enum(['receipt', 'kitchen']), branchId: id, printer: z.object({ onDevice: id, windowsName }).nullable() })).mutation(async ({ ctx, input }) => {
+    const { orgId } = ctx.user; const { kind: what, branchId, printer } = input;
+    const { rows: own } = await db.execute(sql`SELECT 1 FROM warehouses WHERE id = ${branchId} AND org_id = ${orgId}`); if (!own.length) throw missing('الفرع غير موجود');
+    if (printer) { const { rows } = await db.execute(sql`SELECT 1 FROM print_devices WHERE id = ${printer.onDevice} AND org_id = ${orgId}`); if (!rows.length) throw missing('الجهاز غير موجود'); await checkPrinter(orgId, printer.onDevice, printer.windowsName, what); }
+    await db.transaction(async (tx) => {
+      const { rows: [old] } = await tx.execute(sql`DELETE FROM print_rules WHERE org_id = ${orgId} AND kind = ${what} AND branch_id = ${branchId} AND device_id IS NULL RETURNING copies, preview`);
+      if (!printer) return;
+      const { rows: [made] } = await tx.execute(sql`INSERT INTO print_printers (org_id, device_id, windows_name) VALUES (${orgId}, ${printer.onDevice}, ${printer.windowsName}) ON CONFLICT (device_id, windows_name) DO UPDATE SET windows_name = EXCLUDED.windows_name RETURNING id`);
+      await tx.execute(sql`INSERT INTO print_rules (org_id, kind, branch_id, device_id, printer_id, copies, preview) VALUES (${orgId}, ${what}, ${branchId}, NULL, ${made.id}, ${old?.copies ?? 1}, ${old?.preview ?? false})`);
     });
     return { success: true };
   }),
@@ -56,6 +83,7 @@ export const printCenterRouter = router({
     return { code };
   }),
   addPrinter: protectedProcedure.input(z.object({ deviceId: id, windowsName })).mutation(async ({ ctx, input }) => {
+    await checkPrinter(ctx.user.orgId, input.deviceId, input.windowsName);
     const { rows } = await db.execute(sql`INSERT INTO print_printers (org_id, device_id, windows_name) SELECT org_id, id, ${input.windowsName} FROM print_devices WHERE id = ${input.deviceId} AND org_id = ${ctx.user.orgId} ON CONFLICT (device_id, windows_name) DO UPDATE SET windows_name = EXCLUDED.windows_name RETURNING id`);
     if (!rows.length) throw missing('الجهاز غير موجود');
     return { printerId: Number(rows[0].id) };

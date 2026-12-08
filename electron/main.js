@@ -502,9 +502,12 @@ ipcMain.handle('print:html', (event, job) => {
   printing = result;
   return result;
 });
+const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
 const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
 async function printHtml({ html, printer, copies }) {
-  if (!(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
+  const network = parseNetworkPrinter(printer);
+  if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
+  if (!network && !(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
   const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
   const win = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   try {
@@ -512,6 +515,12 @@ async function printHtml({ html, printer, copies }) {
     const closed = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">`;
     fs.writeFileSync(file, `<!doctype html><meta charset="utf-8">${closed}${html.replace(/^\s*<!doctype[^>]*>/i, '')}`, 'utf8');
     await win.loadFile(file);
+    if (network) {
+      // طابعة واحدة لا توقف بقية الطلبات
+      const page = await Promise.race([drawPage(win, nativeImage, network.paper), new Promise((_, reject) => setTimeout(() => reject(new Error('تعذر تجهيز الصفحة للطباعة')), 30000))]);
+      const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
+      return { error: await sendToPrinter(network, Buffer.concat(Array.from({ length: times }, () => page))) };
+    }
     const height = await win.webContents.executeJavaScript('document.fonts.ready.then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)');
     const [, size = ''] = /@page\s*\{[^}]*?size:\s*([^;}]+)/.exec(html) || [];
     const landscape = /landscape/.test(size);
