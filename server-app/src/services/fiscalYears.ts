@@ -57,18 +57,27 @@ export async function closedYears(client: DbClient, orgId: number): Promise<Clos
   }));
 }
 
-/** The day of the oldest recorded movement. */
-export async function firstMovement(client: DbClient, orgId: number): Promise<string | null> {
+/** The day of the oldest or the newest recorded movement. */
+async function movementDay(client: DbClient, orgId: number, which: 'min' | 'max'): Promise<string | null> {
+  const day = sql.raw(which);
   const { rows: [row] } = await client.execute(sql`
-    SELECT to_char(LEAST(
-      (SELECT min(entry_date) FROM journal_entries WHERE org_id = ${orgId}),
-      (SELECT min(invoice_date) FROM sales_invoices WHERE org_id = ${orgId}),
-      (SELECT min(invoice_date) FROM purchase_invoices WHERE org_id = ${orgId}),
-      (SELECT min(voucher_date) FROM receipt_vouchers WHERE org_id = ${orgId}),
-      (SELECT min(voucher_date) FROM payment_vouchers WHERE org_id = ${orgId}),
-      (SELECT min(voucher_date) FROM stock_vouchers WHERE org_id = ${orgId})), 'YYYY-MM-DD') AS first
+    SELECT to_char(${sql.raw(which === 'min' ? 'LEAST' : 'GREATEST')}(
+      (SELECT ${day}(entry_date) FROM journal_entries WHERE org_id = ${orgId} AND status <> 'cancelled'),
+      (SELECT ${day}(invoice_date) FROM sales_invoices WHERE org_id = ${orgId} AND status IS DISTINCT FROM 'cancelled'),
+      (SELECT ${day}(invoice_date) FROM purchase_invoices WHERE org_id = ${orgId} AND status IS DISTINCT FROM 'cancelled'),
+      (SELECT ${day}(voucher_date) FROM receipt_vouchers WHERE org_id = ${orgId}),
+      (SELECT ${day}(voucher_date) FROM payment_vouchers WHERE org_id = ${orgId}),
+      (SELECT ${day}(voucher_date) FROM stock_vouchers WHERE org_id = ${orgId})), 'YYYY-MM-DD') AS day
   `);
-  return row.first ? String(row.first) : null;
+  return row.day ? String(row.day) : null;
+}
+export const firstMovement = (client: DbClient, orgId: number) => movementDay(client, orgId, 'min');
+
+/** Run after the years change: none of them may leave recorded documents out. */
+export async function assertMovementsCovered(client: DbClient, orgId: number) {
+  const newest = await movementDay(client, orgId, 'max');
+  const last = (await fiscalYears(client, orgId)).opened.at(-1)!.to;
+  if (newest && newest > last) throw new Error(`فيه حركات مسجلة حتى ${newest}، فالسنين المالية ما ينفعش تنتهي ${last}`);
 }
 
 type Year = { from: string; to: string; label: string };

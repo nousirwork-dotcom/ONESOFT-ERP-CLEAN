@@ -795,7 +795,10 @@ async function main() {
     await refused(() => book(`${thisYear + 2}-01-01`, 'E', 'C', '1'), 'بعد آخر سنة مالية', 'an entry after the last year');
     await refused(() => fy.receiptVouchers.create({ amount: '1', voucherDate: new Date(`${thisYear + 5}-01-01`), accountId: fyAccounts.get('C')!, contraAccountId: fyAccounts.get('R')! }), 'بعد آخر سنة مالية', 'a voucher after the last year');
     await refused(() => book(`${y1 - 1}-12-31`, 'E', 'C', '1'), 'قبل بداية أول سنة', 'an entry before the first year');
-    await fy.journal.delete({ id: (await book(`${thisYear + 1}-12-31`, 'E', 'C', '1')).id });
+    const ahead = await book(`${thisYear + 1}-12-31`, 'E', 'C', '1');
+    await refused(() => fy.fiscalPeriods.removeYear({ end: added.to }), 'حركات مسجلة', 'removing a year with movements');
+    await refused(() => fy.fiscalPeriods.setYearDates({ end: added.to, from: added.from, to: `${thisYear + 1}-03-31` }), 'حركات مسجلة', 'shortening a year before its movements');
+    await fy.journal.delete({ id: ahead.id });
     assert(added.from === `${thisYear + 1}-01-01` && added.canRemove, `added year, got ${JSON.stringify(added)}`);
     await fy.fiscalPeriods.setYearDates({ end: added.to, from: added.from, to: `${thisYear + 1}-03-31` });
     assert((await fy.fiscalPeriods.list()).years[0].to === `${thisYear + 1}-03-31`, 'a coming year can be shorter');

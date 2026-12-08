@@ -7,7 +7,7 @@ import { chartOfAccounts, documentJournals, journalEntries } from '../schema.js'
 import { insertJournalEntry, type DbClient } from '../services/PostingEngine.js';
 import { assertCenter, POSTING_KINDS, postingSettings, rowsOf } from '../services/postingPipeline.js';
 import { enterPostingMode } from '../services/postingMode.js';
-import { closedYears, dayAfter, firstMovement, fiscalYears, moveDay, PROFIT_TYPES, setRetainedAccount, today, YEAR_CLOSING } from '../services/fiscalYears.js';
+import { assertMovementsCovered, closedYears, dayAfter, firstMovement, fiscalYears, moveDay, PROFIT_TYPES, setRetainedAccount, today, YEAR_CLOSING } from '../services/fiscalYears.js';
 import { periodDocuments } from './dailyPosting.js';
 
 /**
@@ -120,6 +120,7 @@ export const fiscalPeriodsRouter = router({
     const first = await firstMovement(tx, orgId);
     if (!closed.length && first && first < from) throw refuse(`فيه مستند بتاريخ ${first}، قبل بداية السنة ${from}`);
     await setFiscalDates(tx, orgId, userId, from, ends);
+    await assertMovementsCovered(tx, orgId);
     return { success: true };
   })),
 
@@ -132,12 +133,13 @@ export const fiscalPeriodsRouter = router({
     return { success: true };
   })),
 
-  /** Takes the last year off the list, while it has not started. */
+  /** Takes the last year off the list, while it has not started and nothing is recorded in it. */
   removeYear: adminProcedure.input(z.object({ end: day })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
     const { opened } = await fiscalYears(tx, ctx.user.orgId);
     const last = opened[opened.length - 1];
     if (last.to !== input.end || opened.length < 2 || last.from <= today()) throw refuse('تُحذف آخر سنة بس، وقبل ما تبدأ');
     await setFiscalDates(tx, ctx.user.orgId, ctx.user.id, opened[0].from, opened.slice(0, -1).map((row) => row.to));
+    await assertMovementsCovered(tx, ctx.user.orgId);
     return { success: true };
   })),
 
