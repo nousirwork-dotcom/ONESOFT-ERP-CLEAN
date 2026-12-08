@@ -65,6 +65,25 @@ function gold(): Design {
   p.text(7, 47, 196, 7, "{words}", 10, { bold: true, align: "center" }).text(7, 55, 196, 12, "ملاحظات: {notes}", 9, { top: true }).line(7, 70, 196, 0.25, "main").text(7, 71, 196, 6, CONTACT, 8, { align: "center", color: "#6b7280" });
   return { ...A4, font: "plex", color: "#a07c3b", rows: 0, bands: { header: 112, columns: 10, line: 7, footer: 78 }, pieces: p.pieces };
 }
+/** All in framed cells, like a printed book of invoices. Each block is a table whose cells split, merge and stretch. */
+function boxed(): Design {
+  const p = new Page(); const edge = "#9ca3af"; const shade = "#eef2f6"; const soft = "#4b5563";
+  const cell = (group: string, x: number, y: number, w: number, h: number, text: string, size = 9.5, more: More = {}) => p.text(x, y, w + 0.2, h + 0.2, text, size, { border: 0.2, edge, align: "center", group, ...more });
+  const label = { fill: shade, color: soft };
+  cell("company", 110, 0, 90, 26, "{company}\n{company_address}\nجوال: {company_phone}\nالسجل التجاري: {company_cr}\nالرقم الضريبي: {company_vat}", 9.5); cell("company", 10, 0, 100, 26, "", 9.5); p.put("logo", 35, 2, 50, 22);
+  cell("title", 10, 28, 190, 10, "{title}  {title_en}", 13, { bold: true, fill: shade, color: "main" });
+  [["رقم الفاتورة", "{number}"], ["التاريخ", "{date}"], ["تاريخ الاستحقاق", "{due}"], ["نوع الدفع", "{payment}"], ["المرجع", "{reference}"]].forEach(([name, field], i) => { const x = 162 - i * 38; cell("details", x, 40, 38, 6, name, 8.5, label); cell("details", x, 46, 38, 8, field, 10, { bold: true }); });
+  const right = { align: "right" as const };
+  cell("party", 170, 56, 30, 8, "{party_label}", 9, label); cell("party", 70, 56, 100, 8, "{party}", 10.5, { bold: true, ...right }); cell("party", 45, 56, 25, 8, "الرمز", 9, label); cell("party", 10, 56, 35, 8, "{party_code}");
+  cell("party", 170, 64, 30, 8, "الرقم الضريبي", 9, label); cell("party", 105, 64, 65, 8, "{party_vat}", 10); cell("party", 75, 64, 30, 8, "الجوال", 9, label); cell("party", 10, 64, 65, 8, "{party_phone}", 10);
+  cell("party", 170, 72, 30, 8, "العنوان", 9, label); cell("party", 10, 72, 160, 8, "{party_address}", 9.5, right);
+  p.table(10, [["no", "م", "No", 9], ["code", "رقم الصنف", "Code", 24], ["name", "البيان", "Description", 57, "right"], ["unit", "الوحدة", "Unit", 15], ["qty", "الكمية", "Qty", 18], ["price", "السعر", "Price", 22], ["tax", "الضريبة", "VAT", 20], ["total", "الإجمالي", "Total", 25.2]], { head: 11, row: 7.5, size: 9, headFill: shade, rules: true }); for (const one of p.pieces) if (!one.group && (one.kind === "line" || (one.kind === "box" && one.band === "columns"))) { one.color = edge; if (one.kind === "box") one.border = 0.2; }
+  p.on("footer"); cell("words", 75, 2, 125, 8, "{words}", 9.5, { bold: true }); cell("words", 75, 10, 125, 22, "ملاحظات: {notes}", 9, { ...right, top: true }); cell("words", 75, 32, 125, 8, "{company_email}", 8.5, { color: soft });
+  [["الإجمالي قبل الخصم", "{subtotal}"], ["الخصم", "{discount}"], ["الإجمالي قبل الضريبة", "{untaxed}"], ["ضريبة القيمة المضافة", "{tax}"]].forEach(([name, field], i) => { cell("totals", 42, 2 + i * 7, 31, 7, name, 8, label); cell("totals", 10, 2 + i * 7, 32, 7, field, 10, { bold: true }); });
+  cell("totals", 42, 30, 31, 10, "الصافي", 10, { bold: true, fill: shade, color: "main" }); cell("totals", 10, 30, 32, 10, "{total} {currency}", 11, { bold: true, fill: shade, color: "main" });
+  ["المستلم", "البائع", "المحاسب"].forEach((who, i) => { const x = 153 - i * 47; cell("signs", x, 43, 47, 6, who, 9, label); cell("signs", x, 49, 47, 25, ""); }); cell("signs", 10, 43, 49, 31, ""); p.put("qr", 20, 44, 29, 29);
+  return { ...A4, font: "plex", color: "#1f3f5b", rows: 8, bands: { header: 82, columns: 11, line: 7.5, footer: 76 }, pieces: p.pieces };
+}
 /** A coloured band with the title and number in it, and an open table. */
 function modern(): Design {
   const p = new Page();
@@ -151,6 +170,7 @@ function journal(): Design {
 
 const MADE: Starter[] = [
   { id: "gold", group: "commercial", name: "فاتورة كلاسيكية ذهبية", hint: "الشركة في المنتصف وبيانات البائع والمشتري", design: gold() },
+  { id: "boxed", group: "commercial", name: "فاتورة بمربعات", hint: "كل البيانات في خلايا مسطرة يمكن تقسيمها ودمجها", design: boxed() },
   { id: "ruled", group: "commercial", name: "فاتورة بجدول مسطر", hint: "بيانات الشركة يمينًا والشعار يسارًا وجدول مسطر", design: ruled() }, { id: "modern", group: "commercial", name: "فاتورة عصرية", hint: "شريط فاتح وأرقام كبيرة", design: modern() }, { id: "bilingual", group: "commercial", name: "فاتورة عربي وإنجليزي", hint: "كل تفاصيل الفاتورة الضريبية", design: bilingual() },
   { id: "receipt", group: "receipt", name: "إيصال بسيط", hint: "80 مم", design: receipt(false) }, { id: "receipt_box", group: "receipt", name: "إيصال بعنوان في إطار", hint: "80 مم", design: receipt(true) },
   { id: "voucher", group: "voucher", name: "سند نصف صفحة", hint: "للقبض والصرف", design: voucher() }, { id: "stock", group: "stock", name: "سند مخزني", hint: "استلام وصرف وتحويل", design: stock() }, { id: "journal", group: "journal", name: "سند قيد", hint: "جدول مسطر بمدين ودائن وعملة ومركز تكلفة", design: journal() },

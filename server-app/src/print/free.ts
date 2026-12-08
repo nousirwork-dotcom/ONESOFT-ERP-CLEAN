@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { BANDS, CONDITIONS, FONTS, groupFor, GROUPS, KINDS, PAID_STATES, PAPERS, type Design, type DesignData, type Group } from '../../../client-app/src/shared/lib/freeDesign.js';
+import { BANDS, CONDITIONS, DASHES, FONTS, groupFor, GROUPS, KINDS, PAID_STATES, PAPERS, type Design, type DesignData, type Group } from '../../../client-app/src/shared/lib/freeDesign.js';
 import { STARTERS } from '../../../client-app/src/shared/lib/freeDesignStarters.js';
 import { asCodes, codesOf, DOC_CODES, NEVER_PRINTED } from '../../../client-app/src/shared/lib/fieldCodes.js';
 import { db } from '../db.js';
@@ -17,7 +17,8 @@ export const freeDesign = z.object({
   bands: z.object({ header: mm(0, 280), columns: mm(0, 60), line: mm(0, 120), footer: mm(0, 250) }),
   pieces: z.array(z.object({
     id: z.string().max(40), band: z.enum(keys(BANDS)), kind: z.enum(keys(KINDS)), x: mm(-50, 400), y: mm(-50, 400), w: mm(0.1, 400), h: mm(0.1, 400), text: z.string().max(3000).optional(), size: mm(4, 80).optional(), bold: z.boolean().optional(), align: z.enum(['right', 'center', 'left']).optional(), top: z.boolean().optional(),
-    color: colour, fill: colour, border: mm(0, 5).optional(), src: z.string().max(3_000_000, 'الصورة كبيرة').regex(/^data:image\/(png|jpe?g|webp|svg\+xml);base64,[A-Za-z\d+/=]+$/, 'الصورة غير صالحة').optional(),
+    color: colour, fill: colour, edge: colour, border: mm(0, 5).optional(), src: z.string().max(3_000_000, 'الصورة كبيرة').regex(/^data:image\/(png|jpe?g|webp|svg\+xml);base64,[A-Za-z\d+/=]+$/, 'الصورة غير صالحة').optional(),
+    font: z.enum(keys(FONTS)).optional(), italic: z.boolean().optional(), underline: z.boolean().optional(), spacing: mm(0.5, 5).optional(), dash: z.enum(keys(DASHES)).optional(), radius: mm(0, 200).optional(), angle: mm(-360, 360).optional(), opacity: mm(0, 100).optional(), group: z.string().max(40).optional(),
     when: z.object({ field: z.string().max(60), is: z.enum(keys(CONDITIONS)), value: z.string().max(200).optional(), close: z.boolean().optional() }).optional(),
   })).max(500, 'يتجاوز التصميم 500 عنصر'),
 }) satisfies z.ZodType<Design>;

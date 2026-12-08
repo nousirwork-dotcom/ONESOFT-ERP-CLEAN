@@ -21,17 +21,28 @@ export const PAID_STATES = ["مدفوعة", "مدفوعة جزئيًا", "آجل
 export type Piece = {
   id: string; band: Band; kind: Kind; x: number; y: number; w: number; h: number;
   /** Words, with fields as {name}. */ text?: string; size?: number; bold?: boolean; align?: "right" | "center" | "left"; top?: boolean;
-  /** #hex, or "main" for the design's colour. */ color?: string; fill?: string; border?: number; src?: string; when?: When;
+  /** #hex, or "main" for the design's colour. */ color?: string; fill?: string; border?: number; /** The frame's own colour. */ edge?: string; src?: string; when?: When;
+  /** Its own font; without one, the design's. */ font?: keyof typeof FONTS; italic?: boolean; underline?: boolean; /** Of the letter's height. */ spacing?: number;
+  /** How a line or a frame is drawn. */ dash?: keyof typeof DASHES; /** Round corners, mm. */ radius?: number; /** Degrees. */ angle?: number; /** Per cent. */ opacity?: number;
+  /** Pieces that are picked and moved together. */ group?: string;
 };
+export const DASHES = { solid: "متصل", dashed: "متقطع", dotted: "منقط", double: "مزدوج" };
 export const PAPERS = { A4: [210, 297], A5: [148, 210], Letter: [216, 279], R80: [80, 0], R58: [58, 0] } as const;
 export type Design = { paper: keyof typeof PAPERS; landscape: boolean; font: keyof typeof FONTS; color: string; /** Empty lines fill the table up to this many. */ rows: number; arabicDigits?: boolean; bands: Record<Band, number>; pieces: Piece[] };
 /** `pictures` are data addresses. */
 export type DesignData = { fields: Record<string, string>; lines: Array<Record<string, string>>; pictures: { logo?: string; qr?: string; stamp?: string } };
 
+const windows = (label: string, name: string) => ({ label, regular: name, bold: name, files: [] as string[] });
 export const FONTS = {
   tajawal: { label: "تجوال", regular: "OS Tajawal 500", bold: "OS Tajawal 700", files: ["OS-Tajawal-500", "OS-Tajawal-700"] }, plex: { label: "بلكس", regular: "OS1588 Arabic R", bold: "OS1588 Arabic B", files: ["OS1588-Arabic-Regular", "OS1588-Arabic-SemiBold"] },
-  naskh: { label: "نسخ", regular: "OS Naskh R", bold: "OS Naskh B", files: ["OS-Naskh-Regular", "OS-Naskh-Bold"] }, tahoma: { label: "تاهوما", regular: "Tahoma", bold: "Tahoma", files: [] as string[] },
+  naskh: { label: "نسخ", regular: "OS Naskh R", bold: "OS Naskh B", files: ["OS-Naskh-Regular", "OS-Naskh-Bold"] }, sans: { label: "نوتو", regular: "OS Sans Arabic R", bold: "OS Sans Arabic B", files: ["OS-SansAr-Regular", "OS-SansAr-Bold"] }, dejavu: { label: "ديجافو", regular: "OS DV R", bold: "OS DV B", files: ["OS-DV-Regular", "OS-DV-Bold"] },
+  // These are on the computer that prints, not in the program.
+  tahoma: windows("تاهوما", "Tahoma"), arial: windows("أريال", "Arial"), times: windows("تايمز", "Times New Roman"), segoe: windows("سيجو", "Segoe UI"), calibri: windows("كاليبري", "Calibri"), courier: windows("كوريير", "Courier New"),
+  majalla: windows("سكال مجلة", "Sakkal Majalla"), traditional: windows("عربي تقليدي", "Traditional Arabic"), simplified: windows("عربي مبسط", "Simplified Arabic"), typesetting: windows("عربي طباعي", "Arabic Typesetting"), andalus: windows("أندلس", "Andalus"), aldhabi: windows("الذهبي", "Aldhabi"),
 };
+const boldOf = (font: keyof typeof FONTS) => `font-weight:${FONTS[font].files.length ? "normal" : "bold"};font-family:'${FONTS[font].bold}',Tahoma,sans-serif`;
+/** Every font a design prints with. */
+export const fontsIn = (d: Pick<Design, "font" | "pieces">) => [...new Set([d.font, ...d.pieces.flatMap(p => (p.font ? [p.font] : []))])];
 export const fontFaces = (font: keyof typeof FONTS) => FONTS[font].files.map((file, i) => `@font-face{font-family:'${i ? FONTS[font].bold : FONTS[font].regular}';src:url('/print-library/fonts/${file}.ttf') format('truetype')}`).join("");
 
 // ── Fields ────────────────────────────────────────────────────────────────────
@@ -63,7 +74,7 @@ const FIELD = /\{(\w+)\}/g;
 const arabic = (value: string) => value.split(/(\s+)/).map(word => (/[A-Za-z]/.test(word) ? word : word.replace(/(?<=\d)[.,](?=\d)/g, c => (c === "." ? "٫" : "٬")).replace(/\d/g, c => "٠١٢٣٤٥٦٧٨٩"[Number(c)]))).join("");
 const within = (value: number, most: number) => Math.max(0, Math.min(most, value));
 
-export const designCss = (d: Design) => `.fd{direction:ltr;width:${sizeOf(d).width}mm;color:#111;font-family:'${FONTS[d.font].regular}',Tahoma,sans-serif;font-size:10pt;line-height:1.3;background:#fff}.fd *{box-sizing:border-box;margin:0;padding:0}.fd b{font-weight:${FONTS[d.font].files.length ? "normal" : "bold"};font-family:'${FONTS[d.font].bold}',Tahoma,sans-serif}.fd img{display:block;width:100%;height:100%;object-fit:contain}.fd table{width:100%;border-collapse:collapse;table-layout:fixed}.fd thead{display:table-header-group}.fd tr{break-inside:avoid}.fd td{border:0}.fd .b{position:relative;overflow:visible}.fd .r{display:grid;grid-template-columns:minmax(0,1fr)}`;
+export const designCss = (d: Design) => `.fd{direction:ltr;width:${sizeOf(d).width}mm;color:#111;font-family:'${FONTS[d.font].regular}',Tahoma,sans-serif;font-size:10pt;line-height:1.3;background:#fff}.fd *{box-sizing:border-box;margin:0;padding:0}.fd b{${boldOf(d.font)}}.fd img{display:block;width:100%;height:100%;object-fit:contain}.fd table{width:100%;border-collapse:collapse;table-layout:fixed}.fd thead{display:table-header-group}.fd tr{break-inside:avoid}.fd td{border:0}.fd .b{position:relative;overflow:visible}.fd .r{display:grid;grid-template-columns:minmax(0,1fr)}`;
 export const sizeOf = (d: Pick<Design, "paper" | "landscape">) => { const [w, h] = PAPERS[d.paper]; return h && d.landscape ? { width: h, height: w } : { width: w, height: h }; };
 
 /** "1,250.00" as a number. A date or a number with a unit is none. */
@@ -119,11 +130,16 @@ export function drawBand(d: Design, band: Band, data: DesignData, line: Record<s
     // A rule under the line stays under it when the line grows.
     const under = row && !whole && p.kind === "line" && p.w > p.h && p.y + p.h >= height - 0.6;
     const place = under ? `grid-area:1/1;margin-left:${p.x}mm;width:${p.w}mm;height:${p.h}mm;align-self:end` : row ? `grid-area:1/1;margin-left:${p.x}mm;margin-top:${p.y}mm;width:${p.w}mm;${whole ? "align-self:stretch" : `align-self:start;min-height:${p.h}mm`}` : `position:absolute;left:${p.x}mm;top:${p.y}mm;width:${p.w}mm;height:${p.h}mm`;
-    const edge = p.border ? `border:${within(p.border, 5)}mm solid ${colour(p.kind === "box" || !p.fill ? p.color : "") || "#111"};` : ""; const fill = colour(p.fill) ? `background:${colour(p.fill)};` : "";
-    const put = (style: string, inside = "") => `<div style="${place};${style}">${inside}</div>`;
+    const edge = p.border ? `border:${within(p.border, 5)}mm ${p.dash && Object.hasOwn(DASHES, p.dash) ? p.dash : "solid"} ${colour(p.edge) || colour(p.kind === "box" || !p.fill ? p.color : "") || "#111"};` : ""; const fill = colour(p.fill) ? `background:${colour(p.fill)};` : "";
+    const look = `${p.radius ? `border-radius:${within(p.radius, 200)}mm;` : ""}${p.angle ? `transform:rotate(${Number(p.angle)}deg);` : ""}${p.opacity !== undefined && p.opacity < 100 ? `opacity:${within(p.opacity, 100) / 100};` : ""}`;
+    const put = (style: string, inside = "") => `<div style="${place};${look}${style}">${inside}</div>`;
     const picture = (src: string | undefined, label: string) => (isPicture(src) ? put(`${edge}${fill}${row ? `height:${p.h}mm` : ""}`, `<img src="${src}" alt="">`) : canvas ? put("border:0.2mm dashed #94a3b8;color:#64748b;font-size:8pt;display:flex;align-items:center;justify-content:center", label) : "");
     switch (p.kind) {
-      case "line": return put(`background:${colour(p.color) || "#111"}`);
+      case "line": {
+        if (!p.dash || p.dash === "solid" || !Object.hasOwn(DASHES, p.dash)) return put(`background:${colour(p.color) || "#111"}`);
+        // Two lines need room between them.
+        const thick = Math.max(Math.min(p.w, p.h), p.dash === "double" ? 0.8 : 0.1); return put(`border:0 none;border-${p.w >= p.h ? "top" : "left"}:${thick}mm ${p.dash} ${colour(p.color) || "#111"}`);
+      }
       case "box": return put(`${edge}${fill}`);
       case "logo": return picture(data.pictures.logo, KINDS.logo);
       case "qr": return picture(data.pictures.qr, KINDS.qr);
@@ -134,7 +150,7 @@ export function drawBand(d: Design, band: Band, data: DesignData, line: Record<s
         // A line of words whose fields are all empty is left out, words and all.
         const text = (p.text ?? "").split("\n").map(words => { const used = [...words.matchAll(FIELD)].map(m => m[1]); if (!names && used.length && (!values || used.every(name => !values[name]))) return null; const said = words.replace(FIELD, (_all, name) => (names ? `«${names[name] ?? name}»` : values?.[name] ?? "")); return escape(d.arabicDigits && !names ? arabic(said) : said); }).filter(words => words !== null).join("<br>");
         if (!text && !edge && !fill) return "";
-        return put(`${edge}${fill}direction:rtl;display:flex;flex-direction:column;justify-content:${p.top ? "flex-start" : "center"};text-align:${p.align ?? "right"};padding:0 1mm;overflow-wrap:anywhere;color:${colour(p.color) || "#111"};font-size:${Math.max(4, Math.min(80, p.size ?? 10))}pt`, p.bold ? `<b>${text}</b>` : `<div>${text}</div>`);
+        return put(`${edge}${fill}direction:rtl;display:flex;flex-direction:column;justify-content:${p.top ? "flex-start" : "center"};text-align:${p.align ?? "right"};padding:0 1mm;overflow-wrap:anywhere;${p.font && Object.hasOwn(FONTS, p.font) ? `font-family:'${FONTS[p.font].regular}',Tahoma,sans-serif;` : ""}${p.italic ? "font-style:italic;" : ""}${p.underline ? "text-decoration:underline;" : ""}${p.spacing ? `line-height:${within(p.spacing, 5)};` : ""}color:${colour(p.color) || "#111"};font-size:${Math.max(4, Math.min(80, p.size ?? 10))}pt`, p.bold ? `<b${p.font && Object.hasOwn(FONTS, p.font) ? ` style="${boldOf(p.font)}"` : ""}>${text}</b>` : `<div>${text}</div>`);
       }
     }
   }).join("");
@@ -150,5 +166,5 @@ export function designPage(d: Design, data: DesignData, extra: { title: string; 
   const rows = table ? [...data.lines, ...Array.from({ length: Math.max(0, d.rows - data.lines.length) }, () => null)] : [];
   const body = `<div class="fd">${drawBand(d, "header", data)}${table ? `<table>${d.bands.columns ? `<thead><tr><td>${drawBand(d, "columns", data)}</td></tr></thead>` : ""}<tbody>${rows.map(line => `<tr><td>${drawBand(d, "line", data, line)}</td></tr>`).join("")}</tbody></table>` : drawBand(d, "columns", data)}<div style="break-inside:avoid">${drawBand(d, "footer", data)}${extra.foot ? `<div style="padding:0 8mm">${extra.foot}</div>` : ""}</div></div>`;
   const draft = extra.draft ? '<div style="position:fixed;left:0;right:0;top:90mm;z-index:-1;text-align:center;font:bold 64pt Tahoma;color:#e6e6e6">مسودة</div>' : "";
-  return { paper: { width, height: roll ? 200 : height }, html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escape(extra.title)}</title><style>${fontFaces(d.font)}${designCss(d)}body{margin:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}${draft ? ".fd{background:none}" : ""}@page{size:${width}mm ${long}mm;margin:${edge}mm 0${roll ? "" : `;@bottom-left{content:"صفحة " counter(page) " من " counter(pages);font:7pt Tahoma;color:#555;direction:rtl;margin-left:10mm}`}}@media screen{body{width:${width}mm;margin:0 auto;padding:${edge}mm 0${roll ? "" : `;min-height:${height - 1}mm`}}}</style></head><body>${draft}${body}</body></html>` };
+  return { paper: { width, height: roll ? 200 : height }, html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escape(extra.title)}</title><style>${fontsIn(d).map(fontFaces).join("")}${designCss(d)}body{margin:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}${draft ? ".fd{background:none}" : ""}@page{size:${width}mm ${long}mm;margin:${edge}mm 0${roll ? "" : `;@bottom-left{content:"صفحة " counter(page) " من " counter(pages);font:7pt Tahoma;color:#555;direction:rtl;margin-left:10mm}`}}@media screen{body{width:${width}mm;margin:0 auto;padding:${edge}mm 0${roll ? "" : `;min-height:${height - 1}mm`}}}</style></head><body>${draft}${body}</body></html>` };
 }
