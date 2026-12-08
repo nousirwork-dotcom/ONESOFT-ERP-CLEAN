@@ -12,7 +12,12 @@ type Overview = RouterOutputs["printCenter"]["overview"];
 type Rule = Overview["rules"][number];
 const SELECT = "h-9 w-full min-w-28 rounded-md border border-input bg-background px-2 text-xs";
 const failed = (e: { message: string }) => toast.error(e.message);
-const HUB = "http://127.0.0.1:17891";
+/** OneSoft ERP Device Hub, then the one made for Odoo. */
+const HUBS = ["http://127.0.0.1:17892", "http://127.0.0.1:17891"];
+const hubPrinters = async (): Promise<Array<{ name: string }>> => {
+  for (const hub of HUBS) { try { const answer = await (await fetch(`${hub}/printers`, { signal: AbortSignal.timeout(8000), cache: "no-store" })).json(); if (Array.isArray(answer.printers)) return answer.printers; } catch { /* the next one */ } }
+  throw new Error("no hub");
+};
 const useOverview = () => trpc.printCenter.overview.useQuery(undefined, { refetchInterval: 10_000 });
 
 function RulesTab() {
@@ -51,7 +56,7 @@ function AddHubPrinter({ deviceId, onAdd }: { deviceId: number; onAdd: (name: st
   const [name, setName] = useState(""); const [found, setFound] = useState<string[]>([]);
   // Device Hub answers only a page of the server it is paired with, on its own computer.
   const look = async () => {
-    try { const answer = await (await fetch(`${HUB}/printers`, { signal: AbortSignal.timeout(8000), cache: "no-store" })).json(); setFound(answer.printers.map((p: { name: string }) => p.name)); toast.success("اختر الطابعة من القائمة"); } catch { toast.info("أدخل اسم الطابعة كما هو في ويندوز", { description: "القراءة التلقائية متاحة من الجهاز المثبت عليه Device Hub." }); }
+    try { setFound((await hubPrinters()).map(p => p.name)); toast.success("اختر الطابعة من القائمة"); } catch { toast.info("أدخل اسم الطابعة كما هو في ويندوز", { description: "القراءة التلقائية متاحة من الجهاز المثبت عليه Device Hub." }); }
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -76,7 +81,7 @@ function DevicesTab() {
     <div className="mx-auto max-w-4xl space-y-4">
       <section className="rounded-2xl border bg-card p-4 text-sm leading-7">
         <p><b>نسخة سطح المكتب:</b> افتح البرنامج على الجهاز وسجّل الدخول، وستظهر طابعات ويندوز هنا تلقائيًا.</p>
-        <p><b>من المتصفح:</b> يلزم تثبيت OneSoft Device Hub على الجهاز المتصل بالطابعة، ثم ربطه بعنوان الخادم ورمز الربط. يرتبط بخادم واحد فقط، لذلك يفصله الربط هنا عن أودو.</p>
+        <p><b>من المتصفح:</b> يلزم تثبيت OneSoft ERP Device Hub على الجهاز المتصل بالطابعة، ثم ربطه بعنوان الخادم ورمز الربط. يعمل بجانب برنامج الطباعة الخاص بأودو دون أن يفصله.</p>
         <div className="mt-2 flex flex-wrap items-center gap-3"><Button type="button" size="sm" disabled={pair.isPending} onClick={() => pair.mutate()}><Usb className="ml-1 h-4 w-4" />رمز ربط Device Hub</Button>
           {pair.data && <span>الكود <b dir="ltr" className="select-all font-mono text-base">{pair.data.code}</b>، صالح لمدة 15 دقيقة ولجهاز واحد. عنوان الخادم هو العنوان المستخدم لفتح البرنامج.</span>}</div>
       </section>
