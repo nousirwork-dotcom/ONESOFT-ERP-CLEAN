@@ -3016,8 +3016,8 @@ function FieldDictionaryDialog({
           </div>
           {!(initial as any).isSystem && <div className="space-y-1">
             <Label className="text-xs" htmlFor="fd-value">القيمة في الطباعة</Label>
-            <Textarea id="fd-value" value={form.value ?? ""} maxLength={2000} onChange={e => f("value", e.target.value)} className="text-xs resize-none h-16" placeholder="مثلًا رقم الآيبان، أو: فرع {BRANCH_NAME}" />
-            <p className="text-[10px] text-muted-foreground">الكلام ده بيتطبع مكان الكود <span dir="ltr" className="font-mono">{`{${form.code || "CODE"}}`}</span> في أي نموذج. وينفع تحط فيه أكواد حقول تانية. كود وسيلة الدفع بيطبع المبلغ المدفوع بيها.</p>
+            <Textarea id="fd-value" value={form.value ?? ""} maxLength={2000} onChange={e => f("value", e.target.value)} className="text-xs resize-none h-16" placeholder="مثال: رقم الآيبان، أو: فرع {BRANCH_NAME}" />
+            <p className="text-[10px] text-muted-foreground">يُطبع هذا النص بدلًا من الرمز <span dir="ltr" className="font-mono">{`{${form.code || "CODE"}}`}</span> في أي نموذج، ويمكن أن يتضمن رموز حقول أخرى. رمز وسيلة الدفع يطبع المبلغ المدفوع بها.</p>
           </div>}
           <div className="space-y-1">
             <Label className="text-xs">وصف الحقل (اختياري)</Label>
@@ -3085,7 +3085,7 @@ function FieldDictionaryPage() {
       <div className="flex justify-between items-center">
         <div>
           <h3 className="font-semibold text-sm">قاموس الحقول / Field Dictionary</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">كل حقل له كود. اكتب الكود بين قوسين زي <span dir="ltr" className="font-mono">{"{CUSTOMER_NAME}"}</span> في أي نموذج طباعة، والبرنامج يحط قيمته.</p>
+          <p className="text-xs text-muted-foreground mt-0.5">لكل حقل رمز. أدخل الرمز بين قوسين مثل <span dir="ltr" className="font-mono">{"{CUSTOMER_NAME}"}</span> في أي نموذج طباعة لعرض قيمته.</p>
         </div>
         <Button className="h-8 text-xs gap-1.5" onClick={openAdd}>
           <Plus className="w-3.5 h-3.5" />إضافة حقل

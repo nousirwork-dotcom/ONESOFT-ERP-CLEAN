@@ -44,12 +44,13 @@ export default function DocumentPrintWindow({ doc, onClose, fallback }: { doc: P
         <Printer className="h-5 w-5 text-primary" /><h2 className="ml-auto text-base font-semibold">{type?.label ?? "معاينة الطباعة"} {data?.number}</h2>
         {doc.kind === "sale" && (data?.type === "out_invoice" || data?.type === "pos_receipt") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={receipt} onChange={e => { setReceipt(e.target.checked); setDesign(undefined); }} />إيصال 80 مم</label>}
         {data && <label className="flex items-center gap-2 text-sm">النموذج<select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={data.design} onChange={e => setDesign(e.target.value)}>{designs.map(d => <option key={d.code} value={d.code}>{d.name}</option>)}</select></label>}
+        {data?.second && <Button variant="outline" disabled={isFetching} onClick={() => setDesign(data.second)}>النموذج الثانوي</Button>}
         {route && <Button autoFocus disabled={!data || isFetching || sending} title={`${route.device}، ${route.copies} نسخة`} onClick={() => void send()}>{sending ? "جاري الإرسال..." : `طباعة على ${route.printer}`}</Button>}
-        <Button variant={route ? "outline" : "default"} disabled={!data || isFetching || routing} onClick={() => { if (data) PdfExporter.print(data.html); }}>{route ? "طابعة تانية / PDF" : "طباعة / PDF"}</Button>
+        <Button variant={route ? "outline" : "default"} disabled={!data || isFetching || routing} onClick={() => { if (data) PdfExporter.print(data.html); }}>{route ? "طابعة أخرى / PDF" : "طباعة / PDF"}</Button>
         <Button variant="outline" size="icon" aria-label="إغلاق" onClick={onClose}><X className="h-4 w-4" /></Button>
       </div>
       <div className="flex flex-1 items-start justify-center overflow-auto p-6">
-        {data ? <PaperFrame html={data.html} width={data.paper.width} title={data.number} /> : <p className="rounded-xl bg-card p-6 text-sm">{error?.message ?? (data === null ? "اختار نموذج للمستند ده من الإعدادات، نماذج الطباعة." : "جاري التجهيز...")}</p>}
+        {data ? <PaperFrame html={data.html} width={data.paper.width} title={data.number} /> : <p className="rounded-xl bg-card p-6 text-sm">{error?.message ?? (data === null ? "اختر نموذجًا لهذا المستند من الإعدادات ← نماذج الطباعة." : "جاري التجهيز...")}</p>}
       </div>
     </div>, document.body);
 }

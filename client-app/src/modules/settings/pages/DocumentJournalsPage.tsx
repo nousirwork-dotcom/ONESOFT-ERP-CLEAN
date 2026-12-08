@@ -23,7 +23,8 @@ import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 
 /** A book's documents, by the print library's names. */
-const LIBRARY_TYPES: Record<string, string[]> = { sales_invoice: ["out_invoice"], sales_return: ["out_refund"], credit_note: ["out_refund"], debit_note: ["out_invoice"], quotation: ["quotation"], sales_order: ["sale_order"], purchase_invoice: ["in_invoice"], purchase_return: ["in_refund"], purchase_order: ["purchase_order"], receipt_voucher: ["payment_in"], payment_voucher: ["payment_out"], journal_entry: ["journal_entry"] };
+const LIBRARY_TYPES: Record<string, string[]> = { sales_invoice: ["out_invoice"], sales_return: ["out_refund"], credit_note: ["out_refund"], debit_note: ["out_invoice"], quotation: ["quotation"], sales_order: ["sale_order"], purchase_invoice: ["in_invoice"], purchase_return: ["in_refund"], purchase_order: ["purchase_order"], receipt_voucher: ["payment_in"], payment_voucher: ["payment_out"], journal_entry: ["journal_entry"], opening_entry: ["journal_entry"], sales_quote: ["quotation"], purchase_quote: ["purchase_order"] };
+const DESIGN_GROUPS: Record<string, string> = { mine: "تصميماتي", standard: "أساسي" };
 
 /* ──────────────── types ──────────────── */
 type JournalForm = {
@@ -1586,21 +1587,22 @@ export default function DocumentJournalsPage() {
                   <div className="space-y-2">
                     <R label="النموذج الأساسي">
                       <FS id="printTemplate" value={form.printTemplate} onValueChange={v => set("printTemplate", v)}>
-                        {(templates ?? []).map(t => (
+                        {(templates ?? []).filter(t => t.code === form.printTemplate).map(t => (
                           <SelectItem key={t.code} value={t.code}>
                             {t.code} — {t.nameAr}
                           </SelectItem>
                         ))}
-                        {(printDesigns?.designs ?? []).filter(d => (d.types as string[]).some(type => (LIBRARY_TYPES[selectedType] ?? []).includes(type))).map(d => <SelectItem key={d.code} value={d.code}>{d.name} — {d.free ? "تصميماتي" : "مكتبة النماذج"}</SelectItem>)}
+                        {(printDesigns?.designs ?? []).filter(d => (d.types as string[]).some(type => (LIBRARY_TYPES[selectedType] ?? []).includes(type))).map(d => <SelectItem key={d.code} value={d.code}>{d.name} — {DESIGN_GROUPS[d.category] ?? "مكتبة النماذج"}</SelectItem>)}
                       </FS>
                     </R>
                     <R label="النموذج الثانوي">
                       <FS id="printTemplate2" value={form.printTemplate2} onValueChange={v => set("printTemplate2", v)}>
-                        {(templates ?? []).map(t => (
+                        {(templates ?? []).filter(t => t.code === form.printTemplate2).map(t => (
                           <SelectItem key={t.code} value={t.code}>
                             {t.code} — {t.nameAr}
                           </SelectItem>
                         ))}
+                        {(printDesigns?.designs ?? []).filter(d => (d.types as string[]).some(type => (LIBRARY_TYPES[selectedType] ?? []).includes(type))).map(d => <SelectItem key={d.code} value={d.code}>{d.name} — {DESIGN_GROUPS[d.category] ?? "مكتبة النماذج"}</SelectItem>)}
                       </FS>
                     </R>
                     <div className="flex items-center gap-4 mt-1">

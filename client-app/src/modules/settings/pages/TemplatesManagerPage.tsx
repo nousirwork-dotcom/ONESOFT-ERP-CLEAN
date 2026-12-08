@@ -517,7 +517,7 @@ export default function TemplatesManagerPage() {
 
         <div className="px-3 py-2 shrink-0 text-[9px] text-slate-600 leading-relaxed"
           style={{ borderTop: "1px solid #334155", background: "#0F172A" }}>
-          {activeTab === "print" ? "اختار المستند وشوف بيتطبع إزاي" : "خصّص مظهر الشاشة وإظهار الحقول"}
+          {activeTab === "print" ? "اختر المستند لعرض نماذجه" : "خصّص مظهر الشاشة وإظهار الحقول"}
         </div>
       </div>
 
@@ -601,9 +601,9 @@ export default function TemplatesManagerPage() {
           <>
             {view === "list" ? (
               <div className="flex-1 overflow-y-auto p-4">
-                <div className="mb-5 max-w-xl"><DocumentDesign key={selectedType} type={PRINTED_AS[selectedType]} title={`${currentTypeMeta?.label} بيتطبع بالنموذج ده`} /></div>
+                <div className="mb-5 max-w-xl"><DocumentDesign key={selectedType} type={PRINTED_AS[selectedType]} title={`${currentTypeMeta?.label}: النموذج المعتمد`} /></div>
                 <MyDesigns key={`my-${selectedType}`} type={PRINTED_AS[selectedType]} />
-                {oldOnes && <h3 className="mb-2 mt-6 text-sm font-semibold">نماذج المصمم القديم <span className="text-xs font-normal text-muted-foreground">{designed ? "بيتطبع منها اللي عليه النجمة" : "مش مستخدمة دلوقتي"}</span></h3>}
+                {oldOnes && <h3 className="mb-2 mt-6 text-sm font-semibold">نماذج المصمم القديم <span className="text-xs font-normal text-muted-foreground">{designed ? "يُطبع النموذج المميز بالنجمة" : "غير مستخدمة حاليًا"}</span></h3>}
 
                 {!oldOnes ? null : listQuery.isLoading ? (
                   <div className="text-center text-slate-400 text-[11px] py-8">جاري التحميل…</div>
@@ -646,7 +646,7 @@ export default function TemplatesManagerPage() {
                                 {hasDesign && (<><span className="text-slate-300">·</span><span className="text-[10px] text-purple-600">{elCount} عنصر</span></>)}
                               </div>
                             </div>
-                            {selectedType !== "pos_receipt" && !(designed && t.isDefault) && t.isActive && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={updateMut.isPending || saveDesigns.isPending} onClick={e => { e.stopPropagation(); void printWith(t); }}>اطبع بيه</Button>}
+                            {selectedType !== "pos_receipt" && !(designed && t.isDefault) && t.isActive && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={updateMut.isPending || saveDesigns.isPending} onClick={e => { e.stopPropagation(); void printWith(t); }}>اعتماد للطباعة</Button>}
                             <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={e => { e.stopPropagation(); setPreview({ name: t.nameAr, layout: t.layoutJson }); }}>معاينة الطباعة</Button>
                             <button aria-label={`نسخ ${t.nameAr}`} onClick={e => { e.stopPropagation(); cloneMut.mutate({ id: t.id, newCode: `${t.code}-COPY`, newNameAr: `${t.nameAr} (نسخة)` }); }}
                               className="w-7 h-7 flex items-center justify-center rounded-md text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 opacity-0 group-hover:opacity-100 transition-all">

@@ -52,9 +52,9 @@ export async function sendTo(printer: Pick<PrintRoute, "printerId" | "copies" | 
     const uuid = newId(); const html = await withPictures(job.html);
     const sent = await client!.printCenter.submit.mutate({ uuid, printerId: printer.printerId, html, name: job.name, copies: printer.copies, key: desktopKey() });
     const error = sent.html ? await printHere({ uuid, html: sent.html, printer: sent.printer, copies: printer.copies, name: job.name }) : "";
-    if (error) { toast.error(`الطباعة ما تمتش على ${sent.printer}`, { description: error }); return false; }
-    if (sent.html || printer.online) toast.success(`اتبعت للطابعة ${sent.printer}`);
-    else toast.warning(`الجهاز اللي عليه ${sent.printer} مش متصل`, { description: "هيتطبع لو اشتغل خلال ربع ساعة، وبعدها بيتلغي." });
+    if (error) { toast.error(`تعذرت الطباعة على ${sent.printer}`, { description: error }); return false; }
+    if (sent.html || printer.online) toast.success(`تم الإرسال إلى الطابعة ${sent.printer}`);
+    else toast.warning(`الجهاز المتصل بالطابعة ${sent.printer} غير متاح`, { description: "سيُطبع المستند عند اتصال الجهاز خلال 15 دقيقة، ثم يُلغى." });
     return true;
   } catch (e) { toast.error("تعذرت الطباعة", { description: (e as Error).message }); return false; }
 }

@@ -26,5 +26,5 @@ export function usePrintStamp(doc: string) {
     </label>
   );
   const chosen: PrintStamp = { ...(on.stamp && stamp ? { stamp } : {}), ...(on.signature && signs.length ? { signs } : {}) };
-  return { ready: isFetched && ready, chosen, choices: <>{tick("stamp", "الختم", !!stamp, "ارفع الصورة من الإعدادات، إعدادات الشعار والختم")}{tick("signature", signs.length ? signs.map(one => one.label).join(" و") : "التوقيع", signs.length > 0, "اربط توقيع بالمستند ده من الإعدادات، التوقيعات")}</> };
+  return { ready: isFetched && ready, chosen, choices: <>{tick("stamp", "الختم", !!stamp, "ارفع الصورة من الإعدادات، إعدادات الشعار والختم")}{tick("signature", signs.length ? signs.map(one => one.label).join(" و") : "التوقيع", signs.length > 0, "اربط توقيعًا بهذا المستند من الإعدادات ← التوقيعات")}</> };
 }

@@ -18,7 +18,7 @@ export const SIGNED_GROUPS: Record<string, { label: string; docs: string[] }> = 
   stock: { label: "كل سندات المخزون", docs: ["picking_in", "picking_out", "picking_int"] },
   statements: { label: "كل الكشوف والمصادقات", docs: ["customer", "supplier", "balances", "confirmation", "financial"] },
 };
-export const SIDES = { right: "تحت يمين", center: "تحت في الوسط", left: "تحت شمال" };
+export const SIDES = { right: "أسفل اليمين", center: "أسفل الوسط", left: "أسفل اليسار" };
 export type Side = keyof typeof SIDES;
 
 /** `doc` is a document or a group. The millimetres move it from its side; minus goes right or up. */

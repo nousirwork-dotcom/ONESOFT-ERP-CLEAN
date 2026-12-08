@@ -27,13 +27,13 @@ function RulesTab() {
   const printer = (value: string) => { const cut = value.indexOf("/"); return { onDevice: Number(value.slice(0, cut)), windowsName: value.slice(cut + 1) }; };
   const add = () => setEdited([...rules, { kind: rules.some(r => r.kind === "document") ? "receipt" : "document", branchId: null, deviceId: null, copies: 1, preview: true, ...printer(printers[0].value) }]);
   return (
-    <FormPage icon={Printer} title="كل مستند على أنهي طابعة" hint="المخصص لجهاز معين بيتقدم، وبعده المخصص للفرع، وبعده العام. المستند اللي مالوش سطر بيفتح نافذة الطباعة العادية." saving={save.isPending} disabled={!edited} onSubmit={() => save.mutate(rules)}>
-      <ListTable heads={["المستند", "الفرع", "اللي بيطبع من جهاز", "الطابعة", "نسخ", "معاينة الأول", ""]} empty={!rules.length && (printers.length ? "لسه مفيش توجيه. ابدأ بطابعة لكل المستندات." : "لسه مفيش طابعات. شوف تبويب «الأجهزة والطابعات».")}>
+    <FormPage icon={Printer} title="توجيه المستندات إلى الطابعات" hint="الأولوية للتوجيه المخصص للجهاز، ثم للفرع، ثم العام. المستند الذي ليس له توجيه تُفتح له نافذة الطباعة المعتادة." saving={save.isPending} disabled={!edited} onSubmit={() => save.mutate(rules)}>
+      <ListTable heads={["المستند", "الفرع", "الجهاز الطالب للطباعة", "الطابعة", "نسخ", "معاينة مسبقة", ""]} empty={!rules.length && (printers.length ? "لا توجد توجيهات. ابدأ بتحديد طابعة لجميع المستندات." : "لا توجد طابعات. راجع تبويب «الأجهزة والطابعات».")}>
         {rules.map((r, i) => (
           <tr key={i} className="border-t">
             <td className="p-2"><select aria-label="المستند" className={SELECT} value={r.kind} onChange={e => set(i, { kind: e.target.value as Rule["kind"] })}>{Object.entries(data.kinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></td>
             <td className="p-2"><select aria-label="الفرع" className={SELECT} value={r.branchId ?? ""} onChange={e => set(i, { branchId: Number(e.target.value) || null })}><option value="">كل الفروع</option>{branches?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></td>
-            <td className="p-2"><select aria-label="اللي بيطبع من جهاز" className={SELECT} value={r.deviceId ?? ""} onChange={e => set(i, { deviceId: Number(e.target.value) || null })}><option value="">أي جهاز</option>{data.devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></td>
+            <td className="p-2"><select aria-label="الجهاز الطالب للطباعة" className={SELECT} value={r.deviceId ?? ""} onChange={e => set(i, { deviceId: Number(e.target.value) || null })}><option value="">أي جهاز</option>{data.devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></td>
             <td className="p-2"><select aria-label="الطابعة" className={SELECT} value={`${r.onDevice}/${r.windowsName}`} onChange={e => set(i, printer(e.target.value))}>{data.devices.filter(d => d.printers.length).map(d => <optgroup key={d.id} label={d.name}>{d.printers.map(name => <option key={name} value={`${d.id}/${name}`}>{name}</option>)}</optgroup>)}</select></td>
             <td className="p-2"><Input aria-label="عدد النسخ" type="number" required min={1} max={20} className="h-9 w-16 text-xs" value={r.copies || ""} onChange={e => set(i, { copies: Number(e.target.value) })} /></td>
             <td className="p-2"><Switch aria-label="معاينة قبل الطباعة" checked={r.preview} onCheckedChange={preview => set(i, { preview })} /></td>
@@ -42,7 +42,7 @@ function RulesTab() {
         ))}
       </ListTable>
       <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" disabled={!printers.length} onClick={add}><Plus className="ml-1 h-4 w-4" />توجيه</Button>
-        <p className="text-xs text-muted-foreground">لو قفلت المعاينة، زر الطباعة بيبعت للطابعة على طول. وعشان الفاتورة تتطبع مع الحفظ، علّم «طباعة مع الحفظ» في الدفتر.</p></div>
+        <p className="text-xs text-muted-foreground">عند إيقاف المعاينة يُرسل المستند إلى الطابعة مباشرة. وللطباعة التلقائية عند الحفظ فعّل «طباعة مع الحفظ» في دفتر المستند.</p></div>
     </FormPage>
   );
 }
@@ -51,13 +51,13 @@ function AddHubPrinter({ deviceId, onAdd }: { deviceId: number; onAdd: (name: st
   const [name, setName] = useState(""); const [found, setFound] = useState<string[]>([]);
   // Device Hub answers only a page of the server it is paired with, on its own computer.
   const look = async () => {
-    try { const answer = await (await fetch(`${HUB}/printers`, { signal: AbortSignal.timeout(8000), cache: "no-store" })).json(); setFound(answer.printers.map((p: { name: string }) => p.name)); toast.success("اختار الطابعة من القائمة"); } catch { toast.info("اكتب اسم الطابعة زي ما هو مكتوب في ويندوز", { description: "القراءة التلقائية بتشتغل من نفس الجهاز اللي عليه Device Hub." }); }
+    try { const answer = await (await fetch(`${HUB}/printers`, { signal: AbortSignal.timeout(8000), cache: "no-store" })).json(); setFound(answer.printers.map((p: { name: string }) => p.name)); toast.success("اختر الطابعة من القائمة"); } catch { toast.info("أدخل اسم الطابعة كما هو في ويندوز", { description: "القراءة التلقائية متاحة من الجهاز المثبت عليه Device Hub." }); }
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Input className="h-8 w-64 text-xs" aria-label="اسم الطابعة في ويندوز" placeholder="اسم الطابعة في ويندوز" list={`hub-${deviceId}`} value={name} onChange={e => setName(e.target.value)} /><datalist id={`hub-${deviceId}`}>{found.map(one => <option key={one} value={one} />)}</datalist>
       <Button type="button" size="sm" className="h-8 text-xs" disabled={!name.trim()} onClick={() => { onAdd(name); setName(""); }}>إضافة</Button>
-      <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={look}>اقرا طابعات الجهاز</Button>
+      <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={look}>قراءة طابعات الجهاز</Button>
     </div>
   );
 }
@@ -75,22 +75,22 @@ function DevicesTab() {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <section className="rounded-2xl border bg-card p-4 text-sm leading-7">
-        <p><b>نسخة الديسكتوب:</b> افتح البرنامج على الجهاز وسجل دخول، وطابعات ويندوز بتظهر هنا لوحدها.</p>
-        <p><b>من المتصفح:</b> الجهاز اللي عليه الطابعة محتاج OneSoft Device Hub. اربطه بعنوان السيرفر وكود الربط. الربط هنا بيفصله عن أودو، لأنه بيتربط بسيرفر واحد.</p>
-        <div className="mt-2 flex flex-wrap items-center gap-3"><Button type="button" size="sm" disabled={pair.isPending} onClick={() => pair.mutate()}><Usb className="ml-1 h-4 w-4" />كود ربط Device Hub</Button>
-          {pair.data && <span>الكود <b dir="ltr" className="select-all font-mono text-base">{pair.data.code}</b>، لربع ساعة ولجهاز واحد. وعنوان السيرفر هو العنوان اللي فاتح بيه البرنامج.</span>}</div>
+        <p><b>نسخة سطح المكتب:</b> افتح البرنامج على الجهاز وسجّل الدخول، وستظهر طابعات ويندوز هنا تلقائيًا.</p>
+        <p><b>من المتصفح:</b> يلزم تثبيت OneSoft Device Hub على الجهاز المتصل بالطابعة، ثم ربطه بعنوان الخادم ورمز الربط. يرتبط بخادم واحد فقط، لذلك يفصله الربط هنا عن أودو.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-3"><Button type="button" size="sm" disabled={pair.isPending} onClick={() => pair.mutate()}><Usb className="ml-1 h-4 w-4" />رمز ربط Device Hub</Button>
+          {pair.data && <span>الكود <b dir="ltr" className="select-all font-mono text-base">{pair.data.code}</b>، صالح لمدة 15 دقيقة ولجهاز واحد. عنوان الخادم هو العنوان المستخدم لفتح البرنامج.</span>}</div>
       </section>
-      {data && !data.devices.length && <p className="p-6 text-center text-sm text-muted-foreground">لسه مفيش أجهزة.</p>}
+      {data && !data.devices.length && <p className="p-6 text-center text-sm text-muted-foreground">لا توجد أجهزة.</p>}
       {data?.devices.map(d => (
         <section key={d.id} className="rounded-2xl border bg-card p-4">
-          <div className="mb-3 flex flex-wrap items-center gap-2"><Monitor className="h-5 w-5 text-primary" /><h3 className="text-sm font-semibold">{d.name}</h3><span className="text-xs text-muted-foreground">{d.kind === "hub" ? "Device Hub" : "ديسكتوب"}</span>
+          <div className="mb-3 flex flex-wrap items-center gap-2"><Monitor className="h-5 w-5 text-primary" /><h3 className="text-sm font-semibold">{d.name}</h3><span className="text-xs text-muted-foreground">{d.kind === "hub" ? "Device Hub" : "سطح المكتب"}</span>
             <span className={`ml-auto text-xs font-semibold ${d.online ? "text-emerald-700" : "text-muted-foreground"}`}>{d.online ? "متصل" : `آخر ظهور ${d.seen}`}</span>
-            {!desktop && <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={mine === d.id} onChange={e => { const id = e.target.checked ? d.id : null; browserDevice.set(id); setMine(id ?? undefined); }} />أنا على الجهاز ده</label>}
-            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={() => { if (window.confirm(`تشيل ${d.name} وطابعاته وتوجيهاته؟${d.kind === "hub" ? " هيحتاج ربط من جديد." : ""}`)) removeDevice.mutate({ id: d.id }); }}>شيل الجهاز</Button></div>
+            {!desktop && <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={mine === d.id} onChange={e => { const id = e.target.checked ? d.id : null; browserDevice.set(id); setMine(id ?? undefined); }} />هذا هو جهازي الحالي</label>}
+            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={() => { if (window.confirm(`هل تريد إزالة ${d.name} مع طابعاته وتوجيهاته؟${d.kind === "hub" ? " سيلزم ربطه من جديد." : ""}`)) removeDevice.mutate({ id: d.id }); }}>إزالة الجهاز</Button></div>
           <div className="mb-3 flex flex-wrap gap-2">
             {d.printers.map(name => <span key={name} className="flex items-center gap-2 rounded-lg border bg-background py-1 pl-1 pr-3 text-xs">{name}<Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={add.isPending} onClick={() => void test(d.id, name, d.online)}>تجربة</Button>
-              {d.kind === "hub" && <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={`شيل ${name}`} onClick={() => { if (window.confirm(`تشيل ${name} وتوجيهاتها؟`)) remove.mutate({ deviceId: d.id, windowsName: name }); }}><X className="h-3 w-3" /></Button>}</span>)}
-            {!d.printers.length && <span className="text-xs text-muted-foreground">لسه مفيش طابعات على الجهاز ده.</span>}
+              {d.kind === "hub" && <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={`إزالة ${name}`} onClick={() => { if (window.confirm(`هل تريد إزالة ${name} مع توجيهاتها؟`)) remove.mutate({ deviceId: d.id, windowsName: name }); }}><X className="h-3 w-3" /></Button>}</span>)}
+            {!d.printers.length && <span className="text-xs text-muted-foreground">لا توجد طابعات على هذا الجهاز.</span>}
           </div>
           {d.kind === "hub" && <AddHubPrinter deviceId={d.id} onAdd={windowsName => add.mutate({ deviceId: d.id, windowsName })} />}
         </section>
@@ -99,21 +99,21 @@ function DevicesTab() {
   );
 }
 
-const WAITING = ["في الانتظار", "text-amber-700"]; const PRINTING = ["بتتطبع", "text-sky-700"]; const SENT = ["اتبعتت للطابعة", "text-emerald-700"];
-const STATUS: Record<string, string[]> = { queued: WAITING, claimed: PRINTING, sending: PRINTING, retrying: PRINTING, failed_pre_send: ["بيحاول تاني", "text-amber-700"], sent: SENT, accepted_by_transport: SENT, confirmed: ["اتطبعت", "text-emerald-700"], failed: ["فشلت", "text-destructive"], expired: ["وقتها انتهى", "text-destructive"], ambiguous: ["مش مؤكدة، شوف الطابعة", "text-amber-700"], cancelled: ["اتلغت", "text-muted-foreground"] };
+const WAITING = ["في الانتظار", "text-amber-700"]; const PRINTING = ["جارٍ الطباعة", "text-sky-700"]; const SENT = ["أُرسلت إلى الطابعة", "text-emerald-700"];
+const STATUS: Record<string, string[]> = { queued: WAITING, claimed: PRINTING, sending: PRINTING, retrying: PRINTING, failed_pre_send: ["إعادة المحاولة", "text-amber-700"], sent: SENT, accepted_by_transport: SENT, confirmed: ["تمت الطباعة", "text-emerald-700"], failed: ["فشلت", "text-destructive"], expired: ["انتهت المهلة", "text-destructive"], ambiguous: ["غير مؤكدة، راجع الطابعة", "text-amber-700"], cancelled: ["أُلغيت", "text-muted-foreground"] };
 
 function JobsTab() {
   const utils = trpc.useUtils();
   const { data, error } = trpc.printCenter.jobs.useQuery(undefined, { refetchInterval: 5000 });
   const refresh = (done: string) => ({ onSuccess: () => { toast.success(done); void utils.printCenter.jobs.invalidate(); }, onError: failed });
-  const again = trpc.printCenter.reprint.useMutation(refresh("اتبعتت تاني للطابعة")); const cancel = trpc.printCenter.cancel.useMutation(refresh("اتلغت"));
+  const again = trpc.printCenter.reprint.useMutation(refresh("تمت إعادة الإرسال إلى الطابعة")); const cancel = trpc.printCenter.cancel.useMutation(refresh("أُلغيت"));
   return (
     <div className="mx-auto max-w-5xl space-y-2">
-      <ListTable heads={["الوقت", "المستند", "الطابعة", "الجهاز", "نسخ", "المستخدم", "الحالة", ""]} empty={!data?.length && (error?.message ?? (data ? "لسه مفيش طباعة مباشرة" : "جاري التحميل..."))}>
+      <ListTable heads={["الوقت", "المستند", "الطابعة", "الجهاز", "نسخ", "المستخدم", "الحالة", ""]} empty={!data?.length && (error?.message ?? (data ? "لا توجد عمليات طباعة مباشرة" : "جاري التحميل..."))}>
         {data?.map(j => (
           <tr key={j.id} className="border-t"><td className="p-2 font-mono"><span dir="ltr">{j.at}</span></td><td className="p-2 font-semibold">{j.name}</td><td className="p-2">{j.printer}</td><td className="p-2">{j.device}</td><td className="p-2">{j.copies}</td><td className="p-2">{j.by}</td>
             <td className="p-2"><span className={`font-semibold ${STATUS[j.status]?.[1] ?? ""}`}>{STATUS[j.status]?.[0] ?? j.status}</span>{j.error && <p className="max-w-64 text-muted-foreground">{j.error}</p>}</td>
-            <td className="p-2">{j.status === "queued" ? <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: j.id })}>إلغاء</Button> : j.again && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={again.isPending} onClick={() => again.mutate({ id: j.id })}>اطبع تاني</Button>}</td></tr>
+            <td className="p-2">{j.status === "queued" ? <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: j.id })}>إلغاء</Button> : j.again && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={again.isPending} onClick={() => again.mutate({ id: j.id })}>إعادة الطباعة</Button>}</td></tr>
         ))}
       </ListTable>
       <p className="text-xs text-muted-foreground">آخر 200 طباعة. إعادة الطباعة متاحة لمدة أسبوع.</p>

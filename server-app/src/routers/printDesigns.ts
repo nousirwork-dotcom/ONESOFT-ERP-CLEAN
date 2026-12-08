@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { codesOf, DOC_CODES, PRINT_FIELDS } from '../../../client-app/src/shared/lib/fieldCodes.js';
+import { STARTERS } from '../../../client-app/src/shared/lib/freeDesignStarters.js';
 import { groupOf } from '../../../client-app/src/shared/lib/freeDesign.js';
 import { db } from '../db.js';
 import { companyOf, printedBy, sampleValues, type PrintType } from '../print/data.js';
@@ -28,12 +29,22 @@ export const printDesignsRouter = router({
     const people = known.filter((one) => one.system && !listed.has(one.code) && ((trade || input.group === 'voucher') && /^(CUSTOMER|VENDOR)_/.test(one.code) || /^PRINT_(DATE|TIME)$/.test(one.code) || trade && one.category === 'Payment Fields'));
     return { page: [...known.filter((one) => !one.system && (one.category !== 'Payment Fields' || trade)).map((one) => ({ code: one.code, label: one.name, mine: true })), ...page, ...people.map((one) => ({ code: one.code, label: one.name, mine: false }))], line: list(own.line, true) };
   }),
-  save: protectedProcedure.input(z.object({ id: id.optional(), group: freeGroup, name: z.string().trim().min(1, 'اكتب اسم التصميم').max(100), design: freeDesign })).mutation(async ({ ctx, input }) => {
+  save: protectedProcedure.input(z.object({ id: id.optional(), group: freeGroup, name: z.string().trim().min(1, 'أدخل اسم التصميم').max(100), design: freeDesign, /** One of the program's designs, changed under its own name. */ base: z.string().max(20).optional() })).mutation(async ({ ctx, input }) => {
     const design = JSON.stringify(input.design);
-    const { rows: [row] } = input.id ? await db.execute(sql`UPDATE print_designs SET name = ${input.name}, design = ${design}::jsonb, updated_at = now() WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} AND kind = ${input.group} RETURNING id`)
+    if (input.base) {
+      if (STARTERS.find((one) => one.id === input.base)?.group !== input.group) throw new TRPCError({ code: 'BAD_REQUEST', message: 'النموذج الأساسي غير موجود' });
+      const { rows: [own] } = await db.execute(sql`INSERT INTO print_designs (org_id, kind, name, design, base) VALUES (${ctx.user.orgId}, ${input.group}, ${input.name}, ${design}::jsonb, ${input.base}) ON CONFLICT (org_id, base) WHERE base <> '' DO UPDATE SET design = EXCLUDED.design, updated_at = now() RETURNING id`);
+      return { id: Number(own.id) };
+    }
+    const { rows: [row] } = input.id ? await db.execute(sql`UPDATE print_designs SET name = ${input.name}, design = ${design}::jsonb, updated_at = now() WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} AND kind = ${input.group} AND base = '' RETURNING id`)
       : await db.execute(sql`INSERT INTO print_designs (org_id, kind, name, design) VALUES (${ctx.user.orgId}, ${input.group}, ${input.name}, ${design}::jsonb) RETURNING id`);
-    if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'التصميم ده اتحذف. احفظه كتصميم جديد.' });
+    if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'تم حذف هذا التصميم. احفظه كتصميم جديد.' });
     return { id: Number(row.id) };
+  }),
+  /** The program's design as it came. */
+  restore: protectedProcedure.input(z.object({ base: z.string().min(1).max(20) })).mutation(async ({ ctx, input }) => {
+    await db.execute(sql`DELETE FROM print_designs WHERE base = ${input.base} AND org_id = ${ctx.user.orgId}`);
+    return { success: true };
   }),
   remove: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
     await db.execute(sql`DELETE FROM print_designs WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}`);

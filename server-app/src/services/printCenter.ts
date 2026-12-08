@@ -17,8 +17,8 @@ const list = (ids: number[]) => `{${ids.join(',')}}`;
 
 /** What no one took in time must not come out later; pages are kept a week to print again. */
 export async function tidyJobs(orgId: number) {
-  await db.execute(sql`UPDATE print_jobs SET status = 'expired', error = 'الجهاز اللي عليه الطابعة ما استلمهاش في الوقت', updated_at = now() WHERE org_id = ${orgId} AND status IN ('queued', 'claimed', 'retrying', 'failed_pre_send') AND NOT authorized AND expires_at < now()`);
-  await db.execute(sql`UPDATE print_jobs j SET status = 'ambiguous', error = 'البرنامج اتقفل قبل ما يأكد الطباعة', updated_at = now() FROM print_devices d WHERE d.id = j.device_id AND d.kind = 'desktop' AND j.org_id = ${orgId} AND j.status = 'sending' AND j.updated_at < now() - interval '5 minutes'`);
+  await db.execute(sql`UPDATE print_jobs SET status = 'expired', error = 'لم يستلم جهاز الطابعة المستند خلال المهلة', updated_at = now() WHERE org_id = ${orgId} AND status IN ('queued', 'claimed', 'retrying', 'failed_pre_send') AND NOT authorized AND expires_at < now()`);
+  await db.execute(sql`UPDATE print_jobs j SET status = 'ambiguous', error = 'أُغلق البرنامج قبل تأكيد الطباعة', updated_at = now() FROM print_devices d WHERE d.id = j.device_id AND d.kind = 'desktop' AND j.org_id = ${orgId} AND j.status = 'sending' AND j.updated_at < now() - interval '5 minutes'`);
   await db.execute(sql`UPDATE print_jobs SET html = NULL, pdf = NULL WHERE org_id = ${orgId} AND created_at < now() - interval '7 days' AND (html IS NOT NULL OR pdf IS NOT NULL)`);
   await db.execute(sql`DELETE FROM print_jobs WHERE org_id = ${orgId} AND created_at < now() - interval '90 days'`);
 }
@@ -56,13 +56,13 @@ async function hubOf(req: Request): Promise<Hub | null> {
 const misses = new Map<string, { count: number; until: number }>();
 async function register(req: Request): Promise<Answer> {
   const from = req.socket.remoteAddress ?? ''; const missed = misses.get(from); const now = Date.now();
-  if (missed && missed.until < now) misses.delete(from); else if (missed && missed.count >= 10) return refuse(429, 'rate_limited', { message: 'محاولات كتير. جرب بعد ربع ساعة.' });
+  if (missed && missed.until < now) misses.delete(from); else if (missed && missed.count >= 10) return refuse(429, 'rate_limited', { message: 'محاولات كثيرة. أعد المحاولة بعد 15 دقيقة.' });
   const code = String(req.body?.pairing_code ?? '').trim().toUpperCase();
   const { rows: [pairing] } = await db.execute(sql`DELETE FROM print_pairing_codes WHERE code_hash = ${hashOf(code)} RETURNING org_id, expires_at > now() AS valid`);
   if (!pairing?.valid) {
     if (misses.size > 1000) misses.clear();
     misses.set(from, { count: (misses.get(from)?.count ?? 0) + 1, until: now + 15 * 60_000 });
-    return refuse(400, 'invalid_pairing_code', { message: 'كود الربط غلط أو انتهى أو اتستخدم قبل كده' });
+    return refuse(400, 'invalid_pairing_code', { message: 'رمز الربط غير صحيح أو منتهٍ أو مستخدم من قبل' });
   }
   const token = crypto.randomBytes(32).toString('base64url'); const name = String(req.body?.hostname ?? '').trim().slice(0, 200) || 'DeviceHub';
   const { rows: [hub] } = await db.execute(sql`INSERT INTO print_devices (org_id, kind, name, key_hash) VALUES (${pairing.org_id}, 'hub', ${name}, ${hashOf(token)}) RETURNING uuid`);
@@ -127,7 +127,7 @@ async function withJob(hub: Hub, id: number, starting: boolean, change: (tx: Tx,
     const { rows: [job] } = await tx.execute(sql`SELECT id, status, token, attempt_id, authorized, expires_at < now() AS late FROM print_jobs WHERE id = ${id} AND device_id = ${hub.id} FOR UPDATE`);
     if (!job) return refuse(404, 'not_found');
     if (starting && job.late && !job.authorized && ['claimed', 'retrying', 'failed_pre_send'].includes(job.status as string)) {
-      await tx.execute(sql`UPDATE print_jobs SET status = 'expired', error = 'الوقت انتهى قبل الطباعة', updated_at = now() WHERE id = ${id}`);
+      await tx.execute(sql`UPDATE print_jobs SET status = 'expired', error = 'انتهت المهلة قبل الطباعة', updated_at = now() WHERE id = ${id}`);
       return refuse(409, 'job_expired');
     }
     return change(tx, job);

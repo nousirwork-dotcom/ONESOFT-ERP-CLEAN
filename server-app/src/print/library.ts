@@ -32,30 +32,30 @@ const FILES: Record<string, string> = {
   'OS Tajawal 800': 'OS-Tajawal-800', 'OS SansAr R': 'OS-SansAr-Regular', 'OS SansAr B': 'OS-SansAr-Bold', 'OS Black': 'OS-Black', 'OS Rounded': 'OS-Rounded',
 };
 
-const color = z.union([z.literal(''), z.string().regex(/^#(?:[\da-f]{3}|[\da-f]{6})$/i, 'اللون لازم يكون زي #000000')]).default('');
+const color = z.union([z.literal(''), z.string().regex(/^#(?:[\da-f]{3}|[\da-f]{6})$/i, 'يجب أن يكون اللون بصيغة #000000')]).default('');
 const thickness = z.enum(['', 'none', '0.3', '0.6', '1', '1.6', '2.4']).default('');
-const picture = z.union([z.literal(''), z.string().max(3_000_000, 'الصورة كبيرة. أقصى حجم 2 ميجا').regex(/^data:image\/(png|jpe?g|webp|svg\+xml);base64,[A-Za-z\d+/=]+$/, 'الصورة مش صالحة')]).default('');
+const picture = z.union([z.literal(''), z.string().max(3_000_000, 'الصورة كبيرة. الحد الأقصى 2 ميجابايت').regex(/^data:image\/(png|jpe?g|webp|svg\+xml);base64,[A-Za-z\d+/=]+$/, 'الصورة غير صالحة')]).default('');
 const align = z.enum(['', 'right', 'center', 'left']).default('');
 const move = z.number().min(-40, 'أقصى تحريك 40 مم').max(40, 'أقصى تحريك 40 مم').default(0);
 const size = (most: number) => z.number().min(0).max(most).default(0);
-const letters = z.union([z.literal(0), z.number().min(5, 'حجم الخط من 5 لـ 40').max(40, 'حجم الخط من 5 لـ 40')]).default(0);
+const letters = z.union([z.literal(0), z.number().min(5, 'حجم الخط من 5 إلى 40').max(40, 'حجم الخط من 5 إلى 40')]).default(0);
 /** Empty: every design. */
 const design = z.string().max(20).default('');
-const margin = z.number().min(-20, 'الهامش من -20 لـ 40').max(40, 'الهامش من -20 لـ 40').default(0);
+const margin = z.number().min(-20, 'الهامش من -20 إلى 40').max(40, 'الهامش من -20 إلى 40').default(0);
 export const printOptions = z.object({
   nameAr: z.string().trim().max(200).default(''), nameEn: z.string().trim().max(200).default(''), taglineAr: z.string().trim().max(200).default(''), taglineEn: z.string().trim().max(200).default(''),
   /** Terms, bank accounts...: printed where the design puts the company's footer. */
   footer: z.string().trim().max(2000).default(''), hideLogo: z.boolean().default(false), showPrintInfo: z.boolean().default(true),
   font: z.enum(['', ...Object.keys(FONTS)] as ['', ...Array<keyof typeof FONTS>]).default(''), digits: z.enum(['', 'arabic', 'latin']).default(''),
   outerWidth: thickness, outerColor: color, innerWidth: thickness, innerColor: color, innerMode: z.enum(['', 'grid', 'rows', 'none']).default(''), tableFrame: z.boolean().default(false), pageFrame: z.boolean().default(false),
-  noFill: z.boolean().default(false), blackText: z.boolean().default(false), qrSize: z.union([z.literal(0), z.number().min(15, 'الـQR من 15 لـ 60 مم').max(60, 'الـQR من 15 لـ 60 مم')]).default(0),
+  noFill: z.boolean().default(false), blackText: z.boolean().default(false), qrSize: z.union([z.literal(0), z.number().min(15, 'حجم QR من 15 إلى 60 مم').max(60, 'حجم QR من 15 إلى 60 مم')]).default(0),
   margins: z.object({ top: margin, right: margin, bottom: margin, left: margin }).default({ top: 0, right: 0, bottom: 0, left: 0 }),
   draftWord: z.boolean().default(true), watermark: z.string().trim().max(40).default(''), stamp: z.boolean().default(false), signSize: z.number().min(10).max(80).default(35),
   background: picture, backgroundDesign: design, backgroundArea: z.enum(['page', 'custom']).default('page'), backgroundTop: size(400), backgroundRight: size(400), backgroundWidth: z.number().min(1).max(200).default(100), backgroundHeight: size(400), backgroundLevel: z.number().int().min(1).max(20).default(3),
   positions: z.array(z.object({ design: z.string().min(1).max(20), element: z.enum(['name', 'logo', 'address', 'ids', 'title', 'qr', 'stamp']), left: move, down: move, width: size(200), align, size: letters })).max(100).default([]),
-  texts: z.array(z.object({ source: z.string().trim().min(1, 'اكتب الكلمة المطلوب تغييرها').max(200), replacement: z.string().trim().max(200), match: z.enum(['exact', 'contains']).default('exact'), scope: z.enum(['all', 'commercial', 'voucher', 'stock', 'journal']).default('all') })).max(100).default([]),
+  texts: z.array(z.object({ source: z.string().trim().min(1, 'أدخل الكلمة المطلوب تغييرها').max(200), replacement: z.string().trim().max(200), match: z.enum(['exact', 'contains']).default('exact'), scope: z.enum(['all', 'commercial', 'voucher', 'stock', 'journal']).default('all') })).max(100).default([]),
   extras: z.array(z.object({
-    design, text: z.string().trim().min(1, 'اكتب النص').max(1000), place: z.enum(['top', 'after_name', 'after_address', 'after_title', 'bottom']).default('bottom'), size: z.number().min(5).max(40).default(10), bold: z.boolean().default(false), align: z.enum(['right', 'center', 'left']).default('center'),
+    design, text: z.string().trim().min(1, 'أدخل النص').max(1000), place: z.enum(['top', 'after_name', 'after_address', 'after_title', 'bottom']).default('bottom'), size: z.number().min(5).max(40).default(10), bold: z.boolean().default(false), align: z.enum(['right', 'center', 'left']).default('center'),
     left: move, down: move, width: size(200), frame: z.enum(['', 'solid', 'dashed', 'dotted', 'double']).default(''), frameColor: color, rounded: z.boolean().default(false), fill: color,
   })).max(50).default([]),
 });

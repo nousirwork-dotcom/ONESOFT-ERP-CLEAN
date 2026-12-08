@@ -504,7 +504,7 @@ ipcMain.handle('print:html', (event, job) => {
 });
 const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
 async function printHtml({ html, printer, copies }) {
-  if (!(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة مش موجودة في ويندوز على الجهاز ده' };
+  if (!(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
   const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
   const win = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   try {

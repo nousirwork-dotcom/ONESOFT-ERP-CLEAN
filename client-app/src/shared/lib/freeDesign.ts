@@ -9,9 +9,9 @@ import { BarcodeService } from "./print/BarcodeService.js";
  * Millimetres; x is from the left of the paper, y from the top of the band.
  */
 
-export const BANDS = { header: "رأس المستند", columns: "عناوين الأعمدة، بتتكرر في كل صفحة", line: "سطر الصنف، بيتكرر لكل صنف", footer: "الإجماليات والذيل" };
+export const BANDS = { header: "رأس المستند", columns: "عناوين الأعمدة (تتكرر في كل صفحة)", line: "سطر الصنف (يتكرر لكل صنف)", footer: "الإجماليات والذيل" };
 export type Band = keyof typeof BANDS;
-export const KINDS = { text: "كلمة أو حقل", line: "خط", box: "مربع", logo: "شعار الشركة", qr: "رمز QR", stamp: "ختم الشركة", image: "صورة", barcode: "باركود رقم المستند" };
+export const KINDS = { text: "نص أو حقل", line: "خط", box: "مربع", logo: "شعار الشركة", qr: "رمز QR", stamp: "ختم الشركة", image: "صورة", barcode: "باركود رقم المستند" };
 export type Kind = keyof typeof KINDS;
 export type Piece = {
   id: string; band: Band; kind: Kind; x: number; y: number; w: number; h: number;
@@ -19,7 +19,7 @@ export type Piece = {
   /** #hex, or "main" for the design's colour. */ color?: string; fill?: string; border?: number; src?: string;
 };
 export const PAPERS = { A4: [210, 297], A5: [148, 210], Letter: [216, 279], R80: [80, 0], R58: [58, 0] } as const;
-export type Design = { paper: keyof typeof PAPERS; landscape: boolean; font: keyof typeof FONTS; color: string; /** Empty lines fill the table up to this many. */ rows: number; bands: Record<Band, number>; pieces: Piece[] };
+export type Design = { paper: keyof typeof PAPERS; landscape: boolean; font: keyof typeof FONTS; color: string; /** Empty lines fill the table up to this many. */ rows: number; arabicDigits?: boolean; bands: Record<Band, number>; pieces: Piece[] };
 /** `pictures` are data addresses. */
 export type DesignData = { fields: Record<string, string>; lines: Array<Record<string, string>>; pictures: { logo?: string; qr?: string; stamp?: string } };
 
@@ -32,17 +32,17 @@ export const fontFaces = (font: keyof typeof FONTS) => FONTS[font].files.map((fi
 // ── Fields ────────────────────────────────────────────────────────────────────
 
 const COMPANY = { company: "اسم الشركة", company_en: "اسم الشركة إنجليزي", company_vat: "الرقم الضريبي للشركة", company_cr: "السجل التجاري", company_phone: "جوال الشركة", company_email: "بريد الشركة", company_address: "عنوان الشركة" };
-const DOCUMENT = { title: "عنوان المستند", title_en: "عنوان المستند إنجليزي", number: "رقم المستند", date: "التاريخ", notes: "ملاحظات", printed_by: "اسم اللي طبع", printed_at: "وقت الطباعة" };
-const PARTY = { party_label: "كلمة العميل أو المورد", party: "اسم العميل أو المورد", party_vat: "رقمه الضريبي", party_code: "كوده", party_phone: "جواله", party_address: "عنوانه" };
+const DOCUMENT = { title: "عنوان المستند", title_en: "عنوان المستند إنجليزي", number: "رقم المستند", date: "التاريخ", notes: "ملاحظات", printed_by: "اسم من قام بالطباعة", printed_at: "وقت الطباعة" };
+const PARTY = { party_label: "تسمية الطرف (العميل / المورد)", party: "اسم العميل أو المورد", party_vat: "الرقم الضريبي للطرف", party_code: "رمز الطرف", party_phone: "جوال الطرف", party_address: "عنوان الطرف" };
 export const GROUPS = {
   commercial: {
     label: "الفواتير والعروض والأوامر", types: ["out_invoice", "out_refund", "quotation", "sale_order", "in_invoice", "in_refund", "purchase_order"],
-    fields: { ...DOCUMENT, datetime: "التاريخ والوقت", due: "تاريخ الاستحقاق", payment: "نوع الدفع", warehouse: "الفرع أو المخزن", salesman: "البائع", order_ref: "رقم الأمر أو المرجع", origin: "الفاتورة الأصلية", ...PARTY, subtotal: "الإجمالي قبل الخصم", discount: "الخصم", untaxed: "الإجمالي قبل الضريبة", tax: "الضريبة", total: "الإجمالي النهائي", paid: "المدفوع", remaining: "المتبقي", words: "المبلغ كتابة", words_en: "المبلغ كتابة إنجليزي", currency: "العملة", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY },
-    line: { no: "م", code: "كود الصنف", name: "اسم الصنف", barcode: "باركود الصنف", unit: "الوحدة", qty: "الكمية", price: "السعر", discount: "الخصم", discount_pct: "نسبة الخصم", taxable: "قبل الضريبة", tax_pct: "نسبة الضريبة", tax: "الضريبة", total: "الإجمالي" },
+    fields: { ...DOCUMENT, datetime: "التاريخ والوقت", due: "تاريخ الاستحقاق", payment: "نوع الدفع", warehouse: "الفرع أو المخزن", salesman: "البائع", order_ref: "رقم الأمر أو المرجع", origin: "الفاتورة الأصلية", number_label: "تسمية رقم المستند", date_label: "تسمية تاريخ المستند", supply: "تاريخ التوريد أو الاستلام", supply_label: "تسمية تاريخ التوريد", reference_label: "تسمية المرجع", reference: "رقم الطلب أو الفاتورة الأصلية", ...PARTY, seller: "اسم البائع", seller_vat: "الرقم الضريبي للبائع", seller_cr: "السجل التجاري للبائع", seller_address: "عنوان البائع", seller_phone: "جوال البائع", buyer: "اسم المشتري", buyer_vat: "الرقم الضريبي للمشتري", buyer_code: "رمز المشتري", buyer_address: "عنوان المشتري", buyer_phone: "جوال المشتري", subtotal: "الإجمالي قبل الخصم", discount: "الخصم", untaxed: "الإجمالي قبل الضريبة", tax: "الضريبة", total: "الإجمالي النهائي", paid: "المدفوع", remaining: "المتبقي", words: "المبلغ كتابة", words_en: "المبلغ كتابة إنجليزي", currency: "العملة", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY },
+    line: { no: "م", code: "كود الصنف", name: "اسم الصنف", full: "الصنف بالرمز والاسم", barcode: "باركود الصنف", unit: "الوحدة", qty: "الكمية", price: "السعر", discount: "الخصم", discount_pct: "نسبة الخصم", taxable: "قبل الضريبة", tax_pct: "نسبة الضريبة", tax: "الضريبة", total: "الإجمالي" },
   },
   voucher: { label: "سندات القبض والصرف", types: ["payment_in", "payment_out"], fields: { ...DOCUMENT, ...PARTY, amount: "المبلغ", words: "المبلغ كتابة", currency: "العملة", method: "طريقة الدفع", check_no: "رقم الشيك", about: "وذلك عن", ...COMPANY }, line: {} },
   stock: { label: "سندات المخزون", types: ["picking_in", "picking_out", "picking_int"], fields: { ...DOCUMENT, from: "من", to: "إلى", warehouse: "المخزن", salesman: "المستخدم", order_ref: "المرجع", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY }, line: { no: "م", code: "كود الصنف", name: "اسم الصنف", lot: "التشغيلة والصلاحية", unit: "الوحدة", qty: "الكمية" } },
-  journal: { label: "قيود اليومية", types: ["journal_entry"], fields: { ...DOCUMENT, kind: "نوع القيد", book: "الدفتر", order_ref: "المرجع", debit: "إجمالي المدين", credit: "إجمالي الدائن", words: "المبلغ كتابة", ...COMPANY }, line: { no: "م", code: "كود الحساب", name: "اسم الحساب", note: "البيان", cost: "مركز التكلفة", debit: "مدين", credit: "دائن" } },
+  journal: { label: "قيود اليومية", types: ["journal_entry"], fields: { ...DOCUMENT, kind: "نوع القيد", book: "الدفتر", order_ref: "المرجع", debit: "إجمالي المدين", credit: "إجمالي الدائن", words: "المبلغ كتابة", ...COMPANY }, line: { no: "م", code: "كود الحساب", name: "اسم الحساب", note: "البيان", cost: "مركز التكلفة", currency: "العملة", rate: "معدل التحويل", debit: "مدين", credit: "دائن" } },
 } as const;
 export type Group = keyof typeof GROUPS | "receipt";
 /** The 80 mm receipt has the invoice's fields. */
@@ -54,6 +54,8 @@ export const fieldsOf = (group: Group, band: Band): Record<string, string> => (b
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const FIELD = /\{(\w+)\}/g;
+/** A word with Latin letters (a number like MJ100, an email) keeps its digits. */
+const arabic = (value: string) => value.split(/(\s+)/).map(word => (/[A-Za-z]/.test(word) ? word : word.replace(/(?<=\d)[.,](?=\d)/g, c => (c === "." ? "٫" : "٬")).replace(/\d/g, c => "٠١٢٣٤٥٦٧٨٩"[Number(c)]))).join("");
 const within = (value: number, most: number) => Math.max(0, Math.min(most, value));
 
 export const designCss = (d: Design) => `.fd{direction:ltr;width:${sizeOf(d).width}mm;color:#111;font-family:'${FONTS[d.font].regular}',Tahoma,sans-serif;font-size:10pt;line-height:1.3;background:#fff}.fd *{box-sizing:border-box;margin:0;padding:0}.fd b{font-weight:${FONTS[d.font].files.length ? "normal" : "bold"};font-family:'${FONTS[d.font].bold}',Tahoma,sans-serif}.fd img{display:block;width:100%;height:100%;object-fit:contain}.fd table{width:100%;border-collapse:collapse;table-layout:fixed}.fd thead{display:table-header-group}.fd tr{break-inside:avoid}.fd td{border:0}.fd .b{position:relative;overflow:visible}.fd .r{display:grid;grid-template-columns:minmax(0,1fr)}`;
@@ -82,7 +84,7 @@ export function drawBand(d: Design, band: Band, data: DesignData, line: Record<s
       case "barcode": return put("", data.fields.number ? BarcodeService.generateSvg(data.fields.number, { height: 50, textSize: 14 }).replace("<svg ", '<svg style="width:100%;height:100%" ') : "");
       default: {
         // A line of words whose fields are all empty is left out, words and all.
-        const text = (p.text ?? "").split("\n").map(words => { const used = [...words.matchAll(FIELD)].map(m => m[1]); if (!names && used.length && (!values || used.every(name => !values[name]))) return null; return escape(words.replace(FIELD, (_all, name) => (names ? `«${names[name] ?? name}»` : values?.[name] ?? ""))); }).filter(words => words !== null).join("<br>");
+        const text = (p.text ?? "").split("\n").map(words => { const used = [...words.matchAll(FIELD)].map(m => m[1]); if (!names && used.length && (!values || used.every(name => !values[name]))) return null; const said = words.replace(FIELD, (_all, name) => (names ? `«${names[name] ?? name}»` : values?.[name] ?? "")); return escape(d.arabicDigits && !names ? arabic(said) : said); }).filter(words => words !== null).join("<br>");
         if (!text && !edge && !fill) return "";
         return put(`${edge}${fill}direction:rtl;display:flex;flex-direction:column;justify-content:${p.top ? "flex-start" : "center"};text-align:${p.align ?? "right"};padding:0 1mm;overflow-wrap:anywhere;color:${colour(p.color) || "#111"};font-size:${Math.max(4, Math.min(80, p.size ?? 10))}pt`, p.bold ? `<b>${text}</b>` : `<div>${text}</div>`);
       }
@@ -100,5 +102,5 @@ export function designPage(d: Design, data: DesignData, extra: { title: string; 
   const rows = table ? [...data.lines, ...Array.from({ length: Math.max(0, d.rows - data.lines.length) }, () => null)] : [];
   const body = `<div class="fd">${drawBand(d, "header", data)}${table ? `<table>${d.bands.columns ? `<thead><tr><td>${drawBand(d, "columns", data)}</td></tr></thead>` : ""}<tbody>${rows.map(line => `<tr><td>${drawBand(d, "line", data, line)}</td></tr>`).join("")}</tbody></table>` : drawBand(d, "columns", data)}<div style="break-inside:avoid">${drawBand(d, "footer", data)}${extra.foot ? `<div style="padding:0 8mm">${extra.foot}</div>` : ""}</div></div>`;
   const draft = extra.draft ? '<div style="position:fixed;left:0;right:0;top:90mm;z-index:-1;text-align:center;font:bold 64pt Tahoma;color:#e6e6e6">مسودة</div>' : "";
-  return { paper: { width, height: roll ? 200 : height }, html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escape(extra.title)}</title><style>${fontFaces(d.font)}${designCss(d)}body{margin:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}${draft ? ".fd{background:none}" : ""}@page{size:${width}mm ${long}mm;margin:${edge}mm 0}@media screen{body{width:${width}mm;margin:0 auto;padding:${edge}mm 0${roll ? "" : `;min-height:${height - 1}mm`}}}</style></head><body>${draft}${body}</body></html>` };
+  return { paper: { width, height: roll ? 200 : height }, html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escape(extra.title)}</title><style>${fontFaces(d.font)}${designCss(d)}body{margin:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}${draft ? ".fd{background:none}" : ""}@page{size:${width}mm ${long}mm;margin:${edge}mm 0${roll ? "" : `;@bottom-left{content:"صفحة " counter(page) " من " counter(pages);font:7pt Tahoma;color:#555;direction:rtl;margin-left:10mm}`}}@media screen{body{width:${width}mm;margin:0 auto;padding:${edge}mm 0${roll ? "" : `;min-height:${height - 1}mm`}}}</style></head><body>${draft}${body}</body></html>` };
 }

@@ -10,11 +10,11 @@ import { pdfOf } from '../services/pdf.js';
 
 const id = z.number().int().positive();
 const key = z.string().uuid();
-const windowsName = z.string().trim().min(1, 'اكتب اسم الطابعة').max(300);
+const windowsName = z.string().trim().min(1, 'أدخل اسم الطابعة').max(300);
 const PRINT_KINDS = { document: 'كل المستندات A4', receipt: 'إيصال 80 مم', sales: 'المبيعات', purchases: 'المشتريات', accounts: 'السندات والقيود والكشوف', stock: 'المخزون' } as const;
 type Kind = keyof typeof PRINT_KINDS;
 const kind = z.enum(Object.keys(PRINT_KINDS) as [Kind, ...Kind[]]);
-const rule = z.object({ kind, branchId: id.nullable(), /** The computer printed from; null is any. */ deviceId: id.nullable(), /** The printer's computer. */ onDevice: id, windowsName, copies: z.number().int().min(1, 'النسخ من 1 لـ 20').max(20, 'النسخ من 1 لـ 20'), preview: z.boolean() });
+const rule = z.object({ kind, branchId: id.nullable(), /** The computer printed from; null is any. */ deviceId: id.nullable(), /** The printer's computer. */ onDevice: id, windowsName, copies: z.number().int().min(1, 'عدد النسخ من 1 إلى 20').max(20, 'عدد النسخ من 1 إلى 20'), preview: z.boolean() });
 const missing = (message: string) => new TRPCError({ code: 'NOT_FOUND', message });
 const ONLINE = sql`d.last_seen > now() - interval '2 minutes'`;
 
@@ -31,11 +31,11 @@ export const printCenterRouter = router({
   }),
   saveRules: protectedProcedure.input(z.array(rule).max(200)).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
-    if (new Set(input.map((r) => `${r.kind}/${r.branchId}/${r.deviceId}`)).size !== input.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'فيه سطرين لنفس المستند والفرع والجهاز. سيب واحد منهم.' });
+    if (new Set(input.map((r) => `${r.kind}/${r.branchId}/${r.deviceId}`)).size !== input.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'يوجد توجيه مكرر لنفس المستند والفرع والجهاز.' });
     const own = async (table: 'warehouses' | 'print_devices', ids: Array<number | null>) => {
       const asked = [...new Set(ids.filter((one) => one !== null))];
       const { rows } = await db.execute(sql`SELECT id FROM ${sql.identifier(table)} WHERE org_id = ${orgId} AND id = ANY(${`{${asked.join(',')}}`}::int[])`);
-      if (rows.length !== asked.length) throw missing('الفرع أو الجهاز مش موجود. حدّث الصفحة.');
+      if (rows.length !== asked.length) throw missing('الفرع أو الجهاز غير موجود. حدّث الصفحة.');
     };
     await own('warehouses', input.map((r) => r.branchId)); await own('print_devices', input.flatMap((r) => [r.deviceId, r.onDevice]));
     await db.transaction(async (tx) => {
@@ -78,12 +78,12 @@ export const printCenterRouter = router({
   reprint: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
     const { rows } = await db.execute(sql`INSERT INTO print_jobs (org_id, uuid, printer_id, device_id, printer_name, name, html, pdf, copies, created_by)
       SELECT j.org_id, gen_random_uuid(), p.id, p.device_id, p.windows_name, j.name, j.html, j.pdf, j.copies, ${ctx.user.id} FROM print_jobs j JOIN print_printers p ON p.id = j.printer_id WHERE j.id = ${input.id} AND j.org_id = ${ctx.user.orgId} AND (j.html IS NOT NULL OR j.pdf IS NOT NULL) RETURNING id`);
-    if (!rows.length) throw missing('المستند ده مش محفوظ عشان يتطبع تاني. اطبعه من شاشته.');
+    if (!rows.length) throw missing('لم تعد نسخة المستند متاحة لإعادة الطباعة. اطبعه من شاشته.');
     return { success: true };
   }),
   cancel: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
     const { rows } = await db.execute(sql`UPDATE print_jobs SET status = 'cancelled', updated_at = now() WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} AND status = 'queued' RETURNING id`);
-    if (!rows.length) throw new TRPCError({ code: 'CONFLICT', message: 'الطابعة استلمتها خلاص' });
+    if (!rows.length) throw new TRPCError({ code: 'CONFLICT', message: 'استلمت الطابعة المستند بالفعل' });
     return { success: true };
   }),
 
@@ -99,10 +99,10 @@ export const printCenterRouter = router({
     return r ? { printerId: Number(r.id), printer: String(r.windows_name), device: String(r.device), copies: Number(r.copies), preview: Boolean(r.preview), online: Boolean(r.online) } : null;
   }),
   /** With `html` back, the printer is on the desktop that asks: it prints now and reports. */
-  submit: protectedProcedure.input(z.object({ uuid: z.string().uuid(), printerId: id, html: z.string().min(1).max(9_000_000, 'المستند أكبر من إنه يتبعت للطابعة'), name: z.string().trim().max(200).default(''), copies: z.number().int().min(1).max(20).default(1), key: key.optional() })).mutation(async ({ ctx, input }) => {
+  submit: protectedProcedure.input(z.object({ uuid: z.string().uuid(), printerId: id, html: z.string().min(1).max(9_000_000, 'حجم المستند أكبر من الحد المسموح للطباعة'), name: z.string().trim().max(200).default(''), copies: z.number().int().min(1).max(20).default(1), key: key.optional() })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
     const { rows: [p] } = await db.execute(sql`SELECT p.id, p.windows_name, d.id AS device_id, d.kind, d.key_hash FROM print_printers p JOIN print_devices d ON d.id = p.device_id WHERE p.org_id = ${orgId} AND p.id = ${input.printerId}`);
-    if (!p) throw missing('الطابعة مش مضافة في مركز الطباعة');
+    if (!p) throw missing('الطابعة غير مضافة في مركز الطباعة');
     await tidyJobs(orgId);
     const here = p.kind === 'desktop' && !!input.key && p.key_hash === desktopHash(orgId, input.key);
     const pdf = p.kind === 'hub' ? await pdfOf(withFonts(input.html)) : null;
