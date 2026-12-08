@@ -33,6 +33,10 @@ export async function chosenDesigns(orgId: number): Promise<Designs> {
   const { rows: [row] } = await db.execute(sql`SELECT designs FROM print_settings WHERE org_id = ${orgId}`);
   const designs = designsSchema.safeParse(row?.designs ?? {}); return designs.success ? designs.data : {};
 }
+export async function chooseDesigns(orgId: number, input: Designs): Promise<void> {
+  const value = JSON.stringify({ ...(await chosenDesigns(orgId)), ...input });
+  await db.execute(sql`INSERT INTO print_settings (org_id, designs) VALUES (${orgId}, ${value}::jsonb) ON CONFLICT (org_id) DO UPDATE SET designs = EXCLUDED.designs`);
+}
 export async function printSettings(orgId: number): Promise<{ designs: Designs; options: PrintOptions }> {
   const { rows: [row] } = await db.execute(sql`SELECT options FROM print_settings WHERE org_id = ${orgId}`);
   const options = printOptions.safeParse(row?.options ?? {});

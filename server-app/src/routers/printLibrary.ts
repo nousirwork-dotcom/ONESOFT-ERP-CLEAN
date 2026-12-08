@@ -9,7 +9,7 @@ import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { can, forbid, isAdmin, rightsOf, SCREENS, worksIn } from '../lib/permissions.js';
 import { companyOf, printedBy, PRINT_TYPES, sampleValues } from '../print/data.js';
-import { chosenDesigns, designsSchema, documentRef, findDocument, printDocument, printSettings, printTypes, STANDARD } from '../print/document.js';
+import { chooseDesigns, designsSchema, documentRef, findDocument, printDocument, printSettings, printTypes, STANDARD } from '../print/document.js';
 import { DESIGNS, designOf, printOptions, printPage } from '../print/library.js';
 
 export const printLibraryRouter = router({
@@ -25,8 +25,7 @@ export const printLibraryRouter = router({
   settings: protectedProcedure.query(async ({ ctx }) => ({ ...(await printSettings(ctx.user.orgId)), standard: STANDARD })),
   saveDesigns: protectedProcedure.input(designsSchema).mutation(async ({ ctx, input }) => {
     for (const [type, code] of Object.entries(input)) if (isFree(code) && (await freeDesignOf(ctx.user.orgId, code))?.group !== groupFor(type)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'التصميم لا يناسب هذا المستند أو تم حذفه' });
-    const value = JSON.stringify({ ...(await chosenDesigns(ctx.user.orgId)), ...input });
-    await db.execute(sql`INSERT INTO print_settings (org_id, designs) VALUES (${ctx.user.orgId}, ${value}::jsonb) ON CONFLICT (org_id) DO UPDATE SET designs = EXCLUDED.designs`);
+    await chooseDesigns(ctx.user.orgId, input);
     return { success: true };
   }),
   saveOptions: protectedProcedure.input(printOptions).mutation(async ({ ctx, input }) => {
