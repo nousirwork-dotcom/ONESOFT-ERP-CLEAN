@@ -148,6 +148,7 @@ app.post('/api/upload/logo', async (req, res) => {
   }
 });
 
+app.get('/api/pictures/:kind/:id', (req, res) => { void import('./lib/pictures.js').then(({ pictureHandler }) => pictureHandler(req, res)).catch((error) => { console.error('[pictures]', error instanceof Error ? error.message : error); if (!res.headersSent) res.status(500).end(); }); });
 app.get('/api/health', (_req, res) => res.status(startupReady ? 200 : 503).json({
   status:    startupReady ? 'ok' : startupFailure ? 'migration_failed' : 'starting',
   ready:     startupReady,

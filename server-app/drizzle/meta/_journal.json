@@ -946,6 +946,13 @@
       "when": 1787207700000,
       "tag": "0135_negative_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1787207800000,
+      "tag": "0136_pictures",
+      "breakpoints": true
     }
   ]
 }

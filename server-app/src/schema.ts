@@ -290,6 +290,8 @@ export const products = pgTable('products', {
   // On the till, and in which of its categories; null follows the product's group.
   posVisible: boolean('pos_visible').notNull().default(true),
   posCategoryId: integer('pos_category_id'),
+  // lib/pictures.ts
+  pictureAt: timestamp('picture_at', { withTimezone: true }),
   // May it be sold with none in stock; null follows the branch.
   negativeStock: boolean('negative_stock'),
   branchPrices: jsonb('branch_prices').$type<Record<string, string>>().notNull().default({}),

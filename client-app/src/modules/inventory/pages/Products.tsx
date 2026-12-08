@@ -42,6 +42,8 @@ import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottom
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 import BranchPrices from "./BranchPrices";
 import { onAskedProduct } from "@/shared/lib/askProduct";
+import { PRODUCT_EXTRAS } from "@/shared/lib/productExtras";
+import { smallerPicture } from "@/shared/lib/smallerPicture";
 import PosFields from "./PosFields";
 import ProductDiscount from "./ProductDiscount";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
@@ -137,6 +139,8 @@ export type ProductForm = {
   posVisible: boolean;
   posCategoryId: string;
   negativeStock: "" | "yes" | "no";
+  /** The address of the saved picture, or a new one as data. */
+  image: string;
 };
 
 const emptyForm: ProductForm = {
@@ -164,7 +168,7 @@ const emptyForm: ProductForm = {
   stdCost: "0", defaultSupplier: "", lastSupplier1: "", lastSupplier2: "",
   defaultOrderQty: "0",
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
-  posVisible: true, posCategoryId: "", negativeStock: "",
+  posVisible: true, posCategoryId: "", negativeStock: "", image: "",
 };
 
 /**
@@ -200,7 +204,7 @@ export function productToForm(record: any): ProductForm {
     name: p?.name ?? "",
     name2: p?.name2 ?? "",
     sku: p?.code ?? p?.sku ?? "",
-    itemType: p?.itemType ?? "مخزون",
+    itemType: !p?.itemType || p.itemType === "stock" ? "مخزون" : p.itemType === "service" ? "خدمة" : p.itemType,
     groupId: p?.groupId ? String(p.groupId) : "",
     categoryId: p?.categoryId ? String(p.categoryId) : "",
     parentItem: p?.parentItem ? String(p.parentItem) : "",
@@ -273,6 +277,7 @@ export function productToForm(record: any): ProductForm {
     includeInFoundation: p?.includeInFoundation ?? false,
     posVisible: p?.posVisible ?? true,
     posCategoryId: p?.posCategoryId ? String(p.posCategoryId) : "",
+    image: p?.pictureAt ? `/api/pictures/product/${p.id}?v=${new Date(p.pictureAt).getTime()}` : "",
     negativeStock: p?.negativeStock === true ? "yes" : p?.negativeStock === false ? "no" : "",
   };
 }
@@ -362,7 +367,8 @@ export function ProductCard({
   readOnly?: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<string>("main");
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const imagePreview = form.image || null;
+  const setImagePreview = (image: string | null) => setForm(f => ({ ...f, image: image ?? "" }));
   const isEdit = !!productId;
   const supportedTaxes = activeTaxes.filter(
     tax => tax.valueType === "percentage" && tax.category === "tax" && tax.applicationScope === "products_sales",
@@ -789,6 +795,7 @@ export function ProductCard({
                             className="h-6 flex-1 text-sm border border-slate-300 dark:border-slate-600 rounded px-1 bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-500"
                           >
                             <option value="">-- اختر --</option>
+                            {row.unit && !unitsList?.some(u => u.name === row.unit) && <option value={row.unit}>{row.unit}</option>}
                             {unitsList?.map(u => (
                               <option key={u.id} value={u.name}>{u.name}</option>
                             ))}
@@ -1163,9 +1170,8 @@ export function ProductCard({
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = (ev) => setImagePreview(ev.target?.result as string);
-                  reader.readAsDataURL(file);
+                  e.target.value = "";
+                  smallerPicture(file, 500).then(setImagePreview, () => toast.error("الملف ليس صورة"));
                 }} />
             </div>
 
@@ -1847,6 +1853,8 @@ export default function Products() {
       recordPolicy:       form.recordPolicy,
       includeInFoundation: form.includeInFoundation,
       posVisible:         form.posVisible,
+      image:              form.image || null,
+      more:               Object.fromEntries(PRODUCT_EXTRAS.map(key => [key, form[key]])),
       negativeStock:      form.negativeStock ? form.negativeStock === "yes" : null,
       posCategoryId:      form.posCategoryId ? Number(form.posCategoryId) : null,
       foundationKey:      form.foundationKey || undefined,

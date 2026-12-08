@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { pictureInput, savePicture } from '../lib/pictures.js';
+import { PRODUCT_EXTRAS, stockTypeOf } from '../../../client-app/src/shared/lib/productExtras.js';
 import { hidesCost } from '../lib/permissions.js';
 import { products, productGroups, taxDefinitions, warehouses } from '../schema.js';
 import { eq, and, or, like, desc, asc, isNotNull, ne, sql } from 'drizzle-orm';
@@ -46,6 +48,19 @@ async function assertProductTaxSupported(taxId: number | null | undefined, orgId
   if (tax.valueType !== 'percentage' || tax.category !== 'tax' || tax.applicationScope !== 'products_sales') {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'اختيار الصنف يدعم الضرائب النسبية الفعّالة فقط حاليًا.' });
   }
+}
+
+const cardExtras = (more: Record<string, unknown> | undefined) => Object.fromEntries(PRODUCT_EXTRAS.filter((key) => more?.[key] !== undefined && more[key] !== '' && more[key] !== false).map((key) => [key, more![key]]));
+/** A till reads one product from a barcode. */
+async function assertBarcodeUnique(barcode: string | undefined, orgId: number, excludeId?: number) {
+  const code = barcode?.trim(); if (!code) return;
+  const { rows: [other] } = await db.execute(sql`SELECT name FROM products WHERE org_id = ${orgId} AND barcode = ${code} AND is_active AND id <> ${excludeId ?? 0} AND NOT EXISTS (SELECT 1 FROM products WHERE id = ${excludeId ?? 0} AND barcode = ${code}) LIMIT 1`);
+  if (other) throw new TRPCError({ code: 'CONFLICT', message: `الباركود مسجل على صنف آخر: ${other.name}` });
+}
+/** Stock on hand would be left behind when a product becomes a service. */
+async function assertTypeMayChange(id: number, orgId: number, type: string) {
+  const { rows: [held] } = await db.execute(sql`SELECT 1 FROM products p JOIN inventory v ON v.product_id = p.id WHERE p.id = ${id} AND p.org_id = ${orgId} AND p.item_type <> ${type} AND (v.quantity <> 0 OR v.unposted_quantity <> 0) LIMIT 1`);
+  if (held) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن تغيير نوع الصنف وله رصيد أو حركات غير مرحّلة في المخزون' });
 }
 
 export async function assertPosCategory(id: number | null | undefined, orgId: number) {
@@ -155,6 +170,8 @@ export const productsRouter = router({
       posVisible: z.boolean().optional(),
       posCategoryId: z.number().int().positive().nullable().optional(),
       negativeStock: z.boolean().nullable().optional(),
+      image: pictureInput,
+      more: z.record(z.string().max(40), z.union([z.string().max(1000), z.boolean()])).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const {
@@ -168,13 +185,14 @@ export const productsRouter = router({
         minStock, maxStock, reorderPoint,
         itemType, brand, model,
         description, notes,
-        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId, negativeStock,
+        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId, negativeStock, image, more,
       } = input;
 
       validateProductRequired(name, sku);
       await assertProductCodeUnique(sku, ctx.user.orgId);
       await assertProductTaxSupported(taxId, ctx.user.orgId);
       await assertPosCategory(posCategoryId, ctx.user.orgId);
+      await assertBarcodeUnique(barcode, ctx.user.orgId);
 
       const resolvedGroupId = groupId ?? categoryId ?? undefined;
       const extraData: Record<string, any> = {};
@@ -197,6 +215,7 @@ export const productsRouter = router({
       if (itemType)             extraData.itemType      = itemType;
       if (brand)                extraData.brand         = brand;
       if (model)                extraData.model         = model;
+      Object.assign(extraData, cardExtras(more));
 
       const notesStr = description
         ? (Object.keys(extraData).length ? `${description}\n---\n${JSON.stringify(extraData)}` : description)
@@ -222,7 +241,9 @@ export const productsRouter = router({
           foundationKey:      foundationKey ?? null,
           includeInFoundation: includeInFoundation ?? false,
           posVisible, posCategoryId, negativeStock,
+          itemType:           stockTypeOf(itemType) ?? 'stock',
         }).returning();
+        await savePicture(db, 'product', ctx.user.orgId, p.id, image || undefined);
         return p;
       } catch (err: any) {
         throw new Error("فشل حفظ الصنف — تحقق من البيانات المدخلة");
@@ -345,6 +366,8 @@ export const productsRouter = router({
       posVisible: z.boolean().optional(),
       posCategoryId: z.number().int().positive().nullable().optional(),
       negativeStock: z.boolean().nullable().optional(),
+      image: pictureInput,
+      more: z.record(z.string().max(40), z.union([z.string().max(1000), z.boolean()])).optional(),
     }).passthrough())
     .mutation(async ({ ctx, input }) => {
       const { id, sku, name2, nameEn, categoryId, costPrice, vatRate, taxId, taxable, taxType,
@@ -358,6 +381,9 @@ export const productsRouter = router({
       await assertProductCodeUnique(sku, ctx.user.orgId, id);
       await assertProductTaxSupported(taxId, ctx.user.orgId);
       await assertPosCategory(rest.posCategoryId, ctx.user.orgId);
+      await assertBarcodeUnique(rest.barcode, ctx.user.orgId, id);
+      const stockType = stockTypeOf(itemType);
+      if (stockType) await assertTypeMayChange(id, ctx.user.orgId, stockType);
 
       const extraData: Record<string, any> = {};
       if (name2 !== undefined)         extraData.name2          = name2;
@@ -379,6 +405,7 @@ export const productsRouter = router({
       if (itemType !== undefined)      extraData.itemType       = itemType;
       if (brand !== undefined)         extraData.brand          = brand;
       if (model !== undefined)         extraData.model          = model;
+      Object.assign(extraData, cardExtras(rest.more));
 
       const notesStr = description
         ? (Object.keys(extraData).length ? `${description}\n---\n${JSON.stringify(extraData)}` : description)
@@ -402,12 +429,14 @@ export const productsRouter = router({
       if (recordPolicy !== undefined)                        updateData.recordPolicy  = recordPolicy;
       if (foundationKey !== undefined)                       updateData.foundationKey = foundationKey;
       if (includeInFoundation !== undefined)                 updateData.includeInFoundation = includeInFoundation;
+      if (stockType)                                         updateData.itemType      = stockType;
       if (rest.posVisible !== undefined)                     updateData.posVisible    = rest.posVisible;
       if (rest.negativeStock !== undefined)                  updateData.negativeStock = rest.negativeStock;
       if (rest.posCategoryId !== undefined)                  updateData.posCategoryId = rest.posCategoryId;
 
       await db.update(products).set(updateData as any)
         .where(and(eq(products.id, id), eq(products.orgId, ctx.user.orgId)));
+      if (rest.image !== undefined && await db.query.products.findFirst({ where: and(eq(products.id, id), eq(products.orgId, ctx.user.orgId)), columns: { id: true } })) await savePicture(db, 'product', ctx.user.orgId, id, rest.image);
       return { success: true };
     }),
 
