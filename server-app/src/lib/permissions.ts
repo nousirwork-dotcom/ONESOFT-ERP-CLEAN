@@ -33,6 +33,7 @@ export const SCREENS = {
   hr: ['الموارد البشرية', 'الموارد البشرية', ['view']], assets: ['الأصول الثابتة', 'الأصول الثابتة', ['view']], manufacturing: ['التصنيع', 'التصنيع', ['view']],
   settings: ['الإعدادات', 'الإعدادات', plain], warehouses: ['الإعدادات', 'المخازن والفروع', plain],
   discounts: ['الإعدادات', 'الخصومات والعروض والكوبونات', ['view', 'edit', 'delete']],
+  loyalty: ['الإعدادات', 'نقاط الولاء وكروت الهدايا', ['view', 'add', 'edit']],
   branding: ['الإعدادات', 'تعديل هوية النظام', ['view']],
   hs_rentals: ['المساعدة والخدمات', 'الإيجارات والعقود', ['view']], hs_custody: ['المساعدة والخدمات', 'العهد والمصروفات', ['view']],
   hs_customers: ['المساعدة والخدمات', 'متابعة العملاء', ['view']], hs_tasks: ['المساعدة والخدمات', 'المهام والتذكيرات', ['view']],
@@ -54,7 +55,7 @@ const SCREEN_KEYS = Object.keys(SCREENS) as ScreenKey[];
 export const APPROVABLE = SCREEN_KEYS.filter((key) => (SCREENS[key][2] as readonly Right[]).includes('post') && key !== 'posting_center');
 
 export const ACTIONS = {
-  edit_price: 'تعديل سعر البيع', below_cost: 'البيع تحت التكلفة', credit_sale: 'البيع الآجل', backdate: 'تغيير تاريخ المستند',
+  edit_price: 'تعديل سعر البيع', below_cost: 'البيع تحت التكلفة', credit_sale: 'البيع الآجل', backdate: 'تغيير تاريخ المستند', approve_discount: 'اعتماد خصم أعلى من حد البائع',
 } as const;
 export type ActionKey = keyof typeof ACTIONS;
 const ACTION_KEYS = Object.keys(ACTIONS) as ActionKey[];
@@ -104,7 +105,7 @@ const books: ScreenKey[] = ['journal_entry', 'receipt_voucher', 'payment_voucher
 export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehouse_manager' | 'viewer', { label: string; rights: Rights }> = {
   manager: { label: 'مدير', rights: { ...NONE, screens: grant([[SCREEN_KEYS, 'all']]), actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
   accountant: { label: 'محاسب', rights: { ...NONE, screens: grant([[[...sales, ...purchases, ...books], 'all'], [stock, ['view', 'print', 'post', 'unpost']], [['hr', 'assets', 'manufacturing'], ['view']]]),
-    actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
+    actions: ACTION_KEYS.filter((key) => key !== 'approve_discount'), maxLineDiscount: 100, maxDocDiscount: 100 } },
   cashier: { label: 'بائع / كاشير', rights: { ...NONE, screens: grant([[['sales_invoice', 'sales_return', 'sales_order', 'sales_quote'], ['view', 'add', 'edit', 'print']],
     [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10, hidden: ['prod_cost'] } },
   warehouse_manager: { label: 'أمين مخزن', rights: { ...NONE, screens: grant([[['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count'], 'all'],
@@ -308,7 +309,7 @@ const CHANGES: Record<string, Rule> = {
   stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
   inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
   journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
-  discounts: 'discounts', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
+  discounts: 'discounts', loyalty: 'loyalty', 'sales.requestDiscount': 'anyone', 'salesInvoices.requestDiscount': 'anyone', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
   products: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
   documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
@@ -332,7 +333,7 @@ const READS: Record<string, readonly ScreenKey[]> = {
   'receiptVouchers.list': ['receipt_voucher', 'reports'], 'paymentVouchers.list': ['payment_voucher', 'reports'], 'vouchers.list': ['receipt_voucher', 'payment_voucher', 'reports'],
   'accounting.trialBalance': ['reports'], 'accounting.accountStatement': ['reports'],
   'partyAccounts.statement': ['reports', 'customers', 'suppliers'], 'partyAccounts.balances': ['reports', 'customers', 'suppliers'],
-  'discounts.list': ['discounts'], 'discounts.log': ['discounts'], 'discounts.tiers': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
+  'discounts.list': ['discounts'], 'loyalty.points': ['loyalty'], 'loyalty.cards': ['loyalty'], 'loyalty.moves': ['loyalty'], 'discounts.log': ['discounts'], 'discounts.tiers': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
   'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
 };
 
@@ -403,27 +404,47 @@ export async function approvalNeeded(user: PermissionUser, screen: ScreenKey, am
 
 // ── Selling ───────────────────────────────────────────────────────────────────
 
-type SaleLine = { productId?: number | null; productName?: string | null; quantity: string; unitPrice: string; discountPercent?: string | null; discountAmount?: string | null };
+type SaleLine = { productId?: number | null; productName?: string | null; quantity: string; unitPrice: string; discountPercent?: string | null; discountAmount?: string | null; /** An offer gave it; the router checks it did. */ isFree?: boolean };
 type Sale = {
+  id?: number;
   invoiceType: string; status?: string | null; warehouseId?: number | null; customerId?: number | null; sourceDocumentId?: number | null;
   exchangeRate?: string | null; discountAmount?: string | null; paymentMethod?: string | null; remainingAmount?: string | null;
 };
 const EPS = 0.01;
+
+/** How far a sale goes over its seller's discount limits, in percent above the rules, and the approved request that covers it. */
+export type Excess = { linePct: number; docPct: number; amount: number; requestId: number | null };
+
+async function approvedRequest(user: PermissionUser, sale: Sale, excess: Omit<Excess, 'requestId'>): Promise<number | null> {
+  const { rows: [row] } = await db.execute(sql`
+    SELECT id FROM discount_requests WHERE org_id = ${user.orgId} AND requested_by = ${user.id} AND status = 'approved' AND customer_id IS NOT DISTINCT FROM ${sale.customerId ?? null}::int
+      AND line_pct >= ${excess.linePct.toFixed(6)}::numeric - ${EPS} AND doc_pct >= ${excess.docPct.toFixed(6)}::numeric - ${EPS}
+      AND (used_invoice_id = ${sale.id ?? 0} OR (used_invoice_id IS NULL AND valid_until >= now()))
+    ORDER BY used_invoice_id NULLS LAST, line_pct, doc_pct LIMIT 1`);
+  return row ? Number(row.id) : null;
+}
+
+/** Ties the request to the sale it was used for; once, whoever saves first. */
+export async function useRequest(tx: { execute: typeof db.execute }, requestId: number | null | undefined, invoiceId: number) {
+  if (!requestId) return;
+  const { rows } = await tx.execute(sql`UPDATE discount_requests SET used_invoice_id = ${invoiceId} WHERE id = ${requestId} AND (used_invoice_id IS NULL OR used_invoice_id = ${invoiceId}) RETURNING id`);
+  if (!rows.length) throw forbid('موافقة الخصم اتستخدمت في فاتورة تانية');
+}
 
 /**
  * The seller's limits on discount, price, cost and credit. Returns and notes
  * follow their invoice. `automatic` is what the discount rules give each line,
  * in percent: that much is not the seller's.
  */
-export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: SaleLine[], automatic: number[] = []) {
-  if (!['sale', 'order', 'quote'].includes(sale.invoiceType) || isAdmin(user)) return;
+export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: SaleLine[], automatic: number[] = [], asking = false): Promise<Excess | null> {
+  if (!['sale', 'order', 'quote'].includes(sale.invoiceType) || isAdmin(user)) return null;
   const rights = await rightsOf(user);
   const priced = lines.map((line, index) => {
     const quantity = Number(line.quantity) || 0;
     const price = Number(line.unitPrice) || 0;
     const gross = quantity * price;
     return { ...line, quantity, price, gross, byRules: gross * (automatic[index] ?? 0) / 100, discount: Math.max(Number(line.discountAmount) || 0, gross * (Number(line.discountPercent) || 0) / 100) };
-  });
+  }).filter((line) => !line.isFree);
   if (sale.invoiceType === 'sale' && sale.sourceDocumentId) {
     // What its quotation or order already gave the customer is not the seller's either.
     const { rows } = await db.execute(sql`
@@ -449,20 +470,32 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
     SELECT p.id, LEAST(COALESCE(p.max_discount, 100), COALESCE((SELECT (s.settings ->> 'cap')::numeric FROM discount_settings s WHERE s.org_id = p.org_id), 100)) AS most
     FROM products p WHERE p.org_id = ${user.orgId} AND p.id = ANY(${`{${priced.flatMap((line) => line.productId ?? []).join(',')}}`}::int[])`);
   const mostOf = new Map(limits.map((row) => [Number(row.id), Number(row.most)]));
+  let refusal: string | null = null;
+  let linePct = 0;
   for (const line of priced) {
     const most = mostOf.get(line.productId ?? 0) ?? 100;
     if (line.gross > 0 && line.discount / line.gross * 100 > most + EPS) throw forbid(`أقصى خصم مسموح على «${line.productName ?? ''}» هو ${most}%`);
     const given = line.gross - line.byRules;
-    if (given > EPS && (line.discount - line.byRules) / given * 100 > lineLimit + EPS) throw forbid(`خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%${line.byRules > EPS ? ' فوق الخصم التلقائي' : ''})`);
+    const over = given > EPS ? (line.discount - line.byRules) / given * 100 : 0;
+    if (over > lineLimit + EPS) {
+      linePct = Math.max(linePct, over);
+      refusal ??= `خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%${line.byRules > EPS ? ' فوق الخصم التلقائي' : ''})`;
+    }
   }
   const own = discount - priced.reduce((sum, line) => sum + Math.min(line.discount, line.byRules), 0);
-  if (gross > 0 && own / gross * 100 > docLimit + EPS) throw forbid(`إجمالي الخصم ${(discount / gross * 100).toFixed(1)}% أكبر من المسموح (${docLimit}%)`);
+  const docPct = gross > 0 && own / gross * 100 > docLimit + EPS ? own / gross * 100 : 0;
+  if (docPct) refusal ??= `إجمالي الخصم ${(discount / gross * 100).toFixed(1)}% أكبر من المسموح (${docLimit}%)`;
+  const excess = refusal ? { linePct, docPct, amount: gross * rate } : null;
+  if (asking) return excess && { ...excess, requestId: null };
+  const requestId = excess && await approvedRequest(user, sale, excess);
+  if (excess && !requestId) throw forbid(`${refusal}. اطلب موافقة على الخصم`);
 
   if (sale.invoiceType === 'sale' && sale.status !== 'draft' && !rights.actions.includes('credit_sale')
     && (sale.paymentMethod === 'credit' || Number(sale.remainingAmount) > EPS)) throw forbid('ليس لديك صلاحية البيع الآجل؛ الفاتورة لازم تتسدد بالكامل');
 
   const products = priced.filter((line) => line.productId && line.quantity > 0);
-  if (!products.length || (rights.actions.includes('edit_price') && rights.actions.includes('below_cost'))) return;
+  const covered = excess && { ...excess, requestId };
+  if (!products.length || (rights.actions.includes('edit_price') && rights.actions.includes('below_cost'))) return covered;
   const { rows } = await db.execute(sql`
     SELECT p.id, p.sale_price, p.branch_prices ->> ${String(sale.warehouseId ?? '')} AS branch_price,
       (SELECT i.avg_cost FROM inventory i WHERE i.product_id = p.id AND i.org_id = p.org_id AND i.warehouse_id IS NOT DISTINCT FROM ${sale.warehouseId ?? null}::int LIMIT 1) AS cost,
@@ -482,4 +515,5 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
     const net = (line.price - line.discount / line.quantity - line.price * share) * rate;
     if (!rights.actions.includes('below_cost') && Number(product.cost) > 0 && net < Number(product.cost) - EPS) throw forbid(`«${line.productName ?? ''}» أقل من التكلفة، وليس لديك صلاحية البيع تحت التكلفة`);
   }
+  return covered;
 }

@@ -367,10 +367,17 @@ export async function buildSalesInvoiceLines(
     };
   }
   const ptCfg = journal?.paymentTypesConfig as PaymentTypesConfig | null | undefined;
-  const configLinks = getConfiguredAccountLinks(ptCfg, invoice.paymentMethod);
+  const gift = Number((invoice.paymentBreakdown as Record<string, number> | null | undefined)?.GIFT ?? 0);
+  const giftAccountId = gift > 0.001
+    ? Number((await db.execute(sql`SELECT card_account_id FROM loyalty_settings WHERE org_id = ${orgId}`)).rows[0]?.card_account_id) || null : null;
+  if (gift > 0.001 && !giftAccountId) throw new Error('حدد حساب كروت الهدايا من إعدادات الولاء');
+  const configLinks = [...getConfiguredAccountLinks(ptCfg, invoice.paymentMethod)];
   const hasConfiguredLinks = configLinks.some(l => l.accountId && l.postingName && l.postingSide);
 
   if (hasConfiguredLinks) {
+    if (giftAccountId && !configLinks.some((link) => link.accountId && link.postingName?.toUpperCase() === 'GIFT')) {
+      configLinks.push({ accountId: giftAccountId, postingName: 'GIFT', postingSide: 'debit', description: 'كارت هدية / محفظة' });
+    }
     const result = await buildLinesFromAccountLinks(configLinks, invoice, orgId);
 
     if (!result.isBalanced) {
@@ -455,6 +462,7 @@ export async function buildSalesInvoiceLines(
     journal?.salesAccountId,
     journal?.taxAccountId,
     journal?.discountAccountId,
+    giftAccountId,
   ].filter(Boolean) as number[];
 
   const accs = accIds.length
@@ -477,7 +485,7 @@ export async function buildSalesInvoiceLines(
 
   const AR_CODE = 'ACCOUNT';
   const arAmount   = Number(breakdown?.[AR_CODE] ?? 0);
-  const cashAmount = total - arAmount;
+  const cashAmount = total - arAmount - gift;
 
   if (breakdown && Object.keys(breakdown).length > 0) {
     if (cashAmount > 0.001) {
@@ -491,6 +499,12 @@ export async function buildSalesInvoiceLines(
         debit:  cashAmount.toFixed(4),
         credit: '0.0000',
         description: `مدفوع نقداً - ${invoice.invoiceNumber}`,
+      });
+    }
+    if (giftAccountId) {
+      lines.push({
+        accountId: giftAccountId, accountCode: accMap.get(giftAccountId)?.code ?? '---', accountName: accMap.get(giftAccountId)?.name ?? 'كروت الهدايا',
+        debit: gift.toFixed(4), credit: '0.0000', description: `كارت هدية / محفظة - ${invoice.invoiceNumber}`,
       });
     }
     if (arAmount > 0.001) {

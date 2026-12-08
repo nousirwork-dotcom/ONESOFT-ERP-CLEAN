@@ -3,14 +3,16 @@ import { z } from 'zod';
 import { db } from '../db.js';
 import type { DbClient } from './PostingEngine.js';
 import { fiscalYears, moveDay } from './fiscalYears.js';
+import { groupIdsOf } from '../lib/permissions.js';
 
 /**
  * Automatic discounts on a sale, by the rules of the owner's Odoo module. The
  * result is one percentage per line, so tax, e-invoicing and posting see an
  * ordinary line discount.
  *
+ *   offers:  goods bought bring free ones, on a line of their own without a price
  *   line:    the customer side (customer rule or purchase tier) and the product
- *            side (product rule, offer, or the product's own discount) each
+ *            side (product rule or the product's own discount) each
  *            give their best; an exclusive rule stands alone
  *   invoice: then the best invoice rule, then the coupon, off what is left
  *
@@ -26,6 +28,8 @@ const common = {
   from: day, to: day,
   /** Empty: every branch, no product left out. Any of the customers or their groups; both empty: everyone. */
   branches: ids, customers: ids, customerGroups: ids, excluded: ids,
+  /** Whoever writes the invoice: any of these, or of the groups; both empty: everyone. */
+  users: ids, userGroups: ids,
   /** Stands alone instead of adding to the others. */
   exclusive: z.boolean().default(false),
   priority: z.number().int().min(0).max(9999).default(10),
@@ -58,8 +62,11 @@ export const termsSchemas = {
     retentionDays: z.number().int().min(0).max(3650).default(0),
     tiers: z.array(z.object({ name: z.string().trim().max(100), minAmount: z.number().min(0), value: percent })).min(1, 'ضيف شريحة على الأقل').max(20),
   }).refine(validRange, badRange).refine((rule) => new Set(rule.tiers.map((tier) => tier.minAmount)).size === rule.tiers.length, 'كل شريحة لازم يكون لها حد مختلف'),
-  /** Buy some, get some of the same product free. */
-  offer: z.object({ ...common, ...picked, buy: z.number().int().min(1, 'اكتب كمية الشراء'), free: z.number().int().min(1, 'اكتب الكمية المجانية') }).refine(validRange, badRange).refine(hasProducts, noProducts),
+  /**
+   * Buy some, get some of the same product free: on a line of their own, or
+   * (asDiscount) as a discount on the line, whose quantity then includes them.
+   */
+  offer: z.object({ ...common, ...picked, asDiscount: z.boolean().default(false), buy: z.number().int().min(1, 'اكتب كمية الشراء'), free: z.number().int().min(1, 'اكتب الكمية المجانية') }).refine(validRange, badRange).refine(hasProducts, noProducts),
   coupon: z.object({ ...common, ...amountOff, code: z.string().trim().min(2, 'اكتب كود الكوبون').max(40), maxUses: z.number().int().min(0).default(0) })
     .refine(validRange, badRange).refine(validPercent, overHundred),
 };
@@ -89,10 +96,14 @@ export type Line = {
 };
 /** `rate` is the base currency's worth of one unit of the invoice's. */
 export type Context = {
-  date: string; warehouseId: number | null; customerId: number | null; customerGroupId?: number | null; coupon?: string | null; rate: number; customerCap?: number;
+  date: string; warehouseId: number | null; customerId: number | null; customerGroupId?: number | null; userId?: number; userGroupIds?: number[]; coupon?: string | null; rate: number; customerCap?: number;
+  /** Money the customer's points are to take off, in the base currency. */
+  points?: number;
 };
-/** Rule 0 is the product's own discount. */
-export type Result = { lines: Array<{ percent: number; sources: Array<{ ruleId: number; name: string; amount: number }> }>; couponError: string | null };
+/** Rule 0 is the product's own discount, and POINTS the customer's loyalty points. */
+export const POINTS = -1;
+export type Free = { productId: number; quantity: number; ruleId: number; name: string; /** What they would have cost. */ amount: number };
+export type Result = { lines: Array<{ percent: number; sources: Array<{ ruleId: number; name: string; amount: number }> }>; free: Free[]; couponError: string | null };
 
 const left = (values: number[]) => values.reduce((rest, value) => rest * (1 - value / 100), 1);
 const floor6 = (value: number) => Math.floor(value * 1e6 + 1e-3) / 1e6;
@@ -109,22 +120,39 @@ export function computeDiscounts(
     if (to && context.date > to) return `انتهى في ${to}`;
     if (branches.length && !branches.includes(context.warehouseId ?? 0)) return 'مش متاح في الفرع ده';
     if (customers.length + customerGroups.length && !customers.includes(context.customerId ?? 0) && !customerGroups.includes(context.customerGroupId ?? 0)) return 'مش متاح للعميل ده';
+    const { users, userGroups } = rule.terms;
+    if (users.length + userGroups.length && !users.includes(context.userId ?? 0) && !userGroups.some((id) => context.userGroupIds?.includes(id))) return 'مش متاح للمستخدم ده';
     return null;
   };
   const usable = rules.filter((rule) => !unusable(rule));
   const gross = lines.map((line) => Math.max(0, line.quantity * line.price));
   const total = gross.reduce((sum, value) => sum + value, 0);
 
+  const matches = (terms: { products: number[]; groups: number[] }, line: Line) => terms.products.includes(line.productId ?? 0) || (!!line.groupId && terms.groups.includes(line.groupId));
+  // By product, whatever lines it is bought on; the offer that gives the most.
+  const free = [...new Set(lines.map((line) => line.productId))].flatMap((productId): Free[] => {
+    const bought = lines.filter((line, index) => line.productId === productId && gross[index] > 0);
+    if (!productId || !bought.length || bought[0].noPromotions) return [];
+    const quantity = bought.reduce((sum, line) => sum + line.quantity, 0);
+    return usable.flatMap((rule) => {
+      if (rule.kind !== 'offer' || rule.terms.asDiscount || rule.terms.excluded.includes(productId) || !matches(rule.terms, bought[0])) return [];
+      const given = Math.floor(quantity / rule.terms.buy + 1e-9) * rule.terms.free;
+      return given ? [{ rule, given }] : [];
+    }).sort((a, b) => b.given - a.given || a.rule.terms.priority - b.rule.terms.priority).slice(0, 1)
+      .map(({ rule, given }) => ({ productId, quantity: given, ruleId: rule.id, name: rule.name, amount: given * bought[0].price }));
+  });
+
   type Part = { ruleId: number; name: string; value: number };
   type Candidate = Part & { side: 'customer' | 'product'; exclusive: boolean; priority: number };
   const best = (from: Candidate[]) => [...from].sort((a, b) => b.value - a.value || a.priority - b.priority).slice(0, 1);
   const choose = (line: Line, index: number): Candidate[] => {
     if (!line.productId || line.noPromotions || gross[index] <= 0) return [];
+    // Free goods that stand alone leave no discount beside them.
+    if (free.some((item) => item.productId === line.productId && usable.some((rule) => rule.id === item.ruleId && rule.terms.exclusive))) return [];
     const found: Candidate[] = [];
     const add = (rule: Rule, side: Candidate['side'], value: number) => found.push({
       ruleId: rule.id, name: rule.name, side, value: Math.min(value, rule.terms.maxPct || 100), exclusive: rule.terms.exclusive, priority: rule.terms.priority,
     });
-    const matches = (terms: { products: number[]; groups: number[] }) => terms.products.includes(line.productId!) || (!!line.groupId && terms.groups.includes(line.groupId));
     for (const rule of usable) {
       if (rule.terms.excluded.includes(line.productId)) continue;
       if (rule.kind === 'customer') add(rule, 'customer', rule.terms.value);
@@ -134,8 +162,10 @@ export function computeDiscounts(
         const tier = kept && (!reached || kept.minAmount > reached.minAmount) ? kept : reached;
         if (tier) add(rule, 'customer', tier.value);
       }
-      if (rule.kind === 'product' && matches(rule.terms) && line.quantity >= rule.terms.minQty) add(rule, 'product', rule.terms.value);
-      if (rule.kind === 'offer' && matches(rule.terms)) add(rule, 'product', (Math.floor(line.quantity / (rule.terms.buy + rule.terms.free)) * rule.terms.free / line.quantity) * 100);
+      if (rule.kind === 'product' && matches(rule.terms, line) && line.quantity >= rule.terms.minQty) add(rule, 'product', rule.terms.value);
+      if (rule.kind === 'offer' && rule.terms.asDiscount && matches(rule.terms, line)) {
+        add(rule, 'product', ((Math.floor(line.quantity / (rule.terms.buy + rule.terms.free) + 1e-9) * rule.terms.free) / line.quantity) * 100);
+      }
     }
     if (line.ownDiscount) found.push({ ruleId: 0, name: 'خصم الصنف', side: 'product', value: line.ownDiscount, exclusive: false, priority: 10 });
     const given = found.filter((item) => item.value > 0);
@@ -159,7 +189,8 @@ export function computeDiscounts(
   const net = (index: number) => Math.max(floorOf(index), gross[index] * left(parts[index].map((part) => part.value)));
 
   /** What a discount on the whole invoice takes off each line it may touch. */
-  const takeOff = (rule: Extract<Rule, { kind: 'invoice' | 'coupon' }>) => {
+  type WholeInvoice = { id: number; name: string; terms: { valueType: 'percent' | 'fixed'; value: number; minAmount: number; excluded: number[]; maxPct: number } };
+  const takeOff = (rule: WholeInvoice) => {
     if (total * context.rate < rule.terms.minAmount - 1e-6) return null;
     const open = lines.map((_line, index) => index).filter((index) => gross[index] > 0 && !lines[index].noPromotions && !rule.terms.excluded.includes(lines[index].productId ?? 0));
     const room = (index: number) => Math.max(0, Math.min(net(index) - floorOf(index), (net(index) * (rule.terms.maxPct || 100)) / 100));
@@ -185,7 +216,7 @@ export function computeDiscounts(
     }
     return { off, amount: [...off.values()].reduce((sum, value) => sum + value, 0) };
   };
-  const apply = (rule: Rule, { off }: { off: Map<number, number> }) => {
+  const apply = (rule: { id: number; name: string }, { off }: { off: Map<number, number> }) => {
     for (const [index, value] of [...off].map(([index, amount]) => [index, net(index) > 0 ? (amount / net(index)) * 100 : 0])) {
       if (value > 0) parts[index] = [...parts[index], { ruleId: rule.id, name: rule.name, value }];
     }
@@ -208,8 +239,14 @@ export function computeDiscounts(
     else couponError = coupon.terms.minAmount ? `الكوبون للفواتير من ${coupon.terms.minAmount}` : 'الكوبون ما ينطبقش على أصناف الفاتورة';
   }
 
+  if (context.points) {
+    const points: WholeInvoice = { id: POINTS, name: 'نقاط الولاء', terms: { valueType: 'fixed', value: context.points, minAmount: 0, excluded: [], maxPct: 0 } };
+    const taken = takeOff(points);
+    if (taken) apply(points, taken);
+  }
+
   return {
-    couponError,
+    couponError, free,
     lines: parts.map((items, index) => {
       const wanted = (1 - left(items.map((item) => item.value))) * 100;
       const value = floor6(Math.min(wanted, limit[index]));
@@ -322,7 +359,7 @@ const couponUses = async (tx: DbClient, ruleId: number, exceptInvoice?: number |
 
 /** Reads what the rules need and works the discounts out. */
 export async function discountsFor(
-  orgId: number, context: Omit<Context, 'customerCap' | 'customerGroupId'> & { invoiceId?: number | null }, lines: Array<{ productId?: number | null; quantity: number; price: number }>,
+  orgId: number, context: Omit<Context, 'customerCap' | 'customerGroupId' | 'userGroupIds'> & { invoiceId?: number | null }, lines: Array<{ productId?: number | null; quantity: number; price: number }>,
 ): Promise<Result> {
   const productIds = [...new Set(lines.flatMap((line) => line.productId ?? []))];
   const [rules, settings, { rows: products }, { rows: [customer] }] = await Promise.all([
@@ -347,7 +384,8 @@ export async function discountsFor(
       maxDiscount: product?.max_discount == null ? null : Number(product.max_discount), noPromotions: product?.no_promotions === true,
     };
   });
-  const known = { ...context, customerCap: Number(customer?.max_discount_pct) || 0, customerGroupId: customer?.group_id ? Number(customer.group_id) : null };
+  const userGroupIds = context.userId && rules.some((rule) => rule.terms.userGroups.length) ? await groupIdsOf({ id: context.userId, orgId }) : [];
+  const known = { ...context, userGroupIds, customerCap: Number(customer?.max_discount_pct) || 0, customerGroupId: customer?.group_id ? Number(customer.group_id) : null };
   const compute = (coupon?: string) => computeDiscounts(rules, settings, { ...known, coupon }, full, held);
   const code = context.coupon?.trim().toUpperCase();
   const coupon = code && couponOf(rules, code);
@@ -358,17 +396,18 @@ export async function discountsFor(
 }
 
 /** Records what each rule gave a sale, for the lines that kept at least the automatic discount. */
-export async function recordDiscounts(tx: DbClient, orgId: number, invoiceId: number, baseRate: number, automatic: Result, lines: Array<{ discountPercent?: string | null }>) {
+export async function recordDiscounts(tx: DbClient, orgId: number, invoiceId: number, baseRate: number, automatic: Result, lines: Array<{ discountPercent?: string | null; isFree?: boolean }>) {
   await tx.execute(sql`DELETE FROM discount_uses WHERE invoice_id = ${invoiceId}`);
   const given = new Map<number, { name: string; amount: number }>();
   automatic.lines.forEach((line, index) => {
     if (!line.percent || Number(lines[index]?.discountPercent ?? 0) < line.percent - 0.00001) return;
     for (const source of line.sources) given.set(source.ruleId, { name: source.name, amount: (given.get(source.ruleId)?.amount ?? 0) + source.amount * baseRate });
   });
+  if (lines.some((line) => line.isFree)) for (const item of automatic.free) given.set(item.ruleId, { name: item.name, amount: (given.get(item.ruleId)?.amount ?? 0) + item.amount * baseRate });
   for (const [ruleId, { name, amount }] of [...given].sort(([a], [b]) => a - b)) {
     // Two sales after the last use of a coupon wait for each other here.
     const { rows: [rule] } = await tx.execute(sql`SELECT kind, (terms ->> 'maxUses')::int AS max_uses FROM discount_rules WHERE id = ${ruleId} AND kind = 'coupon' FOR UPDATE`);
     if (Number(rule?.max_uses) && await couponUses(tx, ruleId, invoiceId) >= Number(rule.max_uses)) throw new Error('الكوبون اتستخدم العدد المسموح. شيله من الفاتورة');
-    await tx.execute(sql`INSERT INTO discount_uses (org_id, invoice_id, rule_id, rule_name, amount) VALUES (${orgId}, ${invoiceId}, ${ruleId || null}, ${name}, ${amount.toFixed(4)})`);
+    await tx.execute(sql`INSERT INTO discount_uses (org_id, invoice_id, rule_id, rule_name, amount) VALUES (${orgId}, ${invoiceId}, ${ruleId > 0 ? ruleId : null}, ${name}, ${amount.toFixed(4)})`);
   }
 }

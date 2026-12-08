@@ -13,9 +13,10 @@ import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import { documentCurrency } from '../services/baseCurrency.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
-import { assertSaleLimits, inBranches, salesScreen, type PermissionUser } from '../lib/permissions.js';
+import { assertSaleLimits, useRequest, inBranches, salesScreen, type PermissionUser } from '../lib/permissions.js';
 import { dropApproval, holdForApproval } from '../services/approvals.js';
-import { discountsFor, recordDiscounts, refreshTiers } from '../services/discounts.js';
+import { discountsFor, POINTS, recordDiscounts, refreshTiers } from '../services/discounts.js';
+import { applyLoyalty, GIFT, pointsToSpend } from '../services/loyalty.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
@@ -190,20 +191,52 @@ async function correctedInvoice(tx: DbClient, orgId: number, type: string | unde
   });
 }
 
+/** The money the customer's points took off, on the lines that kept the automatic discount. */
+const pointsSpent = (automatic: Awaited<ReturnType<typeof discountsFor>> | null | undefined, items: Array<{ discountPercent?: string | null }>) => (automatic?.lines ?? []).reduce((sum, line, index) =>
+  Number(items[index]?.discountPercent ?? 0) < line.percent - 0.00001 ? sum : sum + line.sources.reduce((part, source) => part + (source.ruleId === POINTS ? source.amount : 0), 0), 0);
+
+/** What a card pays of a sale; undefined when the payment is not being set. */
+function giftPaid(breakdown: Record<string, number> | null | undefined, code: string | undefined) {
+  if (breakdown == null) return undefined;
+  const amount = Number(breakdown[GIFT] ?? 0);
+  if (amount > 0 && !code?.trim()) throw new TRPCError({ code: 'BAD_REQUEST', message: 'اكتب كود كارت الهدية' });
+  return amount > 0 ? { code: code!, amount } : null;
+}
+
 /** What the discount rules give a sale, an order or a quotation. */
 async function automaticDiscounts(
   orgId: number,
-  sale: { invoiceType: string; invoiceDate: string | Date; warehouseId?: number | null; customerId?: number | null; currency?: string | null; exchangeRate?: string | null },
-  items: Array<{ productId?: number | null; quantity: string; unitPrice: string; discountPercent?: string | null }>, coupon?: string, invoiceId?: number,
+  sale: { invoiceType: string; sourceDocumentId?: number | null; invoiceDate: string | Date; warehouseId?: number | null; customerId?: number | null; currency?: string | null; exchangeRate?: string | null },
+  items: Array<{ productId?: number | null; quantity: string; unitPrice: string; discountPercent?: string | null; isFree?: boolean }>,
+  use: { coupon?: string; points?: number; invoiceId?: number; userId?: number } = {},
 ) {
   // Without a discount there is nothing to explain.
-  if (!['sale', 'quote', 'order'].includes(sale.invoiceType) || !items.some((item) => Number(item.discountPercent) > 0)) return null;
+  if (!['sale', 'quote', 'order'].includes(sale.invoiceType) || !items.some((item) => item.isFree || Number(item.discountPercent) > 0)) return null;
+  const points = await pointsToSpend(orgId, sale.customerId, use.points ?? 0, use.invoiceId);
+  if (points.error) throw new TRPCError({ code: 'BAD_REQUEST', message: points.error });
   const { baseRate } = await documentCurrency(db, orgId, { currency: sale.currency ?? undefined, exchangeRate: sale.exchangeRate ?? undefined });
   const result = await discountsFor(orgId, {
     date: (sale.invoiceDate instanceof Date ? sale.invoiceDate.toLocaleDateString('en-CA') : sale.invoiceDate).slice(0, 10),
-    warehouseId: sale.warehouseId ?? null, customerId: sale.customerId ?? null, coupon, rate: Number(baseRate) || 1, invoiceId,
+    warehouseId: sale.warehouseId ?? null, customerId: sale.customerId ?? null, coupon: use.coupon, points: points.value, rate: Number(baseRate) || 1, invoiceId: use.invoiceId, userId: use.userId,
   }, items.map((item) => ({ productId: item.productId, quantity: Number(item.quantity) || 0, price: Number(item.unitPrice) || 0 })));
   if (result.couponError) throw new TRPCError({ code: 'BAD_REQUEST', message: `${result.couponError}. شيله من الفاتورة` });
+  // Free goods are what an offer gives now, or gave in the quotation or order behind this sale.
+  const wanted = new Map<number, number>();
+  for (const item of items) {
+    if (!item.isFree) continue;
+    if (!item.productId || Number(item.unitPrice) !== 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الصنف المجاني لازم يكون من غير سعر' });
+    wanted.set(item.productId, (wanted.get(item.productId) ?? 0) + Number(item.quantity));
+  }
+  if (wanted.size) {
+    const { rows } = await db.execute(sql`
+      SELECT i.product_id, sum(i.quantity) AS quantity FROM sales_invoice_items i JOIN sales_invoices d ON d.id = i.invoice_id
+      WHERE i.is_free AND d.id = ${sale.sourceDocumentId ?? 0} AND d.org_id = ${orgId} AND d.invoice_type IN ('quote', 'order') GROUP BY i.product_id`);
+    const agreed = new Map(rows.map((row) => [Number(row.product_id), Number(row.quantity)]));
+    for (const [productId, quantity] of wanted) {
+      const given = Math.max(result.free.find((item) => item.productId === productId)?.quantity ?? 0, agreed.get(productId) ?? 0);
+      if (quantity > given + 0.0001) throw new TRPCError({ code: 'BAD_REQUEST', message: `الكمية المجانية ${quantity} أكتر من العرض (${given})` });
+    }
+  }
   return result;
 }
 
@@ -462,6 +495,8 @@ export const salesRouter = router({
       zatcaInvoiceType: z.enum(['standard', 'simplified']).optional(),
       draftNumber: z.string().optional(),
       couponCode: z.string().max(40).optional(),
+      redeemPoints: z.number().int().min(0).optional(),
+      giftCard: z.string().max(40).optional(),
       items: z.array(z.object({
         productId: z.number().optional(),
         taxId: z.number().int().positive().optional(),
@@ -471,6 +506,7 @@ export const salesRouter = router({
         quantity: z.string(),
         unitPrice: z.string(),
         discountPercent: z.string().default('0'),
+        isFree: z.boolean().optional(),
         discountAmount: z.string().default('0'),
         taxPercent: z.string().default('0'),
         taxAmount: z.string().default('0'),
@@ -479,13 +515,13 @@ export const salesRouter = router({
       })),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { items: rawItems, dueDate, couponCode, ...invoiceData } = input;
+      const { items: rawItems, dueDate, couponCode, redeemPoints, giftCard, ...invoiceData } = input;
       const orgId = ctx.user.orgId;
       await assertSalesPermission(ctx.user, 'save');
       await assertJournalAccess(ctx.user, invoiceData.journalId);
       await assertWarehouseAccess(ctx.user, invoiceData.warehouseId);
-      const automatic = await automaticDiscounts(orgId, invoiceData, rawItems, couponCode);
-      await assertSaleLimits(ctx.user, invoiceData, rawItems, automatic?.lines.map((line) => line.percent));
+      const automatic = await automaticDiscounts(orgId, invoiceData, rawItems, { coupon: couponCode, points: redeemPoints, userId: ctx.user.id });
+      const excess = await assertSaleLimits(ctx.user, invoiceData, rawItems, automatic?.lines.map((line) => line.percent));
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       const isDraft = invoiceData.status === 'draft';
       if (!isDraft) await assertSalesJournalUnitCanBeUsed(orgId, invoiceData.journalId);
@@ -773,6 +809,8 @@ export const salesRouter = router({
 
         await holdSale(tx, ctx.user, invoice.id);
         if (automatic && !isDraft && invoiceData.invoiceType === 'sale') await recordDiscounts(tx, orgId, invoice.id, Number(invoice.baseRate), automatic, rawItems);
+        await useRequest(tx, excess?.requestId, invoice.id);
+        if (!isDraft) await applyLoyalty(tx, ctx.user, { ...invoice, invoiceNumber: finalInvoiceNumber }, { spent: pointsSpent(automatic, rawItems), gift: giftPaid(invoiceData.paymentBreakdown, giftCard) ?? null });
 
         return {
           invoice,
@@ -810,6 +848,8 @@ export const salesRouter = router({
       taxAmount: z.string().optional(),
       total: z.string().optional(),
       couponCode: z.string().max(40).optional(),
+      redeemPoints: z.number().int().min(0).optional(),
+      giftCard: z.string().max(40).optional(),
       paidAmount: z.string().optional(),
       remainingAmount: z.string().optional(),
       paymentBreakdown: z.record(z.string(), z.number()).optional().nullable(),
@@ -829,6 +869,7 @@ export const salesRouter = router({
         quantity: z.string(),
         unitPrice: z.string(),
         discountPercent: z.string().default('0'),
+        isFree: z.boolean().optional(),
         discountAmount: z.string().default('0'),
         taxPercent: z.string().default('0'),
         taxAmount: z.string().default('0'),
@@ -837,7 +878,7 @@ export const salesRouter = router({
       })).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { id, items: rawItems, invoiceDate, couponCode, ...rest } = input;
+      const { id, items: rawItems, invoiceDate, couponCode, redeemPoints, giftCard, ...rest } = input;
       await assertSalesPermission(ctx.user, 'save');
       // القاعدة الخامسة: منع تعديل المستندات المرحّلة
       const existing = await db.query.salesInvoices.findFirst({
@@ -862,8 +903,8 @@ export const salesRouter = router({
       await assertJournalAccess(ctx.user, finalJournalId);
       await assertWarehouseAccess(ctx.user, finalWarehouseId);
       const finalSale = existing && { ...existing, ...rest, invoiceDate: invoiceDate ?? existing.invoiceDate, warehouseId: finalWarehouseId, sourceDocumentId: finalSourceDocId };
-      const automatic = finalSale && rawItems ? await automaticDiscounts(ctx.user.orgId, finalSale, rawItems, couponCode, id) : null;
-      if (finalSale && rawItems) await assertSaleLimits(ctx.user, finalSale, rawItems, automatic?.lines.map((line) => line.percent));
+      const automatic = finalSale && rawItems ? await automaticDiscounts(ctx.user.orgId, finalSale, rawItems, { coupon: couponCode, points: redeemPoints, invoiceId: id, userId: ctx.user.id }) : null;
+      const excess = finalSale && rawItems ? await assertSaleLimits(ctx.user, finalSale, rawItems, automatic?.lines.map((line) => line.percent)) : null;
 
       // التحقق من المخزن/الأصناف يُتخطى للمسودة فقط؛ عند تحويلها نهائية يجب التحقق
       if (!isNowDraft && ['credit_note', 'debit_note'].includes(rest.invoiceType ?? '')) {
@@ -1155,6 +1196,9 @@ export const salesRouter = router({
 
         await holdSale(tx, ctx.user, id);
         if (automatic && rawItems && !isNowDraft && finalSale?.invoiceType === 'sale') await recordDiscounts(tx, ctx.user.orgId, id, Number(finalSale.baseRate), automatic, rawItems);
+        await useRequest(tx, excess?.requestId, id);
+        const saved = await tx.query.salesInvoices.findFirst({ where: eq(salesInvoices.id, id) });
+        if (saved) await applyLoyalty(tx, ctx.user, saved, { spent: rawItems ? pointsSpent(automatic, rawItems) : undefined, gift: giftPaid(rest.paymentBreakdown, giftCard) });
         return {
           finalInvoiceNumber,
         };
@@ -1163,6 +1207,23 @@ export const salesRouter = router({
       if (!isNowDraft) await refreshTiers(ctx.user.orgId, finalSale?.customerId).catch((error) => console.error('[customer-tiers]', error));
       return { success: true, invoiceNumber: isFinalizing ? finalInvoiceNumber : undefined, ...(await postAfterSave(ctx.user, 'sales', id)) };
     }),
+
+  /** Asks for a discount over the seller's limits, for the sale as it is written. */
+  requestDiscount: protectedProcedure.input(z.object({
+    invoiceType: z.enum(['sale', 'quote', 'order']).default('sale'), invoiceDate: z.string(), customerId: z.number().optional(), warehouseId: z.number().optional(), currency: z.string().optional(), exchangeRate: z.string().optional(),
+    discountAmount: z.string().optional(), sourceDocumentId: z.number().optional(), couponCode: z.string().max(40).optional(), redeemPoints: z.number().int().min(0).optional(),
+    reason: z.string().trim().min(1, 'اكتب سبب الخصم').max(500),
+    items: z.array(z.object({ productId: z.number().optional(), productName: z.string(), quantity: z.string(), unitPrice: z.string(), discountPercent: z.string().default('0'), discountAmount: z.string().default('0') })).max(500),
+  })).mutation(async ({ ctx, input }) => {
+    const { items, reason, couponCode, redeemPoints, ...sale } = input;
+    const automatic = await automaticDiscounts(ctx.user.orgId, sale, items, { coupon: couponCode, points: redeemPoints, userId: ctx.user.id });
+    const excess = await assertSaleLimits(ctx.user, sale, items, automatic?.lines.map((line) => line.percent), true);
+    if (!excess) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الخصم في حدود صلاحيتك، احفظ الفاتورة عادي' });
+    await db.execute(sql`
+      INSERT INTO discount_requests (org_id, customer_id, line_pct, doc_pct, amount, reason, requested_by, requested_name)
+      VALUES (${ctx.user.orgId}, ${sale.customerId ?? null}::int, ${excess.linePct.toFixed(6)}, ${excess.docPct.toFixed(6)}, ${excess.amount.toFixed(4)}, ${reason}, ${ctx.user.id}, ${ctx.user.name ?? ''})`);
+    return { success: true };
+  }),
 
   // جلب بيانات السداد المحفوظة لفاتورة معينة
   getPaymentBreakdown: protectedProcedure
@@ -1325,6 +1386,7 @@ export const salesRouter = router({
             unit: '',
             quantity: i.quantity,
             unitPrice: i.unitCost ?? '0',
+            isFree: false,
             discountPct: '0',
             discountAmt: '0',
             taxPct: '0',
@@ -1412,6 +1474,7 @@ export const salesRouter = router({
               unit: i.unit ?? '',
               quantity: String(i.remainingQty),
               unitPrice: i.unitPrice,
+              isFree: i.isFree,
               discountPct: i.discountPercent ?? '0',
               discountAmt: i.discountAmount ?? '0',
               taxPct: i.taxPercent ?? '0',
@@ -1465,6 +1528,7 @@ export const salesRouter = router({
           unit: i.unit ?? '',
           quantity: i.quantity,
           unitPrice: i.unitPrice,
+          isFree: i.isFree,
           discountPct: i.discountPercent ?? '0',
           discountAmt: i.discountAmount ?? '0',
           taxPct: i.taxPercent ?? '0',
@@ -1485,6 +1549,7 @@ export const salesRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const { id, paymentBreakdown, paidAmount, remainingAmount, status } = input;
+      if (Number(paymentBreakdown?.[GIFT] ?? 0) > 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'كارت الهدية بيتدفع بيه مع حفظ الفاتورة، مش بعدها' });
       const orgId = ctx.user.orgId;
 
       return db.transaction(async (tx) => {

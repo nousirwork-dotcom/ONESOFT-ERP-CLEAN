@@ -78,7 +78,7 @@ interface PaymentModalProps {
   invoiceTotal: number;
   currency?: string;
   customerId?: number | null;
-  onSaveFirst?: (breakdown: Record<string, number>) => Promise<number | null>;
+  onSaveFirst?: (breakdown: Record<string, number>, giftCard?: string) => Promise<number | null>;
   onConfirmed: (paidAmount: number, breakdown: Record<string, number>) => void;
 }
 
@@ -99,6 +99,12 @@ export default function PaymentModal({
   const [shake, setShake] = useState(false);
   const [showRemainingPanel, setShowRemainingPanel] = useState(false);
   const loadedRef = useRef<number | null>(null);
+  // A gift card or the customer's wallet, by its code.
+  const [giftCode, setGiftCode] = useState("");
+  const giftQ = trpc.loyalty.card.useQuery({ code: giftCode.trim() }, { enabled: open && giftCode.trim().length > 3, staleTime: 0, retry: false });
+  const ownerQ = trpc.loyalty.customer.useQuery({ customerId: customerId ?? 0 }, { enabled: open && !!customerId, staleTime: 0 });
+  useEffect(() => { setGiftCode(open ? ownerQ.data?.wallet ?? "" : ""); }, [open, ownerQ.data?.wallet]);
+  const giftNote = giftCode.trim().length <= 3 || giftQ.isLoading ? "" : !giftQ.data ? "الكارت غير موجود أو موقوف" : giftQ.data.expired ? "الكارت منتهي" : `الرصيد ${giftQ.data.balance.toFixed(2)}`;
 
   // ─── payment methods ───────────────────────────────────────────────────────
   const methodsQ = trpc.paymentMethods.listActive.useQuery(undefined, { enabled: open });
@@ -183,7 +189,7 @@ export default function PaymentModal({
     if (!invoiceId && onSaveFirst) {
       setIsSavingFirst(true);
       try {
-        const finalId = await onSaveFirst(breakdown);
+        const finalId = await onSaveFirst(breakdown, breakdown.GIFT ? giftCode.trim() : undefined);
         if (!finalId) {
           toast.error("تم تنفيذ الطلب دون إرجاع رقم الفاتورة؛ لم يتم إغلاق شاشة الدفع. راجع سجل الخادم أو أعد المحاولة.");
           return;
@@ -205,7 +211,7 @@ export default function PaymentModal({
       remainingAmount: Math.max(0, invoiceTotal - paid).toFixed(4),
       status: isFullPaid ? "paid" : "confirmed",
     });
-  }, [invoiceId, invoiceTotal, onSaveFirst, updatePaymentMut, onConfirmed, isSavingFirst]);
+  }, [invoiceId, invoiceTotal, onSaveFirst, updatePaymentMut, onConfirmed, isSavingFirst, giftCode]);
 
   // ─── confirm ──────────────────────────────────────────────────────────────
   const handleConfirm = useCallback(async () => {
@@ -266,7 +272,8 @@ export default function PaymentModal({
     n.toLocaleString("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const paidPct = Math.min(100, (totalPaid / Math.max(invoiceTotal, 0.001)) * 100);
-  const methods  = methodsQ.data ?? [];
+  // A card pays while the invoice is being saved, not after.
+  const methods  = (methodsQ.data ?? []).filter(m => m.code !== "GIFT" || !invoiceId);
   const isLoading = methodsQ.isLoading || (methods.length === 0 && seedMut.isPending);
   const isZeroTotal = invoiceTotal <= 0;
   const needsSave = !invoiceId && !!onSaveFirst;
@@ -418,6 +425,11 @@ export default function PaymentModal({
                     {method.nameAr}
                   </div>
                   {method.icon === "card" && <CardBadge />}
+                  {method.code === "GIFT" && <>
+                    <input aria-label="كود كارت الهدية" placeholder="كود الكارت" dir="ltr" maxLength={40} value={giftCode} onChange={e => setGiftCode(e.target.value)} disabled={isBusy}
+                      className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] uppercase" />
+                    <p className={`text-[10px] ${giftQ.data && !giftQ.data.expired ? "text-green-700" : "text-red-600"}`}>{giftNote}</p>
+                  </>}
                 </div>
                 <Input
                   type="number" min="0" step="0.01" placeholder="0.00"

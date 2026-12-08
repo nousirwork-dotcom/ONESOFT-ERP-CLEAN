@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0118_discount_groups_and_limits",
+  "schemaVersion": "0119_loyalty_and_discount_requests",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

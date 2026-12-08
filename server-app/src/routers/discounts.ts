@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { customerTiers, discountRules, discountSettings, discountsFor, KINDS, settingsSchema, STATES, termsSchemas } from '../services/discounts.js';
+import { pointsToSpend } from '../services/loyalty.js';
 
 const id = z.number().int().positive();
 
@@ -63,11 +64,12 @@ export const discountsRouter = router({
   /** The automatic discount of each line of a sale being written. */
   calculate: protectedProcedure.input(z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}/), warehouseId: id.nullable(), customerId: id.nullable(), coupon: z.string().max(40).nullable(),
-    rate: z.number().positive(), invoiceId: id.nullable(),
+    rate: z.number().positive(), invoiceId: id.nullable(), points: z.number().int().min(0).default(0),
     lines: z.array(z.object({ productId: id.nullable(), quantity: z.number(), price: z.number() })).max(500),
   })).query(async ({ ctx, input }) => {
     const { date, warehouseId, customerId, coupon, rate, invoiceId, lines } = input;
-    const result = await discountsFor(ctx.user.orgId, { date: date.slice(0, 10), warehouseId, customerId, coupon, rate, invoiceId }, lines as Array<{ productId: number | null; quantity: number; price: number }>);
-    return { couponError: result.couponError, lines: result.lines.map((line) => ({ percent: line.percent, names: line.sources.map((source) => source.name) })) };
+    const points = await pointsToSpend(ctx.user.orgId, customerId, input.points, invoiceId);
+    const result = await discountsFor(ctx.user.orgId, { date: date.slice(0, 10), warehouseId, customerId, coupon, rate, invoiceId, points: points.value, userId: ctx.user.id }, lines as Array<{ productId: number | null; quantity: number; price: number }>);
+    return { couponError: result.couponError, pointsError: points.error, free: result.free.map(({ productId, quantity, name }) => ({ productId, quantity, name })), lines: result.lines.map((line) => ({ percent: line.percent, names: line.sources.map((source) => source.name) })) };
   }),
 });

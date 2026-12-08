@@ -5,4 +5,4 @@
  * constant to match the new filename (without the .sql extension), then
  * run `pnpm migrate` so the live database is stamped with the new version.
  */
-export const REQUIRED_SCHEMA_VERSION = '0118_discount_groups_and_limits';
+export const REQUIRED_SCHEMA_VERSION = '0119_loyalty_and_discount_requests';

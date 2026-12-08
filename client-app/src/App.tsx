@@ -67,7 +67,7 @@ import SettingsModule, {
   CfgFieldDesignTab, CfgBackupTab, CfgAuditLogTab, CfgQrSettingsTab,
   CfgMissingDocsTab, CfgPayrollPeriodsTab, CfgOrgChartTab, CfgWageCalendarTab,
   CfgShiftsTab, CfgReportDesignerTab, CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
-  CfgLoyaltyPointsTab, CfgLoyaltyTiersTab, CfgLoyaltyMessagesTab,
+  
   CfgMessagingWhatsAppTab, CfgMessagingTelegramTab, CfgMessagingEmailTab,
   CfgMessagingTemplatesTab, CfgMessagingLogTab, CfgAiAssistantTab,
   CfgPrintSettingsTab, CfgLogoStampTab, CfgSignaturesTab, CfgEmailPdfTab,
@@ -82,6 +82,7 @@ import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accountin
 import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
+import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
 import LoginPage from "@/core/auth/LoginPage";
@@ -299,9 +300,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/test-setup":        CfgTestSetupTab,
   "/cfg/test-edit":         CfgTestEditTab,
   "/cfg/field-specs":       CfgFieldSpecsTab,
-  "/cfg/loyalty-points":   CfgLoyaltyPointsTab,
-  "/cfg/loyalty-tiers":    CfgLoyaltyTiersTab,
-  "/cfg/loyalty-messages":       CfgLoyaltyMessagesTab,
+  "/cfg/loyalty":           LoyaltyPage,
   "/cfg/messaging-whatsapp":     CfgMessagingWhatsAppTab,
   "/cfg/messaging-telegram":     CfgMessagingTelegramTab,
   "/cfg/messaging-email":        CfgMessagingEmailTab,

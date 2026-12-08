@@ -74,6 +74,22 @@ async function applyEffect(tx: DbClient, orgId: number, { table, documentId: id 
 const decide = (tx: DbClient, user: { id: number; name?: string | null }, id: number, status: 'approved' | 'rejected', reason: string | null) => tx.execute(sql`
   UPDATE document_approvals SET status = ${status}, decided_by = ${user.id}, decided_name = ${user.name ?? ''}, decided_at = now(), reason = ${reason} WHERE id = ${id}`);
 
+type DiscountRequest = {
+  id: number; customer: string | null; linePct: number; docPct: number; amount: number; reason: string; requestedBy: number; requestedName: string; requestedAt: string;
+  decidedName: string | null; note: string | null; invoice: string | null; state: 'pending' | 'approved' | 'rejected' | 'used' | 'expired';
+};
+/** Those the user may decide, and their own; administrators see them all. */
+async function discountRequests(user: PermissionUser) {
+  const approver = isAdmin(user) || (await rightsOf(user)).actions.includes('approve_discount');
+  const rows = rowsOf(await db.execute(sql`
+    SELECT r.id, c.name AS customer, r.line_pct::float8 AS "linePct", r.doc_pct::float8 AS "docPct", r.amount::float8 AS amount, r.reason, r.requested_by AS "requestedBy", r.requested_name AS "requestedName",
+      r.requested_at AS "requestedAt", r.decided_name AS "decidedName", r.note, s.invoice_number AS invoice,
+      CASE WHEN r.status <> 'approved' THEN r.status WHEN r.used_invoice_id IS NOT NULL THEN 'used' WHEN r.valid_until < now() THEN 'expired' ELSE 'approved' END AS state
+    FROM discount_requests r LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN sales_invoices s ON s.id = r.used_invoice_id
+    WHERE r.org_id = ${user.orgId} AND (${approver} OR r.requested_by = ${user.id}) ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 200`)) as unknown as DiscountRequest[];
+  return rows.map((row) => ({ ...row, mayDecide: row.state === 'pending' && approver && (isAdmin(user) || row.requestedBy !== user.id) }));
+}
+
 const named = (rows: Approval[]) => rows.map((row) => ({ ...row, label: SCREENS[row.screen]?.[1] ?? row.screen }));
 const decision = z.object({ id: z.number().int().positive(), revision: z.number().int() });
 
@@ -82,7 +98,13 @@ export const approvalsRouter = router({
   count: protectedProcedure.query(async ({ ctx }) => {
     const { rows: [row] } = await db.execute(sql`
       SELECT count(*)::int AS returned FROM document_approvals a WHERE a.org_id = ${ctx.user.orgId} AND a.status = 'rejected' AND a.requested_by = ${ctx.user.id} AND ${CURRENT}`);
-    return { waiting: (await waitingFor(ctx.user)).length, returned: Number(row.returned) };
+    const requests = await discountRequests(ctx.user);
+    return {
+      waiting: (await waitingFor(ctx.user)).length, returned: Number(row.returned),
+      discounts: requests.filter((request) => request.mayDecide).length,
+      /** Approved and not used yet. */
+      ready: requests.filter((request) => request.requestedBy === ctx.user.id && request.state === 'approved').length,
+    };
   }),
 
   list: protectedProcedure.input(z.object({ view: z.enum(['waiting', 'mine', 'decided']) })).query(async ({ ctx, input }) => {
@@ -139,6 +161,25 @@ export const approvalsRouter = router({
       ...named([approval])[0], mayDecide: deciding && approval.status === 'pending', note: String(head?.note ?? ''), columns,
       lines: lines.map((line) => ({ name: String(line.name ?? ''), a: Number(line.a ?? 0), b: hideCost ? null : Number(line.b ?? 0) })),
     };
+  }),
+
+  discountRequests: protectedProcedure.query(({ ctx }) => discountRequests(ctx.user)),
+
+  /** An approval holds for one sale to that customer, within a day. Nobody approves more than they may give. */
+  decideDiscount: protectedProcedure.input(z.object({ id: z.number().int().positive(), approve: z.boolean(), note: z.string().trim().max(500).default('') })).mutation(async ({ ctx, input }) => {
+    const request = (await discountRequests(ctx.user)).find((row) => row.id === input.id);
+    if (!request) throw new Error('الطلب غير موجود');
+    if (!request.mayDecide) throw forbid(request.state !== 'pending' ? 'الطلب عليه قرار بالفعل' : request.requestedBy === ctx.user.id ? 'لا يمكنك اعتماد طلبك بنفسك' : 'ليس لديك صلاحية اعتماد الخصومات');
+    if (!input.approve && !input.note) throw new Error('اكتب سبب الرفض');
+    if (input.approve && !isAdmin(ctx.user)) {
+      const rights = await rightsOf(ctx.user);
+      if (request.linePct > rights.maxLineDiscount + 0.01 || request.docPct > rights.maxDocDiscount + 0.01) throw forbid(`الخصم أعلى من حدك (${rights.maxLineDiscount}% للصنف، ${rights.maxDocDiscount}% للفاتورة)`);
+    }
+    const { rows } = await db.execute(sql`
+      UPDATE discount_requests SET status = ${input.approve ? 'approved' : 'rejected'}, note = ${input.note || null}, decided_by = ${ctx.user.id}, decided_name = ${ctx.user.name ?? ''}, decided_at = now(),
+        valid_until = ${input.approve ? sql`now() + interval '24 hours'` : sql`NULL`} WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} AND status = 'pending' RETURNING id`);
+    if (!rows.length) throw new Error('الطلب عليه قرار بالفعل');
+    return { success: true };
   }),
 
   /** Gives the document its effect, then posts it unless its type posts only from the posting center. */

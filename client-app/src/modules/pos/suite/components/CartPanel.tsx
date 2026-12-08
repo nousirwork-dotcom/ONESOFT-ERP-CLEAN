@@ -149,6 +149,9 @@ export function CartPanel() {
             </article>
           );
         })}
+        {automatic?.free.map((item) => (
+          <article className="pos-cart-line" key={`free-${item.productId}`}><div className="pos-cart-line__main"><span className="pos-cart-line__image">🎁</span><div><strong>{state.cart.find((line) => line.productId === item.productId)?.name} (مجاني)</strong><small>الكمية {item.quantity} • {item.name}</small></div></div></article>
+        ))}
       </div>
 
       <footer className="pos-cart__footer">

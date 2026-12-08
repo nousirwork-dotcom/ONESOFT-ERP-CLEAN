@@ -998,7 +998,8 @@ async function main() {
     await caller.discounts.saveSettings({ policy: 'sequential', cap: 12, belowCost: false, minMargin: 0 }); assert(pct(await off()) === '12,10', 'the cap');
     await caller.discounts.saveSettings({ policy: 'sequential', cap: 100, belowCost: false, minMargin: 0 });
     const byOffer = await rule('offer', { products: [dA], buy: 2, free: 1, exclusive: true });
-    assert(pct(await off({}, 2)) === '14.5,10' && pct(await off({}, 3)) === '33.3333,10', 'three for two, alone on its line');
+    const [one, two, five] = [await off({}, 1), await off({}, 2), await off({}, 5)];
+    assert(pct(one) === '14.5,10' && !one.free.length && pct(two) === '0,10' && two.free[0].quantity === 1 && five.free[0].quantity === 2, 'buy two, one free, alone on its line');
     for (const id of [byCustomer, byGroup, byOffer]) await caller.discounts.remove({ id });
     const whole = await rule('invoice', { valueType: 'fixed', value: 50, minAmount: 150 });
     assert(pct(await off()) === '25,25' && pct(await off({ lines: [{ productId: dA, quantity: 1, price: 100 }] })) === '0', 'an amount off the invoice, from its minimum');
@@ -1058,6 +1059,65 @@ async function main() {
     assert(pct(await off()) === '7,7', 'the tier is kept');
     await caller.discounts.save({ id: keptRule, name: 'tier', kind: 'tier', state: 'active', terms: keeps(true) }); assert(pct(await off()) === '2,2', 'or goes down with the purchases');
     await q(client, 'DELETE FROM discount_rules');
+    // Only for whom it is given, and the free goods of an offer on their own line.
+    const forSeller = await rule('customer', { value: 5, users: [seller.id] });
+    assert(pct(await off()) === '0,0' && (await seller.call.discounts.calculate({ date: day, warehouseId, customerId: dCustomer, coupon: null, rate: 1, invoiceId: null, lines: [{ productId: dB, quantity: 1, price: 100 }] })).lines[0].percent === 5, 'a discount of one seller');
+    await caller.discounts.remove({ id: forSeller });
+    await q(client, 'UPDATE inventory SET quantity = 100 WHERE product_id = $1', [dB]);
+    const onLine = await rule('offer', { products: [dA], buy: 2, free: 1, asDiscount: true }); const three = await off({}, 3);
+    assert(pct(three) === '33.3333,0' && !three.free.length, 'or as a discount on the line'); await caller.discounts.remove({ id: onLine });
+    await rule('offer', { products: [dB], buy: 5, free: 1 });
+    const sellFree = (free: string, price = '0') => seller.call.sales.create({ invoiceNumber: 'DF', invoiceType: 'sale', invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '500', total: '500', paidAmount: '500', status: 'paid',
+      items: [{ productId: dB, productName: 'D-B', quantity: '5', unitPrice: '100', total: '500' }, { productId: dB, productName: 'D-B free', quantity: free, unitPrice: price, total: '0', isFree: true }] } as any);
+    await refused(() => sellFree('2'), 'أكتر من العرض', 'more free goods than the offer'); await refused(() => sellFree('1', '1'), 'من غير سعر', 'a priced free line');
+    await sellFree('1');
+    assert(Number((await q(client, 'SELECT quantity FROM inventory WHERE product_id = $1', [dB])).rows[0].quantity) === 94, 'free goods leave the stock');
+    await q(client, 'DELETE FROM discount_rules');
+    // ── Over the limit by approval ──
+    const ask = { invoiceDate: day, warehouseId, customerId: dCustomer, discountAmount: '25', reason: 'big customer', items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: '25', discountAmount: '25' }] };
+    await refused(() => dSell('25'), 'اطلب موافقة', 'over the limit'); await refused(() => seller.call.sales.requestDiscount({ ...ask, discountAmount: '5', items: [{ ...ask.items[0], discountPercent: '5', discountAmount: '5' }] }), 'في حدود', 'asking for nothing');
+    await seller.call.sales.requestDiscount(ask);
+    const [request] = await caller.approvals.discountRequests();
+    await refused(() => seller.call.approvals.decideDiscount({ id: request.id, approve: true }), 'بنفسك', 'a seller approving');
+    assert((await caller.approvals.count()).discounts === 1, 'the approver is told'); await caller.approvals.decideDiscount({ id: request.id, approve: true });
+    assert((await seller.call.approvals.count()).ready === 1, 'and the seller after'); await refused(() => dSell('26'), 'اطلب موافقة', 'more than approved');
+    await dSell('25'); await refused(() => dSell('25'), 'اطلب موافقة', 'an approval used twice');
+    // ── Points ──
+    const lSettings = { pointsOn: true, amountPerPoint: 10, pointValue: 0.5, minPoints: 5, cardsOn: false, cardAccountId: null };
+    await caller.loyalty.saveSettings(lSettings);
+    const lCustomer = Number((await q(client, "INSERT INTO customers (org_id, name) VALUES ($1, 'L customer') RETURNING id", [orgId])).rows[0].id);
+    const lSell = (over: Record<string, unknown> = {}, percent = '0', type = 'sale') => caller.sales.create({ invoiceNumber: 'L', invoiceType: type, invoiceDate: day, warehouseId, customerId: lCustomer, subtotal: '200', discountAmount: String(2 * Number(percent)), total: String(200 - 2 * Number(percent)), paidAmount: String(200 - 2 * Number(percent)), status: 'paid',
+      items: [{ productId: dB, productName: 'D-B', quantity: '2', unitPrice: '100', discountPercent: percent, discountAmount: String(2 * Number(percent)), total: String(200 - 2 * Number(percent)) }], ...over } as any);
+    const points = async () => (await caller.loyalty.customer({ customerId: lCustomer })).points;
+    const first = await lSell(); assert(await points() === 20, 'a point for each ten');
+    await refused(() => lSell({ redeemPoints: 21 }, '5'), 'بس', 'more points than there are'); await refused(() => lSell({ redeemPoints: 4 }, '1'), 'أقل استبدال', 'under the minimum');
+    const withPoints = await caller.discounts.calculate({ date: day, warehouseId, customerId: lCustomer, coupon: null, rate: 1, invoiceId: null, points: 20, lines: [{ productId: dB, quantity: 2, price: 100 }] });
+    assert(withPoints.lines[0].percent === 5, 'twenty points are ten off two hundred');
+    const spent = await lSell({ redeemPoints: 20 }, '5'); assert(await points() === 19, 'spent, and earned on what was paid');
+    await caller.sales.delete({ id: spent.id }); assert(await points() === 20, 'a deleted sale gives them back');
+    await caller.loyalty.adjustPoints({ customerId: lCustomer, amount: -5, reason: 'test' }); await refused(() => caller.loyalty.adjustPoints({ customerId: lCustomer, amount: -50, reason: 'test' }), 'أقل', 'below zero'); assert(await points() === 15, 'a correction');
+    // ── Gift cards ──
+    const cardAccount = Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active) VALUES ($1, '2999', 'Cards', 'liabilities', true, false, true) RETURNING id", [orgId])).rows[0].id);
+    await refused(() => caller.loyalty.saveSettings({ ...lSettings, cardsOn: true }), 'حساب', 'cards without an account'); await caller.loyalty.saveSettings({ ...lSettings, cardsOn: true, cardAccountId: cardAccount });
+    const card = await caller.loyalty.addCharge({ amount: 150, cashAccountId: acc.get('1100')! });
+    const cardBalance = async () => (await caller.loyalty.card({ code: card.code.toLowerCase() }))!.balance; assert(await cardBalance() === 150, 'a charged card');
+    const cardOwed = async () => Number((await q(client, 'SELECT COALESCE(sum(l.credit - l.debit), 0) AS n FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE l.account_id = $1', [cardAccount])).rows[0].n);
+    if (!card.isPosted) await caller.receiptVouchers.post({ id: card.receiptId });
+    assert(await cardOwed() === 150, 'the charge is owed, not a sale');
+    const payGift = (GIFT: number, giftCard?: string) => lSell({ giftCard, paymentBreakdown: { GIFT, CASH: 200 - GIFT } });
+    await refused(() => payGift(100), 'كود', 'a card payment without its code'); await refused(() => payGift(160, card.code), 'رصيد', 'more than the card has');
+    const paidByCard = await payGift(100, card.code); assert(await cardBalance() === 50, 'spent from the card');
+    await refused(() => caller.receiptVouchers.unpost({ id: card.receiptId }).then(() => caller.receiptVouchers.delete({ id: card.receiptId })), 'اتصرف منه', 'deleting a spent charge');
+    const { buildSalesPostingLines } = await import('../src/services/PostingEngine.js');
+    const { db: appDb } = await import('../src/db.js'); const { salesInvoices: si } = await import('../src/schema.js'); const { eq: eqq } = await import('drizzle-orm');
+    const giftLine = (await buildSalesPostingLines((await appDb.select().from(si).where(eqq(si.id, paidByCard.id)))[0], null, orgId)).lines.find((l) => l.accountId === cardAccount);
+    assert(Number(giftLine?.debit) === 100, 'the card account pays its part');
+    await caller.sales.delete({ id: paidByCard.id }); assert(await cardBalance() === 150, 'a deleted sale puts it back');
+    const wallet = await caller.loyalty.addCharge({ kind: 'wallet', customerId: lCustomer, amount: 10, cashAccountId: acc.get('1100')! });
+    await refused(() => caller.loyalty.addCharge({ kind: 'wallet', customerId: lCustomer, amount: 10, cashAccountId: acc.get('1100')! }), 'له محفظة', 'a second wallet');
+    await refused(() => lSell({ customerId: dCustomer, giftCard: wallet.code, paymentBreakdown: { GIFT: 5, CASH: 195 } }), 'لعميل تاني', 'another customer wallet');
+    void first;
+    pass('loyalty: requests, points, cards');
     pass('discounts: rules, stacking, caps, coupons, tiers, seller limits');
     // Accounts
     const boss = await member('superadmin', 'p-boss');

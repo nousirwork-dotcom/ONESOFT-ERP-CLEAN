@@ -4,26 +4,26 @@ import { Plus, Tag, Trash2, Users } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
-import { FormSection, FormWindow, ListPicker } from "@/shared/components/FormWindow";
+import { FormSection, FormWindow, ListPicker, ListTable } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 
 type Kind = "customer" | "product" | "invoice" | "tier" | "offer" | "coupon";
 type State = "draft" | "active" | "paused";
 /** Every kind's fields; the server keeps the ones of the rule's kind and checks them. */
 type Terms = {
-  from: string | null; to: string | null; branches: number[]; customers: number[]; customerGroups: number[]; excluded: number[]; exclusive: boolean; priority: number; maxPct: number;
+  from: string | null; to: string | null; branches: number[]; customers: number[]; customerGroups: number[]; users: number[]; userGroups: number[]; excluded: number[]; exclusive: boolean; priority: number; maxPct: number;
   value: number; valueType: "percent" | "fixed"; minAmount: number; products: number[]; groups: number[]; minQty: number;
   period: "month" | "year" | "fiscal_year" | "rolling_12" | "all"; includeCurrent: boolean; paidOnly: boolean; accrualBranches: number[]; allowDowngrade: boolean; retentionDays: number;
   tiers: Array<{ name: string; minAmount: number; value: number }>;
-  buy: number; free: number; code: string; maxUses: number;
+  buy: number; free: number; asDiscount: boolean; code: string; maxUses: number;
 };
 type Draft = { id?: number; name: string; kind: Kind; state: State; terms: Terms };
 
 const EMPTY: Terms = {
-  from: null, to: null, branches: [], customers: [], customerGroups: [], excluded: [], exclusive: false, priority: 10, maxPct: 0,
+  from: null, to: null, branches: [], customers: [], customerGroups: [], users: [], userGroups: [], excluded: [], exclusive: false, priority: 10, maxPct: 0,
   value: 0, valueType: "percent", minAmount: 0, products: [], groups: [], minQty: 0,
   period: "fiscal_year", includeCurrent: false, paidOnly: false, accrualBranches: [], allowDowngrade: true, retentionDays: 0,
-  tiers: [{ name: "الشريحة 1", minAmount: 1000, value: 0 }], buy: 1, free: 1, code: "", maxUses: 0,
+  tiers: [{ name: "الشريحة 1", minAmount: 1000, value: 0 }], buy: 1, free: 1, asDiscount: false, code: "", maxUses: 0,
 };
 const KINDS: Array<{ kind: Kind; tab: string; label: string; hint: string }> = [
   { kind: "customer", tab: "خصومات العملاء", label: "خصم عميل", hint: "نسبة على كل أصناف الفاتورة، لعملاء أو مجموعات عملاء محددة." },
@@ -59,6 +59,8 @@ function RuleForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const { data: products = [] } = trpc.products.list.useQuery();
   const { data: groups = [] } = trpc.productGroups.list.useQuery();
   const { data: branches = [] } = trpc.warehouses.list.useQuery();
+  const { data: users = [] } = trpc.users.listBasic.useQuery();
+  const { data: userGroups = [] } = trpc.userGroups.list.useQuery();
   const productOptions = products.map(p => ({ id: p.id, name: [p.code, p.name].filter(Boolean).join(" - ") }));
   const save = trpc.discounts.save.useMutation({
     onSuccess: () => { toast.success("تم حفظ الخصم"); void utils.discounts.invalidate(); onClose(); },
@@ -81,6 +83,10 @@ function RuleForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
         {kind === "product" && <NumberField label="حد أدنى للكمية في السطر" value={terms.minQty} onChange={minQty => set({ minQty })} />}
         {kind === "offer" && <NumberField required label="اشتري" value={terms.buy} onChange={value => set({ buy: Math.floor(value) })} />}
         {kind === "offer" && <NumberField required label="وخد مجانًا" value={terms.free} onChange={value => set({ free: Math.floor(value) })} />}
+        {kind === "offer" && <Field label="المجاني يظهر">
+          <select className={SELECT} value={String(terms.asDiscount)} onChange={e => set({ asDiscount: e.target.value === "true" })}><option value="false">سطر مجاني تحت الصنف</option><option value="true">خصم في نفس السطر</option></select>
+          <span className="block text-xs text-muted-foreground">{terms.asDiscount ? `اكتب الكمية بالمجاني: ${terms.buy + terms.free}، والعميل يدفع ${terms.buy}` : `اكتب ${terms.buy}، والمجاني (${terms.free}) ينزل لوحده`}</span>
+        </Field>}
       </FormSection>
 
       {kind === "tier" && (
@@ -118,10 +124,15 @@ function RuleForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
         <Field label="إلى تاريخ"><DateSegmentInput value={terms.to ?? ""} onChange={to => set({ to: to || null })} standalone className="h-10 w-full" /></Field>
       </FormSection>
 
+      <FormSection title="حدود الاستخدام" hint="القاعدة تنزل لما اللي بيعمل الفاتورة يكون من المستخدمين أو المجموعات دي، وفي الفروع دي. من غير اختيار = الكل.">
+        <ListPicker label="المستخدمين" empty="كل المستخدمين" options={users} value={terms.users} onChange={value => set({ users: value })} />
+        <ListPicker label="مجموعات المستخدمين" empty="كل المجموعات" options={userGroups} value={terms.userGroups} onChange={value => set({ userGroups: value })} />
+        <ListPicker label="الفروع" empty="كل الفروع" options={branches} value={terms.branches} onChange={value => set({ branches: value })} />
+      </FormSection>
+
       <FormSection title="إعدادات متقدمة">
         <NumberField label="الأولوية (الأصغر أولًا عند التساوي)" value={terms.priority} onChange={value => set({ priority: Math.floor(value) })} />
-        {!fixed && <NumberField label="أقصى نسبة خصم % (0 = بلا حد)" max={100} value={terms.maxPct} onChange={maxPct => set({ maxPct })} />}
-        <ListPicker label="الفروع" empty="كل الفروع" options={branches} value={terms.branches} onChange={value => set({ branches: value })} />
+        {!fixed && kind !== "offer" && <NumberField label="أقصى نسبة خصم % (0 = بلا حد)" max={100} value={terms.maxPct} onChange={maxPct => set({ maxPct })} />}
         <ListPicker label="أصناف مستثناة" empty="مفيش" options={productOptions} value={terms.excluded} onChange={value => set({ excluded: value })} />
         {!onAmount && <Field label="الجمع مع خصومات أخرى"><select className={SELECT} value={String(terms.exclusive)} onChange={e => set({ exclusive: e.target.value === "true" })}><option value="false">يجمع مع غيره حسب الإعدادات</option><option value="true">حصري (لا يجمع)</option></select></Field>}
       </FormSection>
@@ -144,17 +155,6 @@ function stateOf(rule: Draft): [string, string] {
   if (rule.terms.to && today > rule.terms.to) return ["منتهية", "text-destructive"];
   if (rule.terms.from && today < rule.terms.from) return [`تبدأ ${rule.terms.from}`, "text-sky-700"];
   return ["نشطة", "text-emerald-700"];
-}
-
-function ListTable({ heads, empty, children }: { heads: string[]; empty?: string | false; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full text-xs">
-        <thead className="bg-muted/40"><tr>{heads.map((head, i) => <th key={i} className="p-2 text-right">{head}</th>)}</tr></thead>
-        <tbody>{empty ? <tr><td colSpan={heads.length} className="p-8 text-center text-muted-foreground">{empty}</td></tr> : children}</tbody>
-      </table>
-    </div>
-  );
 }
 
 /** Customer groups and who is in each; also the customers' own screen for them. */

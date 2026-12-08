@@ -5,16 +5,18 @@ import type { inferRouterOutputs } from "@trpc/server";
 import { Button } from "@/core/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Input } from "@/core/ui/input";
+import { ListTable } from "@/shared/components/FormWindow";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { trpc } from "@/shared/lib/trpc";
 import type { AppRouter } from "../../../../../server-app/src/routers/index";
 
 type Row = inferRouterOutputs<AppRouter>["approvals"]["list"][number];
-type View = "waiting" | "mine" | "decided";
+type View = "waiting" | "mine" | "decided" | "discounts";
 const VIEWS: Array<[View, string, string]> = [
   ["waiting", "بانتظار اعتمادي", "مفيش مستندات بانتظار اعتمادك"],
   ["mine", "مستنداتي", "مفيش مستندات ليك اتبعتت للاعتماد"],
   ["decided", "السجل", "مفيش قرارات لسه"],
+  ["discounts", "طلبات الخصم", ""],
 ];
 const STATE = { pending: ["بانتظار الاعتماد", "text-sky-700"], approved: ["معتمد", "text-emerald-700"], rejected: ["مرفوض", "text-destructive"] } as const;
 const SCREEN_PATH: Partial<Record<Row["screen"], string>> = {
@@ -89,13 +91,46 @@ function DecisionWindow({ id, onClose }: { id: number; onClose: () => void }) {
   );
 }
 
+const REQUEST_STATE = { pending: ["بانتظار الموافقة", "text-sky-700"], approved: ["موافق عليه، احفظ الفاتورة", "text-emerald-700"], rejected: ["مرفوض", "text-destructive"], used: ["اتستخدم", "text-muted-foreground"], expired: ["انتهت مدته", "text-muted-foreground"] } as const;
+const HEADS = ["البائع", "العميل", "خصم الصنف", "خصم الفاتورة", "قيمة الفاتورة", "السبب", "الحالة", ""];
+
+/** Sellers asking to go over their discount limits. */
+function DiscountRequests() {
+  const utils = trpc.useUtils();
+  const { data, error } = trpc.approvals.discountRequests.useQuery(undefined, { staleTime: 0, refetchInterval: 30_000 });
+  const [rejecting, setRejecting] = useState<{ id: number; note: string } | null>(null);
+  const decide = trpc.approvals.decideDiscount.useMutation({ onSuccess: () => { toast.success("تم"); setRejecting(null); }, onError: e => { toast.error(e.message); }, onSettled: () => void utils.approvals.invalidate() });
+  const percent = (value: number) => (value ? `${Number(value.toFixed(2))}%` : "");
+  return (
+    <ListTable heads={HEADS} empty={!data?.length && (error?.message ?? (data ? "مفيش طلبات خصم" : "جاري التحميل..."))}>
+      {data?.map(row => (
+        <tr key={row.id} className="border-t">
+          <td className="p-2 font-semibold">{row.requestedName}<span className="block font-normal text-muted-foreground">{when(row.requestedAt)}</span></td><td className="p-2">{row.customer ?? "عميل نقدي"}</td>
+          <td className="p-2">{percent(row.linePct)}</td><td className="p-2">{percent(row.docPct)}</td><td className="p-2 font-mono">{money(row.amount)}</td><td className="p-2">{row.reason}</td>
+          <td className={`p-2 font-semibold ${REQUEST_STATE[row.state][1]}`}>{REQUEST_STATE[row.state][0]}{row.invoice && ` في ${row.invoice}`}{row.decidedName && <span className="block font-normal">{row.decidedName}{row.note && `: ${row.note}`}</span>}</td>
+          <td className="p-2">
+            {row.mayDecide && rejecting?.id !== row.id && <div className="flex gap-1">
+              <Button size="sm" className="h-7 text-xs" disabled={decide.isPending} onClick={() => decide.mutate({ id: row.id, approve: true })}>موافقة</Button>
+              <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" onClick={() => setRejecting({ id: row.id, note: "" })}>رفض</Button>
+            </div>}
+            {rejecting?.id === row.id && <form className="flex gap-1" onSubmit={e => { e.preventDefault(); decide.mutate({ ...rejecting, approve: false }); }}>
+              <Input autoFocus required aria-label="سبب الرفض" placeholder="سبب الرفض" className="h-7 w-40 text-xs" value={rejecting.note} onChange={e => setRejecting({ ...rejecting, note: e.target.value })} />
+              <Button type="submit" size="sm" variant="destructive" className="h-7 text-xs" disabled={decide.isPending}>تأكيد</Button>
+            </form>}
+          </td>
+        </tr>
+      ))}
+    </ListTable>
+  );
+}
+
 /** Documents waiting for approval, where the user's own stand, and past decisions. */
 export default function ApprovalsPage() {
   const [view, setView] = useState<View>("waiting");
   const [open, setOpen] = useState<number | null>(null);
   const { data: count } = trpc.approvals.count.useQuery();
-  const { data: rows, error } = trpc.approvals.list.useQuery({ view }, { staleTime: 0 });
-  const badge = { waiting: count?.waiting, mine: count?.returned, decided: 0 };
+  const { data: rows, error } = trpc.approvals.list.useQuery({ view: view === "discounts" ? "waiting" : view }, { staleTime: 0, enabled: view !== "discounts" });
+  const badge = { waiting: count?.waiting, mine: count?.returned, decided: 0, discounts: (count?.discounts ?? 0) + (count?.ready ?? 0) };
   return (
     <div className="space-y-3 p-3" dir="rtl">
       <div role="tablist" className="flex items-center gap-1">
@@ -106,8 +141,9 @@ export default function ApprovalsPage() {
           </Button>
         ))}
       </div>
-      {error && <p className="text-sm text-destructive">{error.message}</p>}
-      <div className="overflow-x-auto rounded-xl border bg-card">
+      {view === "discounts" && <DiscountRequests />}
+      {error && view !== "discounts" && <p className="text-sm text-destructive">{error.message}</p>}
+      {view !== "discounts" && <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full text-xs">
           <thead className="bg-muted/40"><tr>{["المستند", "الرقم", "التاريخ", "المبلغ", "أنشأه", "اتبعت", "الحالة", ""].map((head, i) => <th key={i} className="p-2 text-right">{head}</th>)}</tr></thead>
           <tbody>
@@ -122,7 +158,7 @@ export default function ApprovalsPage() {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
       {open !== null && <DecisionWindow id={open} onClose={() => setOpen(null)} />}
     </div>
   );

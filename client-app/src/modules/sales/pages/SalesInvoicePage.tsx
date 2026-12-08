@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { useDocumentCurrency } from "@/shared/hooks/useDocumentCurrency";
 import { typedDiscount, useAutomaticDiscounts, withDiscounts } from "@/shared/hooks/useAutomaticDiscounts";
+import { asksForApproval, DiscountRequestDialog } from "@/shared/components/DiscountRequestDialog";
 import { trpc } from "@/shared/lib/trpc";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useAuth } from "@/core/hooks/useAuth";
@@ -63,6 +64,7 @@ interface InvoiceLine {
   /** The discount was typed, or came with a saved document: the rules leave it alone. */
   ownDiscount?: boolean;
   discountNames?: string[];
+  isFree?: boolean;
 }
 
 type PaymentType = "cash" | "credit" | "partial";
@@ -526,6 +528,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         taxAmt:       i.taxAmt,
         total:        i.total,
         productId:    i.productId ?? undefined,
+        isFree:       i.isFree,
         ownDiscount:  true,
       })));
     }
@@ -590,6 +593,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         taxAmt:       item.taxAmount ?? "0",
         total:        item.total,
         productId:    item.productId ?? undefined,
+        isFree:       item.isFree ?? false,
         ownDiscount:  true,
       })));
     }
@@ -811,6 +815,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setTimeout(() => {
       setLines([EMPTY_LINE()]);
       setCouponCode("");
+      setPoints("");
       setSelectedLineIdx(0);
       // انتظار إعادة الرسم ثم تركيز حقل كود الصنف في السطر الأول
       requestAnimationFrame(() => {
@@ -917,6 +922,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── Line Operations ───────────────────────────────────────────────────────
   const updateLine = useCallback((idx: number, field: keyof InvoiceLine, value: string) => {
     setLines(prev => {
+      if (prev[idx]?.isFree) return prev;
       const updated = [...prev];
       const line = typedDiscount({ ...updated[idx], [field]: value }, field, value);
       if (field === "discountPct" || field === "quantity" || field === "unitPrice") {
@@ -942,8 +948,11 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   // ── Automatic discounts ───────────────────────────────────────────────────
   const [couponCode, setCouponCode] = useState("");
+  const [points, setPoints] = useState("");
+  const [refusedSale, setRefusedSale] = useState<object | null>(null);
+  const { data: loyalty } = trpc.loyalty.customer.useQuery({ customerId: customerId ?? 0 }, { enabled: !!customerId, staleTime: 10_000 });
   const { data: automatic, pending: discountsPending } = useAutomaticDiscounts({
-    enabled: erpMode !== "view" && !isPosted, date: invoiceDate, warehouseId, customerId, coupon: couponCode, invoiceId: savedInvoiceId,
+    enabled: erpMode !== "view" && !isPosted, date: invoiceDate, warehouseId, customerId, coupon: couponCode, points: Math.trunc(Number(points)) || 0, invoiceId: savedInvoiceId,
     rate: currency === money.base ? 1 : parseFloat(exchangeRate),
     lines: lines.map(l => ({ productId: l.productId, quantity: parseFloat(l.quantity), price: parseFloat(l.unitPrice) })),
   });
@@ -1203,6 +1212,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       throw new Error("validation");
     }
     for (const l of validLines) {
+      if (l.isFree) continue;
       if (!l.unitPrice || parseFloat(l.unitPrice) === 0) {
         toast.error(`سعر الصنف "${l.productName}" يجب أن يكون أكبر من صفر`);
         throw new Error("validation");
@@ -1266,6 +1276,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
     if (discountsPending) { toast.info("بيحسب الخصومات، احفظ تاني بعد ثانية"); throw new Error("validation"); }
     if (automatic?.couponError) { toast.error(automatic.couponError); throw new Error("validation"); }
+    if (automatic?.pointsError) { toast.error(automatic.pointsError); throw new Error("validation"); }
 
     // الرقم التسلسلي يُحجَز داخل transaction الحفظ في الخادم؛ المعروض هنا مجرد معاينة
     const finalInvoiceNumber = invoiceNumber;
@@ -1300,6 +1311,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       status: status as any,
       notes: notes || undefined,
       couponCode: couponCode.trim() || undefined,
+      redeemPoints: Math.trunc(Number(points)) || undefined,
       docTypeId: docTypeId ? parseInt(docTypeId) : undefined,
       basedOnType: basedOnType || undefined,
       basedOnNumber: basedOnTrigger || undefined,
@@ -1313,6 +1325,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         quantity: l.quantity,
         unitPrice: l.unitPrice,
         discountPercent: l.discountPct,
+        isFree: l.isFree || undefined,
         discountAmount: l.discountAmt,
         taxPercent: l.taxPct,
         taxAmount: l.taxAmt,
@@ -1351,12 +1364,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     warehouseId, currency, exchangeRate, paymentType, paidAmount,
     remainingAmount, notes, lines, subtotal, totalDiscount, totalTax,
     netTotal, createMutation, journalId,
-    docTypeId, docTypesQuery.data, stockQuery.data, basedOnQuery.data, couponCode, discountsPending, automatic,
+    docTypeId, docTypesQuery.data, stockQuery.data, basedOnQuery.data, couponCode, points, discountsPending, automatic,
   ]);
 
   // ── Save For Payment (حفظ الفاتورة من شاشة الدفع) ────────────────────────
   // يُستخدم payload المُعدّ مسبقاً من handleSave؛ التحقق من البيانات تم قبل فتح النافذة.
-  const saveForPayment = useCallback(async (breakdown: Record<string, number>): Promise<number | null> => {
+  const saveForPayment = useCallback(async (breakdown: Record<string, number>, giftCard?: string): Promise<number | null> => {
     const paid = Object.values(breakdown).reduce((s, v) => s + v, 0);
     const remaining = Math.max(0, netTotal - paid);
     const isFullPaid = paid >= netTotal - 0.005;
@@ -1376,6 +1389,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           paymentMethod: "cash" as any,
           status: (isFullPaid ? "paid" : "confirmed") as any,
           paymentBreakdown: breakdown,
+          giftCard,
         });
         draftIdToFinalizeRef.current = null;
         pendingCreatePayloadRef.current = null;
@@ -1386,6 +1400,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       } catch (error) {
         skipUpdateToast.current = false;
         console.error("[sales.saveForPayment] draft conversion failed:", error);
+        if (asksForApproval(error)) setRefusedSale(payload);
         toast.error(`فشل تحويل المسودة: ${error instanceof Error ? error.message : String(error)}`);
         throw error;
       }
@@ -1403,11 +1418,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         paymentMethod: "cash" as any,
         status: (isFullPaid ? "paid" : "confirmed") as any,
         paymentBreakdown: breakdown,
+        giftCard,
       });
       return data.id ?? null;
     } catch (error) {
       skipSaveToast.current = false;
       console.error("[sales.saveForPayment] invoice creation failed:", error);
+      if (asksForApproval(error)) setRefusedSale(payload);
       toast.error(`فشل حفظ الفاتورة: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
@@ -1451,6 +1468,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         status: "draft",
         notes: notes || undefined,
         couponCode: couponCode.trim() || undefined,
+        redeemPoints: Math.trunc(Number(points)) || undefined,
         docTypeId: docTypeId ? parseInt(docTypeId) : undefined,
         basedOnType: basedOnType || undefined,
         basedOnNumber: basedOnTrigger || undefined,
@@ -1464,6 +1482,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           quantity: l.quantity,
           unitPrice: l.unitPrice,
           discountPercent: l.discountPct,
+          isFree: l.isFree || undefined,
           discountAmount: l.discountAmt,
           taxPercent: l.taxPct,
           taxAmount: l.taxAmt,
@@ -1478,7 +1497,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       throw new Error("draft-save-failed");
     }
   }, [
-    couponCode, invoiceDate, dueDate, customerId, customerName, sellerUserId,
+    couponCode, points, invoiceDate, dueDate, customerId, customerName, sellerUserId,
     customerType, customerTaxNumber, warehouseId, currency, exchangeRate,
     paymentType, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
     createMutation, journalId, docTypeId, basedOnType, basedOnTrigger, basedOnQuery.data,
@@ -1521,6 +1540,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const handleNew = useCallback(() => {
     setLines([EMPTY_LINE()]);
     setCouponCode("");
+    setPoints("");
     setSelectedLineIdx(0);
     setCustomerId(null);
     setCustomerName("");
@@ -2379,7 +2399,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               <tr
                 key={line.id}
                 data-line-item="true"
-                className={`border-b border-[#e8e4dc] ${
+                className={`${line.isFree ? "free-line " : ""}border-b border-[#e8e4dc] ${
                   selectedLineIdx === rowIdx
                     ? "bg-[#EEF4FA]"
                     : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"
@@ -2625,6 +2645,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 <input value={couponCode} onChange={e => setCouponCode(e.target.value)} maxLength={40} dir="ltr" className="w-24 rounded border border-[#d4cfc7] bg-white px-1.5 py-0.5 text-[11px] uppercase" />
               </label>
               {automatic?.couponError && <p role="alert" className="mt-1 text-[10px] text-[#C0392B]">{automatic.couponError}</p>}
+              {loyalty?.pointsOn && (
+                <label className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#555]">نقاط ({loyalty.points})
+                  <input type="number" min={0} max={Math.max(0, loyalty.points)} value={points} onChange={e => setPoints(e.target.value)} title={`النقطة بـ${loyalty.pointValue}`} dir="ltr" className="w-24 rounded border border-[#d4cfc7] bg-white px-1.5 py-0.5 text-[11px]" />
+                </label>
+              )}
+              {automatic?.pointsError && <p role="alert" className="mt-1 text-[10px] text-[#C0392B]">{automatic.pointsError}</p>}
+              {lines.some(l => l.discountNames?.length) && <p className="mt-2 text-[10px] text-[#1C7C54]">{[...new Set(lines.flatMap(l => l.discountNames ?? []))].join(" + ")}</p>}
             </div>
           )}
 
@@ -2851,6 +2878,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             setShowPaymentModal(false);
           }}
         >
+          {refusedSale && <DiscountRequestDialog sale={refusedSale} onClose={() => setRefusedSale(null)} />}
           <PaymentModal
             open={showPaymentModal}
             onClose={() => {

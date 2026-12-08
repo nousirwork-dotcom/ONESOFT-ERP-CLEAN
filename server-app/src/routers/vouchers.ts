@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { vouchers, receiptVouchers, paymentVouchers, documentJournals, customers, suppliers } from '../schema.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { assertMayReplace, dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
@@ -116,6 +116,11 @@ async function partyName(tx: DbClient, orgId: number, input: { customerId?: numb
   return found.name;
 }
 
+/** The gift card charge a receipt stands for, and what is on the card. */
+const cardCharge = async (tx: DbClient, receiptId: number) => (await tx.execute(sql`
+  SELECT m.amount, (SELECT sum(x.amount) FROM loyalty_moves x WHERE x.card_id = c.id) AS balance
+  FROM loyalty_moves m JOIN loyalty_cards c ON c.id = m.card_id WHERE m.receipt_id = ${receiptId} FOR UPDATE OF c`)).rows;
+
 /** The unposted voucher being saved over, or null for a new one. */
 async function replacedVoucher(tx: DbClient, user: PermissionUser, source: VoucherSource, id: number | undefined) {
   if (!id) return null;
@@ -123,6 +128,7 @@ async function replacedVoucher(tx: DbClient, user: PermissionUser, source: Vouch
   if (voucher.isPosted) throw new Error('لا يمكن تعديل سند مرحَّل — يجب فك الترحيل أولاً');
   await assertOpenDays(tx, user.orgId, voucher.voucherDate);
   await assertMayReplace(user, source, voucher.userId);
+  if (source === 'receipt_voucher' && (await cardCharge(tx, id)).length) throw new Error('السند شحن كارت هدية، فلا يتعدل. احذفه واشحن من جديد');
   return voucher;
 }
 
@@ -152,6 +158,11 @@ const voucherActions = (source: VoucherSource, engineTable: 'receipt' | 'payment
       const voucher = await lockVoucher(tx, source, ctx.user.orgId, input.id);
       if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
       await assertOpenDays(tx, ctx.user.orgId, voucher.voucherDate);
+      if (source === 'receipt_voucher') {
+        // Deleting takes the charge off the card, which must still have it.
+        const [charge] = await cardCharge(tx, voucher.id);
+        if (charge && Number(charge.balance) < Number(charge.amount) - 0.005) throw new Error('الكارت اتصرف منه بعد الشحن، فلا يتحذف سند الشحن');
+      }
       await removeLiveEffect(tx, ctx.user.orgId, source, voucher.id);
       await dropApproval(tx, ctx.user.orgId, engineTable, voucher.id);
       const table = source === 'receipt_voucher' ? receiptVouchers : paymentVouchers;
@@ -159,6 +170,29 @@ const voucherActions = (source: VoucherSource, engineTable: 'receipt' | 'payment
       return { success: true };
     })),
 });
+
+const receiptInput = z.object({ ...voucherFields, receivedFrom: z.string().optional(), costCenterId: z.number().optional() });
+
+export async function saveReceipt(tx: DbClient, user: PermissionUser & { name?: string | null }, input: z.infer<typeof receiptInput>) {
+  const { id: userId, orgId } = user;
+  await assertOpenDays(tx, orgId, input.voucherDate);
+  await assertFiscalDay(tx, orgId, input.voucherDate);
+  await checkAccounts(tx, orgId, input);
+  const { replacedId, ...fields } = input;
+  const replaced = await replacedVoucher(tx, user, 'receipt_voucher', replacedId);
+  const journalId = replaced ? replaced.journalId : input.journalId;
+  const values = {
+    ...fields, journalId, ...(await voucherCurrency(tx, orgId, { ...input, journalId: journalId ?? undefined })), isPosted: false, status: 'unposted',
+    customerId: input.customerId ?? null, supplierId: input.supplierId ?? null,
+    bankAccount: input.bankAccount ?? null, checkNumber: input.checkNumber ?? null,
+    receivedFrom: await partyName(tx, orgId, input) ?? input.receivedFrom,
+  };
+  const [voucher] = replaced
+    ? await tx.update(receiptVouchers).set(values).where(eq(receiptVouchers.id, replaced.id)).returning()
+    : await tx.insert(receiptVouchers).values({ ...values, orgId, userId, voucherNumber: await voucherNumber(tx, orgId, 'receipt_voucher', input.journalId) }).returning();
+  await voucherEffect(tx, user, 'receipt_voucher', voucher);
+  return voucher;
+}
 
 export const receiptVouchersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -169,28 +203,9 @@ export const receiptVouchersRouter = router({
   }),
 
   create: protectedProcedure
-    .input(z.object({ ...voucherFields, receivedFrom: z.string().optional(), costCenterId: z.number().optional() }))
+    .input(receiptInput)
     .mutation(async ({ ctx, input }) => {
-      const { id: userId, orgId } = ctx.user;
-      const saved = await db.transaction(async (tx) => {
-        await assertOpenDays(tx, orgId, input.voucherDate);
-        await assertFiscalDay(tx, orgId, input.voucherDate);
-        await checkAccounts(tx, orgId, input);
-        const { replacedId, ...fields } = input;
-        const replaced = await replacedVoucher(tx, ctx.user, 'receipt_voucher', replacedId);
-        const journalId = replaced ? replaced.journalId : input.journalId;
-        const values = {
-          ...fields, journalId, ...(await voucherCurrency(tx, orgId, { ...input, journalId: journalId ?? undefined })), isPosted: false, status: 'unposted',
-          customerId: input.customerId ?? null, supplierId: input.supplierId ?? null,
-          bankAccount: input.bankAccount ?? null, checkNumber: input.checkNumber ?? null,
-          receivedFrom: await partyName(tx, orgId, input) ?? input.receivedFrom,
-        };
-        const [voucher] = replaced
-          ? await tx.update(receiptVouchers).set(values).where(eq(receiptVouchers.id, replaced.id)).returning()
-          : await tx.insert(receiptVouchers).values({ ...values, orgId, userId, voucherNumber: await voucherNumber(tx, orgId, 'receipt_voucher', input.journalId) }).returning();
-        await voucherEffect(tx, ctx.user, 'receipt_voucher', voucher);
-        return voucher;
-      });
+      const saved = await db.transaction((tx) => saveReceipt(tx, ctx.user, input));
       return { ...saved, ...(await postAfterSave(ctx.user, 'receipt', saved.id)) };
     }),
 

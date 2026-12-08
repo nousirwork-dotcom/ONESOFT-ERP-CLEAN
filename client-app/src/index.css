@@ -402,3 +402,7 @@ html.electron-shell [data-slot="sidebar-container"] {
   top: var(--titlebar-h) !important;
   height: calc(100svh - var(--titlebar-h)) !important;
 }
+
+/* A line an offer gave: shown, not edited. */
+tr.free-line { background: #ECFDF5 !important; pointer-events: none; }
+tr.free-line :is(input, span, td) { color: #047857 !important; }

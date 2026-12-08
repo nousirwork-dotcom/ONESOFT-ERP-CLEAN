@@ -827,6 +827,13 @@
       "when": 1787206000000,
       "tag": "0118_discount_groups_and_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1787206100000,
+      "tag": "0119_loyalty_and_discount_requests",
+      "breakpoints": true
     }
   ]
 }

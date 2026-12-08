@@ -59,6 +59,7 @@ interface InvoiceLine {
   taxId?: number;
   ownDiscount?: boolean;
   discountNames?: string[];
+  isFree?: boolean;
 }
 
 type PaymentType = "cash" | "credit";
@@ -540,6 +541,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
          batchNumber: item.batchNumber ?? "",
          expiryDate: item.expiryDate ?? "",
         productId: item.productId ?? undefined,
+        isFree: item.isFree ?? false,
         ownDiscount: true,
       })));
     } else {
@@ -638,7 +640,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         productCode: i.productCode, productName: i.productName, unit: i.unit || "",
         quantity: i.quantity, unitPrice: i.unitPrice, discountPct: i.discountPct,
         discountAmt: i.discountAmt, taxPct: i.taxPct, taxAmt: i.taxAmt,
-        total: i.total, productId: i.productId ?? undefined, ownDiscount: true, batchNumber: "", expiryDate: "",
+        total: i.total, productId: i.productId ?? undefined, isFree: i.isFree, ownDiscount: true, batchNumber: "", expiryDate: "",
       })));
     }
     toast.success(`✓ تم استيراد بيانات المستند ${src.number}`);
@@ -765,6 +767,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   // ── Line Ops ───────────────────────────────────────────────────────────────
   const updateLine = useCallback((idx: number, field: keyof InvoiceLine, value: string) => {
     setLines(prev => {
+      if (prev[idx]?.isFree) return prev;
       const updated = [...prev];
       const line = typedDiscount({ ...updated[idx], [field]: value }, field, value);
       if (["discountPct", "quantity", "unitPrice"].includes(field)) {
@@ -1087,6 +1090,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return; }
     if (discountsPending) { toast.info("بيحسب الخصومات، احفظ تاني بعد ثانية"); return; }
     for (const l of validLines) {
+      if (l.isFree) continue;
       if (!l.unitPrice || parseFloat(l.unitPrice) === 0) {
         toast.error(`سعر الصنف "${l.productName}" يجب أن يكون أكبر من صفر`); return;
       }
@@ -1127,7 +1131,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     const itemsPayload = validLines.map((l, idx) => ({
       productId: l.productId, productCode: l.productCode || undefined, productName: l.productName,
       unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice,
-      discountPercent: l.discountPct, discountAmount: l.discountAmt,
+      discountPercent: l.discountPct, discountAmount: l.discountAmt, ...(l.isFree ? { isFree: true } : {}),
        taxId: l.taxId, taxPercent: l.taxPct, taxAmount: l.taxAmt, total: l.total,
        ...(config.docCategory === "purchase" ? { batchNumber: l.batchNumber || undefined, expiryDate: l.expiryDate || undefined } : {}),
        sortOrder: idx,
@@ -1215,7 +1219,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     const itemsPayload = validLines.map((l, idx) => ({
       productId: l.productId, productCode: l.productCode || undefined, productName: l.productName,
       unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice,
-      discountPercent: l.discountPct, discountAmount: l.discountAmt,
+      discountPercent: l.discountPct, discountAmount: l.discountAmt, ...(l.isFree ? { isFree: true } : {}),
        taxId: l.taxId, taxPercent: l.taxPct, taxAmount: l.taxAmt, total: l.total,
        ...(config.docCategory === "purchase" ? { batchNumber: l.batchNumber || undefined, expiryDate: l.expiryDate || undefined } : {}),
        sortOrder: idx,
@@ -1980,7 +1984,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           <tbody data-nav-internal="true">
             {lines.map((line, rowIdx) => (
               <tr key={line.id}
-                className={`border-b border-[#e8e4dc] ${selectedLineIdx === rowIdx ? "bg-[#EEF4FA]" : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"}`}
+                className={`${line.isFree ? "free-line " : ""}border-b border-[#e8e4dc] ${selectedLineIdx === rowIdx ? "bg-[#EEF4FA]" : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"}`}
                 onClick={() => setSelectedLineIdx(rowIdx)}>
                 <td className="inv-td text-center text-[#999] text-[11px]">{rowIdx + 1}</td>
                 <td className="inv-td p-0">

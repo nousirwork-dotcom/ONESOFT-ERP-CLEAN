@@ -13,9 +13,9 @@ export function PostedState({ posted, approval, reason }: { posted: boolean; app
 /** In the top bar, only when something waits for this user or came back to them. */
 export function ApprovalsButton({ onOpen }: { onOpen: () => void }) {
   const { data } = trpc.approvals.count.useQuery(undefined, { refetchInterval: 60_000, staleTime: 20_000, retry: false });
-  const total = (data?.waiting ?? 0) + (data?.returned ?? 0);
+  const total = (data?.waiting ?? 0) + (data?.returned ?? 0) + (data?.discounts ?? 0) + (data?.ready ?? 0);
   if (!total) return null;
-  const label = [data!.waiting && `${data!.waiting} بانتظار اعتمادك`, data!.returned && `${data!.returned} مرفوض راجع لك`].filter(Boolean).join("، ");
+  const label = [data!.waiting && `${data!.waiting} بانتظار اعتمادك`, data!.discounts && `${data!.discounts} طلب خصم`, data!.ready && `${data!.ready} موافقة خصم جاهزة`, data!.returned && `${data!.returned} مرفوض راجع لك`].filter(Boolean).join("، ");
   return (
     <button type="button" onClick={onOpen} title={label} aria-label={`الاعتمادات: ${label}`} className="relative rounded-lg p-1.5 transition-colors hover:bg-accent">
       <BadgeCheck className="h-5 w-5" />
