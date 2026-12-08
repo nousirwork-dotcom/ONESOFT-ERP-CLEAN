@@ -7,6 +7,7 @@ import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
+import { inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
@@ -55,11 +56,11 @@ export const stockVouchersRouter = router({
     .query(async ({ ctx, input }) => {
       const conds = [eq(stockVouchers.orgId, ctx.user.orgId)];
       if (input?.type) conds.push(eq(stockVouchers.type, input.type));
-      return db.query.stockVouchers.findMany({
+      return inBranches(ctx.user, await db.query.stockVouchers.findMany({
         where: and(...conds),
         orderBy: [desc(stockVouchers.createdAt)],
         limit: 200,
-      });
+      }), (row) => row.warehouseId);
     }),
 
   get: protectedProcedure

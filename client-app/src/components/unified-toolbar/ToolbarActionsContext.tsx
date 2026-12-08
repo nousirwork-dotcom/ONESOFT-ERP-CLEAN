@@ -7,6 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useTabPath } from "@/core/contexts/TabPathContext";
+import { mayDo, type Right } from "@/shared/lib/rights";
 import type {
   ToolbarActionId,
   ToolbarActionMap,
@@ -77,16 +79,28 @@ export function ToolbarActionsProvider({
   );
 }
 
+const NEEDS: Partial<Record<ToolbarActionId, Right[]>> = {
+  save: ["add", "edit"], draft: ["add", "edit"], new: ["add"], duplicate: ["add"], edit: ["edit"], delete: ["delete"],
+  print: ["print"], preview: ["print"], send: ["print"], approve: ["post"], cancel: ["unpost"],
+};
+function withRights(actions: ToolbarActionMap, path: string): ToolbarActionMap {
+  const refused = (Object.keys(actions) as ToolbarActionId[]).filter(id => NEEDS[id] && actions[id]?.supported !== false && !mayDo(path, ...NEEDS[id]!));
+  if (!refused.length) return actions;
+  return { ...actions, ...Object.fromEntries(refused.map(id => [id, { ...actions[id], allowed: false, disabledReason: "ليس لديك صلاحية" }])) };
+}
+
 /**
  * Register toolbar actions from a screen component.
  * Cleans up automatically on unmount.
  * Wrap `actions` and `tools` in useMemo to avoid re-registering every render.
  */
 export function useToolbarActions(
-  actions: ToolbarActionMap,
+  screenActions: ToolbarActionMap,
   tools?: ToolbarToolItem[],
   activeAction?: ToolbarActionId,
 ) {
+  const path = useTabPath();
+  const actions = useMemo(() => withRights(screenActions, path), [screenActions, path]);
   const ctx = useContext(ToolbarActionsContext);
   if (!ctx) {
     throw new Error(

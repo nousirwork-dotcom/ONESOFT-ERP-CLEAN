@@ -94,6 +94,26 @@ export async function getUserFromRequest(req: Request) {
   return user;
 }
 
+/** Signs this device in as the user. */
+export async function startSession(res: Response, user: { id: number; orgId: number; username: string; role: string; sessionVersion: number | null }) {
+  const token = await createToken({ userId: user.id, orgId: user.orgId, username: user.username, role: user.role, sessionVersion: user.sessionVersion ?? 1 });
+  res.cookie?.(ENV.cookieName, token, { ...getAuthCookieOptions(), maxAge: ENV.sessionExpiry });
+}
+
+/** Wrong passwords for one name from one address: 8, then a wait. */
+const MAX_TRIES = 8;
+const WAIT_MS = 5 * 60_000;
+const wrongTries = new Map<string, { count: number; since: number }>();
+function triesLeft(key: string): boolean {
+  const tries = wrongTries.get(key);
+  if (tries && Date.now() - tries.since > WAIT_MS) wrongTries.delete(key);
+  return (wrongTries.get(key)?.count ?? 0) < MAX_TRIES;
+}
+function countWrongTry(key: string) {
+  if (wrongTries.size > 10_000) wrongTries.clear();
+  wrongTries.set(key, { count: (wrongTries.get(key)?.count ?? 0) + 1, since: Date.now() });
+}
+
 // ─── تسجيل الدخول ────────────────────────────────────────────────────────────
 export async function loginHandler(req: Request, res: Response) {
   const { username, password, orgCode } = req.body;
@@ -103,6 +123,8 @@ export async function loginHandler(req: Request, res: Response) {
   }
   // كلمة المرور قد تكون فارغة إذا لم يُعيَّن كلمة مرور أثناء التثبيت
   const safePassword = password ?? '';
+  const tryKey = `${req.socket.remoteAddress ?? ''}|${String(username).trim().toLowerCase()}`;
+  if (!triesLeft(tryKey)) return res.status(429).json({ error: 'محاولات دخول غلط كتير. استنى 5 دقايق وجرّب تاني' });
 
   try {
     // البحث عن المؤسسة
@@ -152,7 +174,7 @@ export async function loginHandler(req: Request, res: Response) {
       }
     }
 
-    if (!user) return res.status(401).json({ error: loginErrorMsg });
+    if (!user) { countWrongTry(tryKey); return res.status(401).json({ error: loginErrorMsg }); }
 
     // ── فحص السماح بتسجيل الدخول (allowLogin) ────────────────────────────────
     if (user.allowLogin === false) {
@@ -172,8 +194,9 @@ export async function loginHandler(req: Request, res: Response) {
 
     if (!skipPassword) {
       const valid = await verifyPassword(safePassword, user.passwordHash ?? '');
-      if (!valid) return res.status(401).json({ error: loginErrorMsg });
+      if (!valid) { countWrongTry(tryKey); return res.status(401).json({ error: loginErrorMsg }); }
     }
+    wrongTries.delete(tryKey);
 
     // ── أمان: حساب افتراضي بكلمة مرور غير مُعيَّنة (ADMIN أول تشغيل) ──────────
     // يُسمح بالدخول إليه فقط من نفس الجهاز (localhost) حتى تُعيَّن كلمة مرور.
@@ -215,19 +238,7 @@ export async function loginHandler(req: Request, res: Response) {
       } catch { /* صامت */ }
     }
 
-    // إنشاء token (يتضمن sessionVersion لإبطال الجلسات عند الحاجة)
-    const token = await createToken({
-      userId: user.id,
-      orgId: user.orgId,
-      username: user.username,
-      role: user.role,
-      sessionVersion: user.sessionVersion ?? 1,
-    });
-
-    res.cookie(ENV.cookieName, token, {
-      ...getAuthCookieOptions(),
-      maxAge: ENV.sessionExpiry,
-    });
+    await startSession(res, user);
 
     return res.json({
       success: true,

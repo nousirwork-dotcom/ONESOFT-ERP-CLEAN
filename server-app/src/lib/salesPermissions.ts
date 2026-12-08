@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
-import { documentJournals, userGroupMembers, userGroups, warehouses } from '../schema.js';
+import { documentJournals, userGroups, warehouses } from '../schema.js';
+import { groupIdsOf } from './permissions.js';
 
 export type SalesUser = {
   id: number;
@@ -53,15 +54,7 @@ export async function assertJournalAccess(user: SalesUser, journalId: number | n
       ),
       columns: { id: true },
     });
-    const member = group && await db.query.userGroupMembers.findFirst({
-      where: and(
-        eq(userGroupMembers.orgId, user.orgId),
-        eq(userGroupMembers.groupId, group.id),
-        eq(userGroupMembers.memberType, 'user'),
-        eq(userGroupMembers.memberUserId, user.id),
-      ),
-      columns: { id: true },
-    });
+    const member = group && (await groupIdsOf(user)).includes(group.id);
     if (!member) throw new TRPCError({ code: 'FORBIDDEN', message: 'لا تملك صلاحية استخدام مجموعة هذا الدفتر' });
   }
 }
@@ -84,15 +77,7 @@ export async function assertWarehouseAccess(user: SalesUser, warehouseId: number
       ),
       columns: { id: true },
     });
-    const member = group && await db.query.userGroupMembers.findFirst({
-      where: and(
-        eq(userGroupMembers.orgId, user.orgId),
-        eq(userGroupMembers.groupId, group.id),
-        eq(userGroupMembers.memberType, 'user'),
-        eq(userGroupMembers.memberUserId, user.id),
-      ),
-      columns: { id: true },
-    });
+    const member = group && (await groupIdsOf(user)).includes(group.id);
     if (!member) throw new TRPCError({ code: 'FORBIDDEN', message: 'لا تملك صلاحية استخدام مجموعة هذا المخزن' });
   }
 }

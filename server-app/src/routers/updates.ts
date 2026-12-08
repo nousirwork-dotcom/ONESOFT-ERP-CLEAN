@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0113_fiscal_year_ends',
+    schemaVersion: '0114_permission_sets',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

@@ -1,3 +1,4 @@
+import { mayOpen } from "@/shared/lib/rights";
 import ModuleTopBar, { useTopBarModule } from "@/shared/components/ModuleTopBar";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { Avatar, AvatarFallback } from "@/core/ui/avatar";
@@ -105,6 +106,10 @@ type NavGroup = {
 };
 
 function getNavGroups(lang: "ar" | "en"): NavGroup[] {
+  return allNavGroups(lang).map(group => ({ ...group, items: group.items.filter(item => mayOpen(item.path)) }));
+}
+
+function allNavGroups(lang: "ar" | "en"): NavGroup[] {
   return [
     {
       label: t(lang, "mainMenu"),

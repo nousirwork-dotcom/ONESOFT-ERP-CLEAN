@@ -4,6 +4,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
+import { inBranches } from '../lib/permissions.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import {
   purchaseInvoices, purchaseInvoiceItems, documentJournals, warehouses,
@@ -251,7 +252,7 @@ export const purchasesRouter = router({
         where: eq(purchaseInvoices.orgId, orgId),
         orderBy: [desc(purchaseInvoices.invoiceDate)],
       });
-      let filtered = allRecords;
+      let filtered = await inBranches(ctx.user, allRecords, (row) => row.warehouseId);
       if (input?.invoiceType) filtered = filtered.filter(r => r.invoiceType === input.invoiceType);
       if (input?.warehouseId) filtered = filtered.filter(r => r.warehouseId === input.warehouseId);
       if (input?.search) {

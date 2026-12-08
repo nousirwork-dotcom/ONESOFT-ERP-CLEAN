@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { chartOfAccounts, currencies, documentJournals, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
 import { eq, and, asc, gte, lte, sql } from 'drizzle-orm';
 import { closedYears, PROFIT_TYPES, YEAR_CLOSING } from '../services/fiscalYears.js';
+import { rightsOf } from '../lib/permissions.js';
 import { cashAccountIds } from '../services/cashAccounts.js';
 import { branchMovements } from '../services/branchCurrency.js';
 import { baseCurrencyCode, branchCurrency } from '../services/baseCurrency.js';
@@ -31,7 +32,10 @@ export const accountingRouter = router({
       postedOnly:   z.boolean().optional(),
     }))
     .query(async ({ ctx, input }) => {
-      const { fromDate, toDate, warehouseId } = input;
+      const { fromDate, toDate } = input;
+      // A user of some branches sees one of them, never the whole organization.
+      const { branches } = await rightsOf(ctx.user);
+      const warehouseId = branches.length && !branches.includes(input.warehouseId ?? 0) ? branches[0] : input.warehouseId;
       const endOfDay = (d: Date) => new Date(d.getTime() + 86399999);
       const orgId = ctx.user.orgId;
       const shown = input.currency && input.currency !== await baseCurrencyCode(db, orgId)

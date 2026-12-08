@@ -13,12 +13,6 @@ import { lockCount, removeCountEffects, saveCountEffects } from '../services/cou
  * live stock) and posted by its rule. A confirmed, unposted count can be
  * reopened. Only an administrator or a warehouse manager goes past counting.
  */
-const managerProcedure = protectedProcedure.use(({ ctx, next }) => {
-  if (!['admin', 'superadmin', 'warehouse_manager'].includes(ctx.user.role)) {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'اعتماد الجرد يحتاج صلاحية مدير أو مدير مخزن' });
-  }
-  return next();
-});
 const byId = z.object({ id: z.number() });
 
 async function lockDraft(tx: DbClient, orgId: number, id: number) {
@@ -119,7 +113,7 @@ export const inventoryCountRouter = router({
       return { success: true };
     })),
 
-  confirm: managerProcedure.input(byId).mutation(async ({ ctx, input }) => {
+  confirm: protectedProcedure.input(byId).mutation(async ({ ctx, input }) => {
     await db.transaction(async (tx) => {
       const count = await lockDraft(tx, ctx.user.orgId, input.id);
       await assertOpenDays(tx, ctx.user.orgId, count.createdAt);
@@ -130,7 +124,7 @@ export const inventoryCountRouter = router({
   }),
 
   /** Back to counting: takes the differences out of the live stock again. */
-  reopen: managerProcedure.input(byId).mutation(({ ctx, input }) => db.transaction(async (tx) => {
+  reopen: protectedProcedure.input(byId).mutation(({ ctx, input }) => db.transaction(async (tx) => {
     const count = await lockCount(tx, ctx.user.orgId, input.id);
     if (count.isPosted) throw new Error('الجرد مرحَّل — يجب فك الترحيل أولاً');
     if (count.status !== 'confirmed') throw new Error('الجرد مفتوح بالفعل');
@@ -140,12 +134,12 @@ export const inventoryCountRouter = router({
     return { success: true };
   })),
 
-  delete: managerProcedure.input(byId).mutation(({ ctx, input }) => db.transaction(async (tx) => {
+  delete: protectedProcedure.input(byId).mutation(({ ctx, input }) => db.transaction(async (tx) => {
     const count = await lockDraft(tx, ctx.user.orgId, input.id);
     await tx.delete(inventoryCounts).where(eq(inventoryCounts.id, count.id));
     return { success: true };
   })),
 
-  post: managerProcedure.input(byId).mutation(({ ctx, input }) => postDocument(ctx.user, 'count', input.id)),
-  unpost: managerProcedure.input(byId).mutation(({ ctx, input }) => unpostDocument(ctx.user, 'count', input.id)),
+  post: protectedProcedure.input(byId).mutation(({ ctx, input }) => postDocument(ctx.user, 'count', input.id)),
+  unpost: protectedProcedure.input(byId).mutation(({ ctx, input }) => unpostDocument(ctx.user, 'count', input.id)),
 });

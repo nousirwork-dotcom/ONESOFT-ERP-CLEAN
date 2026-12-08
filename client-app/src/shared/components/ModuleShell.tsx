@@ -1,4 +1,5 @@
-import { useState, type ElementType, type ReactNode } from "react";
+import { useMemo, useState, type ElementType, type ReactNode } from "react";
+import { openSections as visibleSections } from "@/shared/lib/rights";
 import { ArrowRight, ChevronDown, ChevronRight, Grid3x3, LayoutGrid, PanelRight } from "lucide-react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { useModuleTopBar, useUiPrefs, type LayoutMode } from "@/core/contexts/UiPrefsContext";
@@ -62,9 +63,10 @@ type Props = {
 };
 
 export default function ModuleShell({
-  title, icon: TitleIcon, sections, activeId, onSelect, homeId, openSections = [], inline, sideMenu,
+  title, icon: TitleIcon, sections: allSections, activeId, onSelect, homeId, openSections = [], inline, sideMenu,
   contentClassName = "overflow-auto p-5", children,
 }: Props) {
+  const sections = useMemo(() => visibleSections(allSections), [allSections]);
   const { moduleLayoutMode: mode } = useUiPrefs();
   const { openTab } = useTabManager();
   const pageBar = useModuleTopBar();

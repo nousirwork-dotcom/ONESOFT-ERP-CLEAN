@@ -1,0 +1,51 @@
+/**
+ * What the signed-in user may open and do, for hiding menus and disabling
+ * buttons. The server refuses the same things (server-app/src/lib/permissions.ts),
+ * so a path missing here only means a button that ends in a refusal.
+ */
+export type Right = "view" | "add" | "edit" | "delete" | "print" | "post" | "unpost";
+export type MyRights = { isAdmin: boolean; screens: Record<string, Right[] | undefined>; actions: string[] };
+
+let mine: MyRights | null = null;
+/** Set by AuthGuard before any screen renders. */
+export const setMyRights = (rights: MyRights | null | undefined) => { mine = rights ?? null; };
+
+const ADMIN = "admin";
+const PATHS: Array<[prefix: string, screens: string[]]> = [
+  ["/sales/invoice", ["sales_invoice"]], ["/sales/pos", ["sales_invoice"]], ["/pos", ["sales_invoice"]], ["/sales/return", ["sales_return"]],
+  ["/sales/credit-note", ["sales_note"]], ["/sales/debit-note", ["sales_note"]], ["/sales/order", ["sales_order"]], ["/sales/quotation", ["sales_quote"]],
+  ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],
+  ["/sales/customer", ["customers"]], ["/sales/invoices-report", ["stock_reports"]], ["/sales/items-reports", ["stock_reports"]], ["/sales/totals-reports", ["stock_reports"]],
+  ["/sales/", ["sales_invoice", "stock_reports"]],
+  ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],
+  ["/purchases/supplier-statement", ["reports", "suppliers"]], ["/purchases/supplier-balances", ["reports", "suppliers"]], ["/purchases/supplier", ["suppliers"]],
+  ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]], ["/inv/transfer", ["stock_transfer"]], ["/inv/count", ["inventory_count"]],
+  ["/inv/stock-reports", ["stock_reports"]], ["/inv/voucher-reports", ["stock_reports"]], ["/inv/", ["products"]],
+  ["/accounting/receipt", ["receipt_voucher"]], ["/accounting/payment", ["payment_voucher"]], ["/accounting/accounts", ["accounts"]], ["/accounting/cost-", ["accounts"]],
+  ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]],
+  ["/accounting/", ["reports"]],
+  ["/hr/", ["other"]], ["/assets/", ["other"]], ["/mfg/", ["other"]],
+  ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],
+  ["/cfg/branding", []], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses"]],
+  ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
+  ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],
+  ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "inventory_count", "stock_reports"]],
+  ["/accounting-module", ["journal_entry", "receipt_voucher", "payment_voucher", "accounts", "posting_center", "reports"]],
+  ["/hr-module", ["other"]], ["/assets-module", ["other"]], ["/manufacturing-module", ["other"]],
+];
+const screensOf = (path: string) => PATHS.find(([prefix]) => path.startsWith(prefix))?.[1] ?? [];
+
+export function mayDo(path: string, ...rights: Right[]): boolean {
+  if (!mine || mine.isAdmin) return true;
+  const screens = screensOf(path);
+  if (!screens.length) return true;
+  return screens.some(screen => screen !== ADMIN && rights.some(right => mine!.screens[screen]?.includes(right)));
+}
+export const mayOpen = (path?: string) => !path || mayDo(path, "view");
+
+/** A module's menu without the screens the user cannot open. */
+export function openSections<T extends { path?: string; children?: Array<{ path?: string }> }>(sections: T[]): T[] {
+  return sections
+    .map(section => section.children ? { ...section, children: section.children.filter(child => mayOpen(child.path)) } : section)
+    .filter(section => section.children ? section.children.length > 0 : mayOpen(section.path));
+}

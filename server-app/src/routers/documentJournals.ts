@@ -3,6 +3,7 @@ import { eq, and, asc, inArray, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
+import { inBranches, rightsOf } from '../lib/permissions.js';
 import { branchCurrency } from '../services/baseCurrency.js';
 import {
   documentJournals,
@@ -288,7 +289,8 @@ export const documentJournalsRouter = router({
           : and(eq(documentJournals.orgId, ctx.user.orgId), eq(documentJournals.isActive, true)),
         orderBy: [asc(documentJournals.sortOrder), asc(documentJournals.id)],
       });
-      return rows;
+      const { books } = await rightsOf(ctx.user);
+      return inBranches(ctx.user, books.length ? rows.filter((row) => books.includes(row.id)) : rows, (row) => row.warehouseId);
     }),
 
   // قراءة فقط: مصدر الحقيقة والإدارة يبقيان داخل مركز ZATCA.

@@ -8,7 +8,7 @@ import {
   appSettings, userGroups, warehouses,
   userWarehouseAssignments, userGroupMembers, userAuditLogs,
 } from '../schema.js';
-import { hashPassword } from '../auth.js';
+import { hashPassword, startSession } from '../auth.js';
 import { TRPCError } from '@trpc/server';
 import { getLimit } from '../lib/license.js';
 
@@ -70,6 +70,19 @@ async function countAllLinkedRefs(orgId: number, userId: number): Promise<number
   `);
   const row = (result as any).rows?.[0] ?? (result as any)[0] ?? {};
   return Number(row.total ?? 0);
+}
+
+/** Managers cannot take over the general manager's account, nor leave the organization without one. */
+async function assertCanChange(actor: { orgId: number; role: string }, target: { id: number; role: string; isActive: boolean }, next: { role?: string; isActive?: boolean } = {}) {
+  if (target.role === 'superadmin' && actor.role !== 'superadmin') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب المدير العام لا يعدّله إلا المدير العام' });
+  }
+  const isManager = (role: string) => role === 'admin' || role === 'superadmin';
+  if (!target.isActive || !isManager(target.role)) return;
+  if ((next.role === undefined || isManager(next.role)) && next.isActive !== false) return;
+  const [row] = await db.select({ cnt: count() }).from(users)
+    .where(and(eq(users.orgId, actor.orgId), eq(users.isActive, true), inArray(users.role, ['admin', 'superadmin'])));
+  if (Number(row.cnt) <= 1) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن إيقاف آخر مدير نظام أو تغيير دوره' });
 }
 
 /** Codes with letters, from the old categories or typed by hand, are left out of the count. */
@@ -358,6 +371,7 @@ export const usersRouter = router({
         where: and(eq(users.id, id), eq(users.orgId, ctx.user.orgId)),
       });
       if (!user) throw new Error('المستخدم غير موجود');
+      await assertCanChange(ctx.user, user, rest);
 
       // ── حماية: لا يمكن إزالة كلمة مرور حسابات الإدارة ──────────────────────
       if (clearPassword && !newPassword) {
@@ -429,7 +443,8 @@ export const usersRouter = router({
 
       await db.update(users).set({
         ...rest,
-        ...(newPassword ? { passwordHash: await hashPassword(newPassword), passwordStatus: 'set' } : {}),
+        // A new password signs the user out everywhere else.
+        ...(newPassword ? { passwordHash: await hashPassword(newPassword), passwordStatus: 'set', ...(id === ctx.user.id ? {} : { sessionVersion: sql`session_version + 1` }) } : {}),
         // إزالة كلمة المرور (دخول بدون كلمة مرور — من جهاز السيرفر فقط حسب سياسة الدخول)
         ...(!newPassword && clearPassword
           ? { passwordHash: await hashPassword(''), passwordStatus: 'not_set' }
@@ -498,6 +513,7 @@ export const usersRouter = router({
         where: and(eq(users.id, input.userId), eq(users.orgId, ctx.user.orgId)),
       });
       if (!user) throw new Error('المستخدم غير موجود');
+      await assertCanChange(ctx.user, user, { role: input.role });
 
       await db.update(users).set({
         role: input.role,
@@ -711,12 +727,17 @@ export const usersRouter = router({
       const { verifyPassword } = await import('../auth.js');
       const valid = await verifyPassword(input.currentPassword, user.passwordHash);
       if (!valid) throw new Error('كلمة المرور الحالية غير صحيحة');
+      if (input.newPassword === input.currentPassword) throw new Error('اختر كلمة مرور جديدة مختلفة');
 
-      await db.update(users).set({
+      const [changed] = await db.update(users).set({
         passwordHash:   await hashPassword(input.newPassword),
         passwordStatus: 'set',
+        passwordChangedAt: new Date(),
+        forcePasswordChange: false,
+        sessionVersion: sql`session_version + 1`,
         updatedAt: new Date(),
-      }).where(eq(users.id, ctx.user.id));
+      }).where(eq(users.id, ctx.user.id)).returning();
+      await startSession(ctx.res, changed); // this device stays signed in; the others do not
 
       return { success: true };
     }),
@@ -735,6 +756,8 @@ export const usersRouter = router({
       if (input.password !== input.confirmPassword) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'كلمتا المرور غير متطابقتين' });
       }
+      // Only the first password is set without the one before it.
+      if (ctx.user.passwordStatus !== 'not_set') throw new TRPCError({ code: 'FORBIDDEN', message: 'كلمة المرور موجودة بالفعل؛ غيّرها من «تغيير كلمة المرور»' });
 
       const hash = await hashPassword(input.password);
       await db.update(users).set({

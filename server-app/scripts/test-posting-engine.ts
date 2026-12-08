@@ -211,7 +211,7 @@ async function main() {
     const p2 = await savePurchase('P2', 9, 100, '2026-12-02');
     assert((await invoice('purchase_invoices', p2)).is_posted && (await lastLog()).trigger === 'auto', 'purchase should post with saving');
     assert(near((await stock()).avg, 75), `(9 x 50 + 9 x 100) / 18 = 75, got ${(await stock()).avg}`);
-    const cashier = callerAs('user', { sales_post: false });
+    const cashier = callerAs('accountant', { sales_post: false });
     const net = 1000;
     const saved = await cashier.salesInvoices.create({
       invoiceNumber: 'S2', invoiceType: 'sale', invoiceDate: '2026-12-02', customerId, customerName: 'Cost Customer',
@@ -541,7 +541,7 @@ async function main() {
     await refused(() => caller.inventoryCount.addItem({ countId, productId: found3 }), 'موجود في الجرد', 'the same item twice');
     const other = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: userId, orgId: orgId + 1, role: 'admin', name: 'x' } as any });
     await refused(() => other.inventoryCount.updateItem({ id: sheet.items[0].id, actualQuantity: '1' }), 'غير موجود', "another organization's count");
-    await refused(() => cashier.inventoryCount.confirm({ id: countId }), 'صلاحية', 'a cashier confirming a count');
+    await refused(() => callerAs('cashier', null).inventoryCount.confirm({ id: countId }), 'صلاحية', 'a cashier confirming a count');
     // Five are sold while counting: the count found 3 missing, so 12 remain, not 17.
     await q(client, 'UPDATE inventory SET quantity = quantity - 5 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
     await caller.inventoryCount.confirm({ id: countId });
@@ -836,6 +836,54 @@ async function main() {
     const codeOf = async (username: string, code?: string) => (await fy.users.create({ username, name: username, password: 'x1', role: 'cashier', code })).code;
     assert(await codeOf('u-one') === '001' && await codeOf('u-two', 'CA-07') === 'CA-07' && await codeOf('u-three', '41') === '41' && await codeOf('u-four') === '042', 'user codes number themselves');
     pass('user codes');
+
+    // ── Permissions ──
+    const { ruleOf } = await import('../src/lib/permissions.js');
+    const procedures = (appRouter as any)._def.procedures as Record<string, any>;
+    const adminOnly = Object.keys(procedures).filter((path) => procedures[path]._def.type === 'mutation' && !ruleOf(path)).map((path) => path.split('.')[0]);
+    // A new router's changes are refused to everyone but administrators until it is given a rule here or in permissions.ts.
+    assert([...new Set(adminOnly)].sort().join() === 'appSettings,backup,documentJournals,fiscalPeriods,foundationAdmin,groupMembers,licenseCenter,orgs,permissions,postingEngine,setup,sourceCode,sync,uiPrefs,updates,userGroups,users'.split(',').filter((r) => adminOnly.includes(r)).join(), `administrators only: ${[...new Set(adminOnly)].sort()}`);
+    const member = async (role: string, name: string) => { const u = (await q(client, `INSERT INTO users (org_id, username, name, password_hash, role) VALUES ($1, $2, $2, 'x', $3) RETURNING *`, [orgId, name, role])).rows[0];
+      return { id: Number(u.id), call: createCallerFactory(appRouter)({ req: { headers: {}, socket: {} } as any, res: {} as any, user: { id: Number(u.id), orgId, role, name, passwordStatus: 'set' } as any }) }; };
+    const day = new Date().toLocaleDateString('en-CA');
+    const entryBy = (who: typeof caller, at = day) => who.journal.create({ entryDate: at, totalDebit: '1', totalCredit: '1', status: 'posted', lines: [{ accountId: acc.get('1100')!, debit: '1' }, { accountId: acc.get('4100')!, credit: '1' }] });
+    const viewer = await member('viewer', 'p-viewer'); const seller = await member('cashier', 'p-seller'); const clerk = await member('viewer', 'p-clerk');
+    await viewer.call.journal.list();
+    for (const [what, run] of Object.entries({
+      'an entry': () => entryBy(viewer.call), 'a customer': () => viewer.call.customers.create({ name: 'x' }), 'an account': () => viewer.call.accounts.create({ code: 'z', name: 'z', accountType: 'assets' } as any),
+      'a group': () => viewer.call.userGroups.create({ code: 'z', name: 'z' }), 'numbering': () => viewer.call.documentJournals.resetNumbering({ journalId: 1 }),
+      'the posting run': () => viewer.call.dailyPosting.run({ } as any), 'its own password': () => viewer.call.users.setAdminPassword({ password: 'a', confirmPassword: 'a' }),
+    })) await refused(run, '', `a viewer changing ${what}`);
+    await refused(() => seller.call.accounting.trialBalance({}), 'صلاحية عرض', 'a seller reading the trial balance');
+    const product = (await q(client, 'SELECT id, sale_price FROM products WHERE org_id = $1 AND sale_price > 0 ORDER BY id LIMIT 1', [orgId])).rows[0] ?? (await q(client, "INSERT INTO products (org_id, name, code, sale_price) VALUES ($1, 'Perm', 'PERM', 100) RETURNING id, sale_price", [orgId])).rows[0];
+    const price = Number(product.sale_price);
+    const sell = (over: Record<string, unknown> = {}, line: Record<string, unknown> = {}) => seller.call.sales.create({ invoiceNumber: 'PQ', invoiceType: 'quote', invoiceDate: day, warehouseId, subtotal: String(price), total: String(price), status: 'draft',
+      items: [{ productId: Number(product.id), productName: 'Perm', quantity: '1', unitPrice: String(price), total: String(price), ...line }], ...over } as any);
+    await sell(); await sell({ discountAmount: String(price * 0.1) }, { discountPercent: '10' });
+    await refused(() => sell({}, { discountPercent: '11' }), 'أكبر من المسموح', 'a line discount over the limit');
+    await refused(() => sell({ discountAmount: String(price * 0.2) }), 'إجمالي الخصم', 'a document discount over the limit');
+    await refused(() => sell({}, { unitPrice: String(price * 2) }), 'تعديل السعر', 'another price');
+    await refused(() => sell({ invoiceDate: '2026-12-01' }), 'تغيير التاريخ', 'another date');
+    // A group inside a group gives its rights; personal rights are added; approval holds the entry back.
+    const rights = { screens: { journal_entry: ['view', 'add'] }, actions: [], approval: ['journal_entry'], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [warehouseId], books: [] } as any;
+    const outer = await caller.userGroups.create({ code: 'OUT', name: 'Outer' }); const inner = await caller.userGroups.create({ code: 'INN', name: 'Inner' });
+    await caller.userGroups.addMember({ groupId: inner.id, memberType: 'user', memberUserId: clerk.id }); await caller.userGroups.addMember({ groupId: outer.id, memberType: 'group', memberGroupId: inner.id });
+    await caller.permissions.save({ kind: 'group', id: outer.id, rights });
+    await caller.postingEngine.setRule({ kind: 'journal_entry', mode: 'auto', allowUnpost: true });
+    const held = await entryBy(clerk.call);
+    assert(!held.isPosted && (held as any).needsApproval, 'an entry that waits for approval is saved, not posted');
+    await refused(() => clerk.call.journal.post({ id: held.id }), 'اعتماد وترحيل', 'approving one\'s own entry');
+    assert((await clerk.call.warehouses.list()).length === 1, 'a branch user sees the branch');
+    await caller.permissions.save({ kind: 'user', id: clerk.id, rights: { ...rights, screens: { journal_entry: ['post'] }, approval: [], branches: [] } });
+    await clerk.call.journal.post({ id: held.id });
+    await caller.permissions.clear({ kind: 'group', id: outer.id }); await caller.permissions.clear({ kind: 'user', id: clerk.id });
+    await refused(() => entryBy(clerk.call), 'ليس لديك صلاحية', 'the role again after clearing');
+    // Accounts
+    const boss = await member('superadmin', 'p-boss');
+    await refused(() => caller.users.update({ id: boss.id, newPassword: 'x1' }), 'المدير العام', 'a manager changing the general manager');
+    const alone = fyUser('admin'); const only = await alone.users.create({ username: 'only-admin', name: 'Only', password: 'x1', role: 'admin' });
+    await refused(() => alone.users.updateRole({ userId: only.id, role: 'viewer' }), 'آخر مدير', 'demoting the last manager');
+    pass('permissions: screens, groups, selling limits, approval, accounts');
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });

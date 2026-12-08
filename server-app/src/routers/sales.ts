@@ -14,6 +14,7 @@ import { assertFiscalDay } from '../services/fiscalYears.js';
 import { documentCurrency } from '../services/baseCurrency.js';
 import type { DbClient } from '../services/PostingEngine.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
+import { assertSaleLimits, inBranches } from '../lib/permissions.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
   let current = error as Record<string, unknown> | null;
@@ -323,6 +324,7 @@ export const salesRouter = router({
         const pfx = input.numberPrefix.toLowerCase();
         filtered = filtered.filter(r => r.invoiceNumber?.toLowerCase().startsWith(pfx));
       }
+      filtered = await inBranches(ctx.user, filtered, (row) => row.warehouseId);
       const limit = input?.limit || 200;
       const page = input?.page || 1;
       return filtered.slice((page - 1) * limit, page * limit);
@@ -449,6 +451,7 @@ export const salesRouter = router({
       await assertSalesPermission(ctx.user, 'save');
       await assertJournalAccess(ctx.user, invoiceData.journalId);
       await assertWarehouseAccess(ctx.user, invoiceData.warehouseId);
+      await assertSaleLimits(ctx.user, invoiceData, rawItems);
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       const isDraft = invoiceData.status === 'draft';
       if (!isDraft) await assertSalesJournalUnitCanBeUsed(orgId, invoiceData.journalId);
@@ -818,6 +821,7 @@ export const salesRouter = router({
       if (!isNowDraft) await assertSalesJournalUnitCanBeUsed(ctx.user.orgId, finalJournalId);
       await assertJournalAccess(ctx.user, finalJournalId);
       await assertWarehouseAccess(ctx.user, finalWarehouseId);
+      if (existing && rawItems) await assertSaleLimits(ctx.user, { ...existing, ...rest, warehouseId: finalWarehouseId, sourceDocumentId: finalSourceDocId }, rawItems);
 
       // التحقق من المخزن/الأصناف يُتخطى للمسودة فقط؛ عند تحويلها نهائية يجب التحقق
       if (!isNowDraft && ['credit_note', 'debit_note'].includes(rest.invoiceType ?? '')) {
@@ -1444,6 +1448,7 @@ export const salesRouter = router({
         });
         if (!invoice) throw new Error('الفاتورة غير موجودة');
         if (invoice.isPosted) throw new Error('لا يمكن تعديل دفعة فاتورة مرحّلة');
+        await assertSaleLimits(ctx.user, { invoiceType: invoice.invoiceType, status: status ?? invoice.status, remainingAmount }, []);
         await assertOpenDays(tx, orgId, invoice.invoiceDate);
 
         await tx.update(salesInvoices).set({

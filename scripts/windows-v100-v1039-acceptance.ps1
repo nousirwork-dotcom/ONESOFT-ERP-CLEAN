@@ -27,7 +27,7 @@ param(
 
   [string]$OldVersion = '1.0.0',
   [string]$NewVersion = '1.0.43',
-  [string]$ExpectedSchemaVersion = '0113_fiscal_year_ends',
+  [string]$ExpectedSchemaVersion = '0114_permission_sets',
   [string]$BaselineVersion = '',
   [string]$BaselineSchemaVersion = '0093_schema_compatibility_repair',
   [string]$InstallDir = 'C:\Program Files\OneSoft ERP',

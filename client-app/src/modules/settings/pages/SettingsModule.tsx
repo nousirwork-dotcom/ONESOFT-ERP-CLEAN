@@ -47,6 +47,7 @@ import { toast } from "sonner";
 import { notifyNoChanges, useSavedForm } from "@/shared/hooks/useSavedForm";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
 import { DesktopWorkWindow } from "@/components/work-window/DesktopWorkWindow";
+import PermissionsPage from "./PermissionsPage";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
 type MenuId = string;
@@ -99,21 +100,6 @@ export const menuSections = [
       { id: "users-list",      label: "المستخدمين",               status: "missing", path: "/cfg/users"           },
       { id: "user-groups",     label: "مجموعات المستخدمين",       status: "missing", path: "/cfg/user-groups"     },
       { id: "permissions",     label: "صلاحيات المستخدمين",       status: "missing", path: "/cfg/permissions"     },
-    ],
-  },
-  {
-    id: "approvals",
-    label: "سير الموافقات والاعتمادات",
-    color: "#a855f7",
-    emoji: "📁",
-    children: [
-      { id: "approve-invoice",   label: "طلب اعتماد فاتورة",         status: "partial", path: "/cfg/approve-invoice" },
-      { id: "approve-purchase",  label: "اعتماد أمر شراء",           status: "partial", path: "/cfg/approve-purchase" },
-      { id: "approve-discount",  label: "اعتماد خصم / عرض خاص",     status: "partial", path: "/cfg/approve-discount" },
-      { id: "approve-inventory", label: "اعتماد تسوية مخزنية",       status: "partial", path: "/cfg/approve-inventory" },
-      { id: "approve-journal",   label: "اعتماد قيد يومية",          status: "partial", path: "/cfg/approve-journal" },
-      { id: "approvals-log",     label: "سجل الموافقات",             status: "partial", path: "/cfg/approvals-log" },
-      { id: "approval-paths",    label: "مسارات الاعتماد حسب القسم", status: "missing", path: "/cfg/approval-paths" },
     ],
   },
   {
@@ -210,7 +196,6 @@ function SettingsMenu({ activeId, onSelect }: { activeId: MenuId; onSelect: (id:
     "electronic-invoicing-center": true,
     loyalty: false,
     "user-management": false,
-    approvals: false,
     notifications: false,
     system: false,
     messaging: false,
@@ -2145,218 +2130,6 @@ function UserGroupsPage() {
       </div>
       </DesktopWorkWindow>
       )}
-    </div>
-  );
-}
-
-// ─── Permissions ───────────────────────────────────────────────────────────────
-
-function PermissionsPage() {
-  const modules = [
-    { name: "المبيعات",         read: true,  write: true,  delete: false, approve: false },
-    { name: "المشتريات",        read: true,  write: true,  delete: false, approve: true  },
-    { name: "المخزون",          read: true,  write: true,  delete: false, approve: false },
-    { name: "الحسابات العامة",  read: true,  write: false, delete: false, approve: false },
-    { name: "الموارد البشرية",  read: false, write: false, delete: false, approve: false },
-    { name: "الأصول الثابتة",   read: true,  write: false, delete: false, approve: false },
-    { name: "الإعدادات",        read: false, write: false, delete: false, approve: false },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">صلاحيات المستخدمين</h3>
-        <Select defaultValue="sales-team">
-          <SelectTrigger className="h-8 text-xs w-48"><SelectValue placeholder="اختر المجموعة" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="admins">مديرو النظام</SelectItem>
-            <SelectItem value="accountants">المحاسبون</SelectItem>
-            <SelectItem value="sales-team">فريق المبيعات</SelectItem>
-            <SelectItem value="warehouse">أمناء المخازن</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">الوحدة</TableHead>
-              <TableHead className="text-xs text-center">قراءة</TableHead>
-              <TableHead className="text-xs text-center">كتابة</TableHead>
-              <TableHead className="text-xs text-center">حذف</TableHead>
-              <TableHead className="text-xs text-center">اعتماد</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {modules.map(m => (
-              <TableRow key={m.name}>
-                <TableCell className="text-xs font-medium">{m.name}</TableCell>
-                {[m.read, m.write, m.delete, m.approve].map((v, i) => (
-                  <TableCell key={i} className="text-center">
-                    {v ? <CheckCircle className="w-4 h-4 text-green-500 mx-auto" /> : <XCircle className="w-4 h-4 text-muted-foreground/30 mx-auto" />}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-      <Button className="h-9" onClick={() => toast.success("تم حفظ الصلاحيات")}><Save className="w-4 h-4 ml-2" />حفظ الصلاحيات</Button>
-    </div>
-  );
-}
-
-// ─── Approvals Generic ─────────────────────────────────────────────────────────
-
-function ApprovalsPage({ title, docType }: { title: string; docType: string }) {
-  const records = [
-    { id: "APR-001", requester: "أحمد محمد",  date: "2026-05-07", amount: "15,000 ر.س", status: "معلق" },
-    { id: "APR-002", requester: "سارة علي",   date: "2026-05-06", amount: "8,500 ر.س",  status: "معتمد" },
-    { id: "APR-003", requester: "خالد يوسف",  date: "2026-05-05", amount: "22,000 ر.س", status: "مرفوض" },
-  ];
-  const statusColor: Record<string,string> = { "معلق": "secondary", "معتمد": "default", "مرفوض": "destructive" };
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-sm">{title}</h3>
-      <div className="flex gap-3">
-        {[["معلق","⏳","text-amber-500"],["معتمد","✅","text-green-500"],["مرفوض","❌","text-red-500"]].map(([s,i,c]) => (
-          <Card key={s} className="flex-1 border-border/50">
-            <CardContent className="p-3 text-center">
-              <div className={`text-xl font-bold ${c}`}>{records.filter(r=>r.status===s).length}</div>
-              <div className="text-xs text-muted-foreground">{i} {s}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">رقم الطلب</TableHead>
-              <TableHead className="text-xs">مقدم الطلب</TableHead>
-              <TableHead className="text-xs">التاريخ</TableHead>
-              <TableHead className="text-xs">المبلغ</TableHead>
-              <TableHead className="text-xs text-center">الحالة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {records.map(r => (
-              <TableRow key={r.id}>
-                <TableCell className="text-xs font-mono">{r.id}</TableCell>
-                <TableCell className="text-xs">{r.requester}</TableCell>
-                <TableCell className="text-xs">{r.date}</TableCell>
-                <TableCell className="text-xs">{r.amount}</TableCell>
-                <TableCell className="text-center">
-                  <Badge variant={(statusColor[r.status] || "secondary") as any} className="text-xs">{r.status}</Badge>
-                </TableCell>
-                <TableCell>
-                  {r.status === "معلق" && (
-                    <div className="flex gap-2">
-                      <button className="text-green-500 text-xs hover:underline" onClick={() => toast.success("تم الاعتماد")}>اعتماد</button>
-                      <button className="text-destructive text-xs hover:underline" onClick={() => toast.error("تم الرفض")}>رفض</button>
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Approvals Log ─────────────────────────────────────────────────────────────
-
-function ApprovalsLogPage() {
-  const logs = [
-    { id: "APR-001", type: "فاتورة مبيعات",  action: "اعتماد",  user: "مدير المبيعات", date: "2026-05-07 10:30", note: "تمت الموافقة" },
-    { id: "APR-002", type: "أمر شراء",        action: "رفض",     user: "المدير المالي", date: "2026-05-06 14:15", note: "تجاوز الميزانية" },
-    { id: "APR-003", type: "تسوية مخزنية",    action: "اعتماد",  user: "مدير المخزن",  date: "2026-05-05 09:00", note: "" },
-  ];
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-sm">سجل الموافقات</h3>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">رقم المستند</TableHead>
-              <TableHead className="text-xs">النوع</TableHead>
-              <TableHead className="text-xs">الإجراء</TableHead>
-              <TableHead className="text-xs">المعتمد</TableHead>
-              <TableHead className="text-xs">التاريخ</TableHead>
-              <TableHead className="text-xs">ملاحظة</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {logs.map(l => (
-              <TableRow key={l.id}>
-                <TableCell className="text-xs font-mono">{l.id}</TableCell>
-                <TableCell className="text-xs">{l.type}</TableCell>
-                <TableCell className="text-xs">
-                  <Badge variant={l.action === "اعتماد" ? "default" : "destructive"} className="text-xs">{l.action}</Badge>
-                </TableCell>
-                <TableCell className="text-xs">{l.user}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{l.date}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{l.note || "—"}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Approval Paths ────────────────────────────────────────────────────────────
-
-function ApprovalPathsPage() {
-  const paths = [
-    { id: 1, docType: "فاتورة مبيعات",  minAmount: 0,      maxAmount: 10000,  approver: "مدير المبيعات",  level: 1 },
-    { id: 2, docType: "فاتورة مبيعات",  minAmount: 10001,  maxAmount: 50000,  approver: "المدير المالي",  level: 2 },
-    { id: 3, docType: "أمر شراء",        minAmount: 0,      maxAmount: 5000,   approver: "مدير المشتريات", level: 1 },
-    { id: 4, docType: "أمر شراء",        minAmount: 5001,   maxAmount: 999999, approver: "المدير العام",   level: 2 },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">مسارات الاعتماد حسب القيمة أو القسم</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إضافة مسار")}><Plus className="w-3.5 h-3.5 ml-1" />مسار جديد</Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">نوع المستند</TableHead>
-              <TableHead className="text-xs text-center">من (ر.س)</TableHead>
-              <TableHead className="text-xs text-center">إلى (ر.س)</TableHead>
-              <TableHead className="text-xs">المعتمد</TableHead>
-              <TableHead className="text-xs text-center">المستوى</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {paths.map(p => (
-              <TableRow key={p.id}>
-                <TableCell className="text-xs font-medium">{p.docType}</TableCell>
-                <TableCell className="text-xs text-center">{p.minAmount.toLocaleString()}</TableCell>
-                <TableCell className="text-xs text-center">{p.maxAmount.toLocaleString()}</TableCell>
-                <TableCell className="text-xs">{p.approver}</TableCell>
-                <TableCell className="text-xs text-center">
-                  <Badge variant="outline" className="text-xs">مستوى {p.level}</Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-2">
-                    <button className="text-primary text-xs hover:underline" onClick={() => toast.info("تعديل")}>تعديل</button>
-                    <button className="text-destructive text-xs hover:underline" onClick={() => toast.error("حذف")}>حذف</button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
     </div>
   );
 }
@@ -5667,13 +5440,6 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "user-groups":          return <UserGroupsPage />;
     case "permissions":          return <PermissionsPage />;
     // سير الموافقات
-    case "approve-invoice":      return <ApprovalsPage title="طلب اعتماد فاتورة" docType="فاتورة" />;
-    case "approve-purchase":     return <ApprovalsPage title="اعتماد أمر شراء" docType="أمر شراء" />;
-    case "approve-discount":     return <ApprovalsPage title="اعتماد خصم / عرض خاص" docType="خصم" />;
-    case "approve-inventory":    return <ApprovalsPage title="اعتماد تسوية مخزنية" docType="تسوية" />;
-    case "approve-journal":      return <ApprovalsPage title="اعتماد قيد يومية" docType="قيد" />;
-    case "approvals-log":        return <ApprovalsLogPage />;
-    case "approval-paths":       return <ApprovalPathsPage />;
     // الإشعارات والتنبيهات
     case "notif-stock":          return <NotificationSettingsPage title="تنبيه نقص المخزون" description="إرسال تنبيه عند وصول المخزون إلى الحد الأدنى" />;
     case "notif-credit":         return <NotificationSettingsPage title="تنبيه تجاوز الحد الائتماني للعميل" description="تنبيه عند تجاوز العميل حد الائتمان المسموح به" />;
@@ -5787,13 +5553,6 @@ export function CfgFiscalTab()           { return <CfgSubPage activeId="fiscal-p
 export function CfgUsersTab()            { return <CfgSubPage activeId="users-list" />; }
 export function CfgUserGroupsTab()       { return <CfgSubPage activeId="user-groups" />; }
 export function CfgPermissionsTab()      { return <CfgSubPage activeId="permissions" />; }
-export function CfgApproveInvoiceTab()   { return <CfgSubPage activeId="approve-invoice" />; }
-export function CfgApprovePurchaseTab()  { return <CfgSubPage activeId="approve-purchase" />; }
-export function CfgApproveDiscountTab()  { return <CfgSubPage activeId="approve-discount" />; }
-export function CfgApproveInventoryTab() { return <CfgSubPage activeId="approve-inventory" />; }
-export function CfgApproveJournalTab()   { return <CfgSubPage activeId="approve-journal" />; }
-export function CfgApprovalsLogTab()     { return <CfgSubPage activeId="approvals-log" />; }
-export function CfgApprovalPathsTab()    { return <CfgSubPage activeId="approval-paths" />; }
 export function CfgNotifStockTab()       { return <CfgSubPage activeId="notif-stock" />; }
 export function CfgNotifCreditTab()      { return <CfgSubPage activeId="notif-credit" />; }
 export function CfgNotifOverdueTab()     { return <CfgSubPage activeId="notif-overdue" />; }

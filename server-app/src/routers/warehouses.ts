@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { inBranches } from '../lib/permissions.js';
 import { warehouses, warehouseAccountLinks, chartOfAccounts } from '../schema.js';
 import { eq, and, asc } from 'drizzle-orm';
 import { assertCanUpdate, assertCanDelete } from '../lib/foundation-framework.js';
@@ -9,10 +10,10 @@ import { checkWarehouseDeletion, recordWarehouseTombstone } from '../lib/delete-
 
 export const warehousesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
-    return db.query.warehouses.findMany({
+    return inBranches(ctx.user, await db.query.warehouses.findMany({
       where: and(eq(warehouses.orgId, ctx.user.orgId), eq(warehouses.isActive, true)),
       orderBy: (w, { asc }) => [asc(w.name)],
-    });
+    }), (w) => w.id);
   }),
 
   create: protectedProcedure

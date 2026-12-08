@@ -8,9 +8,11 @@ import { KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ChangeMyPasswordDialog({
-  open, onClose,
+  open, onClose, required = false,
 }: {
   open: boolean; onClose: () => void;
+  /** Asked for by the manager: it stays until the password is changed. */
+  required?: boolean;
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -34,12 +36,12 @@ export default function ChangeMyPasswordDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+    <Dialog open={open} onOpenChange={(v) => { if (!v && !required) onClose(); }}>
       <DialogContent className="max-w-sm" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="w-4 h-4" />
-            تغيير كلمة المرور
+            {required ? "لازم تغيّر كلمة المرور قبل ما تكمّل" : "تغيير كلمة المرور"}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-1">
@@ -77,7 +79,7 @@ export default function ChangeMyPasswordDialog({
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={changePass.isPending}>إلغاء</Button>
+          {!required && <Button variant="outline" onClick={onClose} disabled={changePass.isPending}>إلغاء</Button>}
           <Button onClick={handleSubmit} disabled={changePass.isPending || !next || !confirm}>
             {changePass.isPending ? <><Loader2 className="w-3.5 h-3.5 animate-spin me-1" />جاري الحفظ...</> : "حفظ"}
           </Button>

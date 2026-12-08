@@ -1,3 +1,4 @@
+import { mayOpen, openSections } from "@/shared/lib/rights";
 import {
   Boxes, Calculator, Factory, LayoutDashboard, LifeBuoy, Settings,
   ShoppingBag, TrendingUp, UserCheck, Wrench,
@@ -53,6 +54,7 @@ export function visibleModules(
 ): AppModule[] {
   return APP_MODULES.filter(m => {
     if (m.roles && !(userRole && m.roles.includes(userRole))) return false;
+    if (!mayOpen(m.path)) return false;
     if (m.path === "/help-services-module") {
       return canViewHelpServices({ role: userRole, extraPermissions: extraPerms });
     }
@@ -97,7 +99,7 @@ const MODULE_MENUS: Record<string, unknown> = {
 /** A module's sections and their screens, as its own menu lists them. */
 export function moduleSections(modulePath: string, user?: { role?: string; extraPermissions?: Record<string, boolean> | null } | null): RawSection[] {
   const allowed = (path?: string) => !path || !HS_PATH_PERM[path] || canViewHsScreen(user as any, HS_PATH_PERM[path] as any);
-  return ((MODULE_MENUS[modulePath] ?? []) as RawSection[])
+  return openSections((MODULE_MENUS[modulePath] ?? []) as RawSection[])
     .map(section => ({ ...section, children: section.children?.filter(child => allowed(child.path)) }))
     .filter(section => section.children ? section.children.length > 0 : allowed(section.path));
 }
@@ -167,7 +169,7 @@ export function searchNav(
     if (label.toLowerCase().includes(q)) results.push({ kind: "module", module: m, label });
   }
   for (const s of getAllScreens()) {
-    if (!allowedPaths.has(s.modulePath)) continue;
+    if (!allowedPaths.has(s.modulePath) || !mayOpen(s.path)) continue;
     // شاشات «المساعدة والخدمات» تتطلب صلاحية الشاشة نفسها
     const hsPerm = HS_PATH_PERM[s.path];
     if (hsPerm && !canViewHsScreen({ role: userRole, extraPermissions: extraPerms }, hsPerm)) continue;

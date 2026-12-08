@@ -55,6 +55,7 @@ import { postingEngineRouter }      from './postingEngine.js';
 import { fiscalPeriodsRouter }      from './fiscalPeriods.js';
 import { partyAccountsRouter }      from './partyAccounts.js';
 import { documentToolsRouter }      from './documentTools.js';
+import { permissionsRouter } from './permissions.js';
 import {
   userGroupsRouter, groupMembersRouter,
   qrSettingsRouter, branchesRouter, unitsRouter, freeProductsRouter,
@@ -80,6 +81,7 @@ const baseConfig = {
   orgs:                orgsRouter,
   users:               usersRouter,
   userGroups:          userGroupsRouter,
+  permissions:         permissionsRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,
   dashboard:           dashboardRouter,

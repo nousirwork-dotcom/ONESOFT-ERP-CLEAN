@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import type { DbClient } from './PostingEngine.js';
+import { waitsForApproval } from '../lib/permissions.js';
 import {
   postPurchaseDocument, postSalesDocument, unpostPurchaseDocument, unpostSalesDocument,
   type PostingUser,
@@ -401,12 +402,14 @@ export async function unpostDocument(user: PostingUser, table: PostingTable, id:
  * center picks it up. A branch server only saves; the center posts.
  */
 export async function postAfterSave(user: PostingUser, table: PostingTable, id: number): Promise<{
-  isPosted: boolean; autoPostedEntryNumber?: string; postingError?: string;
+  isPosted: boolean; autoPostedEntryNumber?: string; postingError?: string; needsApproval?: boolean;
 }> {
   try {
     const doc = await loadDocument(db, user.orgId, table, id);
     if (!doc?.kind || doc.rule.mode !== 'auto' || doc.isPosted) return { isPosted: doc?.isPosted ?? false };
     if (doc.status === 'draft' || doc.status === 'cancelled' || await isBranchServer()) return { isPosted: false };
+    // Saved by someone whose documents are approved first: whoever may post it does.
+    if (await waitsForApproval(user, doc.kind)) return { isPosted: false, needsApproval: true };
     const result = await postDocument(user, table, id, { trigger: 'auto' });
     return { isPosted: true, autoPostedEntryNumber: result.entryNumber ?? undefined };
   } catch (error) {

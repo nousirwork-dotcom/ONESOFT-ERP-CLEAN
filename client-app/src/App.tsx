@@ -61,8 +61,6 @@ import InventoryModule, {
 import SettingsModule, {
   CfgCompanyTab, CfgCurrenciesTab, CfgTaxesTab, CfgFiscalTab,
   CfgUsersTab, CfgUserGroupsTab, CfgPermissionsTab,
-  CfgApproveInvoiceTab, CfgApprovePurchaseTab, CfgApproveDiscountTab,
-  CfgApproveInventoryTab, CfgApproveJournalTab, CfgApprovalsLogTab, CfgApprovalPathsTab,
   CfgNotifStockTab, CfgNotifCreditTab, CfgNotifOverdueTab, CfgNotifExpiryTab,
   CfgNotifMaintenanceTab, CfgNotifPendingTab, CfgWarehousesTab,
   CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab,
@@ -100,6 +98,8 @@ import RePurchasesPage from "@/modules/helpservices/pages/RePurchasesPage";
 import { ReDocumentsPage, ReTrialBalancePage } from "@/modules/helpservices/pages/ReSubPages";
 import ReUnitsPage from "@/modules/helpservices/pages/ReUnitsPage";
 import { TabPathContext } from "@/core/contexts/TabPathContext";
+import { mayOpen, setMyRights } from "@/shared/lib/rights";
+import ChangeMyPasswordDialog from "@/shared/components/ChangeMyPasswordDialog";
 import LicenseActivationPage from "@/modules/license/pages/LicenseActivationPage";
 import SuperAdminPage from "@/core/admin/SuperAdminPage";
 import SourceCodeViewerPage from "@/core/dev/SourceCodeViewerPage";
@@ -263,13 +263,6 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/users":             CfgUsersTab,
   "/cfg/user-groups":       CfgUserGroupsTab,
   "/cfg/permissions":       CfgPermissionsTab,
-  "/cfg/approve-invoice":   CfgApproveInvoiceTab,
-  "/cfg/approve-purchase":  CfgApprovePurchaseTab,
-  "/cfg/approve-discount":  CfgApproveDiscountTab,
-  "/cfg/approve-inventory": CfgApproveInventoryTab,
-  "/cfg/approve-journal":   CfgApproveJournalTab,
-  "/cfg/approvals-log":     CfgApprovalsLogTab,
-  "/cfg/approval-paths":    CfgApprovalPathsTab,
   "/cfg/notif-stock":       CfgNotifStockTab,
   "/cfg/notif-credit":      CfgNotifCreditTab,
   "/cfg/notif-overdue":     CfgNotifOverdueTab,
@@ -421,6 +414,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
   // لا نستعلم الخادم أصلاً إذا لم يوجد stamp — لا حاجة لأي round-trip
   const meQuery   = trpc.auth.me.useQuery(undefined, { retry: false, enabled: hasLaunchStamp });
+  setMyRights(meQuery.data?.rights); // before the screens below ask
   const firstRunQ = trpc.setup.isFirstRun.useQuery(undefined, { retry: false, enabled: !!meQuery.data });
   const licenseQ  = trpc.license.getStatus.useQuery(undefined, {
     retry:              false,
@@ -477,9 +471,17 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       {showFirstRun && (
         <FirstRunWizard onComplete={() => { setWizardDone(true); firstRunQ.refetch(); }} />
       )}
+      {meQuery.data?.mustChangePassword && <ChangeMyPasswordDialog open required onClose={() => { void meQuery.refetch(); }} />}
       {children}
     </>
   );
+}
+
+function NoAccess() {
+  return <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground" dir="rtl">
+    <p className="text-base font-semibold">ليس لديك صلاحية لفتح هذه الشاشة</p>
+    <p className="text-sm">اطلبها من مدير النظام.</p>
+  </div>;
 }
 
 // ─── نوافذ عائمة Windows-style ───────────────────────────────────────────
@@ -521,7 +523,7 @@ function TabContent() {
           <AppWindow key={tab.id} tab={effectiveTab} showToolbar={showToolbar}>
             <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }} dir="rtl">
               <TabPathContext.Provider value={effectivePath}>
-                {Component ? <Component /> : <NotFound />}
+                {!mayOpen(effectivePath) ? <NoAccess /> : Component ? <Component /> : <NotFound />}
               </TabPathContext.Provider>
             </div>
           </AppWindow>

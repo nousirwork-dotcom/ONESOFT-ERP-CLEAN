@@ -1,0 +1,318 @@
+import { sql } from 'drizzle-orm';
+import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
+import { db } from '../db.js';
+
+/**
+ * Who may do what. Every call of a signed-in user passes `assertAllowed`
+ * (trpc.ts), so a screen that forgets to hide a button is still refused here.
+ * A change (mutation) that has no rule below is for administrators only.
+ */
+
+export const RIGHTS = ['view', 'add', 'edit', 'delete', 'print', 'post', 'unpost'] as const;
+export type Right = typeof RIGHTS[number];
+const RIGHT_LABELS: Record<Right, string> = { view: 'عرض', add: 'إضافة', edit: 'تعديل', delete: 'حذف', print: 'طباعة', post: 'اعتماد وترحيل', unpost: 'فك ترحيل' };
+
+const plain: Right[] = ['view', 'add', 'edit', 'delete', 'print'];
+const document: Right[] = [...RIGHTS];
+const order = plain;
+
+export const SCREENS = {
+  sales_invoice: ['المبيعات', 'فاتورة المبيعات ونقطة البيع', document], sales_return: ['المبيعات', 'مردود المبيعات', document],
+  sales_note: ['المبيعات', 'الإشعارات الدائنة والمدينة', document], sales_order: ['المبيعات', 'أوامر البيع', order],
+  sales_quote: ['المبيعات', 'عروض الأسعار', order], customers: ['المبيعات', 'العملاء', plain],
+  purchase_invoice: ['المشتريات', 'فاتورة المشتريات', document], purchase_return: ['المشتريات', 'مردود المشتريات', document],
+  purchase_order: ['المشتريات', 'أوامر الشراء', order], suppliers: ['المشتريات', 'الموردين', plain],
+  products: ['المخزون', 'الأصناف والمجموعات والأسعار', plain], stock_receipt: ['المخزون', 'سند توريد أصناف', document],
+  stock_issue: ['المخزون', 'سند صرف أصناف', document], stock_transfer: ['المخزون', 'التحويل بين المخازن', document],
+  inventory_count: ['المخزون', 'جرد المخزون', document], warehouses: ['المخزون', 'المخازن والفروع', plain],
+  journal_entry: ['الحسابات', 'القيود اليومية', document], receipt_voucher: ['الحسابات', 'سندات القبض', document],
+  payment_voucher: ['الحسابات', 'سندات الصرف', document], accounts: ['الحسابات', 'دليل الحسابات ومراكز التكلفة', plain],
+  posting_center: ['الحسابات', 'مركز الترحيل', ['view', 'post', 'unpost']],
+  reports: ['التقارير', 'التقارير المالية وكشوف الحساب', ['view']], stock_reports: ['التقارير', 'تقارير المبيعات والمشتريات والمخزون', ['view']],
+  other: ['أقسام أخرى', 'الموارد البشرية والأصول والتصنيع', ['view']], settings: ['أقسام أخرى', 'الإعدادات', plain],
+} as const satisfies Record<string, readonly [string, string, readonly Right[]]>;
+export type ScreenKey = keyof typeof SCREENS;
+const SCREEN_KEYS = Object.keys(SCREENS) as ScreenKey[];
+/** The documents that can be made to wait for someone to approve them. */
+export const APPROVABLE = SCREEN_KEYS.filter((key) => (SCREENS[key][2] as readonly Right[]).includes('post') && key !== 'posting_center');
+
+export const ACTIONS = {
+  edit_price: 'تعديل سعر البيع', below_cost: 'البيع تحت التكلفة', credit_sale: 'البيع الآجل', backdate: 'تغيير تاريخ المستند',
+} as const;
+export type ActionKey = keyof typeof ACTIONS;
+const ACTION_KEYS = Object.keys(ACTIONS) as ActionKey[];
+
+const percent = z.number().min(0).max(100);
+const ids = z.array(z.number().int().positive()).max(1000);
+export const rightsSchema = z.object({
+  screens: z.partialRecord(z.enum(SCREEN_KEYS as [ScreenKey, ...ScreenKey[]]), z.array(z.enum(RIGHTS))),
+  actions: z.array(z.enum(ACTION_KEYS as [ActionKey, ...ActionKey[]])),
+  /** Documents that wait for approval instead of posting with saving. */
+  approval: z.array(z.enum(APPROVABLE as [ScreenKey, ...ScreenKey[]])),
+  maxLineDiscount: percent,
+  maxDocDiscount: percent,
+  /** Higher limits once the document, before discount, reaches an amount. */
+  tiers: z.array(z.object({ minAmount: z.number().min(0), maxLineDiscount: percent, maxDocDiscount: percent })).max(20),
+  /** Empty: every branch, every book. */
+  branches: ids,
+  books: ids,
+});
+export type Rights = z.infer<typeof rightsSchema>;
+
+const grant = (entries: Array<[ScreenKey[], Right[] | 'all']>): Rights['screens'] => Object.fromEntries(entries.flatMap(([keys, rights]) =>
+  keys.map((key) => [key, rights === 'all' ? [...SCREENS[key][2]] : (SCREENS[key][2] as readonly Right[]).filter((right) => rights.includes(right))])));
+const NONE: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [] };
+const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers'];
+const purchases: ScreenKey[] = ['purchase_invoice', 'purchase_return', 'purchase_order', 'suppliers'];
+const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count', 'warehouses'];
+const books: ScreenKey[] = ['journal_entry', 'receipt_voucher', 'payment_voucher', 'accounts', 'posting_center', 'reports', 'stock_reports'];
+
+/** What a role can do until its user's groups are given rights; also the starting points offered on the screen. */
+export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehouse_manager' | 'viewer', { label: string; rights: Rights }> = {
+  manager: { label: 'مدير', rights: { ...NONE, screens: grant([[SCREEN_KEYS, 'all']]), actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
+  accountant: { label: 'محاسب', rights: { ...NONE, screens: grant([[[...sales, ...purchases, ...books], 'all'], [stock, ['view', 'print', 'post', 'unpost']], [['other'], ['view']]]),
+    actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
+  cashier: { label: 'بائع / كاشير', rights: { ...NONE, screens: grant([[['sales_invoice', 'sales_return', 'sales_order', 'sales_quote'], ['view', 'add', 'edit', 'print']],
+    [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10 } },
+  warehouse_manager: { label: 'أمين مخزن', rights: { ...NONE, screens: grant([[['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count'], 'all'],
+    [['warehouses', 'purchase_order', 'purchase_invoice', 'suppliers', 'stock_reports'], ['view', 'print']]]), actions: ['backdate'] } },
+  viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings'), ['view', 'print']]]) } },
+};
+
+export type PermissionUser = { id: number; orgId: number; role: string };
+export const isAdmin = (user: { role: string }) => user.role === 'admin' || user.role === 'superadmin';
+
+/** The groups a user is in, directly or through a group inside another. */
+export async function groupIdsOf(user: { id: number; orgId: number }): Promise<number[]> {
+  const { rows } = await db.execute(sql`
+    WITH RECURSIVE mine AS (
+      SELECT m.group_id FROM user_group_members m WHERE m.org_id = ${user.orgId} AND m.member_user_id = ${user.id}
+      UNION
+      SELECT m.group_id FROM user_group_members m JOIN mine ON m.member_group_id = mine.group_id WHERE m.org_id = ${user.orgId}
+    )
+    SELECT g.id FROM user_groups g JOIN mine ON mine.group_id = g.id WHERE g.is_active
+  `);
+  return rows.map((row) => Number(row.id));
+}
+
+const unique = <T>(values: T[]) => [...new Set(values)];
+function combine(sets: Rights[]): Rights {
+  return {
+    screens: Object.fromEntries(SCREEN_KEYS.map((key) => [key, unique(sets.flatMap((set) => set.screens[key] ?? []))]).filter(([, rights]) => rights.length)),
+    actions: unique(sets.flatMap((set) => set.actions)),
+    // Enough for one group to trust the user's documents.
+    approval: APPROVABLE.filter((key) => sets.length > 0 && sets.filter((set) => set.screens[key]?.length).every((set) => set.approval.includes(key)) && sets.some((set) => set.approval.includes(key))),
+    maxLineDiscount: Math.max(0, ...sets.map((set) => set.maxLineDiscount)),
+    maxDocDiscount: Math.max(0, ...sets.map((set) => set.maxDocDiscount)),
+    tiers: sets.flatMap((set) => set.tiers),
+    branches: unique(sets.flatMap((set) => set.branches)),
+    books: unique(sets.flatMap((set) => set.books)),
+  };
+}
+
+export async function rightsOf(user: PermissionUser): Promise<Rights> {
+  if (isAdmin(user)) return ROLE_RIGHTS.manager.rights;
+  const groups = await groupIdsOf(user);
+  const { rows } = await db.execute(sql`
+    SELECT group_id, rights FROM permission_sets WHERE org_id = ${user.orgId}
+      AND (user_id = ${user.id} OR group_id = ANY(${`{${groups.join(',')}}`}::int[]))
+  `);
+  const sets = rows.map((row) => ({ own: row.group_id === null, rights: { ...NONE, ...(row.rights as Partial<Rights>) } }));
+  const role = ROLE_RIGHTS[user.role as keyof typeof ROLE_RIGHTS] ?? ROLE_RIGHTS.viewer;
+  const base = sets.filter((set) => !set.own).map((set) => set.rights);
+  return combine([...(base.length ? base : [role.rights]), ...sets.filter((set) => set.own).map((set) => set.rights)]);
+}
+
+const forbid = (message: string) => new TRPCError({ code: 'FORBIDDEN', message });
+const can = (rights: Rights, screen: ScreenKey, right: Right) => rights.screens[screen]?.includes(right) ?? false;
+
+// ── What each call needs ──────────────────────────────────────────────────────
+
+type Input = Record<string, unknown>;
+type Target = { screen: ScreenKey; warehouseId?: number | null; journalId?: number | null; date?: unknown };
+const number = (value: unknown) => (typeof value === 'number' ? value : null);
+
+export const salesScreen = (type: unknown): ScreenKey => (({ return: 'sales_return', credit_note: 'sales_note', debit_note: 'sales_note', order: 'sales_order', quote: 'sales_quote' } as Record<string, ScreenKey>)[String(type)] ?? 'sales_invoice');
+export const purchaseScreen = (type: unknown): ScreenKey => (String(type ?? 'invoice') === 'invoice' ? 'purchase_invoice' : type === 'return' ? 'purchase_return' : 'purchase_order');
+
+/** The document a call is about: what is sent, over what is stored. */
+async function documentTarget(user: PermissionUser, table: 'sales_invoices' | 'purchase_invoices' | 'stock_vouchers', input: Input): Promise<Target[]> {
+  const toTarget = (type: unknown, warehouse: unknown, journal: unknown, date?: unknown): Target => ({
+    screen: table === 'sales_invoices' ? salesScreen(type) : table === 'purchase_invoices' ? purchaseScreen(type) : `stock_${type}` as ScreenKey,
+    warehouseId: warehouse ? Number(warehouse) : null, journalId: journal ? Number(journal) : null, date,
+  });
+  const id = number(input.id) ?? number(input.invoiceId);
+  if (!id) return [toTarget(input.invoiceType ?? input.type, input.warehouseId, input.journalId ?? input.sourceJournalId, input.invoiceDate ?? input.voucherDate)];
+  const typeColumn = table === 'stock_vouchers' ? sql`type` : sql`invoice_type`;
+  const bookColumn = table === 'stock_vouchers' ? sql`NULL::int` : sql`journal_id`;
+  const { rows: [row] } = await db.execute(sql`SELECT ${typeColumn}::text AS type, warehouse_id, ${bookColumn} AS journal_id FROM ${sql.identifier(table)} WHERE id = ${id} AND org_id = ${user.orgId}`);
+  if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستند غير موجود' });
+  const stored = toTarget(row.type, row.warehouse_id, row.journal_id);
+  // An update cannot move a document into another type, branch or book either.
+  return [stored, toTarget(input.invoiceType ?? row.type, input.warehouseId ?? row.warehouse_id, input.journalId ?? row.journal_id)];
+}
+
+type Rule = ScreenKey | 'anyone' | ((user: PermissionUser, input: Input) => Promise<Target[]>);
+const voucher = (screen: ScreenKey): Rule => async (_user, input) => [{ screen, journalId: number(input.journalId), date: input.voucherDate ?? input.entryDate }];
+const salesDocument: Rule = (user, input) => documentTarget(user, 'sales_invoices', input);
+const purchaseDocument: Rule = (user, input) => documentTarget(user, 'purchase_invoices', input);
+
+/** By router, or by "router.procedure" where one differs. Help services, chat and the assistant check for themselves. */
+const CHANGES: Record<string, Rule> = {
+  sales: salesDocument, salesInvoices: salesDocument, purchases: purchaseDocument,
+  'posting.postSalesInvoice': salesDocument, 'posting.unpostSalesInvoice': salesDocument,
+  'posting.postPurchaseInvoice': purchaseDocument, 'posting.unpostPurchaseInvoice': purchaseDocument,
+  posting: 'posting_center', dailyPosting: 'posting_center',
+  stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
+  inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
+  journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
+  customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
+  products: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
+  warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
+  documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
+  paymentMethods: 'settings', taxDefinitions: 'settings', currencies: 'settings', qrSettings: 'settings', postingDefinitions: 'settings', zatca: 'settings',
+  documentSend: 'settings', 'documentSend.sendWhatsApp': 'anyone', 'documentSend.sendTelegram': 'anyone', 'documentSend.sendEmail': 'anyone',
+  'orgs.updateCurrent': 'settings', 'setup.updateCompanyInfo': 'settings',
+  auth: 'anyone', recovery: 'anyone', 'users.changeMyPassword': 'anyone', 'users.setAdminPassword': 'anyone', 'uiPrefs.save': 'anyone', license: 'anyone', branding: 'anyone',
+  chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone',
+  rePurchases: 'anyone', reDocuments: 'anyone', reTrialBalance: 'anyone', reUnits: 'anyone',
+};
+/** Never by a right: these reach beyond one screen. */
+const ADMIN_ONLY = new Set(['documentJournals.resetNumbering', 'documentJournals.resetDraftNumbering']);
+
+const anySales = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'stock_reports'] as const;
+const anyPurchase = ['purchase_invoice', 'purchase_return', 'purchase_order', 'stock_reports'] as const;
+/** Reading is open, so lists can be chosen from, except what these show. */
+const READS: Record<string, readonly ScreenKey[]> = {
+  'sales.list': anySales, 'sales.get': anySales, 'sales.getByNumber': anySales, 'salesInvoices.list': anySales, 'salesInvoices.get': anySales, 'salesInvoices.getByNumber': anySales,
+  'purchases.list': anyPurchase, 'purchases.get': anyPurchase,
+  'journal.list': ['journal_entry', 'reports'], 'journal.get': ['journal_entry', 'reports'], 'journal.getByNumber': ['journal_entry', 'reports'],
+  'receiptVouchers.list': ['receipt_voucher', 'reports'], 'paymentVouchers.list': ['payment_voucher', 'reports'], 'vouchers.list': ['receipt_voucher', 'payment_voucher', 'reports'],
+  'accounting.trialBalance': ['reports'], 'accounting.accountStatement': ['reports'],
+  'partyAccounts.statement': ['reports', 'customers', 'suppliers'], 'partyAccounts.balances': ['reports', 'customers', 'suppliers'],
+  'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
+  'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
+};
+
+function rightFor(procedure: string): Right {
+  if (/^(unpost|undo|reopen)/.test(procedure)) return 'unpost';
+  if (/^(post|run|stop|repost|confirm)/.test(procedure)) return 'post';
+  if (/^(delete|remove)/.test(procedure)) return 'delete';
+  if (/^(create|add|import|bulkImport|clone)/.test(procedure)) return 'add';
+  return 'edit';
+}
+
+/** null: administrators only. */
+export function ruleOf(path: string): Rule | null {
+  if (ADMIN_ONLY.has(path)) return null;
+  const at = path.lastIndexOf('.');
+  // Filling in missing defaults happens by itself when a screen opens.
+  if (/^seedDefaults?$/.test(path.slice(at + 1))) return 'anyone';
+  return CHANGES[path] ?? CHANGES[path.slice(0, at)] ?? null;
+}
+
+const localDay = () => new Date().toLocaleDateString('en-CA');
+const today = () => [localDay(), new Date().toISOString().slice(0, 10)];
+
+export async function assertAllowed(user: PermissionUser, path: string, type: string, rawInput: () => Promise<unknown>) {
+  if (isAdmin(user)) return;
+  if (type !== 'mutation') {
+    const screens = READS[path];
+    if (!screens) return;
+    const rights = await rightsOf(user);
+    if (!screens.some((screen) => can(rights, screen, 'view'))) throw forbid(`ليس لديك صلاحية عرض «${SCREENS[screens[0]][1]}»`);
+    return;
+  }
+  const rule = ruleOf(path);
+  if (rule === 'anyone') return;
+  if (!rule) throw forbid('هذه العملية لمدير النظام فقط');
+  const input = await rawInput();
+  const targets = typeof rule === 'string' ? [{ screen: rule } as Target] : await rule(user, (input ?? {}) as Input);
+  const right = rightFor(path.slice(path.lastIndexOf('.') + 1));
+  const rights = await rightsOf(user);
+  for (const { screen, warehouseId, journalId, date } of targets) {
+    if (!can(rights, screen, right)) throw forbid(`ليس لديك صلاحية «${RIGHT_LABELS[right]}» في «${SCREENS[screen][1]}»`);
+    if (warehouseId && rights.branches.length && !rights.branches.includes(warehouseId)) throw forbid('هذا الفرع خارج صلاحياتك');
+    if (journalId && rights.books.length && !rights.books.includes(journalId)) throw forbid('هذا الدفتر خارج صلاحياتك');
+    if (date && right === 'add' && !rights.actions.includes('backdate')) {
+      const day = (date instanceof Date ? date.toISOString() : String(date)).slice(0, 10);
+      if (!today().includes(day)) throw forbid(`ليس لديك صلاحية تغيير التاريخ؛ المستند يُسجَّل بتاريخ اليوم ${localDay()}`);
+    }
+  }
+}
+
+/** Keeps the rows of the user's branches; rows of no branch stay visible. */
+export async function inBranches<T>(user: PermissionUser, rows: T[], branchOf: (row: T) => number | null | undefined): Promise<T[]> {
+  const { branches } = await rightsOf(user);
+  return branches.length ? rows.filter((row) => { const id = branchOf(row); return !id || branches.includes(id); }) : rows;
+}
+
+/** The screen of a document in the posting engine, for approval. */
+export async function waitsForApproval(user: PermissionUser, kind: string): Promise<boolean> {
+  if (isAdmin(user)) return false;
+  const screen = ({ sale: 'sales_invoice', sales_return: 'sales_return', purchase: 'purchase_invoice', purchase_return: 'purchase_return' } as Record<string, ScreenKey>)[kind] ?? kind as ScreenKey;
+  return (await rightsOf(user)).approval.includes(screen);
+}
+
+// ── Selling ───────────────────────────────────────────────────────────────────
+
+type SaleLine = { productId?: number | null; productName?: string | null; quantity: string; unitPrice: string; discountPercent?: string | null; discountAmount?: string | null };
+type Sale = {
+  invoiceType: string; status?: string | null; warehouseId?: number | null; customerId?: number | null; sourceDocumentId?: number | null;
+  exchangeRate?: string | null; discountAmount?: string | null; paymentMethod?: string | null; remainingAmount?: string | null;
+};
+const EPS = 0.01;
+
+/** The seller's limits on discount, price, cost and credit. Returns and notes follow their invoice. */
+export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: SaleLine[]) {
+  if (!['sale', 'order', 'quote'].includes(sale.invoiceType) || isAdmin(user)) return;
+  const rights = await rightsOf(user);
+  const priced = lines.map((line) => {
+    const quantity = Number(line.quantity) || 0;
+    const price = Number(line.unitPrice) || 0;
+    const gross = quantity * price;
+    return { ...line, quantity, price, gross, discount: Math.max(Number(line.discountAmount) || 0, gross * (Number(line.discountPercent) || 0) / 100) };
+  });
+  const gross = priced.reduce((sum, line) => sum + line.gross, 0);
+  const onLines = priced.reduce((sum, line) => sum + line.discount, 0);
+  // Screens send the document discount with the lines' discounts in it.
+  const discount = Math.max(Number(sale.discountAmount) || 0, onLines);
+  const rate = Number(sale.exchangeRate) || 1;
+  const tiers = rights.tiers.filter((tier) => gross * rate >= tier.minAmount);
+  const lineLimit = Math.max(rights.maxLineDiscount, ...tiers.map((tier) => tier.maxLineDiscount));
+  let docLimit = Math.max(rights.maxDocDiscount, ...tiers.map((tier) => tier.maxDocDiscount));
+  if (sale.customerId) {
+    const { rows: [customer] } = await db.execute(sql`SELECT max_discount_pct FROM customers WHERE id = ${sale.customerId} AND org_id = ${user.orgId}`);
+    if (Number(customer?.max_discount_pct) > 0) docLimit = Math.min(docLimit, Number(customer.max_discount_pct));
+  }
+  for (const line of priced) {
+    if (line.gross > 0 && line.discount / line.gross * 100 > lineLimit + EPS) throw forbid(`خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%)`);
+  }
+  if (gross > 0 && discount / gross * 100 > docLimit + EPS) throw forbid(`إجمالي الخصم ${(discount / gross * 100).toFixed(1)}% أكبر من المسموح (${docLimit}%)`);
+
+  if (sale.invoiceType === 'sale' && sale.status !== 'draft' && !rights.actions.includes('credit_sale')
+    && (sale.paymentMethod === 'credit' || Number(sale.remainingAmount) > EPS)) throw forbid('ليس لديك صلاحية البيع الآجل؛ الفاتورة لازم تتسدد بالكامل');
+
+  const products = priced.filter((line) => line.productId && line.quantity > 0);
+  if (!products.length || (rights.actions.includes('edit_price') && rights.actions.includes('below_cost'))) return;
+  const { rows } = await db.execute(sql`
+    SELECT p.id, p.sale_price, p.branch_prices ->> ${String(sale.warehouseId ?? '')} AS branch_price,
+      (SELECT i.avg_cost FROM inventory i WHERE i.product_id = p.id AND i.org_id = p.org_id AND i.warehouse_id IS NOT DISTINCT FROM ${sale.warehouseId ?? null}::int LIMIT 1) AS cost,
+      (SELECT array_agg(s.unit_price) FROM sales_invoice_items s JOIN sales_invoices d ON d.id = s.invoice_id
+        WHERE d.id = ${sale.sourceDocumentId ?? null}::int AND d.org_id = p.org_id AND s.product_id = p.id) AS agreed
+    FROM products p WHERE p.org_id = ${user.orgId} AND p.id = ANY(${`{${products.map((line) => line.productId).join(',')}}`}::int[])
+  `);
+  const share = gross > 0 ? (discount - onLines) / gross : 0; // the document's own discount, spread
+  for (const line of products) {
+    const product = rows.find((row) => Number(row.id) === line.productId);
+    if (!product) continue;
+    if (!rights.actions.includes('edit_price')) {
+      // The list price, the branch's, or what its quotation or order agreed; foreign prices are rounded.
+      const listed = [Number(product.sale_price) / rate, Number(product.branch_price), ...((product.agreed as string[] | null) ?? []).map(Number)].filter((price) => price > 0);
+      if (listed.length && !listed.some((price) => Math.abs(price - line.price) <= Math.max(EPS, price * 0.002))) throw forbid(`ليس لديك صلاحية تعديل السعر: «${line.productName ?? ''}» سعره ${listed[0].toFixed(2)}`);
+    }
+    const net = (line.price - line.discount / line.quantity - line.price * share) * rate;
+    if (!rights.actions.includes('below_cost') && Number(product.cost) > 0 && net < Number(product.cost) - EPS) throw forbid(`«${line.productName ?? ''}» أقل من التكلفة، وليس لديك صلاحية البيع تحت التكلفة`);
+  }
+}
