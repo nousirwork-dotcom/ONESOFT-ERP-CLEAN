@@ -584,7 +584,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   const issuedSalesWithoutSellerSnapshot = config.docCategory === "sales" &&
     !!savedInvoiceId &&
     documentStatus !== "draft" &&
-    (!sellerLegalNameSnapshot.trim() || !sellerTaxNumberSnapshot.trim());
+    (!sellerLegalNameSnapshot.trim() || (!sellerTaxNumberSnapshot.trim() && !!effectiveSellerTaxNumber));
   const canUseSellerIdentityForPrint = !issuedSalesWithoutSellerSnapshot;
   const sellerSnapshotWarning = "لا يمكن إعادة طباعة أو توليد QR لهذه الفاتورة: لقطة اسم المنشأة والرقم الضريبي غير محفوظة تاريخيًا.";
   const qrSettingsQuery      = trpc.qrSettings.get.useQuery();
@@ -676,6 +676,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       setZatcaPhase2(config.docCategory === "sales" && Boolean(savedJournal?.zatcaPosUnitId));
       setZatcaQrCodeSnapshot((data as any).zatcaQrCode ?? "");
       setErpMode("view");
+      if (savedJournal?.printOnSave && data.id && (data as any).status !== "draft") setShowPrintModal(true);
       pendingNavRef.current?.();
       pendingNavRef.current = null;
     },
@@ -693,6 +694,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       setDocumentStatus(((data as any).status as "draft" | "confirmed" | "paid" | "cancelled") ?? "confirmed");
       setIsPosted(data.isPosted ?? false);
       setErpMode("view");
+      if ((journalsQuery.data ?? []).find((journal: any) => journal.id === journalId)?.printOnSave && (data as any).status !== "draft") setShowPrintModal(true);
       pendingNavRef.current?.();
       pendingNavRef.current = null;
     },
@@ -2293,6 +2295,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       {/* ── Print Modal (Purchase Invoice / Sales Return) ──────────────────── */}
       {showPrintModal && canUseSellerIdentityForPrint && (
         <PrintSaved id={savedInvoiceId} kind={config.docCategory === "purchase" ? "purchase" : "sale"} onClose={() => setShowPrintModal(false)}><InvoicePrintModal
+          branchId={warehouseId}
           open={showPrintModal}
           onClose={() => setShowPrintModal(false)}
            docType={printDocType as "sales_invoice" | "sales_return" | "credit_note" | "debit_note" | "purchase_invoice" | "purchase_order" | "purchase_return"}

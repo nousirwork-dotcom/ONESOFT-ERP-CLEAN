@@ -12,6 +12,7 @@ import { ENV } from './env.js';
 import { logger } from './logger.js';
 import { createContext } from './trpc.js';
 import { appRouter } from './routers/index.js';
+import { hubApi } from './services/printCenter.js';
 import { loginHandler, logoutHandler, meHandler, getAuthCookieOptions } from './auth.js';
 import { pool } from './db.js';
 import { checkSchema } from './check-schema.js';
@@ -268,6 +269,9 @@ app.get('/download/backup', async (req, res) => {
     if (err && !res.headersSent) res.status(404).json({ error: 'الملف غير موجود' });
   });
 });
+
+// ─── Device Hub: prints for computers that open the program in a browser ───
+app.use('/onesoft/print', hubApi);
 
 // ─── tRPC ─────────────────────────────────────────────────────────────────────
 app.use('/api/trpc', createExpressMiddleware({

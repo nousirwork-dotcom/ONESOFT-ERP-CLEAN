@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Printer, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
-import { PrintEngine } from "@/shared/lib/print";
+import { PdfExporter } from "@/shared/lib/print/PdfExporter";
+import { sendTo, whereIAm, type PrintKind } from "@/shared/lib/print/directPrint";
 import { trpc, type RouterInputs } from "@/shared/lib/trpc";
 
 export type PrintRef = Omit<RouterInputs["printLibrary"]["document"], "design">;
@@ -17,22 +17,35 @@ export function PaperFrame({ html, width, title }: { html: string; width: number
   );
 }
 
+const KINDS: Record<string, PrintKind> = { out: "sales", quotation: "sales", sale: "sales", in: "purchases", purchase: "purchases", picking: "stock", pos: "receipt" };
+
 /** A saved document in its design of the print library. Until a design is chosen for it, `fallback` prints it as before. */
 export default function DocumentPrintWindow({ doc, onClose, fallback }: { doc: PrintRef; onClose: () => void; fallback?: ReactNode }) {
   const [design, setDesign] = useState<string>();
-  const [receipt, setReceipt] = useState(doc.receipt ?? false);
-  const { data, error, isFetching } = trpc.printLibrary.document.useQuery({ ...doc, receipt, design }, { staleTime: 0, gcTime: 0, retry: false, placeholderData: previous => previous });
+  const [chosen, setReceipt] = useState(doc.receipt);
+  // Where only receipts have a printer, as at a till, a sale opens as its receipt.
+  const asked = trpc.useQueries(t => (["sales", "receipt"] as const).map(kind => t.printCenter.route({ kind, saleId: doc.id, ...whereIAm() }, { enabled: doc.kind === "sale" && chosen === undefined, staleTime: 0 })));
+  const deciding = doc.kind === "sale" && chosen === undefined && asked.some(one => one.isFetching);
+  const receipt = chosen ?? (doc.kind === "sale" && !asked[0].data && !!asked[1].data);
+  const { data, error, isFetching } = trpc.printLibrary.document.useQuery({ ...doc, receipt, design }, { enabled: !deciding, staleTime: 0, gcTime: 0, retry: false, placeholderData: previous => previous });
+  const { data: route, isFetching: routing } = trpc.printCenter.route.useQuery({ kind: KINDS[data?.type.split("_")[0] ?? ""] ?? "accounts", branchId: data?.branch ?? null, ...whereIAm() }, { enabled: !!data, staleTime: 0, gcTime: 0, retry: false });
+  const [sending, setSending] = useState(false); const started = useRef(false);
+  const send = async () => { if (!data || !route) return; setSending(true); const sent = await sendTo(route, { html: data.html, name: data.number }); setSending(false); if (sent) onClose(); };
+  // "Preview first" is off for this printer: it goes there at once, and the window stays only if it could not.
+  const straight = !!route && !route.preview;
+  useEffect(() => { if (data && straight && !isFetching && !routing && !started.current) { started.current = true; void send(); } }, [data, straight, isFetching, routing]);
   const { data: library } = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
   if (data === null && fallback) return <>{fallback}</>;
   const type = library?.types.find(t => t.type === data?.type);
   const designs = library?.designs.filter(d => data && (d.types as string[]).includes(data.type)) ?? [];
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="معاينة الطباعة" dir="rtl" className="fixed inset-0 z-[10060] flex flex-col bg-neutral-600" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
+    <div role="dialog" aria-modal="true" aria-label="معاينة الطباعة" dir="rtl" className="fixed inset-x-0 bottom-0 top-[var(--titlebar-h)] z-[10060] flex flex-col bg-neutral-600" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-card px-5 py-3 shadow">
         <Printer className="h-5 w-5 text-primary" /><h2 className="ml-auto text-base font-semibold">{type?.label ?? "معاينة الطباعة"} {data?.number}</h2>
         {doc.kind === "sale" && (data?.type === "out_invoice" || data?.type === "pos_receipt") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={receipt} onChange={e => { setReceipt(e.target.checked); setDesign(undefined); }} />إيصال 80 مم</label>}
         {data && <label className="flex items-center gap-2 text-sm">النموذج<select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={data.design} onChange={e => setDesign(e.target.value)}>{designs.map(d => <option key={d.code} value={d.code}>{d.code}</option>)}</select></label>}
-        <Button autoFocus disabled={!data || isFetching} onClick={() => { if (data && !PrintEngine.print(data.html)) toast.error("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة."); }}>طباعة / PDF</Button>
+        {route && <Button autoFocus disabled={!data || isFetching || sending} title={`${route.device}، ${route.copies} نسخة`} onClick={() => void send()}>{sending ? "جاري الإرسال..." : `طباعة على ${route.printer}`}</Button>}
+        <Button variant={route ? "outline" : "default"} disabled={!data || isFetching || routing} onClick={() => { if (data) PdfExporter.print(data.html); }}>{route ? "طابعة تانية / PDF" : "طباعة / PDF"}</Button>
         <Button variant="outline" size="icon" aria-label="إغلاق" onClick={onClose}><X className="h-4 w-4" /></Button>
       </div>
       <div className="flex flex-1 items-start justify-center overflow-auto p-6">

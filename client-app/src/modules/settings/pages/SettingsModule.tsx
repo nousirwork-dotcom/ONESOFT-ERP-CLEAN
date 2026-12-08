@@ -54,6 +54,7 @@ import AlertSettingsPage from "./AlertSettingsPage";
 import MessagingPage from "./MessagingPage";
 import PortalPage from "./PortalPage";
 import PrintLibraryPage from "./PrintLibraryPage";
+import PrintCenterPage from "./PrintCenterPage";
 import RemindersPage from "./RemindersPage";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { openSections } from "@/shared/lib/rights";
@@ -125,6 +126,7 @@ export const menuSections = [
     color: "#0ea5e9",
     emoji: "🖨️",
     children: [
+      { id: "print-center",     label: "مركز الطباعة", status: "done", path: "/cfg/print-center" },
       { id: "print-library",    label: "نماذج الطباعة", status: "done", path: "/cfg/print-library" },
       { id: "logo-stamp",       label: "إعدادات الشعار والختم",          status: "done",    path: "/cfg/logo-stamp"       },
       { id: "signatures",       label: "إعدادات التوقيع الإلكتروني",     status: "done",    path: "/cfg/signatures"       },
@@ -3805,6 +3807,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     // مركز الرسائل والتكاملات
     case "messaging-center":     return <MessagingPage />;
     case "print-library":        return <PrintLibraryPage />;
+    case "print-center":         return <PrintCenterPage />;
     case "reminders":            return <RemindersPage />;
     case "customer-portal":      return <PortalPage />;
     case "ai-assistant":         return <AISettingsPage />;

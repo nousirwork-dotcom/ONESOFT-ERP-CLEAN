@@ -10,32 +10,34 @@
 
 export interface PdfExportOptions {
   filename?: string;
-  autoClose?: boolean;
   delayMs?: number;
 }
 
 export const PdfExporter = {
   /**
-   * يفتح HTML في نافذة جديدة ويُشغّل حوار الطباعة (يدعم "حفظ كـ PDF").
+   * يُشغّل حوار الطباعة لصفحة HTML (يدعم "حفظ كـ PDF").
    * @returns true إذا نجحت العملية، false إذا حجب المتصفح النافذة
    */
   print(html: string, opts: PdfExportOptions = {}): boolean {
-    const { autoClose = true, delayMs = 600 } = opts;
-
-    const win = window.open("", "_blank", "width=1040,height=1150");
-    if (!win) return false;
-
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-
-    // The library's fonts are files: printed before they arrive, the page has others.
-    const ready = Promise.race([win.document.fonts.ready, new Promise(done => setTimeout(done, 5000))]);
-    void Promise.all([ready, new Promise(done => setTimeout(done, delayMs))]).then(() => {
-      win.print();
-      if (autoClose) setTimeout(() => win.close(), 300);
-    });
+    const { delayMs = 300 } = opts;
+    // Inside the page: browsers may block a new window, and the desktop program did.
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0";
+    frame.onload = () => {
+      const win = frame.contentWindow!;
+      // The library's fonts are files: printed before they arrive, the page has others.
+      const ready = Promise.race([win.document.fonts.ready, new Promise(done => setTimeout(done, 5000))]);
+      void Promise.all([ready, new Promise(done => setTimeout(done, delayMs))]).then(() => {
+        // The saved file is named after the program's window.
+        const title = document.title; document.title = win.document.title || title;
+        const done = () => { document.title = title; setTimeout(() => frame.remove(), 500); };
+        win.addEventListener("afterprint", done, { once: true });
+        win.focus(); win.print();
+      });
+    };
+    frame.srcdoc = html;
+    document.body.appendChild(frame);
 
     return true;
   },

@@ -4,13 +4,13 @@
  * يستخدم PrintEngine + QRCodeService من "@/shared/lib/print"
  * ليكون متوافقاً مع نظام الطباعة الموحد.
  */
+import { printOut, usePrintStraight, type Job } from "@/shared/lib/print/directPrint";
 import { useEffect, useMemo, useState } from "react";
 import { useBranding } from "@/core/contexts/BrandingContext";
 import { Button } from "@/core/ui/button";
 import { Printer, X, FileText } from "lucide-react";
 import { buildInvoiceHtml } from "@/shared/lib/buildInvoiceHtml";
 import {
-  PrintEngine,
   QRCodeService,
   QR_CODE_PRINT_PX,
   DEFAULT_TEMPLATE_CONFIG,
@@ -25,6 +25,7 @@ export type PrintInvoiceData  = InvPrintData;
 /* ═══════════════════ Props ═══════════════════ */
 interface InvoicePrintModalProps {
   open:            boolean;
+  branchId?:       number | null;
   onClose:         () => void;
   data:            PrintInvoiceData;
   qrSettings?:     QrSettings | null;
@@ -38,10 +39,11 @@ interface InvoicePrintModalProps {
 
 /* ═══════════════════ Component ═══════════════════ */
 export default function InvoicePrintModal({
-  open, onClose, data, qrSettings, templateConfig, zatcaQrCode, zatcaPhase2 = false, docType = "sales_invoice",
+  open, branchId, onClose, data, qrSettings, templateConfig, zatcaQrCode, zatcaPhase2 = false, docType = "sales_invoice",
 }: InvoicePrintModalProps) {
   const { settings: branding } = useBranding();
   const [qrDataUrl, setQrDataUrl] = useState("");
+  const [qrReady, setQrReady] = useState("");
 
   const cfg   = templateConfig ?? DEFAULT_TEMPLATE_CONFIG;
   const color = cfg.primaryColor;
@@ -103,7 +105,8 @@ export default function InvoicePrintModal({
       })
       .catch(() => {
         if (!cancelled) setQrDataUrl("");
-      });
+      })
+      .finally(() => { if (!cancelled) setQrReady(qrRequestKey); });
 
     return () => {
       cancelled = true;
@@ -123,7 +126,9 @@ export default function InvoicePrintModal({
   }, [data, branding.logo_url, cfg, qrDataUrl, qrSettings?.countrySystem, qrSettings?.isEnabled, showQrSetting, docType]);
 
   /* ── طباعة / تصدير PDF عبر PrintEngine ── */
-  const handlePrint = () => { PrintEngine.print(invoiceHtml); };
+  const job: Job = { html: invoiceHtml, kind: isPurchaseDoc ? "purchases" : "sales", name: data.invoiceNumber, branchId };
+  const handlePrint = () => { void printOut(job); };
+  usePrintStraight(job, open && qrReady === qrRequestKey, onClose);
 
   if (!open) return null;
 

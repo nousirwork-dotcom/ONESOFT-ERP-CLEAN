@@ -1,3 +1,4 @@
+import { printOut } from "@/shared/lib/print/directPrint";
 import * as XLSX from "xlsx";
 
 const fmtDate = (d: Date): string =>
@@ -605,7 +606,7 @@ ${compare ? `<tr><th></th>${compare.map(c => `<th class="n">${esc(c)}</th>`).joi
 ${lines.map(l => `<tr class="${l.kind}"><td style="padding-right:${8 + l.depth * 16}px">${esc(l.label)}${l.code ? `<small>${esc(l.code)}</small>` : ""}</td><td class="n">${money(l.value)}</td>${compare ? `<td class="n">${money(l.previous)}</td>` : ""}</tr>`).join("\n")}
 </table><button onclick="window.print()">طباعة / PDF</button></body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-  if (window.open(url, "_blank", "width=900,height=820,scrollbars=yes")) setTimeout(() => URL.revokeObjectURL(url), 30000);
+  void printOut({ html, kind: "accounts", name: title }, { shown: false, dialog: () => { if (window.open(url, "_blank", "width=900,height=820,scrollbars=yes")) setTimeout(() => URL.revokeObjectURL(url), 30000); } });
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

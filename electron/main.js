@@ -20,6 +20,7 @@ const { autoUpdater } = require('electron-updater');
 const path  = require('path');
 const fs    = require('fs');
 const http  = require('http');
+const os    = require('os');
 const { spawn, execSync } = require('child_process');
 
 // ── مسارات ────────────────────────────────────────────────────────────────────
@@ -397,7 +398,11 @@ function createMainWindow() {
   mainWin.on('closed', () => { mainWin = null; });
 
   // أي رابط خارجي (target=_blank) يُفتح في متصفح النظام، لا نافذة Electron جديدة
+  // أما صفحات المعاينة التي يكتبها البرنامج نفسه فتُفتح هنا: المتصفح لا يقدر يقرأها
   mainWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === 'about:blank' || url === '' || url.startsWith(`blob:${new URL(windowUrl).origin}/`)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { preload: undefined, contextIsolation: true, nodeIntegration: false, sandbox: true } } };
+    }
     shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -470,6 +475,59 @@ function updateTrayMenu() {
 ipcMain.on('get-launch-id-sync', (event) => { event.returnValue = LAUNCH_ID; });
 
 ipcMain.handle('get-config',       ()  => cfg);
+
+// ── الطباعة المباشرة على طابعات ويندوز (مركز الطباعة) ──
+const fromMainWindow = (event) => !!mainWin && !mainWin.isDestroyed() && event.sender === mainWin.webContents;
+// هوية الجهاز في مركز الطباعة: ملف ثابت، لأن توجيهات الطابعات مربوطة بها
+let printKey = '';
+ipcMain.on('print:key', (event) => {
+  const file = path.join(app.getPath('userData'), 'print-device.txt');
+  try { printKey = printKey || fs.readFileSync(file, 'utf8').trim(); } catch { /* أول مرة */ }
+  if (!/^[0-9a-f-]{36}$/.test(printKey)) {
+    printKey = require('crypto').randomUUID();
+    try { fs.writeFileSync(file, printKey, 'utf8'); } catch (err) { writeLog('ERROR', `print key: ${err.message}`); }
+  }
+  event.returnValue = printKey;
+});
+ipcMain.handle('print:printers', async (event) => {
+  if (!fromMainWindow(event)) return { computer: '', printers: [] };
+  const printers = await mainWin.webContents.getPrintersAsync();
+  return { computer: os.hostname(), printers: printers.map((p) => p.name) };
+});
+let printing = Promise.resolve();
+ipcMain.handle('print:html', (event, job) => {
+  if (!fromMainWindow(event) || typeof job?.html !== 'string' || typeof job.printer !== 'string') return { error: 'طلب طباعة غير صحيح' };
+  // واحدة واحدة، بترتيب الطلب
+  const result = printing.then(() => printHtml(job)).catch((err) => ({ error: err.message }));
+  printing = result;
+  return result;
+});
+const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
+async function printHtml({ html, printer, copies }) {
+  if (!(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة مش موجودة في ويندوز على الجهاز ده' };
+  const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
+  const win = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  try {
+    // الصفحة ترسم ما تحمله فقط: بلا سكربتات ولا شبكة
+    const closed = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">`;
+    fs.writeFileSync(file, `<!doctype html><meta charset="utf-8">${closed}${html.replace(/^\s*<!doctype[^>]*>/i, '')}`, 'utf8');
+    await win.loadFile(file);
+    const height = await win.webContents.executeJavaScript('document.fonts.ready.then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)');
+    const [, size = ''] = /@page\s*\{[^}]*?size:\s*([^;}]+)/.exec(html) || [];
+    const landscape = /landscape/.test(size);
+    const numbers = [...size.matchAll(/([\d.]+)mm/g)].map((m) => Number(m[1]));
+    const named = Object.keys(PAPERS).find((name) => new RegExp(`\\b${name}\\b`, 'i').test(size) || (numbers.length === 2 && PAPERS[name].every((side) => numbers.some((n) => Math.abs(n - side) < 1))));
+    const roll = !named && numbers[0] > 0 && numbers[0] <= 120;
+    const options = { silent: true, printBackground: true, deviceName: printer, copies: Math.min(Math.max(Number(copies) || 1, 1), 20) };
+    if (named) Object.assign(options, { pageSize: named, landscape: landscape || (numbers.length === 2 && numbers[0] > numbers[1]) });
+    // ورق الرول بطول الإيصال نفسه
+    else if (roll) options.pageSize = { width: Math.round(numbers[0] * 1000), height: Math.round(Math.max(50, height * 25.4 / 96 + 8) * 1000) };
+    return await new Promise((resolve) => win.webContents.print(options, (ok, reason) => resolve({ error: ok ? '' : `ويندوز رفض الطباعة: ${reason}` })));
+  } finally {
+    win.destroy();
+    fs.rm(file, { force: true }, () => {});
+  }
+}
 ipcMain.handle('open-browser',     ()  => shell.openExternal(SERVER_URL));
 ipcMain.handle('get-server-status',()  => ({ running: !!serverProc, ready: serverReady, url: SERVER_URL }));
 ipcMain.handle('window:minimize',  ()  => {

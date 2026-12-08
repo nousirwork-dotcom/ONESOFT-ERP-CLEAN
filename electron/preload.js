@@ -27,6 +27,10 @@ contextBridge.exposeInMainWorld('erpAPI', {
   close:          ()    => ipcRenderer.invoke('window:close'),
   getVersion:     ()    => ipcRenderer.invoke('app:get-version'),
   onServerStatus: (cb)  => ipcRenderer.on('server-status', (_e, s) => cb(s)),
+  // Windows printers, and printing to one of them without the dialog
+  printKey:       ()    => ipcRenderer.sendSync('print:key'),
+  printers:       ()    => ipcRenderer.invoke('print:printers'),
+  printHtml:      (job) => ipcRenderer.invoke('print:html', job),
   setFullScreen:       (v)  => ipcRenderer.invoke('pos:setFullScreen', v),
   onExitRequest:       (cb) => {
     const listener = () => cb();

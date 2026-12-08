@@ -1,0 +1,80 @@
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import type { trpc, RouterInputs, RouterOutputs } from "@/shared/lib/trpc";
+import { PdfExporter } from "./PdfExporter";
+
+/** Printing straight to the printer that the print center chose, without the print dialog. */
+
+export type PrintKind = RouterInputs["printCenter"]["route"]["kind"];
+export type PrintRoute = NonNullable<RouterOutputs["printCenter"]["route"]>;
+export type Job = { html: string; kind: PrintKind; name: string; branchId?: number | null };
+
+type Desktop = { printKey: () => string; printers: () => Promise<{ computer: string; printers: string[] }>; printHtml: (job: { html: string; printer: string; copies: number; name: string }) => Promise<{ error: string }> };
+/** Printing by the desktop program. Absent in a browser, and in a desktop older than it. */
+export const desktop: Desktop | null = (window as any).erpAPI?.printHtml ? (window as any).erpAPI : null;
+
+const stored = (name: string) => { try { return localStorage.getItem(name) ?? ""; } catch { return ""; } };
+const DEVICE = "onesoft_print_device";
+const key = desktop?.printKey();
+export const desktopKey = () => key;
+/** Which computer this browser is on, as the user said in the print center. */
+export const browserDevice = { get: () => Number(stored(DEVICE)) || undefined, set: (id: number | null) => { if (id) localStorage.setItem(DEVICE, String(id)); else localStorage.removeItem(DEVICE); } };
+export const whereIAm = () => (desktop ? { key: desktopKey() } : { deviceId: browserDevice.get() });
+
+type Client = ReturnType<typeof trpc.useUtils>["client"];
+let client: Client | null = null;
+export const connectPrinting = (value: Client) => { client = value; };
+
+// crypto.randomUUID is only there on https and localhost; the program also opens by the server's address.
+const newId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const hex = [...b].map(x => x.toString(16).padStart(2, "0")).join(""); return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"); };
+
+/** The page prints elsewhere, where the program's own pictures cannot be reached. */
+async function withPictures(html: string): Promise<string> {
+  const own = [...new Set([...html.matchAll(/(?:src=["']|url\(["']?)((?:https?:\/\/[^/"')\s]+)?\/[^"')\s]+)/g)].map(m => m[1]))].filter(url => !url.includes("/print-library/fonts/") && new URL(url.replace(/&amp;/g, "&"), location.origin).origin === location.origin);
+  for (const url of own) {
+    const answer = await fetch(url.replace(/&amp;/g, "&")).catch(() => null); if (!answer?.ok) continue;
+    const blob = await answer.blob(); if (!blob.type.startsWith("image/")) continue;
+    const data = await new Promise<string>((done, failed) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.onerror = failed; reader.readAsDataURL(blob); });
+    html = html.split(url).join(data);
+  }
+  return html;
+}
+
+export const printHere = async (job: { uuid: string; html: string; printer: string; copies: number; name: string }) => {
+  const { error } = await desktop!.printHtml(job).catch((e: Error) => ({ error: e.message || "تعذرت الطباعة" }));
+  await client!.printCenter.report.mutate({ key: desktopKey()!, uuid: job.uuid, error: error.slice(0, 500) }).catch(() => undefined);
+  return error;
+};
+
+/** Sends to one printer and says how it went. */
+export async function sendTo(printer: Pick<PrintRoute, "printerId" | "copies" | "online">, job: Pick<Job, "html" | "name">): Promise<boolean> {
+  try {
+    const uuid = newId(); const html = await withPictures(job.html);
+    const sent = await client!.printCenter.submit.mutate({ uuid, printerId: printer.printerId, html, name: job.name, copies: printer.copies, key: desktopKey() });
+    const error = sent.html ? await printHere({ uuid, html: sent.html, printer: sent.printer, copies: printer.copies, name: job.name }) : "";
+    if (error) { toast.error(`الطباعة ما تمتش على ${sent.printer}`, { description: error }); return false; }
+    if (sent.html || printer.online) toast.success(`اتبعت للطابعة ${sent.printer}`);
+    else toast.warning(`الجهاز اللي عليه ${sent.printer} مش متصل`, { description: "هيتطبع لو اشتغل خلال ربع ساعة، وبعدها بيتلغي." });
+    return true;
+  } catch (e) { toast.error("تعذرت الطباعة", { description: (e as Error).message }); return false; }
+}
+
+export const routeFor = (job: Omit<Job, "html" | "name">): Promise<PrintRoute | null> => client?.printCenter.route.query({ kind: job.kind, branchId: job.branchId ?? null, ...whereIAm() }).catch(() => null) ?? Promise.resolve(null);
+
+/** For a page the user has already seen, or has no preview: the chosen printer, or else the usual dialog. `shown: false` respects "preview first" and opens `dialog` then. Answers whether it went to a printer. */
+export async function printOut(job: Job, { shown = true, dialog = () => { PdfExporter.print(job.html); } }: { shown?: boolean; dialog?: () => void } = {}): Promise<boolean> {
+  const route = await routeFor(job);
+  if (route && (shown || !route.preview)) return sendTo(route, job);
+  dialog(); return false;
+}
+
+/** For a print window: where "preview first" is off, its page goes to the printer once it is `ready`, and the window closes. */
+export function usePrintStraight(job: Job, ready: boolean, onClose: () => void) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    // The page may still be drawn again with its last piece.
+    const wait = setTimeout(() => { done.current = true; void printOut(job, { shown: false, dialog: () => undefined }).then(sent => { if (sent) onClose(); }); }, 400);
+    return () => clearTimeout(wait);
+  }, [ready, job.html]);
+}

@@ -377,7 +377,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const effectiveSellerTaxNumber = sellerTaxNumberSnapshot.trim() ||
     String(orgQuery.data?.vatNumber ?? orgQuery.data?.taxNumber ?? "").trim();
   const issuedWithoutSellerSnapshot = !!savedInvoiceId && invoiceStatus !== "draft" &&
-    (!sellerLegalNameSnapshot.trim() || !sellerTaxNumberSnapshot.trim());
+    (!sellerLegalNameSnapshot.trim() || (!sellerTaxNumberSnapshot.trim() && !!effectiveSellerTaxNumber));
   const canUseSellerIdentityForPrint = !issuedWithoutSellerSnapshot;
   const sellerSnapshotWarning = "لا يمكن إعادة طباعة أو توليد QR لهذه الفاتورة: لقطة اسم المنشأة والرقم الضريبي غير محفوظة تاريخيًا.";
   const selectedJournalForPrint = (journalsQuery.data ?? []).find((j: any) => j.id === journalId);
@@ -645,6 +645,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         journal.id === ((data as any).journalId ?? journalId),
       );
       setZatcaPhase2(Boolean(savedJournal?.zatcaPosUnitId));
+      if (savedJournal?.printOnSave && data.id && (data as any).status !== "draft") setShowPrintModal(true);
     },
     onError: (e) => {
       skipSaveToast.current = false;
@@ -2927,6 +2928,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
       {showPrintModal && canUseSellerIdentityForPrint && (
         <PrintSaved id={savedInvoiceId} kind="sale" onClose={() => setShowPrintModal(false)}><InvoicePrintModal
+          branchId={warehouseId}
           open={showPrintModal}
           onClose={() => setShowPrintModal(false)}
           templateConfig={templateConfig}

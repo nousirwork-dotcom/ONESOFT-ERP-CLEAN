@@ -63,6 +63,7 @@ import { messagingRouter } from './messaging.js';
 import { portalRouter } from './portal.js';
 import { remindersRouter } from './reminders.js';
 import { printLibraryRouter } from './printLibrary.js';
+import { printCenterRouter } from './printCenter.js';
 import { customerGroupsRouter } from './customerGroups.js';
 import {
   userGroupsRouter, groupMembersRouter,
@@ -98,6 +99,7 @@ const baseConfig = {
   portal:              portalRouter,
   reminders:           remindersRouter,
   printLibrary:        printLibraryRouter,
+  printCenter:         printCenterRouter,
   customerGroups:      customerGroupsRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,

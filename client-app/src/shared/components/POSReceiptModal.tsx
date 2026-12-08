@@ -2,6 +2,7 @@
  * POSReceiptModal.tsx — إيصال نقاط البيع الحراري
  * يدعم طابعات 80mm و 58mm — ZATCA / ETA QR
  */
+import { printOut } from "@/shared/lib/print/directPrint";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Button } from "@/core/ui/button";
@@ -249,14 +250,7 @@ ${show.thankYou ? `${dash("=")}<div style="text-align:center;font-weight:bold;pa
   };
 
   /* ════════════════ Print handler ════════════════ */
-  const handlePrint = () => {
-    const win = window.open("", "_blank", `width=${paperPx + 40},height=800`);
-    if (!win) return;
-    win.document.write(buildPrintHtml());
-    win.document.close();
-    win.focus();
-    setTimeout(() => { win.print(); win.close(); }, 500);
-  };
+  const handlePrint = () => { void printOut({ html: buildPrintHtml(), kind: "receipt", name: String(data.invoiceNumber) }); };
 
   if (!open) return null;
 

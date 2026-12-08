@@ -12,8 +12,8 @@ const image = (value: unknown) => (typeof value === "string" && value.startsWith
 
 /** Two ticks beside a print button, and what they chose. The images come from the stamp and signature settings. */
 export function usePrintStamp() {
-  const { data: images } = trpc.appSettings.get.useQuery({ key: "logo_stamp_settings" });
-  const { data: signatures } = trpc.appSettings.get.useQuery({ key: "signature_settings" });
+  const { data: images, isFetched: imagesRead } = trpc.appSettings.get.useQuery({ key: "logo_stamp_settings" });
+  const { data: signatures, isFetched: signaturesRead } = trpc.appSettings.get.useQuery({ key: "signature_settings" });
   const [on, setOn] = useState(remembered);
   const stamp = image(images?.officialStamp); const signature = image(signatures?.director?.image);
   const choose = (next: typeof on) => { setOn(next); localStorage.setItem(REMEMBER, JSON.stringify(next)); };
@@ -26,5 +26,5 @@ export function usePrintStamp() {
     ...(on.stamp && stamp ? { stamp } : {}),
     ...(on.signature && signature ? { signature, name: signatures?.director?.name || undefined, title: signatures?.director?.jobTitle || "المدير" } : {}),
   };
-  return { chosen, choices: <>{tick("stamp", "الختم", stamp, "إعدادات الشعار والختم")}{tick("signature", "توقيع المدير", signature, "إعدادات التوقيع الإلكتروني")}</> };
+  return { ready: imagesRead && signaturesRead, chosen, choices: <>{tick("stamp", "الختم", stamp, "إعدادات الشعار والختم")}{tick("signature", "توقيع المدير", signature, "إعدادات التوقيع الإلكتروني")}</> };
 }

@@ -85,6 +85,8 @@ import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
 import MessagingPage from "@/modules/settings/pages/MessagingPage";
 import PortalPage from "@/modules/settings/pages/PortalPage";
 import PrintLibraryPage from "@/modules/settings/pages/PrintLibraryPage";
+import PrintCenterPage from "@/modules/settings/pages/PrintCenterPage";
+import PrintAgent from "@/shared/components/PrintAgent";
 import RemindersPage from "@/modules/settings/pages/RemindersPage";
 import { AlertSettingsTab } from "@/modules/settings/pages/AlertSettingsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
@@ -297,6 +299,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/messaging":         MessagingPage,
   "/cfg/portal":            PortalPage,
   "/cfg/print-library":     PrintLibraryPage,
+  "/cfg/print-center":      PrintCenterPage,
   "/cfg/reminders":         RemindersPage,
   "/cfg/ai-assistant":           CfgAiAssistantTab,
   "/cfg/logo-stamp":             CfgLogoStampTab,
@@ -464,6 +467,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
         <FirstRunWizard onComplete={() => { setWizardDone(true); firstRunQ.refetch(); }} />
       )}
       <style>{hiddenFieldsCss()}</style>
+      {meQuery.data && <PrintAgent />}
       {meQuery.data?.mustChangePassword && <ChangeMyPasswordDialog open required onClose={() => { void meQuery.refetch(); }} />}
       {children}
     </>

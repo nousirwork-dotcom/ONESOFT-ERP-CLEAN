@@ -42,12 +42,12 @@ export async function findDocument(orgId: number, ref: DocumentRef): Promise<Fou
 }
 
 /** null: no design is chosen, so the screen prints it as before. `design` tries another without saving it. */
-export async function printDocument(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found, design?: string): Promise<(Printed & { design: string; type: PrintType; number: string }) | null> {
+export async function printDocument(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found, design?: string): Promise<(Printed & { design: string; type: PrintType; number: string; branch: number | null }) | null> {
   const { designs, options } = await printSettings(orgId); const { type } = found;
   const code = [design, found.bookDesign, designs[type]].find((one) => one && designOf(one)?.types.includes(type));
   if (!code) return null;
   const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
   if (!values) return null;
   const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signature: company.signature });
-  return { ...printed, design: code, type, number: found.number };
+  return { ...printed, design: code, type, number: found.number, branch: found.branch };
 }

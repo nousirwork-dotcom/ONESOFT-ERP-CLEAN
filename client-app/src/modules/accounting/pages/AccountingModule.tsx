@@ -1,3 +1,4 @@
+import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useMemo, useRef, useCallback, useEffect, createContext, useContext } from "react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
@@ -1374,6 +1375,7 @@ function VoucherPrintModal({ data, docType, onClose }: {
   const { data: org } = trpc.orgs.currentOrg.useQuery();
   const stamp = usePrintStamp();
   const html = buildVoucherHtml(data, org?.name, templateCfg, stamp.chosen);
+  usePrintStraight({ html, kind: "accounts", name: data.voucherNumber }, templateQuery.isFetched && !!org && stamp.ready, onClose);
   return (
     <div className="fixed inset-0 z-50 flex flex-col" dir="rtl">
       <div className="flex items-center gap-3 px-6 py-3 shrink-0 shadow-md"
@@ -1384,7 +1386,7 @@ function VoucherPrintModal({ data, docType, onClose }: {
         </span>
         <div className="flex gap-4 text-sm text-white">{stamp.choices}</div>
         <Button size="sm"
-          onClick={() => PrintEngine.print(html)}
+          onClick={() => void printOut({ html, kind: "accounts", name: data.voucherNumber })}
           className="bg-white hover:bg-gray-100 h-8 px-4 text-sm font-bold gap-1"
           style={{ color: templateCfg?.primaryColor ?? "#16A34A" }}>
           <Printer className="w-4 h-4" />طباعة / PDF
