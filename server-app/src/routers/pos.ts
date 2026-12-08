@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { ORDER_PLACES, posTotals, readPosSettings } from '../../../client-app/src/shared/lib/posSettings.js';
 import { db } from '../db.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
-import { cashAccountOf, closeSession, dayHere, enterDifference, findRegister, mailByAmount, mailReport, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
+import { cashAccountOf, closeSession, dayHere, enterDifference, findRegister, mailByAmount, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
 import { protectedProcedure, router, type Context } from '../trpc.js';
+import { assertPosCategory } from './products.js';
 import type { salesRouter } from './sales.js';
 
 const id = z.number().int().positive(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const n = (value: unknown) => Number(value ?? 0);
@@ -88,6 +89,19 @@ export const posRouter = router({
   }),
   sendReport: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => { const { sent, error } = await mailReport(await findRegister(ctx.user.orgId, input.id), 'إرسال يدوي'); if (error) throw refuse(error); return { sent }; }),
 
+  categories: protectedProcedure.query(async ({ ctx }) => (await db.execute(sql`SELECT c.*, (SELECT count(*) FROM products p WHERE p.org_id = c.org_id AND p.is_active AND p.pos_visible AND ${posCategory} = c.id)::int AS products FROM pos_categories c WHERE c.org_id = ${ctx.user.orgId} ORDER BY c.sort, c.id`)).rows.map((c) => ({ id: n(c.id), name: String(c.name), color: String(c.color), groupId: c.group_id ? n(c.group_id) : null, products: n(c.products) }))),
+  saveCategories: protectedProcedure.input(z.array(z.object({ id: id.optional(), name: z.string().trim().min(1, 'أدخل اسم الفئة').max(100), color: z.string().regex(/^(#[\da-f]{6})?$/i, 'اللون غير صحيح'), groupId: id.nullable() })).max(300)).mutation(async ({ ctx, input }) => {
+    const { orgId } = ctx.user; const linked = input.flatMap((one) => (one.groupId ? [one.groupId] : [])); if (new Set(input.map((one) => one.name)).size !== input.length) throw refuse('اسم الفئة مكرر'); if (new Set(linked).size !== linked.length) throw refuse('مجموعة الأصناف مرتبطة بأكثر من فئة'); if (linked.length) { const { rows } = await db.execute(sql`SELECT id FROM product_groups WHERE org_id = ${orgId} AND id IN (${sql.join(linked.map((one) => sql`${one}`), sql`, `)})`); if (rows.length !== linked.length) throw refuse('مجموعة الأصناف غير موجودة'); }
+    await db.transaction(async (tx) => {
+      const kept = input.flatMap((one) => (one.id ? [one.id] : [])); await tx.execute(sql`DELETE FROM pos_categories WHERE org_id = ${orgId} ${kept.length ? sql`AND id NOT IN (${sql.join(kept.map((one) => sql`${one}`), sql`, `)})` : sql``}`);
+      // Let go of the groups first, so two categories can trade theirs.
+      await tx.execute(sql`UPDATE pos_categories SET group_id = NULL WHERE org_id = ${orgId}`);
+      for (const [sort, one] of input.entries()) await tx.execute(one.id ? sql`UPDATE pos_categories SET name = ${one.name}, color = ${one.color}, group_id = ${one.groupId}, sort = ${sort} WHERE id = ${one.id} AND org_id = ${orgId}` : sql`INSERT INTO pos_categories (org_id, name, color, group_id, sort) VALUES (${orgId}, ${one.name}, ${one.color}, ${one.groupId}, ${sort})`);
+    }); return { success: true };
+  }),
+  /** Whether a product is on the till, and where. */
+  setProduct: protectedProcedure.input(z.object({ id, visible: z.boolean(), categoryId: id.nullable() })).mutation(async ({ ctx, input }) => { await assertPosCategory(input.categoryId, ctx.user.orgId); await db.execute(sql`UPDATE products SET pos_visible = ${input.visible}, pos_category_id = ${input.categoryId} WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}`); return { success: true }; }),
+
   open: protectedProcedure.input(z.object({ registerId: id, cash: z.number().min(0).max(1e9) })).mutation(async ({ ctx, input }) => {
     await sell(ctx.user); const register = await findRegister(ctx.user.orgId, input.registerId); if (!register.active) throw refuse('نقطة البيع متوقفة'); if (!(await worksIn(ctx.user, register.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك');
     const { rows: [made] } = await db.execute(sql`INSERT INTO pos_sessions (org_id, register_id, opened_by, opening_cash) VALUES (${ctx.user.orgId}, ${register.id}, ${ctx.user.id}, ${register.settings.noOpening ? 0 : input.cash}) ON CONFLICT (register_id) WHERE closed_at IS NULL DO NOTHING RETURNING id`);
@@ -96,8 +110,8 @@ export const posRouter = router({
   /** What the till needs: the register, its goods with their prices here, and the money so far. */
   till: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => {
     const { register } = await openSession(ctx.user, input.sessionId); const { orgId } = ctx.user;
-    const { rows: products } = await db.execute(sql`SELECT p.id, p.code, p.barcode, p.name, p.unit, p.group_id, p.item_type, COALESCE(NULLIF(p.branch_prices ->> ${String(register.warehouseId)}, '')::numeric, p.sale_price, 0) AS price, COALESCE(t.value, 0) AS tax, (SELECT sum(v.quantity + v.unposted_quantity) FROM inventory v WHERE v.product_id = p.id AND v.warehouse_id = ${register.warehouseId}) AS stock FROM products p LEFT JOIN tax_definitions t ON t.id = p.tax_id AND t.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active ORDER BY p.name`);
-    const { rows: groups } = await db.execute(sql`SELECT id, name, color FROM product_groups g WHERE org_id = ${orgId} AND COALESCE(is_active, true) AND EXISTS (SELECT 1 FROM products p WHERE p.group_id = g.id AND p.is_active) ORDER BY name`); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
+    const { rows: products } = await db.execute(sql`SELECT p.id, p.code, p.barcode, p.name, p.unit, ${posCategory} AS group_id, p.item_type, COALESCE(NULLIF(p.branch_prices ->> ${String(register.warehouseId)}, '')::numeric, p.sale_price, 0) AS price, COALESCE(t.value, 0) AS tax, (SELECT sum(v.quantity + v.unposted_quantity) FROM inventory v WHERE v.product_id = p.id AND v.warehouse_id = ${register.warehouseId}) AS stock FROM products p LEFT JOIN tax_definitions t ON t.id = p.tax_id AND t.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active AND p.pos_visible ORDER BY p.name`);
+    const { rows: groups } = await db.execute(sql`SELECT g.id, g.name, g.color FROM pos_categories g WHERE g.org_id = ${orgId} AND EXISTS (SELECT 1 FROM products p WHERE p.org_id = g.org_id AND p.is_active AND p.pos_visible AND ${posCategory} = g.id) ORDER BY g.sort, g.id`); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
     return { register: { id: register.id, name: register.name, warehouseId: register.warehouseId, returns: !!register.returnJournalId, settings: register.settings }, products: products.map((p) => ({ id: n(p.id), code: String(p.code ?? ''), barcode: String(p.barcode ?? ''), name: String(p.name), unit: String(p.unit ?? ''), groupId: p.group_id ? n(p.group_id) : null, price: n(p.price), tax: n(p.tax), stock: p.item_type === 'service' ? null : n(p.stock) })), groups: groups.map((g) => ({ id: n(g.id), name: String(g.name), color: g.color ? String(g.color) : null })), methods: methods.map((m) => ({ code: String(m.code), name: String(m.name_ar) })) };
   }),
   session: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => { const { opening } = await openSession(ctx.user, input.sessionId); const totals = await totalsOf(ctx.user.orgId, { sessionId: input.sessionId }); const { rows: [held] } = await db.execute(sql`SELECT count(*)::int AS count FROM pos_orders WHERE session_id = ${input.sessionId} AND state = 'held'`); return { opening, expected: Math.round((opening + totals.cash) * 100) / 100, held: n(held.count), totals }; }),

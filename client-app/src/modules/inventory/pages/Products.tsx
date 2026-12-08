@@ -41,6 +41,7 @@ import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 import BranchPrices from "./BranchPrices";
+import PosFields from "./PosFields";
 import ProductDiscount from "./ProductDiscount";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
 import { toast } from "sonner";
@@ -132,6 +133,8 @@ export type ProductForm = {
   recordPolicy: RecordPolicy;
   foundationKey: string;
   includeInFoundation: boolean;
+  posVisible: boolean;
+  posCategoryId: string;
 };
 
 const emptyForm: ProductForm = {
@@ -159,6 +162,7 @@ const emptyForm: ProductForm = {
   stdCost: "0", defaultSupplier: "", lastSupplier1: "", lastSupplier2: "",
   defaultOrderQty: "0",
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
+  posVisible: true, posCategoryId: "",
 };
 
 /**
@@ -265,6 +269,8 @@ export function productToForm(record: any): ProductForm {
     recordPolicy: p?.recordPolicy ?? "flexible",
     foundationKey: p?.foundationKey ?? "",
     includeInFoundation: p?.includeInFoundation ?? false,
+    posVisible: p?.posVisible ?? true,
+    posCategoryId: p?.posCategoryId ? String(p.posCategoryId) : "",
   };
 }
 
@@ -747,6 +753,7 @@ export function ProductCard({
       {/* محتوى التبويبات */}
         <div className="product-card-content flex-1 overflow-y-auto p-4">
 
+        {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
         {/* ===== التبويب 1: النافذة الرئيسية ===== */}
         {activeTab === "main" && (
           <div className="space-y-0 border border-[#BEBEBE] dark:border-slate-600 rounded overflow-hidden text-sm">
@@ -1836,6 +1843,8 @@ export default function Products() {
       reorderPoint:  Number(form.reorderPoint) || 0,
       recordPolicy:       form.recordPolicy,
       includeInFoundation: form.includeInFoundation,
+      posVisible:         form.posVisible,
+      posCategoryId:      form.posCategoryId ? Number(form.posCategoryId) : null,
       foundationKey:      form.foundationKey || undefined,
     };
 

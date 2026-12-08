@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0132_pos_difference",
+  "schemaVersion": "0133_pos_categories",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

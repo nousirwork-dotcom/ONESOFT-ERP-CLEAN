@@ -285,6 +285,9 @@ export const products = pgTable('products', {
   defaultDiscount: decimal('default_discount', { precision: 5, scale: 2 }).notNull().default('0'),
   maxDiscount: decimal('max_discount', { precision: 5, scale: 2 }),
   noPromotions: boolean('no_promotions').notNull().default(false),
+  // On the till, and in which of its categories; null follows the product's group.
+  posVisible: boolean('pos_visible').notNull().default(true),
+  posCategoryId: integer('pos_category_id'),
   branchPrices: jsonb('branch_prices').$type<Record<string, string>>().notNull().default({}),
   purchasePrice: decimal('purchase_price', { precision: 18, scale: 4 }).default('0'),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).default('0'),

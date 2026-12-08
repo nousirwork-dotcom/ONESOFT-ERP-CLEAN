@@ -48,6 +48,11 @@ async function assertProductTaxSupported(taxId: number | null | undefined, orgId
   }
 }
 
+export async function assertPosCategory(id: number | null | undefined, orgId: number) {
+  if (!id) return; const { rows } = await db.execute(sql`SELECT id FROM pos_categories WHERE id = ${id} AND org_id = ${orgId}`);
+  if (!rows.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'فئة نقطة البيع غير موجودة' });
+}
+
 export const productsRouter = router({
   /** The product's own discount, its limit, and whether automatic discounts leave it alone. */
   setDiscount: protectedProcedure
@@ -147,6 +152,8 @@ export const productsRouter = router({
       recordPolicy: z.enum(['flexible', 'locked', 'protected']).optional(),
       foundationKey: z.string().optional(),
       includeInFoundation: z.boolean().optional(),
+      posVisible: z.boolean().optional(),
+      posCategoryId: z.number().int().positive().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const {
@@ -160,12 +167,13 @@ export const productsRouter = router({
         minStock, maxStock, reorderPoint,
         itemType, brand, model,
         description, notes,
-        recordPolicy, foundationKey, includeInFoundation,
+        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId,
       } = input;
 
       validateProductRequired(name, sku);
       await assertProductCodeUnique(sku, ctx.user.orgId);
       await assertProductTaxSupported(taxId, ctx.user.orgId);
+      await assertPosCategory(posCategoryId, ctx.user.orgId);
 
       const resolvedGroupId = groupId ?? categoryId ?? undefined;
       const extraData: Record<string, any> = {};
@@ -212,6 +220,7 @@ export const productsRouter = router({
           recordPolicy:       recordPolicy ?? 'flexible',
           foundationKey:      foundationKey ?? null,
           includeInFoundation: includeInFoundation ?? false,
+          posVisible, posCategoryId,
         }).returning();
         return p;
       } catch (err: any) {
@@ -332,6 +341,8 @@ export const productsRouter = router({
       recordPolicy: z.enum(['flexible', 'locked', 'protected']).optional(),
       foundationKey: z.string().optional(),
       includeInFoundation: z.boolean().optional(),
+      posVisible: z.boolean().optional(),
+      posCategoryId: z.number().int().positive().nullable().optional(),
     }).passthrough())
     .mutation(async ({ ctx, input }) => {
       const { id, sku, name2, nameEn, categoryId, costPrice, vatRate, taxId, taxable, taxType,
@@ -344,6 +355,7 @@ export const productsRouter = router({
       validateProductRequired(rest.name, sku);
       await assertProductCodeUnique(sku, ctx.user.orgId, id);
       await assertProductTaxSupported(taxId, ctx.user.orgId);
+      await assertPosCategory(rest.posCategoryId, ctx.user.orgId);
 
       const extraData: Record<string, any> = {};
       if (name2 !== undefined)         extraData.name2          = name2;
@@ -388,6 +400,8 @@ export const productsRouter = router({
       if (recordPolicy !== undefined)                        updateData.recordPolicy  = recordPolicy;
       if (foundationKey !== undefined)                       updateData.foundationKey = foundationKey;
       if (includeInFoundation !== undefined)                 updateData.includeInFoundation = includeInFoundation;
+      if (rest.posVisible !== undefined)                     updateData.posVisible    = rest.posVisible;
+      if (rest.posCategoryId !== undefined)                  updateData.posCategoryId = rest.posCategoryId;
 
       await db.update(products).set(updateData as any)
         .where(and(eq(products.id, id), eq(products.orgId, ctx.user.orgId)));
