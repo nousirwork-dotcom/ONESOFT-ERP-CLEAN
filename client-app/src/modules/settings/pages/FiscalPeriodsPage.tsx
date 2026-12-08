@@ -11,7 +11,13 @@ import { yearFrom } from "@/shared/hooks/useFiscalYear";
 import { trpc } from "@/shared/lib/trpc";
 import { KIND_LABELS } from "@/modules/accounting/pages/postingShared";
 
-const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+/** Stretched to about the width of the longest; MonthName makes them exactly equal. */
+const MONTHS = ["ينـــــــــاير", "فـــــــبراير", "مـــــارس", "أبـــــــريل", "مــــــــايو", "يونـــــــيو", "يولـــــــيو", "أغسطس", "سبتــــمبر", "أكتــــــوبر", "نوفــــمبر", "ديســـمبر"];
+const MonthName = ({ name }: { name: string }) => (
+  <svg width="46" height="18" className="inline-block overflow-visible align-middle" role="img" aria-label={name.replaceAll("ـ", "")}>
+    <text x="46" y="13" direction="rtl" textLength="46" lengthAdjust="spacingAndGlyphs" fill="currentColor">{name}</text>
+  </svg>
+);
 const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** The months of a year, the first and last cut at its dates. */
@@ -231,7 +237,7 @@ export default function FiscalPeriodsPage() {
                   const locked = isLocked(to);
                   return (
                     <TableRow key={month}>
-                      <TableCell className="text-xs pr-10"><span className="inline-block w-16">{name}</span><span className="tabular-nums">{month.slice(0, 4)}</span></TableCell>
+                      <TableCell className="text-xs pr-10"><MonthName name={name} /><span className="mr-4 tabular-nums">{month.slice(0, 4)}</span></TableCell>
                       <TableCell className="text-xs">{from}</TableCell>
                       <TableCell className="text-xs">{to}</TableCell>
                       <TableCell className="text-center">{badge(locked, true)}</TableCell>
