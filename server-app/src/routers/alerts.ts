@@ -5,6 +5,7 @@ import { db } from '../db.js';
 import { can, rightsOf, type PermissionUser, type ScreenKey } from '../lib/permissions.js';
 import { movements } from './partyAccounts.js';
 import { remindersOf } from './reminders.js';
+import { waitingTickets } from '../services/supportDraft.js';
 
 const days = z.number().int().min(0).max(365);
 const settingsSchema = z.object({
@@ -22,7 +23,7 @@ const settingsSchema = z.object({
   reminder: z.boolean().default(true),
 });
 type Settings = z.infer<typeof settingsSchema>;
-export type AlertKind = 'stock' | 'credit' | 'receivable' | 'payable' | 'expiry' | 'reminder';
+export type AlertKind = 'stock' | 'credit' | 'receivable' | 'payable' | 'expiry' | 'reminder' | 'support';
 export type Alert = { id: string; kind: AlertKind; title: string; detail: string; urgent: boolean };
 
 const LIMIT = 100;
@@ -108,6 +109,7 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
 
   // A customer's whole balance crosses branches, so it is not for a branch's users.
   const found = await Promise.all([
+    waitingTickets(user).then((rows) => rows.map((row): Alert => ({ id: `support:${row.message}:${row.urgent}`, kind: 'support', urgent: row.urgent, title: `${row.org || row.number}: ${row.subject}`, detail: `التذكرة ${row.number} مستنية رد من ${row.hours} ساعة` }))),
     settings.reminder ? remindersOf(user, true).then((rows) => rows.filter((row) => !row.kept).map((row): Alert => ({
       id: `reminder:${row.id}:${row.dueOn}:${row.days < 0 ? 'late' : 'due'}`, kind: 'reminder', urgent: row.days <= 0,
       title: row.kind === 'promise' ? `طالب ${row.customer}${row.amount ? ` بـ${money(row.amount - row.paid)}` : ' بالسداد'}` : row.title,

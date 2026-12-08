@@ -34,6 +34,8 @@ function requireReadySettings(s: Awaited<ReturnType<typeof getOrgAiSettings>>) {
   return s;
 }
 
+export const readyAiSettings = async (orgId: number) => requireReadySettings(await getOrgAiSettings(orgId));
+
 // ── System Prompt ────────────────────────────────────────────────────────────
 function buildSystemPrompt(user: User, contextText: string, canProposeTasks: boolean): string {
   const parts: string[] = [];

@@ -6,6 +6,8 @@ import { trpc } from "@/shared/lib/trpc";
 
 /** What each kind is called, and the screen that deals with it. */
 const KINDS = {
+  // Answered in the license center, which is a program of its own.
+  support: ["طلبات دعم مستنية رد", "", ""],
   reminder: ["التذكيرات ووعود السداد", "/cfg/reminders", "التذكيرات ووعود السداد"],
   receivable: ["فواتير عملاء مستحقة", "/sales/customer-statement", "كشف حساب عميل"],
   payable: ["فواتير موردين مستحقة", "/purchases/supplier-statement", "كشف حساب مورد"],
@@ -45,7 +47,7 @@ export function AlertsButton({ onOpen }: { onOpen: (path: string, label: string)
             <section key={kind}>
               <h3 className="sticky top-0 border-b bg-muted px-4 py-2 text-xs font-semibold">{label} ({rows.length >= 100 ? "100+" : rows.length})</h3>
               {rows.map(alert => (
-                <button key={alert.id} type="button" disabled={!mayOpen(path)} className="flex w-full items-start gap-2 border-b px-4 py-2 text-right text-xs hover:bg-accent" onClick={() => { toggle(false); onOpen(path, screen); }}>
+                <button key={alert.id} type="button" disabled={!path || !mayOpen(path)} className="flex w-full items-start gap-2 border-b px-4 py-2 text-right text-xs hover:bg-accent" onClick={() => { toggle(false); onOpen(path, screen); }}>
                   <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${alert.urgent ? "bg-red-600" : "bg-amber-500"}`} aria-hidden />
                   <span><span className={`block ${seen.includes(alert.id) ? "" : "font-bold"}`}>{alert.title}</span><span className={alert.urgent ? "text-red-700" : "text-muted-foreground"}>{alert.detail}</span></span>
                 </button>

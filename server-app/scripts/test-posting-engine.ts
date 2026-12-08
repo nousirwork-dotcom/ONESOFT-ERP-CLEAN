@@ -1151,6 +1151,20 @@ async function main() {
     await caller.reminders.setDone({ id: monthly.id, done: true }); const next = (await caller.reminders.list()).find((r) => r.id === monthly.id)!; assert(!next.done && next.days > 0 && next.days <= 31, 'a monthly one moves on'); await refused(() => seller.call.reminders.remove({ id: monthly.id }), 'الحذف', 'deleting another user reminder');
     pass('reminders: promises to pay, work, repeats');
 
+    // ── Support drafts ──
+    const owner = await member('superadmin', 'p-owner'); const lc = (who: any) => who.licenseCenter;
+    const sTicket = Number((await q(client, "INSERT INTO lc_support_tickets (ticket_number, org_name, subject, description, status, submitter_name) VALUES ('SUP-T1', 'Secret Co', 'printing', 'x', 'open', 'Secret Name') RETURNING id")).rows[0].id);
+    const say = (from: string, body: string, hours: number) => q(client, "INSERT INTO lc_support_ticket_messages (ticket_id, sender_type, body, created_at) VALUES ($1, $2, $3, now() - make_interval(hours => $4::int))", [sTicket, from, body, hours]);
+    const waitingFor = async (who: typeof caller) => (await who.alerts.list()).filter((a) => a.kind === 'support').length;
+    await say('client', 'invoice does not print', 1); assert(await waitingFor(owner.call) === 0, 'not late yet'); await q(client, "UPDATE lc_support_ticket_messages SET created_at = now() - interval '3 hours' WHERE ticket_id = $1", [sTicket]);
+    assert(await waitingFor(owner.call) === 1 && await waitingFor(caller) === 0, 'support is reminded, others are not');
+    await refused(() => lc(owner.call).draftReply({ ticketId: sTicket }), 'غير مهيأ', 'a draft without a key'); await refused(() => lc(caller).draftReply({ ticketId: sTicket }), '', 'a draft for who is not the owner');
+    await q(client, "INSERT INTO ai_settings (org_id, enabled, provider, base_url, model, api_key_enc, max_tokens, temperature) VALUES ($1, true, 'openai', 'http://ai.test/v1', 'm', 'k', 500, 0.3)", [orgId]);
+    const aiFetch = globalThis.fetch; let sentAi = ''; globalThis.fetch = (async (_url: any, init: any) => { sentAi = init.body; return new Response(JSON.stringify({ choices: [{ message: { content: 'try this' } }] })); }) as typeof fetch;
+    try { assert((await lc(owner.call).draftReply({ ticketId: sTicket })).draft === 'try this' && sentAi.includes('does not print') && !sentAi.includes('Secret'), 'a draft from the conversation, without who it is'); } finally { globalThis.fetch = aiFetch; }
+    assert((await q(client, "SELECT count(*)::int n FROM lc_support_ticket_messages WHERE ticket_id = $1 AND sender_type = 'support'", [sTicket])).rows[0].n === 0, 'nothing is sent'); await say('support', 'answer', 0); assert(await waitingFor(owner.call) === 0, 'answered');
+    pass('support: drafts to review, reminders');
+
     // ── Messages: nothing leaves, every provider is played here ──
     const msg = await import('../src/services/messaging.js'); const { dueTurn, reportSettings } = await import('../src/services/messageReports.js');
     const realFetch = globalThis.fetch; const calls: Array<{ url: string; body: any }> = []; let answer: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true, result: { message_id: 7, username: 'shop_bot' } } });

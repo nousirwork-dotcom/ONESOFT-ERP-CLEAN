@@ -3,6 +3,7 @@ import { router, ownerOnlyProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { eq, desc, and } from 'drizzle-orm';
+import { draftSupportReply } from '../services/supportDraft.js';
 import {
   lcClients, lcLicenses, lcDevices, lcOperationsLog,
   lcSupportTickets, lcSupportTicketMessages, lcSupportTicketNotes,
@@ -402,6 +403,11 @@ export const licenseCenterRouter = router({
 
       return { ticket, messages, notes };
     }),
+
+  /** Written by the assistant for support to review; it is not sent. */
+  draftReply: ownerOnlyProcedure.input(z.object({ ticketId: z.number() })).mutation(async ({ ctx, input }) => ({
+    draft: await draftSupportReply(ctx.user, input.ticketId).catch((error) => { throw error instanceof TRPCError ? error : new TRPCError({ code: 'BAD_REQUEST', message: error instanceof Error ? error.message : String(error) }); }),
+  })),
 
   replyToTicket: ownerOnlyProcedure
     .input(z.object({

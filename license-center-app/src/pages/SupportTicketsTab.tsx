@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import {
   MessageSquare, RefreshCw, ChevronRight, Clock, CheckCircle2,
-  AlertTriangle, XCircle, Loader2, Send, StickyNote, User,
+  AlertTriangle, XCircle, Loader2, Send, Sparkles, StickyNote, User,
 } from "lucide-react";
 
 const NAVY  = "#0F1D40";
@@ -81,6 +81,9 @@ function TicketDetail({
   );
   const replyQ = trpc.licenseCenter.replyToTicket.useMutation({
     onSuccess: () => { setReplyBody(""); detailQ.refetch(); },
+  });
+  const draftQ = trpc.licenseCenter.draftReply.useMutation({
+    onSuccess: ({ draft }) => setReplyBody(draft),
   });
   const noteQ = trpc.licenseCenter.addInternalNote.useMutation({
     onSuccess: () => { setNoteBody(""); setShowNote(false); detailQ.refetch(); },
@@ -177,12 +180,24 @@ function TicketDetail({
           )}
         </div>
 
-        <div className="p-4 border-t" style={{ borderColor: BORDER }}>
+        <div className="p-4 border-t space-y-2" style={{ borderColor: BORDER }}>
+          <div className="flex flex-wrap items-center gap-3 text-[12px]" style={{ color: "#6B7280" }}>
+            <button
+              type="button"
+              disabled={draftQ.isPending}
+              onClick={() => { if (!replyBody.trim() || window.confirm("المسودة هتستبدل الكلام المكتوب. تكمل؟")) draftQ.mutate({ ticketId: ticket.id }); }}
+              className="flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-bold disabled:opacity-40"
+              style={{ borderColor: GOLD, color: NAVY2 }}
+            >
+              {draftQ.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} مسودة من المساعد الذكي
+            </button>
+            {draftQ.error ? <span role="alert" style={{ color: "#B91C1C" }}>{draftQ.error.message}</span> : "راجعها وعدّلها، ومش بتتبعت غير لما تدوس إرسال."}
+          </div>
           <div className="flex gap-2">
             <textarea
               className="flex-1 rounded-xl border px-3 py-2 text-[13px] resize-none outline-none focus:border-[#1B2B5C] transition-colors"
               style={{ borderColor: BORDER, color: NAVY2 }}
-              rows={2}
+              rows={replyBody.length > 120 ? 8 : 2}
               dir="rtl"
               placeholder="اكتب ردًّا على العميل..."
               value={replyBody}
