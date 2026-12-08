@@ -19,6 +19,8 @@ export type ZatcaContextUser = {
   orgId: number;
   role: string;
   userGroupId?: number | null;
+  /** The caller's answer from the permissions (canUseBook); it replaces the check here. */
+  bookAllowed?: boolean;
 };
 
 type JournalRecord = {
@@ -182,7 +184,8 @@ function throwContext(reason: ZatcaContextError['reason'], message: string): nev
 }
 
 function assertJournalPermission(journal: JournalRecord, user: ZatcaContextUser) {
-  if (user.role === 'admin' || user.role === 'superadmin') return;
+  if (user.role === 'admin' || user.role === 'superadmin' || user.bookAllowed) return;
+  if (user.bookAllowed === false) throwContext('JOURNAL_NOT_ALLOWED', 'المستخدم غير مصرح له باستخدام دفتر المستند');
 
   const userMatches = journal.allowedUserId != null && journal.allowedUserId === user.id;
   const groupRestriction = journal.allowedUserGroup?.trim();
@@ -415,7 +418,7 @@ export async function resolveZatcaContext(input: {
     throwContext('JOURNAL_NOT_FOUND', 'دفتر المستند غير موجود أو لا ينتمي إلى المؤسسة');
   }
 
-  if (journal.allowedUserGroup && user.role !== 'admin' && user.role !== 'superadmin') {
+  if (journal.allowedUserGroup && user.bookAllowed === undefined && user.role !== 'admin' && user.role !== 'superadmin') {
     const group = await client.query.userGroups.findFirst({
       where: and(
         eq(userGroups.orgId, user.orgId),

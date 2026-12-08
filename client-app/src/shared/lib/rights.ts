@@ -33,14 +33,14 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/accounting/receipt", ["receipt_voucher"]], ["/accounting/payment", ["payment_voucher"]], ["/accounting/accounts", ["accounts"]], ["/accounting/cost-", ["accounts"]],
   ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]],
   ["/accounting/", ["reports"]],
-  ["/hr/", ["other"]], ["/assets/", ["other"]], ["/mfg/", ["other"]],
+  ["/hr/", ["hr"]], ["/assets/", ["assets"]], ["/mfg/", ["manufacturing"]],
   ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],
   ["/cfg/branding", []], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses"]],
   ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
   ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],
   ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "inventory_count", "stock_reports"]],
   ["/accounting-module", ["journal_entry", "receipt_voucher", "payment_voucher", "accounts", "posting_center", "reports"]],
-  ["/hr-module", ["other"]], ["/assets-module", ["other"]], ["/manufacturing-module", ["other"]],
+  ["/hr-module", ["hr"]], ["/assets-module", ["assets"]], ["/manufacturing-module", ["manufacturing"]],
 ];
 const screensOf = (path: string) => PATHS.find(([prefix]) => path.startsWith(prefix))?.[1] ?? [];
 

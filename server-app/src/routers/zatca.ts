@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { router, protectedProcedure, adminProcedure, superAdminProcedure } from '../trpc.js';
+import { canUseBook } from '../lib/permissions.js';
 import { db } from '../db.js';
 import {
   organizations,
@@ -3043,7 +3044,7 @@ export const zatcaRouter = router({
         id: ctx.user.id,
         orgId: ctx.user.orgId,
         role: ctx.user.role,
-        userGroupId: ctx.user.userGroupId,
+        bookAllowed: await canUseBook(ctx.user, input.journalId),
       },
     })),
 
@@ -3364,7 +3365,7 @@ export const zatcaRouter = router({
           id: ctx.user.id,
           orgId: ctx.user.orgId,
           role: ctx.user.role,
-          userGroupId: ctx.user.userGroupId,
+          bookAllowed: await canUseBook(ctx.user, inv.journalId),
         },
       });
 

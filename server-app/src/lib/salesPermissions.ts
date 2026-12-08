@@ -1,8 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
-import { documentJournals, userGroups, warehouses } from '../schema.js';
-import { groupIdsOf } from './permissions.js';
+import { userGroups, warehouses } from '../schema.js';
+import { assertBook, groupIdsOf } from './permissions.js';
 
 export type SalesUser = {
   id: number;
@@ -35,29 +35,7 @@ export async function assertSalesPermission(user: SalesUser, action: SalesAction
   // In that case preserve the current role-based behavior until a key is set.
 }
 
-export async function assertJournalAccess(user: SalesUser, journalId: number | null | undefined) {
-  if (!journalId || user.role === 'admin' || user.role === 'superadmin') return;
-  const journal = await db.query.documentJournals.findFirst({
-    where: and(eq(documentJournals.id, journalId), eq(documentJournals.orgId, user.orgId)),
-  });
-  if (!journal) throw new TRPCError({ code: 'BAD_REQUEST', message: 'دفتر المستند غير موجود أو لا ينتمي للمؤسسة' });
-
-  if (journal.allowedUserId && journal.allowedUserId !== user.id) {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'هذا الدفتر مقيّد بمستخدم آخر' });
-  }
-  if (journal.allowedUserGroup) {
-    const group = await db.query.userGroups.findFirst({
-      where: and(
-        eq(userGroups.orgId, user.orgId),
-        eq(userGroups.code, journal.allowedUserGroup),
-        eq(userGroups.isActive, true),
-      ),
-      columns: { id: true },
-    });
-    const member = group && (await groupIdsOf(user)).includes(group.id);
-    if (!member) throw new TRPCError({ code: 'FORBIDDEN', message: 'لا تملك صلاحية استخدام مجموعة هذا الدفتر' });
-  }
-}
+export const assertJournalAccess = (user: SalesUser, journalId: number | null | undefined) => assertBook(user, journalId);
 
 export async function assertWarehouseAccess(user: SalesUser, warehouseId: number | null | undefined) {
   if (!warehouseId || user.role === 'admin' || user.role === 'superadmin') return;
@@ -72,7 +50,7 @@ export async function assertWarehouseAccess(user: SalesUser, warehouseId: number
     const group = await db.query.userGroups.findFirst({
       where: and(
         eq(userGroups.orgId, user.orgId),
-        eq(userGroups.code, warehouse.allowedUserGroup),
+        or(eq(userGroups.code, warehouse.allowedUserGroup), eq(userGroups.name, warehouse.allowedUserGroup), sql`${userGroups.id}::text = ${warehouse.allowedUserGroup}`),
         eq(userGroups.isActive, true),
       ),
       columns: { id: true },

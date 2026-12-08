@@ -98,7 +98,6 @@ export async function postSalesDocument(user: PostingUser, input: { invoiceId: n
   await assertJournalAccess(user, invoice.journalId);
   await assertWarehouseAccess(user, invoice.warehouseId);
   const salesIssuance = parseSalesIssuanceConfig(journal?.issuanceConfig);
-  await assertJournalAccess(user, Number(salesIssuance.journalBookId));
 
   const docTypeAccs = invoice.docTypeId
     ? await resolveDocTypeAccounts(invoice.docTypeId, orgId)

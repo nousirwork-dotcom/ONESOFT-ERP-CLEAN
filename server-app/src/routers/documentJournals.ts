@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { eq, and, asc, inArray, sql } from 'drizzle-orm';
-import { router, protectedProcedure } from '../trpc.js';
+import { adminProcedure, router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
-import { inBranches, rightsOf } from '../lib/permissions.js';
+import { booksHere } from '../lib/permissions.js';
 import { branchCurrency } from '../services/baseCurrency.js';
 import {
   documentJournals,
@@ -289,9 +289,17 @@ export const documentJournalsRouter = router({
           : and(eq(documentJournals.orgId, ctx.user.orgId), eq(documentJournals.isActive, true)),
         orderBy: [asc(documentJournals.sortOrder), asc(documentJournals.id)],
       });
-      const { books } = await rightsOf(ctx.user);
-      return inBranches(ctx.user, books.length ? rows.filter((row) => books.includes(row.id)) : rows, (row) => row.warehouseId);
+      return booksHere(ctx.user, rows);
     }),
+
+  /** Who the permissions screen gives a book to, beside its own limits of use. */
+  givenTo: adminProcedure.input(z.object({ journalId: z.number() })).query(async ({ ctx, input }) => {
+    const { rows } = await db.execute(sql`
+      SELECT COALESCE(g.name, u.name) AS name FROM permission_sets s LEFT JOIN user_groups g ON g.id = s.group_id LEFT JOIN users u ON u.id = s.user_id
+      WHERE s.org_id = ${ctx.user.orgId} AND s.rights -> 'books' @> ${JSON.stringify([input.journalId])}::jsonb ORDER BY 1
+    `);
+    return rows.map((row) => String(row.name));
+  }),
 
   // قراءة فقط: مصدر الحقيقة والإدارة يبقيان داخل مركز ZATCA.
   // لا يعيد هذا الاستعلام CSID أو الشهادة أو أي مفتاح/إعداد فني.

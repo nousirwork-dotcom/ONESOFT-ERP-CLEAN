@@ -838,7 +838,7 @@ async function main() {
     pass('user codes');
 
     // ── Permissions ──
-    const { ruleOf } = await import('../src/lib/permissions.js');
+    const { assertBook, ruleOf } = await import('../src/lib/permissions.js');
     const procedures = (appRouter as any)._def.procedures as Record<string, any>;
     const adminOnly = Object.keys(procedures).filter((path) => procedures[path]._def.type === 'mutation' && !ruleOf(path)).map((path) => path.split('.')[0]);
     // A new router's changes are refused to everyone but administrators until it is given a rule here or in permissions.ts.
@@ -886,6 +886,38 @@ async function main() {
     await clerk.call.journal.post({ id: held.id });
     await caller.permissions.clear({ kind: 'group', id: outer.id }); await caller.permissions.clear({ kind: 'user', id: clerk.id });
     await refused(() => entryBy(clerk.call), 'ليس لديك صلاحية', 'the role again after clearing');
+    // A book belongs to whoever it is given to, in itself or on the permissions screen.
+    const bookId = Number((await q(client, "INSERT INTO document_journals (org_id, code, name, doc_type, warehouse_id) VALUES ($1, 'LIM', 'Limited', 'journal_entry', $2) RETURNING id", [orgId, warehouseId])).rows[0].id);
+    const sees = async (who: typeof caller) => (await who.documentJournals.list({ docType: 'journal_entry' })).some((b) => b.id === bookId);
+    const limit = (group: string | null, user: number | null) => q(client, 'UPDATE document_journals SET allowed_user_group = $2, allowed_user_id = $3 WHERE id = $1', [bookId, group, user]);
+    assert(await sees(clerk.call) && await sees(seller.call), 'an open book is seen by all');
+    await limit(String(inner.id), null);
+    assert(await sees(clerk.call) && !await sees(seller.call) && await sees(caller), 'a group book is seen by its members and the administrator');
+    await limit(String(outer.id), seller.id);
+    assert(await sees(clerk.call) && await sees(seller.call) && !await sees(viewer.call), 'its user or its group, nested ones too');
+    await limit(null, null);
+    await caller.permissions.save({ kind: 'user', id: clerk.id, rights: { ...rights, approval: [], branches: [], books: [bookId], hidden: [] } });
+    assert(await sees(clerk.call) && !await sees(seller.call), 'a book ticked for one user is theirs');
+    assert((await caller.documentJournals.givenTo({ journalId: bookId }))[0] === 'p-clerk', 'the book says who it is given to');
+    const inBook = (who: typeof caller) => who.journal.create({ journalId: bookId, entryDate: day, totalDebit: '1', totalCredit: '1', status: 'posted', lines: [{ accountId: acc.get('1100')!, debit: '1' }, { accountId: acc.get('4100')!, credit: '1' }] });
+    await inBook(clerk.call);
+    await refused(() => inBook(seller.call), '', 'saving in a book given to someone else');
+    await refused(() => assertBook({ id: seller.id, orgId, role: 'cashier' }, bookId), 'خارج صلاحياتك', 'a book given to someone else');
+    // The branch's database owns it: elsewhere it is neither seen nor saved in, whatever the rights.
+    await q(client, "UPDATE sync_node SET role = 'center' WHERE id = 1");
+    await q(client, "INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) VALUES ($1, gen_random_uuid(), 'Branch server')", [warehouseId]);
+    assert(!await sees(clerk.call), 'a branch book is not offered at the center');
+    await refused(() => inBook(clerk.call), 'مملوك', 'a user saving in a branch book at the center');
+    await refused(() => inBook(caller), 'مملوك', 'an administrator saving in a branch book at the center');
+    await q(client, 'DELETE FROM sync_warehouse_owners'); await q(client, "UPDATE sync_node SET role = 'standalone' WHERE id = 1");
+    await caller.permissions.clear({ kind: 'user', id: clerk.id });
+    // A screen taken away from one user is closed to them, whatever the role gives.
+    await viewer.call.journal.list();
+    await caller.permissions.save({ kind: 'user', id: viewer.id, rights: { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], off: ['journal_entry', 'reports'] } });
+    await refused(() => viewer.call.journal.list(), 'صلاحية عرض', 'a screen taken away');
+    const of = await caller.permissions.get({ kind: 'user', id: viewer.id });
+    assert(!of.effective!.screens.reports && of.inherited.reports?.includes('view') && of.effective!.screens.customers, 'only what was taken away is closed');
+    await caller.permissions.clear({ kind: 'user', id: viewer.id });
     // Accounts
     const boss = await member('superadmin', 'p-boss');
     await refused(() => caller.users.update({ id: boss.id, newPassword: 'x1' }), 'المدير العام', 'a manager changing the general manager');

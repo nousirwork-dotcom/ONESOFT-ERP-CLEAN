@@ -56,6 +56,7 @@ export const permissionsRouter = router({
       name, isAdmin: isAdmin({ role }), rights: await stored(input), groups: rows.map((row) => String(row.name)),
       /** What the user can really do now, groups included. */
       effective: input.kind === 'user' ? await rightsOf({ id: input.id, orgId: ctx.user.orgId, role }) : null,
+      inherited: input.kind === 'user' ? (await rightsOf({ id: input.id, orgId: ctx.user.orgId, role }, true)).screens : {},
     };
   }),
 

@@ -504,6 +504,17 @@ function FieldCodeSearch({
   );
 }
 
+/** Who can use the book, in words: its limits of use and the permissions screen count together. */
+function BookGivenTo({ journalId, limited }: { journalId: number | null; limited: boolean }) {
+  const { data: names = [] } = trpc.documentJournals.givenTo.useQuery({ journalId: journalId ?? 0 }, { enabled: journalId !== null, staleTime: 0 });
+  return (
+    <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
+      {names.length > 0 && <>مسموح كمان من شاشة الصلاحيات لـ: <b className="text-slate-600">{names.join("، ")}</b>. </>}
+      {limited || names.length ? "غيرهم ما يشوفوش الدفتر، ما عدا مدير النظام." : "الدفتر مفتوح للكل. حدد مجموعة أو مستخدم عشان يظهر ليهم بس."}
+    </p>
+  );
+}
+
 /* ──────────────── document types ──────────────── */
 const DOC_TYPES = [
   { id: "sales_invoice",       label: "فاتورة المبيعات",     icon: <BookOpen className="w-3.5 h-3.5" /> },
@@ -1418,6 +1429,7 @@ export default function DocumentJournalsPage() {
                       </FS>
                     </R>
                   </div>
+                  <BookGivenTo journalId={editId} limited={!!(form.userGroup || form.user)} />
                   <div className="mt-2">
                     <CB label="للمستندات التي يصدرها النظام فقط" checked={form.systemOnly} onChange={v => set("systemOnly", v)} />
                   </div>

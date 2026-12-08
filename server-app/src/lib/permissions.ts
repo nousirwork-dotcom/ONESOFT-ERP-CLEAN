@@ -25,12 +25,13 @@ export const SCREENS = {
   purchase_order: ['المشتريات', 'أوامر الشراء', order], suppliers: ['المشتريات', 'الموردين', plain],
   products: ['المخزون', 'الأصناف والمجموعات والأسعار', plain], stock_receipt: ['المخزون', 'سند توريد أصناف', document],
   stock_issue: ['المخزون', 'سند صرف أصناف', document], stock_transfer: ['المخزون', 'التحويل بين المخازن', document],
-  inventory_count: ['المخزون', 'جرد المخزون', document], warehouses: ['المخزون', 'المخازن والفروع', plain],
+  inventory_count: ['المخزون', 'جرد المخزون', document],
   journal_entry: ['الحسابات', 'القيود اليومية', document], receipt_voucher: ['الحسابات', 'سندات القبض', document],
   payment_voucher: ['الحسابات', 'سندات الصرف', document], accounts: ['الحسابات', 'دليل الحسابات ومراكز التكلفة', plain],
   posting_center: ['الحسابات', 'مركز الترحيل', ['view', 'post', 'unpost']],
-  reports: ['التقارير', 'التقارير المالية وكشوف الحساب', ['view']], stock_reports: ['التقارير', 'تقارير المبيعات والمشتريات والمخزون', ['view']],
-  other: ['أقسام أخرى', 'الموارد البشرية والأصول والتصنيع', ['view']], settings: ['أقسام أخرى', 'الإعدادات', plain],
+  reports: ['الحسابات', 'التقارير المالية وكشوف الحساب', ['view']], stock_reports: ['التقارير', 'تقارير المبيعات والمشتريات والمخزون', ['view']],
+  hr: ['الموارد البشرية', 'الموارد البشرية', ['view']], assets: ['الأصول الثابتة', 'الأصول الثابتة', ['view']], manufacturing: ['التصنيع', 'التصنيع', ['view']],
+  settings: ['الإعدادات', 'الإعدادات', plain], warehouses: ['الإعدادات', 'المخازن والفروع', plain],
 } as const satisfies Record<string, readonly [string, string, readonly Right[]]>;
 export type ScreenKey = keyof typeof SCREENS;
 const SCREEN_KEYS = Object.keys(SCREENS) as ScreenKey[];
@@ -69,12 +70,14 @@ export const rightsSchema = z.object({
   branches: ids,
   books: ids,
   hidden: z.array(z.enum(FIELD_KEYS as [FieldKey, ...FieldKey[]])).default([]),
+  /** Screens taken away from one user, whatever the user's groups or role give. */
+  off: z.array(z.enum(SCREEN_KEYS as [ScreenKey, ...ScreenKey[]])).default([]),
 });
 export type Rights = z.infer<typeof rightsSchema>;
 
 const grant = (entries: Array<[ScreenKey[], Right[] | 'all']>): Rights['screens'] => Object.fromEntries(entries.flatMap(([keys, rights]) =>
   keys.map((key) => [key, rights === 'all' ? [...SCREENS[key][2]] : (SCREENS[key][2] as readonly Right[]).filter((right) => rights.includes(right))])));
-const NONE: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [] };
+const NONE: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
 const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers'];
 const purchases: ScreenKey[] = ['purchase_invoice', 'purchase_return', 'purchase_order', 'suppliers'];
 const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count', 'warehouses'];
@@ -83,7 +86,7 @@ const books: ScreenKey[] = ['journal_entry', 'receipt_voucher', 'payment_voucher
 /** What a role can do until its user's groups are given rights; also the starting points offered on the screen. */
 export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehouse_manager' | 'viewer', { label: string; rights: Rights }> = {
   manager: { label: 'مدير', rights: { ...NONE, screens: grant([[SCREEN_KEYS, 'all']]), actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
-  accountant: { label: 'محاسب', rights: { ...NONE, screens: grant([[[...sales, ...purchases, ...books], 'all'], [stock, ['view', 'print', 'post', 'unpost']], [['other'], ['view']]]),
+  accountant: { label: 'محاسب', rights: { ...NONE, screens: grant([[[...sales, ...purchases, ...books], 'all'], [stock, ['view', 'print', 'post', 'unpost']], [['hr', 'assets', 'manufacturing'], ['view']]]),
     actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
   cashier: { label: 'بائع / كاشير', rights: { ...NONE, screens: grant([[['sales_invoice', 'sales_return', 'sales_order', 'sales_quote'], ['view', 'add', 'edit', 'print']],
     [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10, hidden: ['prod_cost'] } },
@@ -111,10 +114,12 @@ export async function groupIdsOf(user: { id: number; orgId: number }): Promise<n
 const unique = <T>(values: T[]) => [...new Set(values)];
 function combine(sets: Rights[], own: Rights[] = []): Rights {
   const shared = sets.filter((set) => !own.includes(set));
+  const off = unique(own.flatMap((set) => set.off));
   return {
     // Hidden when all the groups hide it, or for this user alone.
     hidden: FIELD_KEYS.filter((key) => (shared.length > 0 && shared.every((set) => set.hidden.includes(key))) || own.some((set) => set.hidden.includes(key))),
-    screens: Object.fromEntries(SCREEN_KEYS.map((key) => [key, unique(sets.flatMap((set) => set.screens[key] ?? []))]).filter(([, rights]) => rights.length)),
+    off,
+    screens: Object.fromEntries(SCREEN_KEYS.filter((key) => !off.includes(key)).map((key) => [key, unique(sets.flatMap((set) => set.screens[key] ?? []))]).filter(([, rights]) => rights.length)),
     actions: unique(sets.flatMap((set) => set.actions)),
     // Enough for one group to trust the user's documents.
     approval: APPROVABLE.filter((key) => sets.length > 0 && sets.filter((set) => set.screens[key]?.length).every((set) => set.approval.includes(key)) && sets.some((set) => set.approval.includes(key))),
@@ -126,7 +131,8 @@ function combine(sets: Rights[], own: Rights[] = []): Rights {
   };
 }
 
-export async function rightsOf(user: PermissionUser): Promise<Rights> {
+/** With `inheritedOnly`, what the groups or the role give, before the user's own set. */
+export async function rightsOf(user: PermissionUser, inheritedOnly = false): Promise<Rights> {
   if (isAdmin(user)) return ROLE_RIGHTS.manager.rights;
   const groups = await groupIdsOf(user);
   const { rows } = await db.execute(sql`
@@ -136,7 +142,7 @@ export async function rightsOf(user: PermissionUser): Promise<Rights> {
   const sets = rows.map((row) => ({ own: row.group_id === null, rights: { ...NONE, ...(row.rights as Partial<Rights>) } }));
   const role = ROLE_RIGHTS[user.role as keyof typeof ROLE_RIGHTS] ?? ROLE_RIGHTS.viewer;
   const base = sets.filter((set) => !set.own).map((set) => set.rights);
-  const own = sets.filter((set) => set.own).map((set) => set.rights);
+  const own = inheritedOnly ? [] : sets.filter((set) => set.own).map((set) => set.rights);
   return combine([...(base.length ? base : [role.rights]), ...own], own);
 }
 
@@ -153,6 +159,76 @@ export const hidesCost = async (user: PermissionUser) => !isAdmin(user) && (awai
 /** What a call answers, without costs for a user who may not see them. */
 export async function visibleTo(user: PermissionUser, path: string, type: string, data: unknown): Promise<unknown> {
   return type === 'query' && COST_ROUTERS.test(path) && await hidesCost(user) ? blankCosts(data) : data;
+}
+
+// ── Books ─────────────────────────────────────────────────────────────────────
+
+type Book = { id: number; warehouseId: number | null; allowedUserId: number | null; allowedUserGroup: string | null };
+
+/**
+ * Which books a user may use. A book belongs to whoever it is given to, in its
+ * own "limits of use" (a group or a user) or ticked on the permissions screen:
+ * nobody else sees it. A book given to no one is open, except to users who are
+ * given books of their own.
+ */
+async function bookAccess(user: PermissionUser): Promise<(book: Book) => boolean> {
+  if (isAdmin(user)) return () => true;
+  const rights = await rightsOf(user);
+  const groups = await groupIdsOf(user);
+  const [{ rows: sets }, { rows: names }] = await Promise.all([
+    db.execute(sql`SELECT rights -> 'books' AS books FROM permission_sets WHERE org_id = ${user.orgId}`),
+    db.execute(sql`SELECT id, code, name FROM user_groups WHERE id = ANY(${`{${groups.join(',')}}`}::int[])`),
+  ]);
+  const given = new Set(sets.flatMap((row) => (row.books as number[] | null) ?? []));
+  const mine = new Set(names.flatMap((row) => [String(row.id), String(row.code), String(row.name)]));
+  return (book) => {
+    if (book.warehouseId && rights.branches.length && !rights.branches.includes(book.warehouseId)) return false;
+    if (rights.books.includes(book.id) || book.allowedUserId === user.id) return true;
+    const group = book.allowedUserGroup?.trim();
+    if (group && mine.has(group)) return true;
+    return !book.allowedUserId && !group && !given.has(book.id) && !rights.books.length;
+  };
+}
+
+/**
+ * The books to offer a user here: a branch's book is used only from that
+ * branch's database. Only the offer is made here; saving is refused by the
+ * database itself (0101), which still lets the center post branch documents.
+ */
+export async function booksHere<T extends Book>(user: PermissionUser, books: T[]): Promise<T[]> {
+  if (isAdmin(user)) return books;
+  const [allowed, { rows: [node] }, { rows: owners }] = await Promise.all([
+    bookAccess(user),
+    db.execute(sql`SELECT role, node_id::text AS id FROM sync_node WHERE id = 1`),
+    db.execute(sql`SELECT warehouse_id, owner_node_id::text AS node FROM sync_warehouse_owners`),
+  ]);
+  const ownerOf = new Map(owners.map((row) => [Number(row.warehouse_id), String(row.node)]));
+  return books.filter((book) => {
+    const owner = book.warehouseId ? ownerOf.get(book.warehouseId) : undefined;
+    const here = !node || node.role === 'standalone' || (node.role === 'branch' ? owner === node.id : !owner);
+    return here && allowed(book);
+  });
+}
+
+async function findBook(user: PermissionUser, journalId: number) {
+  const { rows: [row] } = await db.execute(sql`
+    SELECT id, name, warehouse_id AS "warehouseId", allowed_user_id AS "allowedUserId", allowed_user_group AS "allowedUserGroup"
+    FROM document_journals WHERE id = ${journalId} AND org_id = ${user.orgId}
+  `);
+  return row as (Book & { name: string }) | undefined;
+}
+
+export async function canUseBook(user: PermissionUser, journalId: number | null | undefined): Promise<boolean> {
+  if (!journalId || isAdmin(user)) return true;
+  const book = await findBook(user, journalId);
+  return !!book && (await bookAccess(user))(book);
+}
+
+export async function assertBook(user: PermissionUser, journalId: number | null | undefined) {
+  if (!journalId || isAdmin(user)) return;
+  const book = await findBook(user, journalId);
+  if (!book) throw new TRPCError({ code: 'BAD_REQUEST', message: 'دفتر المستند غير موجود أو لا ينتمي للمؤسسة' });
+  if (!(await bookAccess(user))(book)) throw forbid(`الدفتر «${book.name}» خارج صلاحياتك`);
 }
 
 const forbid = (message: string) => new TRPCError({ code: 'FORBIDDEN', message });
@@ -265,7 +341,7 @@ export async function assertAllowed(user: PermissionUser, path: string, type: st
   for (const { screen, warehouseId, journalId, date } of targets) {
     if (!can(rights, screen, right)) throw forbid(`ليس لديك صلاحية «${RIGHT_LABELS[right]}» في «${SCREENS[screen][1]}»`);
     if (warehouseId && rights.branches.length && !rights.branches.includes(warehouseId)) throw forbid('هذا الفرع خارج صلاحياتك');
-    if (journalId && rights.books.length && !rights.books.includes(journalId)) throw forbid('هذا الدفتر خارج صلاحياتك');
+    await assertBook(user, journalId);
     if (date && right === 'add' && !rights.actions.includes('backdate')) {
       const day = (date instanceof Date ? date.toISOString() : String(date)).slice(0, 10);
       if (!today().includes(day)) throw forbid(`ليس لديك صلاحية تغيير التاريخ؛ المستند يُسجَّل بتاريخ اليوم ${localDay()}`);

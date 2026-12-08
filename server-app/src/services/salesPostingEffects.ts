@@ -20,7 +20,6 @@ import {
   reserveDocumentNumber,
   validateAccounts,
 } from './PostingEngine.js';
-import { assertJournalAccess } from '../lib/salesPermissions.js';
 import {
   averageCostForPosting, applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine,
   type PurchaseCostEffect,
@@ -264,7 +263,6 @@ async function getStockJournal(
   if (!journal || journal.docType !== expectedDocType) {
     throw new Error(`دفتر سند المخزون المحدد في خصائص السندات المصدرة غير صالح (${expectedDocType})`);
   }
-  await assertJournalAccess(user, journal.id);
   const docTypeAccounts = await resolveDocTypeAccountsByJournal(journal.id, orgId, tx);
   const inventoryAccountId = docTypeAccounts?.inventoryAccountId ?? journal.inventoryAccountId;
   const cogsAccountId = docTypeAccounts?.cogsAccountId ?? journal.cogsAccountId;
@@ -287,7 +285,6 @@ async function getStockJournal(
   if (!cogsJournal || cogsJournal.docType !== cogsIssuance.journalEntryType) {
     throw new Error('دفتر قيد COGS المحدد في خصائص سند المخزون غير صالح');
   }
-  await assertJournalAccess(user, cogsJournal.id);
   await validateAccounts([inventoryAccountId, cogsAccountId], tx);
   return { journal, cogsJournal, inventoryAccountId, cogsAccountId };
 }

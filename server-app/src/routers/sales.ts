@@ -730,7 +730,7 @@ export const salesRouter = router({
                 id: ctx.user.id,
                 orgId,
                 role: ctx.user.role,
-                userGroupId: ctx.user.userGroupId,
+                bookAllowed: true, // checked on entry
               },
             });
             invoice = { ...invoice, ...issued.invoiceFields };
@@ -1105,7 +1105,7 @@ export const salesRouter = router({
                 id: ctx.user.id,
                 orgId: ctx.user.orgId,
                 role: ctx.user.role,
-                userGroupId: ctx.user.userGroupId,
+                bookAllowed: true, // checked on entry
               },
             });
           }
