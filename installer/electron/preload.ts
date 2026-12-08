@@ -127,3 +127,25 @@ contextBridge.exposeInMainWorld('installer', {
     },
   },
 });
+
+// The program itself, once installed: the same names as the development window (electron/preload.js).
+if (location.protocol === 'http:') {
+  contextBridge.exposeInMainWorld('erpAPI', {
+    minimize:    () => ipcRenderer.invoke('window:minimize'),
+    maximize:    () => ipcRenderer.invoke('window:maximize'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+    close:       () => ipcRenderer.invoke('window:close'),
+    getVersion:  () => ipcRenderer.invoke('app:get-version'),
+    printKey:    () => ipcRenderer.sendSync('print:key') as string,
+    printers:    () => ipcRenderer.invoke('print:printers'),
+    printHtml:   (job: unknown) => ipcRenderer.invoke('print:html', job),
+    openDisplay:  () => ipcRenderer.invoke('display:open'),
+    closeDisplay: () => ipcRenderer.invoke('display:close'),
+    setFullScreen: (on: boolean) => ipcRenderer.invoke('pos:setFullScreen', on),
+    onFullScreenChange: (cb: (on: boolean) => void) => {
+      const listener = (_: unknown, on: boolean) => cb(on);
+      ipcRenderer.on('pos:fullscreenChanged', listener);
+      return () => { ipcRenderer.removeListener('pos:fullscreenChanged', listener); };
+    },
+  });
+}

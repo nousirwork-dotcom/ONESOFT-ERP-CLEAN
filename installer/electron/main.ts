@@ -6,6 +6,9 @@ import { spawnSync } from 'child_process';
 // Force esbuild to bundle obuf (used by postgres-bytea@3 via pg-protocol)
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 require('obuf');
+// Printing, the cash drawer and the customer's screen, shared with the development window.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { registerDesk, watchFullScreen } = require('../../electron/desk.js') as { registerDesk: (options: { getWindow: () => BrowserWindow | null; log: (level: string, message: string) => void }) => void; watchFullScreen: (window: BrowserWindow) => void };
 
 // ─── GPU switches — must be set BEFORE app.whenReady / BrowserWindow ─────────
 //
@@ -320,6 +323,7 @@ function createWindow() {
   });
 
   writeLog('INFO', 'new BrowserWindow() — done');
+  watchFullScreen(mainWindow);
 
   const wc = mainWindow.webContents;
 
@@ -567,6 +571,8 @@ app.whenReady()
     writeLog('INFO', `UPLOADS_DIR = ${process.env.UPLOADS_DIR}`);
 
     refreshWindowsIconCache();          // تحديث icon cache عند أول فتح بعد تحديث
+    // Before the page loads: its preload asks for the print key at once.
+    registerDesk({ getWindow: () => mainWindow, log: (level, message) => writeLog(level, message) });
     writeLog('INFO', 'calling createWindow()');
     createWindow();
     writeLog('INFO', 'createWindow() returned — registering IPC handlers');

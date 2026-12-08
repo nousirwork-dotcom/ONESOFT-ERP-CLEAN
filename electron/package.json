@@ -1,6 +1,6 @@
 {
   "name": "onesoft-erp",
-  "version": "1.0.43",
+  "version": "1.0.44",
   "description": "OneSoft ERP — نظام إدارة موارد المؤسسات",
   "main": "main.js",
   "author": "OneSoft",
@@ -30,6 +30,7 @@
     },
     "files": [
       "main.js",
+      "desk.js",
       "networkPrint.js",
       "rawPrint.js",
       "splash.html",

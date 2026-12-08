@@ -476,87 +476,7 @@ ipcMain.on('get-launch-id-sync', (event) => { event.returnValue = LAUNCH_ID; });
 
 ipcMain.handle('get-config',       ()  => cfg);
 
-// ── الطباعة المباشرة على طابعات ويندوز (مركز الطباعة) ──
-const fromMainWindow = (event) => !!mainWin && !mainWin.isDestroyed() && event.sender === mainWin.webContents;
-// هوية الجهاز في مركز الطباعة: ملف ثابت، لأن توجيهات الطابعات مربوطة بها
-let printKey = '';
-ipcMain.on('print:key', (event) => {
-  const file = path.join(app.getPath('userData'), 'print-device.txt');
-  try { printKey = printKey || fs.readFileSync(file, 'utf8').trim(); } catch { /* أول مرة */ }
-  if (!/^[0-9a-f-]{36}$/.test(printKey)) {
-    printKey = require('crypto').randomUUID();
-    try { fs.writeFileSync(file, printKey, 'utf8'); } catch (err) { writeLog('ERROR', `print key: ${err.message}`); }
-  }
-  event.returnValue = printKey;
-});
-ipcMain.handle('print:printers', async (event) => {
-  if (!fromMainWindow(event)) return { computer: '', printers: [] };
-  const printers = await mainWin.webContents.getPrintersAsync();
-  return { computer: os.hostname(), printers: printers.map((p) => p.name) };
-});
-let printing = Promise.resolve();
-ipcMain.handle('print:html', (event, job) => {
-  if (!fromMainWindow(event) || typeof job?.html !== 'string' || typeof job.printer !== 'string') return { error: 'طلب طباعة غير صحيح' };
-  // واحدة واحدة، بترتيب الطلب
-  const result = printing.then(() => printHtml(job)).catch((err) => ({ error: err.message }));
-  printing = result;
-  return result;
-});
-const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
-const { sendRaw } = require('./rawPrint');
-// نبضة فتح درج النقدية المتصل بطابعة الإيصالات
-const DRAWER = Buffer.from([0x1b, 0x70, 0, 25, 250]);
-const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
-async function printHtml({ html, printer, copies }) {
-  const network = parseNetworkPrinter(printer);
-  if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
-  if (!network && !(await mainWin.webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
-  if (html.includes('<!--onesoft:drawer-->')) return { error: network ? await sendToPrinter(network, DRAWER) : await sendRaw(printer, DRAWER) };
-  const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
-  const win = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  try {
-    // الصفحة ترسم ما تحمله فقط: بلا سكربتات ولا شبكة
-    const closed = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">`;
-    fs.writeFileSync(file, `<!doctype html><meta charset="utf-8">${closed}${html.replace(/^\s*<!doctype[^>]*>/i, '')}`, 'utf8');
-    await win.loadFile(file);
-    if (network) {
-      // طابعة واحدة لا توقف بقية الطلبات
-      const page = await Promise.race([drawPage(win, nativeImage, network.paper), new Promise((_, reject) => setTimeout(() => reject(new Error('تعذر تجهيز الصفحة للطباعة')), 30000))]);
-      const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
-      return { error: await sendToPrinter(network, Buffer.concat(Array.from({ length: times }, () => page))) };
-    }
-    const height = await win.webContents.executeJavaScript('document.fonts.ready.then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)');
-    const [, size = ''] = /@page\s*\{[^}]*?size:\s*([^;}]+)/.exec(html) || [];
-    const landscape = /landscape/.test(size);
-    const numbers = [...size.matchAll(/([\d.]+)mm/g)].map((m) => Number(m[1]));
-    const named = Object.keys(PAPERS).find((name) => new RegExp(`\\b${name}\\b`, 'i').test(size) || (numbers.length === 2 && PAPERS[name].every((side) => numbers.some((n) => Math.abs(n - side) < 1))));
-    const roll = !named && numbers[0] > 0 && numbers[0] <= 120;
-    const options = { silent: true, printBackground: true, deviceName: printer, copies: Math.min(Math.max(Number(copies) || 1, 1), 20) };
-    if (named) Object.assign(options, { pageSize: named, landscape: landscape || (numbers.length === 2 && numbers[0] > numbers[1]) });
-    // ورق الرول بطول الإيصال نفسه
-    else if (roll) options.pageSize = { width: Math.round(numbers[0] * 1000), height: Math.round(Math.max(50, height * 25.4 / 96 + 8) * 1000) };
-    return await new Promise((resolve) => win.webContents.print(options, (ok, reason) => resolve({ error: ok ? '' : `ويندوز رفض الطباعة: ${reason}` })));
-  } finally {
-    win.destroy();
-    fs.rm(file, { force: true }, () => {});
-  }
-}
-// ── شاشة العميل: على الشاشة الثانية إن وجدت، وإلا نافذة عادية ──
-let displayWin = null;
-const closeDisplay = () => { if (displayWin && !displayWin.isDestroyed()) displayWin.destroy(); displayWin = null; };
-ipcMain.handle('display:close', (event) => { if (fromMainWindow(event)) closeDisplay(); });
-ipcMain.handle('display:open', async (event) => {
-  if (!fromMainWindow(event)) return { second: false };
-  const { screen } = require('electron'); const here = screen.getDisplayMatching(mainWin.getBounds()); const other = screen.getAllDisplays().find((d) => d.id !== here.id);
-  if (!displayWin || displayWin.isDestroyed()) {
-    displayWin = new BrowserWindow({ ...(other ? other.bounds : { width: 900, height: 600 }), fullscreen: !!other, autoHideMenuBar: true, title: 'شاشة العميل', webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
-    displayWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); displayWin.webContents.on('will-navigate', (e) => e.preventDefault());
-    mainWin.once('closed', closeDisplay);
-    await displayWin.loadURL(new URL('/customer-display', mainWin.webContents.getURL()).href).catch((err) => writeLog('ERROR', `customer display: ${err.message}`));
-    if (!mainWin.isDestroyed()) mainWin.focus();
-  }
-  return { second: !!other };
-});
+require('./desk').registerDesk({ getWindow: () => mainWin, log: writeLog });
 ipcMain.handle('open-browser',     ()  => shell.openExternal(SERVER_URL));
 ipcMain.handle('get-server-status',()  => ({ running: !!serverProc, ready: serverReady, url: SERVER_URL }));
 ipcMain.handle('window:minimize',  ()  => {
@@ -618,11 +538,6 @@ ipcMain.on('app:exit-response', (_event, response) => {
     isQuitting = true;
     app.quit();
   }
-});
-ipcMain.handle('pos:setFullScreen', (_e, v) => {
-  const win = BrowserWindow.getFocusedWindow();
-  if (win) win.setFullScreen(Boolean(v));
-  return { ok: true };
 });
 ipcMain.handle('get-logs', (_e, n = 100) => {
   try {
