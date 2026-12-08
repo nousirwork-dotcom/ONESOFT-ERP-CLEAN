@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const BROWSERS = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean)
-  .flatMap((root) => [['Microsoft', 'Edge', 'Application', 'msedge.exe'], ['Google', 'Chrome', 'Application', 'chrome.exe']].map((parts) => path.join(root!, ...parts)));
+  .flatMap((root) => [['Microsoft', 'Edge', 'Application', 'msedge.exe'], ['Google', 'Chrome', 'Application', 'chrome.exe']].map((parts) => path.join(root!, ...parts)))
+  .concat(process.platform === 'linux' ? ['/usr/bin/google-chrome', '/usr/bin/microsoft-edge', '/usr/bin/chromium'] : []);
 
 /** The page may draw only what it carries: no scripts, files or network. */
 const CLOSED = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">`;
