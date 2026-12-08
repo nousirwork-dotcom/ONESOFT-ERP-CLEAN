@@ -20,8 +20,9 @@ import {
   reserveDocumentNumber,
   validateAccounts,
 } from './PostingEngine.js';
+import { lacksStock } from '../lib/stockGuard.js';
 import {
-  averageCostForPosting, applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine,
+  averageCostForPosting, costOfOversold, applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine,
   type PurchaseCostEffect,
 } from './costing.js';
 
@@ -52,7 +53,7 @@ export async function syncUnpostedSalesEffects(
   items: Array<typeof salesInvoiceItems.$inferSelect>,
   orgId: number,
 ) {
-  await removeUnpostedSalesEffects(tx, invoice, orgId);
+  const before = await removeUnpostedSalesEffects(tx, invoice, orgId);
 
   const sourceDocType = sourceTypeFor(invoice);
   const journal = invoice.journalId
@@ -135,21 +136,23 @@ export async function syncUnpostedSalesEffects(
     });
     const currentQuantity = Number(current?.quantity ?? 0);
     const nextQuantity = currentQuantity + signedQuantity;
-    if (nextQuantity < -0.0001) {
+    // What this invoice already took is sold: posting it, or editing something else in it, is not refused.
+    const taken = before.find((old) => old.productId === item.item.productId && old.warehouseId === invoice.warehouseId); const more = signedQuantity < Number(taken?.quantity ?? 0) - 0.0001;
+    if (more && await lacksStock(tx, invoice.warehouseId, item.item.productId, nextQuantity, signedQuantity)) {
       throw new Error(`لا يمكن حفظ الفاتورة: الكمية المتاحة للصنف "${item.item.productName}" أقل من الكمية المطلوبة`);
     }
 
     const unitCost = Number(current?.avgCost ?? 0);
     if (current) {
       await tx.update(inventory)
-        .set({ quantity: Math.max(0, nextQuantity).toFixed(4), updatedAt: new Date() })
+        .set({ quantity: nextQuantity.toFixed(4), updatedAt: new Date() })
         .where(eq(inventory.id, current.id));
     } else {
       await tx.insert(inventory).values({
         orgId,
         productId: item.item.productId!,
         warehouseId: invoice.warehouseId,
-        quantity: Math.max(0, nextQuantity).toFixed(4),
+        quantity: nextQuantity.toFixed(4),
         avgCost: unitCost.toFixed(4),
       });
     }
@@ -173,6 +176,7 @@ export async function syncUnpostedSalesEffects(
 /**
  * Reverses only unposted effects. Posted documents must use the unpost flow,
  * which preserves the generated journal and stock documents as cancelled.
+ * Answers with the stock it gave back.
  */
 export async function removeUnpostedSalesEffects(
   tx: DbClient,
@@ -202,11 +206,11 @@ export async function removeUnpostedSalesEffects(
     });
     if (!current) continue;
     const nextQuantity = Number(current.quantity) - Number(old.quantity);
-    if (nextQuantity < -0.0001) {
+    if (await lacksStock(tx, old.warehouseId, old.productId, nextQuantity, -Number(old.quantity))) {
       throw new Error(`لا يمكن تعديل أو حذف الفاتورة: توجد حركة مخزنية لاحقة للصنف`);
     }
     await tx.update(inventory)
-      .set({ quantity: Math.max(0, nextQuantity).toFixed(4), updatedAt: new Date() })
+      .set({ quantity: nextQuantity.toFixed(4), updatedAt: new Date() })
       .where(eq(inventory.id, current.id));
   }
 
@@ -220,6 +224,7 @@ export async function removeUnpostedSalesEffects(
     eq(pendingStockMovements.sourceDocType, sourceDocType),
     eq(pendingStockMovements.sourceDocId, invoice.id),
   ));
+  return oldStock as Array<typeof pendingStockMovements.$inferSelect>;
 }
 
 type IssuanceConfig = {
@@ -370,7 +375,7 @@ export async function postSalesStockMovement(
       productId: row.productId,
       warehouseId: row.warehouseId ?? null,
     });
-    const postingCost = (isReturn ? (originalCosts.get(row.productId) ?? averageNow) : averageNow).toFixed(4);
+    const postingCost = (isReturn ? (originalCosts.get(row.productId) ?? averageNow) : averageNow || await costOfOversold(tx, { orgId, productId: row.productId, warehouseId: row.warehouseId ?? null })).toFixed(4);
     if (String(row.unitCost ?? '') !== postingCost) {
       await tx.update(pendingStockMovements)
         .set({ unitCost: postingCost, updatedAt: new Date() })

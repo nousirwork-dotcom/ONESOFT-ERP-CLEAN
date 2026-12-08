@@ -129,7 +129,6 @@ function allNavGroups(lang: "ar" | "en"): NavGroup[] {
         { icon: UserCheck,       label: t(lang, "hr"),               path: "/hr-module" },
         { icon: Wrench,          label: t(lang, "fixedAssets"),      path: "/assets-module" },
         { icon: LifeBuoy,        label: t(lang, "helpServices"),     path: "/help-services-module" },
-        { icon: LayoutGrid,      label: t(lang, "apps"),             path: "/apps" },
         { icon: Settings,        label: t(lang, "settings"),         path: "/settings" },
       ],
     },

@@ -16,6 +16,8 @@ import UsersPage from "./Users";
 import UpdatesPage from "./UpdatesPage";
 import ServiceDiagnosticsPage from "./ServiceDiagnosticsPage";
 
+import AppsPage from "./AppsPage";
+import StockRulePage from "./StockRulePage";
 import TemplatesManagerPage from "./TemplatesManagerPage";
 import CurrenciesPage from "./CurrenciesPage";
 import FiscalPeriodsPage from "./FiscalPeriodsPage";
@@ -77,6 +79,8 @@ export const menuSections = [
       { id: "fiscal-periods",  label: "الفترات المحاسبية وإقفال السنة المالية",     status: "done",    path: "/cfg/fiscal" },
       { id: "field-dictionary",label: "تعريف الحقول (Field Dictionary)", status: "done", path: "/cfg/field-dictionary" },
       { id: "payment-methods",  label: "وسائل الدفع",                      status: "done", path: "/cfg/payment-methods"  },
+      { id: "stock-rule",       label: "البيع بدون رصيد",                  status: "done", path: "/cfg/stock-rule" },
+      { id: "apps",             label: "التطبيقات",                        status: "done", path: "/cfg/apps" },
       { id: "system-branding",  label: "هوية النظام والألوان",             status: "done", path: "/cfg/branding"          },
     ],
   },
@@ -3649,6 +3653,8 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "system-branding":      return <BrandingSettingsPage />;
     case "license":              return <LicenseActivationPage />;
 
+    case "apps":                 return <AppsPage />;
+    case "stock-rule":           return <StockRulePage />;
     case "document-templates":   return <TemplatesManagerPage />;
     case "electronic-invoicing-center": return <ElectronicInvoicingCenter />;
     case "electronic-invoicing-qr": return <ElectronicInvoicingStandalone tab="qr" />;
@@ -3741,6 +3747,8 @@ export function CfgDocTypesTab()          { return <CfgSubPage activeId="doc-typ
 export function CfgDocBooksTab()          { return <CfgSubPage activeId="doc-books" />; }
 export function CfgDocumentJournalsTab()     { return <CfgSubPage activeId="document-journals" />; }
 
+export function CfgAppsTab() { return <CfgSubPage activeId="apps" />; }
+export function CfgStockRuleTab() { return <CfgSubPage activeId="stock-rule" />; }
 export function CfgDocumentTemplatesTab() { return <CfgSubPage activeId="document-templates" />; }
 export function CfgFieldDesignTab()      { return <CfgSubPage activeId="field-design" />; }
 export function CfgBackupTab()           { return <CfgSubPage activeId="backup" />; }

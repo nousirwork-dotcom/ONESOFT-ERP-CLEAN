@@ -94,14 +94,14 @@ function PickWindow({ label, options, value, onDone, onClose }: { label: string;
         <Input autoFocus aria-label={`بحث في ${label}`} placeholder="بحث..." value={search} onChange={e => setSearch(e.target.value)} />
         <label className="flex cursor-pointer items-center gap-2 border-b pb-2 text-sm font-semibold">
           <input type="checkbox" checked={all} disabled={!found.length} onChange={() => tick(found.map(o => o.id), !all)} />
-          {search.trim() ? "علّم كل نتايج البحث" : "علّم الكل"} <span className="mr-auto text-xs font-normal text-muted-foreground">{chosen.size} من {options.length}</span>
+          {search.trim() ? "تحديد كل نتائج البحث" : "تحديد الكل"} <span className="mr-auto text-xs font-normal text-muted-foreground">{chosen.size} من {options.length}</span>
         </label>
         <div className="min-h-24 flex-1 overflow-y-auto">
           {found.slice(0, SHOWN).map(o => (
             <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1.5 text-sm hover:bg-muted/50"><input type="checkbox" checked={chosen.has(o.id)} onChange={e => tick([o.id], e.target.checked)} />{o.name}</label>
           ))}
-          {found.length > SHOWN && <p className="p-2 text-xs text-muted-foreground">و{found.length - SHOWN} كمان. استخدم البحث عشان توصل لهم.</p>}
-          {!found.length && <p className="p-4 text-center text-xs text-muted-foreground">{options.length ? "مفيش نتيجة" : "القائمة فاضية"}</p>}
+          {found.length > SHOWN && <p className="p-2 text-xs text-muted-foreground">و{found.length - SHOWN} أخرى. استخدم البحث للوصول إليها.</p>}
+          {!found.length && <p className="p-4 text-center text-xs text-muted-foreground">{options.length ? "لا توجد نتائج" : "القائمة فارغة"}</p>}
         </div>
         <div className="flex gap-2"><Button type="button" onClick={() => onDone([...chosen])}>تم</Button><Button type="button" variant="outline" onClick={onClose}>إلغاء</Button></div>
       </DialogContent>
@@ -116,15 +116,15 @@ export function ListPicker({ label, empty, options, value, onChange }: { label: 
     <div className="space-y-1.5 text-sm">
       <span>{label}</span>
       <button type="button" aria-label={label} aria-haspopup="dialog" className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-sm" onClick={() => setOpen(true)}>
-        <span className={value.length ? "" : "text-muted-foreground"}>{value.length ? `${value.length} مختار` : empty}</span><ChevronDown className="h-4 w-4 opacity-60" />
+        <span className={value.length ? "" : "text-muted-foreground"}>{value.length ? `${value.length} محدد` : empty}</span><ChevronDown className="h-4 w-4 opacity-60" />
       </button>
       {value.length > 0 && (
         <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto text-xs">
           {value.slice(0, 50).map(id => {
             const name = options.find(o => o.id === id)?.name ?? `#${id}`;
-            return <button key={id} type="button" aria-label={`شيل ${name}`} className="flex items-center gap-1 rounded-full border bg-background px-2 py-0.5" onClick={() => onChange(value.filter(x => x !== id))}>{name}<X className="h-3 w-3" /></button>;
+            return <button key={id} type="button" aria-label={`إزالة ${name}`} className="flex items-center gap-1 rounded-full border bg-background px-2 py-0.5" onClick={() => onChange(value.filter(x => x !== id))}>{name}<X className="h-3 w-3" /></button>;
           })}
-          {value.length > 50 && <span className="px-2 py-0.5 text-muted-foreground">و{value.length - 50} كمان</span>}
+          {value.length > 50 && <span className="px-2 py-0.5 text-muted-foreground">و{value.length - 50} أخرى</span>}
         </div>
       )}
       {open && <PickWindow label={label} options={options} value={value} onClose={() => setOpen(false)} onDone={next => { onChange(next); setOpen(false); }} />}

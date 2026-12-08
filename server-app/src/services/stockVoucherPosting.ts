@@ -1,6 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
+import { lacksStock } from '../lib/stockGuard.js';
 import {
   documentJournals, inventory, journalEntries, pendingStockMovements, products, stockVoucherItems, stockVouchers,
   unpostAudit, warehouses,
@@ -37,13 +38,13 @@ const ownMovements = (voucher: Voucher) => and(
   eq(pendingStockMovements.sourceDocId, voucher.id),
 );
 
-/** Moves the live quantity, refusing to go below zero. */
+/** Moves the live quantity, refusing to go below zero unless the branch allows it. */
 export async function moveQuantity(tx: DbClient, orgId: number, productId: number, warehouseId: number, quantity: number, newRowCost: number) {
   const [current] = await tx.select().from(inventory)
     .where(and(eq(inventory.orgId, orgId), eq(inventory.productId, productId), eq(inventory.warehouseId, warehouseId)))
     .orderBy(inventory.id).limit(1).for('update');
   const next = Number(current?.quantity ?? 0) + quantity;
-  if (next < -0.0001) {
+  if (await lacksStock(tx, warehouseId, productId, next, quantity)) {
     const product = await tx.query.products.findFirst({ where: eq(products.id, productId), columns: { name: true } });
     throw new Error(`الكمية المتاحة من الصنف "${product?.name ?? productId}" في المخزن أقل من المطلوب`);
   }

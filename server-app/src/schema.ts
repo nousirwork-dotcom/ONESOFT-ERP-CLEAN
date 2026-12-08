@@ -179,6 +179,8 @@ export const warehouses = pgTable('warehouses', {
   fullName2: varchar('full_name2', { length: 255 }),
   address: text('address'),
   isActive: boolean('is_active').notNull().default(true),
+  // Sells and issues what it does not have yet (lib/stockGuard.ts).
+  allowNegativeStock: boolean('allow_negative_stock').notNull().default(false),
   // The branch's own currency; empty means the organization's base currency.
   currency: varchar('currency', { length: 10 }),
   invAccountId: integer('inv_account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
@@ -288,6 +290,8 @@ export const products = pgTable('products', {
   // On the till, and in which of its categories; null follows the product's group.
   posVisible: boolean('pos_visible').notNull().default(true),
   posCategoryId: integer('pos_category_id'),
+  // May it be sold with none in stock; null follows the branch.
+  negativeStock: boolean('negative_stock'),
   branchPrices: jsonb('branch_prices').$type<Record<string, string>>().notNull().default({}),
   purchasePrice: decimal('purchase_price', { precision: 18, scale: 4 }).default('0'),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).default('0'),

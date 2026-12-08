@@ -4,7 +4,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { inBranches } from '../lib/permissions.js';
 import { warehouses, warehouseAccountLinks, chartOfAccounts } from '../schema.js';
-import { eq, and, asc } from 'drizzle-orm';
+import { eq, and, asc, sql } from 'drizzle-orm';
 import { assertCanUpdate, assertCanDelete } from '../lib/foundation-framework.js';
 import { checkWarehouseDeletion, recordWarehouseTombstone } from '../lib/delete-validation.js';
 
@@ -14,6 +14,19 @@ export const warehousesRouter = router({
       where: and(eq(warehouses.orgId, ctx.user.orgId), eq(warehouses.isActive, true)),
       orderBy: (w, { asc }) => [asc(w.name)],
     }), (w) => w.id);
+  }),
+
+  /** Where goods may be sold with none in stock: by branch, and products that differ from it. */
+  stockRule: protectedProcedure.query(async ({ ctx }) => {
+    const { rows: branches } = await db.execute(sql`SELECT id, name, allow_negative_stock AS allowed FROM warehouses WHERE org_id = ${ctx.user.orgId} AND is_active ORDER BY name`); const { rows: products } = await db.execute(sql`SELECT id, code, name, negative_stock AS own FROM products WHERE org_id = ${ctx.user.orgId} AND is_active AND item_type = 'stock' ORDER BY name`);
+    return { branches: branches.map((b) => ({ id: Number(b.id), name: String(b.name), allowed: Boolean(b.allowed) })), products: products.map((p) => ({ id: Number(p.id), name: [p.code, p.name].filter(Boolean).join(' '), own: p.own as boolean | null })) };
+  }),
+  saveStockRule: protectedProcedure.input(z.object({ branches: z.array(z.number().int().positive()).max(1000), allowed: z.array(z.number().int().positive()).max(50_000), refused: z.array(z.number().int().positive()).max(50_000) })).mutation(async ({ ctx, input }) => {
+    if (input.allowed.some((id) => input.refused.includes(id))) throw new TRPCError({ code: 'BAD_REQUEST', message: 'يوجد صنف في قائمتي المسموح والممنوع معًا' }); const { orgId } = ctx.user; const list = (ids: number[]) => sql`(SELECT value::int FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`UPDATE warehouses SET allow_negative_stock = id IN ${list(input.branches)} WHERE org_id = ${orgId} AND is_active AND allow_negative_stock <> (id IN ${list(input.branches)})`);
+      await tx.execute(sql`UPDATE products p SET negative_stock = r.own FROM (SELECT id, CASE WHEN id IN ${list(input.allowed)} THEN true WHEN id IN ${list(input.refused)} THEN false END AS own FROM products WHERE org_id = ${orgId} AND is_active) r WHERE p.id = r.id AND p.negative_stock IS DISTINCT FROM r.own`);
+    }); return { success: true };
   }),
 
   create: protectedProcedure

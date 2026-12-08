@@ -27,7 +27,7 @@ param(
 
   [string]$OldVersion = '1.0.0',
   [string]$NewVersion = '1.0.43',
-  [string]$ExpectedSchemaVersion = '0134_pos_hidden_tickets',
+  [string]$ExpectedSchemaVersion = '0135_negative_stock',
   [string]$BaselineVersion = '',
   [string]$BaselineSchemaVersion = '0093_schema_compatibility_repair',
   [string]$InstallDir = 'C:\Program Files\OneSoft ERP',

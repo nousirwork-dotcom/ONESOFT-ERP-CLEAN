@@ -52,6 +52,12 @@ export async function averageCostForPosting(tx: SqlExecutor, key: StockKey): Pro
   return row?.avgCost ?? 0;
 }
 
+/** Sold before any purchase was posted, so there is no average: the purchase price on its card, and zero while there is stock. */
+export async function costOfOversold(tx: SqlExecutor, key: StockKey): Promise<number> {
+  const [row] = rowsOf(await tx.execute(sql`SELECT p.purchase_price FROM products p JOIN inventory v ON v.product_id = p.id AND v.warehouse_id IS NOT DISTINCT FROM ${key.warehouseId} WHERE p.id = ${key.productId} AND p.org_id = ${key.orgId} AND v.quantity - v.unposted_quantity <= 0 AND v.quantity < 0`));
+  return Number(row?.purchase_price ?? 0);
+}
+
 export type PurchaseCostEffect = {
   avgCostBefore: number;
   avgCostAfter: number;

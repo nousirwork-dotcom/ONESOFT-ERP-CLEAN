@@ -63,7 +63,7 @@ import SettingsModule, {
   CfgCompanyTab, CfgCurrenciesTab, CfgTaxesTab, CfgFiscalTab,
   CfgUsersTab, CfgUserGroupsTab, CfgPermissionsTab,
   CfgWarehousesTab,
-  CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab,
+  CfgDocTypesTab, CfgDocBooksTab, CfgDocumentJournalsTab, CfgDocumentTemplatesTab, CfgStockRuleTab, CfgAppsTab,
   CfgFieldDesignTab, CfgBackupTab, CfgAuditLogTab, CfgQrSettingsTab,
      
     CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
@@ -287,6 +287,8 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/accounting/posting-ops":  PostingOperationsPage,
 
   "/cfg/document-templates":  CfgDocumentTemplatesTab,
+  "/cfg/stock-rule":          CfgStockRuleTab,
+  "/cfg/apps":                CfgAppsTab,
   "/cfg/qr-settings":       CfgQrSettingsTab,
   "/cfg/e-invoicing-center": CfgElectronicInvoicingCenterTab,
   "/cfg/e-invoicing-center/qr": CfgElectronicInvoicingQrTab,
@@ -524,7 +526,7 @@ function TabContent() {
           <AppWindow key={tab.id} tab={effectiveTab} showToolbar={showToolbar}>
             <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }} dir="rtl">
               <TabPathContext.Provider value={effectivePath}>
-                {closedApp(effectivePath) ? <div className="p-16 text-center"><p className="text-lg font-semibold">تطبيق «{closedApp(effectivePath)!.name}» غير مفعّل</p><p className="mt-2 text-muted-foreground">يفعّله مدير النظام من شاشة التطبيقات.</p></div> : !mayOpen(effectivePath) ? <NoAccess /> : Component ? <Component /> : <NotFound />}
+                {closedApp(effectivePath) ? <div className="p-16 text-center"><p className="text-lg font-semibold">تطبيق «{closedApp(effectivePath)!.name}» غير مفعّل</p><p className="mt-2 text-muted-foreground">يفعّله مدير النظام من الإعدادات العامة ← التطبيقات.</p></div> : !mayOpen(effectivePath) ? <NoAccess /> : Component ? <Component /> : <NotFound />}
               </TabPathContext.Provider>
             </div>
           </AppWindow>

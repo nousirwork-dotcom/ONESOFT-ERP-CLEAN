@@ -136,6 +136,7 @@ export type ProductForm = {
   includeInFoundation: boolean;
   posVisible: boolean;
   posCategoryId: string;
+  negativeStock: "" | "yes" | "no";
 };
 
 const emptyForm: ProductForm = {
@@ -163,7 +164,7 @@ const emptyForm: ProductForm = {
   stdCost: "0", defaultSupplier: "", lastSupplier1: "", lastSupplier2: "",
   defaultOrderQty: "0",
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
-  posVisible: true, posCategoryId: "",
+  posVisible: true, posCategoryId: "", negativeStock: "",
 };
 
 /**
@@ -272,6 +273,7 @@ export function productToForm(record: any): ProductForm {
     includeInFoundation: p?.includeInFoundation ?? false,
     posVisible: p?.posVisible ?? true,
     posCategoryId: p?.posCategoryId ? String(p.posCategoryId) : "",
+    negativeStock: p?.negativeStock === true ? "yes" : p?.negativeStock === false ? "no" : "",
   };
 }
 
@@ -754,7 +756,7 @@ export function ProductCard({
       {/* محتوى التبويبات */}
         <div className="product-card-content flex-1 overflow-y-auto p-4">
 
-        {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
+        {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} negative={form.negativeStock} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
         {/* ===== التبويب 1: النافذة الرئيسية ===== */}
         {activeTab === "main" && (
           <div className="space-y-0 border border-[#BEBEBE] dark:border-slate-600 rounded overflow-hidden text-sm">
@@ -1845,6 +1847,7 @@ export default function Products() {
       recordPolicy:       form.recordPolicy,
       includeInFoundation: form.includeInFoundation,
       posVisible:         form.posVisible,
+      negativeStock:      form.negativeStock ? form.negativeStock === "yes" : null,
       posCategoryId:      form.posCategoryId ? Number(form.posCategoryId) : null,
       foundationKey:      form.foundationKey || undefined,
     };

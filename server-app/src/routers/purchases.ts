@@ -3,6 +3,7 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
+import { lacksStock } from '../lib/stockGuard.js';
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
 import { dropApproval, holdForApproval } from '../services/approvals.js';
 import { purchaseScreen, type PermissionUser } from '../lib/permissions.js';
@@ -63,11 +64,11 @@ export async function syncUnpostedPurchaseEffects(
     });
     if (current) {
       const nextQty = Number(current.quantity) - Number(old.quantity);
-      if (nextQty < -0.0001) {
+      if (await lacksStock(tx, old.warehouseId, old.productId, nextQty, -Number(old.quantity))) {
         throw new Error('لا يمكن تعديل الفاتورة: تم صرف أو بيع جزء من الكمية الناتجة عنها');
       }
       await tx.update(inventory).set({
-        quantity: Math.max(0, nextQty).toFixed(4),
+        quantity: nextQty.toFixed(4),
         updatedAt: new Date(),
       }).where(eq(inventory.id, current.id));
     }
@@ -143,7 +144,7 @@ export async function syncUnpostedPurchaseEffects(
     // Provisional cost: a purchase line's net cost (after discount, before VAT);
     // a return goes out at the current average. Posting sets the final cost.
     const unitCost = direction > 0 ? value / itemQuantity : Number(current?.avgCost ?? 0);
-    if (direction < 0 && (!current || Number(current.quantity) + quantity < -0.0001)) {
+    if (direction < 0 && await lacksStock(tx, invoice.warehouseId, item.productId, Number(current?.quantity ?? 0) + quantity, quantity)) {
       throw new Error(`لا يمكن حفظ مردود المشتريات: الكمية المتاحة من الصنف "${item.productName ?? ''}" أقل من الكمية المرتجعة`);
     }
     if (current) {
@@ -195,8 +196,8 @@ async function removeUnpostedPurchaseEffects(tx: PurchaseClient, invoice: any, o
     });
     if (current) {
       const nextQty = Number(current.quantity) - Number(old.quantity);
-      if (nextQty < -0.0001) throw new Error('لا يمكن حذف الفاتورة: تم صرف أو بيع جزء من الكمية الناتجة عنها');
-      await tx.update(inventory).set({ quantity: Math.max(0, nextQty).toFixed(4), updatedAt: new Date() }).where(eq(inventory.id, current.id));
+      if (await lacksStock(tx, old.warehouseId, old.productId, nextQty, -Number(old.quantity))) throw new Error('لا يمكن حذف الفاتورة: تم صرف أو بيع جزء من الكمية الناتجة عنها');
+      await tx.update(inventory).set({ quantity: nextQty.toFixed(4), updatedAt: new Date() }).where(eq(inventory.id, current.id));
     }
   }
   await tx.delete(pendingAccountMovements).where(and(

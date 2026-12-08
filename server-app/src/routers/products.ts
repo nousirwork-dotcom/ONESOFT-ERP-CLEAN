@@ -154,6 +154,7 @@ export const productsRouter = router({
       includeInFoundation: z.boolean().optional(),
       posVisible: z.boolean().optional(),
       posCategoryId: z.number().int().positive().nullable().optional(),
+      negativeStock: z.boolean().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const {
@@ -167,7 +168,7 @@ export const productsRouter = router({
         minStock, maxStock, reorderPoint,
         itemType, brand, model,
         description, notes,
-        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId,
+        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId, negativeStock,
       } = input;
 
       validateProductRequired(name, sku);
@@ -220,7 +221,7 @@ export const productsRouter = router({
           recordPolicy:       recordPolicy ?? 'flexible',
           foundationKey:      foundationKey ?? null,
           includeInFoundation: includeInFoundation ?? false,
-          posVisible, posCategoryId,
+          posVisible, posCategoryId, negativeStock,
         }).returning();
         return p;
       } catch (err: any) {
@@ -343,6 +344,7 @@ export const productsRouter = router({
       includeInFoundation: z.boolean().optional(),
       posVisible: z.boolean().optional(),
       posCategoryId: z.number().int().positive().nullable().optional(),
+      negativeStock: z.boolean().nullable().optional(),
     }).passthrough())
     .mutation(async ({ ctx, input }) => {
       const { id, sku, name2, nameEn, categoryId, costPrice, vatRate, taxId, taxable, taxType,
@@ -401,6 +403,7 @@ export const productsRouter = router({
       if (foundationKey !== undefined)                       updateData.foundationKey = foundationKey;
       if (includeInFoundation !== undefined)                 updateData.includeInFoundation = includeInFoundation;
       if (rest.posVisible !== undefined)                     updateData.posVisible    = rest.posVisible;
+      if (rest.negativeStock !== undefined)                  updateData.negativeStock = rest.negativeStock;
       if (rest.posCategoryId !== undefined)                  updateData.posCategoryId = rest.posCategoryId;
 
       await db.update(products).set(updateData as any)
