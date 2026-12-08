@@ -1,3 +1,4 @@
+import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { Fragment, useEffect, useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
@@ -107,7 +108,7 @@ export default function PostingRulesTab() {
         <h3 className="font-bold text-slate-700">شروط الترحيل</h3>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="posting-closed-until" className="font-semibold text-slate-600">الفترة مقفولة حتى</label>
-          <input id="posting-closed-until" type="date" className={INPUT} value={closedUntil} disabled={locked} onChange={(e) => setClosedUntil(e.target.value)} />
+          <span role="group" aria-label="الفترة مغلقة حتى" className="inline-block w-40"><DateSegmentInput value={closedUntil} onChange={setClosedUntil} standalone className="h-9 w-full text-xs" disabled={locked} /></span>
           <button type="button" disabled={locked || closedUntil === (data.settings.closedUntil ?? "")}
             className="px-3 py-1 rounded font-semibold text-white disabled:opacity-40" style={{ background: "#406B93" }}
             onClick={() => setSettings.mutate({ closedUntil: closedUntil || null, requirePostedStock: data.settings.requirePostedStock })}>حفظ</button>

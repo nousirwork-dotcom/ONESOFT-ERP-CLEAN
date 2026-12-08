@@ -1,3 +1,4 @@
+import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -88,7 +89,7 @@ export default function StockIssueDialog({ type, edited, warehouses, products, o
           )}
           <div className="space-y-1.5">
             <Label htmlFor="voucher-date">التاريخ *</Label>
-            <Input id="voucher-date" type="date" value={voucherDate} onChange={(e) => setVoucherDate(e.target.value)} />
+            <DateSegmentInput value={voucherDate} onChange={setVoucherDate} standalone className="h-9 w-full text-sm" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="voucher-reason">السبب</Label>

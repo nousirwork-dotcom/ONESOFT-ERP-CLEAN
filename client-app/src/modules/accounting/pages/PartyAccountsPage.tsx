@@ -1,3 +1,4 @@
+import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useEffect, useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
@@ -46,7 +47,7 @@ function Balances({ kind, onOpen }: { kind: Kind; onOpen: (id: number) => void }
     <>
       <div className="flex flex-wrap items-center gap-3 mb-2">
         <input className={INPUT} placeholder="الاسم أو الكود أو الجوال" aria-label="بحث" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <label className="flex items-center gap-1">حتى تاريخ <input type="date" className={INPUT} value={toDate} onChange={(e) => setToDate(e.target.value)} /></label>
+        <label className="flex items-center gap-1">حتى تاريخ <span role="group" aria-label="إلى تاريخ" className="inline-block w-40"><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-9 w-full text-xs" /></span></label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={postedOnly} onChange={() => setPostedOnly(!postedOnly)} /> المرحّل فقط</label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={hideZero} onChange={() => setHideZero(!hideZero)} /> إخفاء الأرصدة الصفرية</label>
         <button type="button" className={ACTION} disabled={!rows.length} onClick={print}>طباعة</button>
@@ -150,8 +151,8 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
           <option value="">اختر {LABEL[kind]}</option>
           {parties.map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} - ` : ""}{p.name}</option>)}
         </select>
-        <label className="flex items-center gap-1">من <input type="date" className={INPUT} value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></label>
-        <label className="flex items-center gap-1">إلى <input type="date" className={INPUT} value={toDate} onChange={(e) => setToDate(e.target.value)} /></label>
+        <label className="flex items-center gap-1">من <span role="group" aria-label="من تاريخ" className="inline-block w-40"><DateSegmentInput value={fromDate} onChange={setFromDate} standalone className="h-9 w-full text-xs" /></span></label>
+        <label className="flex items-center gap-1">إلى <span role="group" aria-label="إلى تاريخ" className="inline-block w-40"><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-9 w-full text-xs" /></span></label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={postedOnly} onChange={() => setPostedOnly(!postedOnly)} /> المرحّل فقط</label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={includeCash} onChange={() => setIncludeCash(!includeCash)} /> اعرض الفواتير النقدية</label>
         {stamp.choices}

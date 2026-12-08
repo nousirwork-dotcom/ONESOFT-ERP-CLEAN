@@ -1,3 +1,4 @@
+import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
@@ -191,8 +192,8 @@ export default function PostingRunTab() {
                 <option value="by_entry">بترتيب الإدخال: حسب وقت الحفظ</option>
               </select>
             </Field>
-            <Field label="من تاريخ"><input type="date" className={`${INPUT} w-full`} value={fromDate} onChange={(e) => { setFromDate(e.target.value); changed(); }} /></Field>
-            <Field label="إلى تاريخ"><input type="date" className={`${INPUT} w-full`} value={toDate} onChange={(e) => { setToDate(e.target.value); changed(); }} /></Field>
+            <Field label="من تاريخ"><DateSegmentInput value={fromDate} onChange={(v) => { setFromDate(v); changed(); }} standalone className="h-9 w-full text-xs" /></Field>
+            <Field label="إلى تاريخ"><DateSegmentInput value={toDate} onChange={(v) => { setToDate(v); changed(); }} standalone className="h-9 w-full text-xs" /></Field>
             <Field label="من مستند رقم"><input className={`${INPUT} w-full`} value={fromNumber} placeholder="الكل" onChange={(e) => { setFromNumber(e.target.value); changed(); }} /></Field>
             <Field label="إلى مستند رقم"><input className={`${INPUT} w-full`} value={toNumber} placeholder="الكل" onChange={(e) => { setToNumber(e.target.value); changed(); }} /></Field>
             <div className="col-span-2">
