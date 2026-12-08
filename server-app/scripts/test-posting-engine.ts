@@ -842,7 +842,7 @@ async function main() {
     const procedures = (appRouter as any)._def.procedures as Record<string, any>;
     const adminOnly = Object.keys(procedures).filter((path) => procedures[path]._def.type === 'mutation' && !ruleOf(path)).map((path) => path.split('.')[0]);
     // A new router's changes are refused to everyone but administrators until it is given a rule here or in permissions.ts.
-    assert([...new Set(adminOnly)].sort().join() === 'appSettings,apps,backup,documentJournals,fiscalPeriods,foundationAdmin,groupMembers,licenseCenter,orgs,permissions,postingEngine,setup,sourceCode,sync,uiPrefs,updates,userGroups,users'.split(',').filter((r) => adminOnly.includes(r)).join(), `administrators only: ${[...new Set(adminOnly)].sort()}`);
+    assert([...new Set(adminOnly)].sort().join() === 'appSettings,apps,backup,documentJournals,fiscalPeriods,foundationAdmin,groupMembers,lanAccess,licenseCenter,orgs,permissions,postingEngine,setup,sourceCode,sync,uiPrefs,updates,userGroups,users'.split(',').filter((r) => adminOnly.includes(r)).join(), `administrators only: ${[...new Set(adminOnly)].sort()}`);
     const member = async (role: string, name: string) => { const u = (await q(client, `INSERT INTO users (org_id, username, name, password_hash, role) VALUES ($1, $2, $2, 'x', $3) RETURNING *`, [orgId, name, role])).rows[0];
       return { id: Number(u.id), call: createCallerFactory(appRouter)({ req: { headers: {}, socket: {} } as any, res: {} as any, user: { id: Number(u.id), orgId, role, name, passwordStatus: 'set' } as any }) }; };
     const day = new Date().toLocaleDateString('en-CA');
