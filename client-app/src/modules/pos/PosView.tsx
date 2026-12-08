@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/core/ui/popover";
 import { ALL_SETTINGS, readPosSettings, type PosSettings } from "@/shared/lib/posSettings";
 
 /** What a cashier may arrange on this device. The register's own settings stay as they are. */
-const KEYS = ["look", "barcodeLook", "orderSide", "categories", "productView", "highlight", "categoryRows", "columns", "categoryZoom", "productZoom", "lineTools", "uncategorized", "productImages", "categoryImages", "pricePlace", "showPrice", "showStock"] as const;
+const KEYS = ["sessionTotal", "look", "barcodeLook", "orderSide", "categories", "productView", "highlight", "categoryRows", "columns", "categoryZoom", "productZoom", "lineTools", "uncategorized", "productImages", "categoryImages", "pricePlace", "showPrice", "showStock"] as const;
 type View = Partial<Record<(typeof KEYS)[number], string | number | boolean>>;
 const setting = (key: string) => ALL_SETTINGS.find(s => s.key === key)!;
 
@@ -21,7 +21,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => <f
 const ROW = "flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted";
 
 /** The till's own menu for how it looks. */
-export function TillViewMenu({ view, scan, onScan, onCategories }: { view: ReturnType<typeof useTillView>; scan: boolean; onScan: (on: boolean) => void; onCategories: (place: string) => void }) {
+export function TillViewMenu({ view, sessionTotal, scan, onScan, onCategories }: { /** Who the register shows it to, when that is this user: the device may only hide it. */ sessionTotal: string | null; view: ReturnType<typeof useTillView>; scan: boolean; onScan: (on: boolean) => void; onCategories: (place: string) => void }) {
   const { s, arrange } = view;
   const choose = (key: (typeof KEYS)[number], then?: (value: string) => void) => Object.entries(setting(key).options!).map(([value, label]) => <label key={value} className={`${ROW} ${s[key] === value ? "bg-primary/10 font-medium" : ""}`}><input type="radio" name={`till-${key}`} checked={s[key] === value} onChange={() => { arrange({ [key]: value }); then?.(value); }} />{label}</label>);
   const check = (label: string, on: boolean, put: (on: boolean) => void) => <label className={ROW}><input type="checkbox" checked={on} onChange={e => put(e.target.checked)} />{label}</label>;
@@ -30,7 +30,7 @@ export function TillViewMenu({ view, scan, onScan, onCategories }: { view: Retur
     <Popover>
       <PopoverTrigger asChild><Button type="button" size="icon" variant="outline" aria-label="العرض" title="طريقة عرض شاشة البيع"><LayoutGrid className="h-5 w-5" /></Button></PopoverTrigger>
       <PopoverContent dir="rtl" align="end" aria-label="طريقة عرض شاشة البيع" className="w-80 overflow-y-auto p-0" style={{ maxHeight: "var(--radix-popover-content-available-height)" }}>
-        <Part title="شكل الشاشة">{choose("look")}</Part>
+        <Part title="شكل الشاشة">{choose("look")}{sessionTotal && check("إظهار إجمالي مبيعات الجلسة", s.sessionTotal !== "off", on => arrange({ sessionTotal: on ? sessionTotal : "off" }))}</Part>
         <Part title="وضع الباركود">{check("إخفاء الأصناف والفئات", scan, onScan)}{choose("barcodeLook", () => onScan(true))}</Part>
         <Part title="شاشة الطلب">{choose("orderSide")}{check("أزرار الملاحظات والخصم تحت الإجمالي", s.lineTools, lineTools => arrange({ lineTools }))}</Part>
         <Part title="أماكن الفئات">{choose("categories", onCategories)}</Part>
