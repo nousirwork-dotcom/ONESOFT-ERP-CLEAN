@@ -43,6 +43,17 @@ export const ACTIONS = {
 export type ActionKey = keyof typeof ACTIONS;
 const ACTION_KEYS = Object.keys(ACTIONS) as ActionKey[];
 
+/** Parts of screens that can be hidden. "prod_cost" never leaves the server either. */
+export const FIELDS = {
+  inv_based_on: ['الفواتير', 'بناءً على'], inv_currency: ['الفواتير', 'العملة وسعر الصرف'], inv_due: ['الفواتير', 'تاريخ الدفع / الاستحقاق'],
+  inv_seller: ['الفواتير', 'البائع'], inv_note: ['الفواتير', 'الملاحظة'], inv_discount: ['الفواتير', 'أعمدة الخصم'], inv_zatca: ['الفواتير', 'تبويب الهيئة (ZATCA)'],
+  prod_cost: ['كارت الصنف', 'التكلفة وسعر الشراء (في كل الشاشات)'], prod_prices: ['كارت الصنف', 'تبويب الأسعار'], prod_qty: ['كارت الصنف', 'تبويب الكميات'],
+  prod_stats: ['كارت الصنف', 'تبويب الإحصائيات'], prod_extra: ['كارت الصنف', 'تبويب الوصف الإضافي'],
+  cust_balance: ['كارت العميل', 'تبويب الأرصدة'], cust_pricing: ['كارت العميل', 'تبويب التسعير والضوابط'], cust_sales: ['كارت العميل', 'تبويب المبيعات والمشتريات'],
+} as const;
+export type FieldKey = keyof typeof FIELDS;
+const FIELD_KEYS = Object.keys(FIELDS) as FieldKey[];
+
 const percent = z.number().min(0).max(100);
 const ids = z.array(z.number().int().positive()).max(1000);
 export const rightsSchema = z.object({
@@ -57,12 +68,13 @@ export const rightsSchema = z.object({
   /** Empty: every branch, every book. */
   branches: ids,
   books: ids,
+  hidden: z.array(z.enum(FIELD_KEYS as [FieldKey, ...FieldKey[]])).default([]),
 });
 export type Rights = z.infer<typeof rightsSchema>;
 
 const grant = (entries: Array<[ScreenKey[], Right[] | 'all']>): Rights['screens'] => Object.fromEntries(entries.flatMap(([keys, rights]) =>
   keys.map((key) => [key, rights === 'all' ? [...SCREENS[key][2]] : (SCREENS[key][2] as readonly Right[]).filter((right) => rights.includes(right))])));
-const NONE: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [] };
+const NONE: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [] };
 const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers'];
 const purchases: ScreenKey[] = ['purchase_invoice', 'purchase_return', 'purchase_order', 'suppliers'];
 const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count', 'warehouses'];
@@ -74,7 +86,7 @@ export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehou
   accountant: { label: 'محاسب', rights: { ...NONE, screens: grant([[[...sales, ...purchases, ...books], 'all'], [stock, ['view', 'print', 'post', 'unpost']], [['other'], ['view']]]),
     actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
   cashier: { label: 'بائع / كاشير', rights: { ...NONE, screens: grant([[['sales_invoice', 'sales_return', 'sales_order', 'sales_quote'], ['view', 'add', 'edit', 'print']],
-    [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10 } },
+    [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10, hidden: ['prod_cost'] } },
   warehouse_manager: { label: 'أمين مخزن', rights: { ...NONE, screens: grant([[['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count'], 'all'],
     [['warehouses', 'purchase_order', 'purchase_invoice', 'suppliers', 'stock_reports'], ['view', 'print']]]), actions: ['backdate'] } },
   viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings'), ['view', 'print']]]) } },
@@ -97,8 +109,11 @@ export async function groupIdsOf(user: { id: number; orgId: number }): Promise<n
 }
 
 const unique = <T>(values: T[]) => [...new Set(values)];
-function combine(sets: Rights[]): Rights {
+function combine(sets: Rights[], own: Rights[] = []): Rights {
+  const shared = sets.filter((set) => !own.includes(set));
   return {
+    // Hidden when all the groups hide it, or for this user alone.
+    hidden: FIELD_KEYS.filter((key) => (shared.length > 0 && shared.every((set) => set.hidden.includes(key))) || own.some((set) => set.hidden.includes(key))),
     screens: Object.fromEntries(SCREEN_KEYS.map((key) => [key, unique(sets.flatMap((set) => set.screens[key] ?? []))]).filter(([, rights]) => rights.length)),
     actions: unique(sets.flatMap((set) => set.actions)),
     // Enough for one group to trust the user's documents.
@@ -121,7 +136,23 @@ export async function rightsOf(user: PermissionUser): Promise<Rights> {
   const sets = rows.map((row) => ({ own: row.group_id === null, rights: { ...NONE, ...(row.rights as Partial<Rights>) } }));
   const role = ROLE_RIGHTS[user.role as keyof typeof ROLE_RIGHTS] ?? ROLE_RIGHTS.viewer;
   const base = sets.filter((set) => !set.own).map((set) => set.rights);
-  return combine([...(base.length ? base : [role.rights]), ...sets.filter((set) => set.own).map((set) => set.rights)]);
+  const own = sets.filter((set) => set.own).map((set) => set.rights);
+  return combine([...(base.length ? base : [role.rights]), ...own], own);
+}
+
+const COST_KEY = /cost(?!center)|purchasePrice/i;
+const COST_ROUTERS = /^(products|stockVouchers|reports|inventoryCount|sales|salesInvoices|documentTools|freeProducts)\./;
+function blankCosts(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(blankCosts);
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+    COST_KEY.test(key) && (typeof item === 'string' || typeof item === 'number') ? (typeof item === 'number' ? 0 : '0') : blankCosts(item)]));
+}
+export const hidesCost = async (user: PermissionUser) => !isAdmin(user) && (await rightsOf(user)).hidden.includes('prod_cost');
+
+/** What a call answers, without costs for a user who may not see them. */
+export async function visibleTo(user: PermissionUser, path: string, type: string, data: unknown): Promise<unknown> {
+  return type === 'query' && COST_ROUTERS.test(path) && await hidesCost(user) ? blankCosts(data) : data;
 }
 
 const forbid = (message: string) => new TRPCError({ code: 'FORBIDDEN', message });

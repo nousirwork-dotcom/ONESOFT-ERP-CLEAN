@@ -864,6 +864,14 @@ async function main() {
     await refused(() => sell({ discountAmount: String(price * 0.2) }), 'إجمالي الخصم', 'a document discount over the limit');
     await refused(() => sell({}, { unitPrice: String(price * 2) }), 'تعديل السعر', 'another price');
     await refused(() => sell({ invoiceDate: '2026-12-01' }), 'تغيير التاريخ', 'another date');
+    // Costs stay on the server for those who may not see them, and survive their edits.
+    await q(client, "UPDATE products SET purchase_price = 60 WHERE id = $1", [product.id]);
+    const costSeen = async (who: typeof caller) => Number(((await who.products.list({} as any)) as any[]).find((p) => Number(p.id) === Number(product.id))?.purchasePrice);
+    assert(await costSeen(caller) === 60 && await costSeen(seller.call) === 0, 'a seller is not sent the cost');
+    await caller.permissions.save({ kind: 'user', id: seller.id, rights: { screens: { products: ['view', 'edit'] }, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [] } });
+    const stored = (await q(client, 'SELECT name, code FROM products WHERE id = $1', [product.id])).rows[0];
+    await seller.call.products.update({ id: Number(product.id), name: stored.name, sku: stored.code, costPrice: '0', purchasePrice: '0' } as any);
+    assert(await costSeen(caller) === 60, 'an edit without the cost keeps it');
     // A group inside a group gives its rights; personal rights are added; approval holds the entry back.
     const rights = { screens: { journal_entry: ['view', 'add'] }, actions: [], approval: ['journal_entry'], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [warehouseId], books: [] } as any;
     const outer = await caller.userGroups.create({ code: 'OUT', name: 'Outer' }); const inner = await caller.userGroups.create({ code: 'INN', name: 'Inner' });

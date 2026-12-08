@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { hidesCost } from '../lib/permissions.js';
 import { products, productGroups, taxDefinitions, warehouses } from '../schema.js';
 import { eq, and, or, like, desc, asc, isNotNull, ne, sql } from 'drizzle-orm';
 
@@ -367,7 +368,8 @@ export const productsRouter = router({
       if (rest.groupId !== undefined || categoryId !== undefined) updateData.groupId  = rest.groupId || categoryId;
       if (rest.unit !== undefined)                           updateData.unit          = rest.unit;
       if (rest.salePrice !== undefined)                      updateData.salePrice     = rest.salePrice;
-      if (costPrice !== undefined || rest.purchasePrice !== undefined) updateData.purchasePrice = costPrice || rest.purchasePrice;
+      // Whoever is not shown the cost sends back a blank one; the stored one stays.
+      if ((costPrice !== undefined || rest.purchasePrice !== undefined) && !await hidesCost(ctx.user)) updateData.purchasePrice = costPrice || rest.purchasePrice;
       if (vatRate !== undefined || rest.taxRate !== undefined) updateData.taxRate     = vatRate || rest.taxRate;
       if (taxId !== undefined)                                updateData.taxId        = taxId;
       if (rest.minStock !== undefined)                       updateData.minStock      = String(rest.minStock);

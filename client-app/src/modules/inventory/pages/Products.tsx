@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { useState, useMemo, useEffect, useRef, useCallback, forwardRef } from "react";
+import { hides } from "@/shared/lib/rights";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { useWorkspaceEl } from "@/core/contexts/WorkspaceContext";
@@ -569,7 +570,7 @@ export function ProductCard({
     { id: "costs", label: "التكاليف" },
     { id: "qty", label: "كميات" },
     { id: "stats", label: "إحصائيات" },
-  ];
+  ].filter(tab => !hides(({ extra: "prod_extra", prices: "prod_prices", costs: "prod_cost", qty: "prod_qty", stats: "prod_stats" } as Record<string, string>)[tab.id] ?? ""));
 
   const groupName = groups?.find(g => g.id === Number(form.groupId))?.name;
 
@@ -2269,7 +2270,7 @@ export default function Products() {
                   <span className="flex items-center gap-1">المجموعة {sortField === "groupId" ? (sortDir === "asc" ? "↑" : "↓") : ""}</span>
                 </TableHead>
                 <TableHead className="text-right">الوحدة</TableHead>
-                <TableHead className="text-right cursor-pointer hover:bg-muted/50" onClick={() => toggleSort("costPrice")}>
+                <TableHead data-f="prod_cost" className="text-right cursor-pointer hover:bg-muted/50" onClick={() => toggleSort("costPrice")}>
                   <span className="flex items-center gap-1">التكلفة {sortField === "costPrice" ? (sortDir === "asc" ? "↑" : "↓") : ""}</span>
                 </TableHead>
                 <TableHead className="text-right cursor-pointer hover:bg-muted/50" onClick={() => toggleSort("salePrice")}>
@@ -2320,7 +2321,7 @@ export default function Products() {
                     </TableCell>
                     <TableCell className="text-xs">{getGroupName(p.groupId)}</TableCell>
                     <TableCell>{p.unit}</TableCell>
-                    <TableCell>{formatCurrency(p.costPrice ?? 0)}</TableCell>
+                    <TableCell data-f="prod_cost">{formatCurrency(p.costPrice ?? 0)}</TableCell>
                     <TableCell className="font-semibold text-primary">
                       {formatCurrency(p.salePrice)}
                     </TableCell>
@@ -2425,7 +2426,7 @@ export default function Products() {
                       <TableHead className="text-right">الكود</TableHead>
                       <TableHead className="text-right">اسم الصنف</TableHead>
                       <TableHead className="text-right">الوحدة</TableHead>
-                      <TableHead className="text-right">التكلفة</TableHead>
+                      <TableHead data-f="prod_cost" className="text-right">التكلفة</TableHead>
                       <TableHead className="text-right">سعر البيع</TableHead>
                       <TableHead className="text-right w-20">إجراءات</TableHead>
                     </TableRow>
@@ -2457,7 +2458,7 @@ export default function Products() {
                             </div>
                           </TableCell>
                           <TableCell>{p.unit}</TableCell>
-                          <TableCell>{formatCurrency(p.costPrice ?? 0)}</TableCell>
+                          <TableCell data-f="prod_cost">{formatCurrency(p.costPrice ?? 0)}</TableCell>
                           <TableCell className="font-semibold text-primary">{formatCurrency(p.salePrice)}</TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1">

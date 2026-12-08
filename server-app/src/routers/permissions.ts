@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { adminProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
-import { ACTIONS, APPROVABLE, groupIdsOf, isAdmin, RIGHTS, ROLE_RIGHTS, rightsOf, rightsSchema, SCREENS, type Rights } from '../lib/permissions.js';
+import { ACTIONS, APPROVABLE, FIELDS, groupIdsOf, isAdmin, RIGHTS, ROLE_RIGHTS, rightsOf, rightsSchema, SCREENS, type Rights } from '../lib/permissions.js';
 
 const target = z.object({ kind: z.enum(['group', 'user']), id: z.number().int().positive() });
 type Target = z.infer<typeof target>;
@@ -28,6 +28,7 @@ export const permissionsRouter = router({
     screens: Object.entries(SCREENS).map(([key, [section, label, rights]]) => ({ key, section, label, rights: [...rights], approvable: (APPROVABLE as string[]).includes(key) })),
     rights: [...RIGHTS],
     actions: Object.entries(ACTIONS).map(([key, label]) => ({ key, label })),
+    fields: Object.entries(FIELDS).map(([key, [section, label]]) => ({ key, section, label })),
     templates: Object.entries(ROLE_RIGHTS).map(([key, { label, rights }]) => ({ key, label, rights })),
   })),
 

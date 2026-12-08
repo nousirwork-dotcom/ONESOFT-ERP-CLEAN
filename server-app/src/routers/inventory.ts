@@ -7,7 +7,7 @@ import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
-import { inBranches } from '../lib/permissions.js';
+import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
@@ -130,10 +130,12 @@ export const stockVouchersRouter = router({
           ),
         });
         const productMap = new Map(productRows.map(product => [product.id, product]));
+        // Whoever is not shown costs records the product's own.
+        const ownCost = await hidesCost(ctx.user);
         const validatedItems = items.map((item, index) => {
           const product = productMap.get(item.productId);
           const quantity = Number(item.quantity);
-          const unitCost = Number(item.unitCost);
+          const unitCost = ownCost ? Number(product?.purchasePrice ?? 0) : Number(item.unitCost);
           if (!product) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: `الصنف في السطر ${index + 1} غير موجود` });
           }

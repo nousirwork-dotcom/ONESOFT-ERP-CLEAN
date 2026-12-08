@@ -98,7 +98,7 @@ import RePurchasesPage from "@/modules/helpservices/pages/RePurchasesPage";
 import { ReDocumentsPage, ReTrialBalancePage } from "@/modules/helpservices/pages/ReSubPages";
 import ReUnitsPage from "@/modules/helpservices/pages/ReUnitsPage";
 import { TabPathContext } from "@/core/contexts/TabPathContext";
-import { mayOpen, setMyRights } from "@/shared/lib/rights";
+import { hiddenFieldsCss, mayOpen, setMyRights } from "@/shared/lib/rights";
 import ChangeMyPasswordDialog from "@/shared/components/ChangeMyPasswordDialog";
 import LicenseActivationPage from "@/modules/license/pages/LicenseActivationPage";
 import SuperAdminPage from "@/core/admin/SuperAdminPage";
@@ -471,6 +471,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       {showFirstRun && (
         <FirstRunWizard onComplete={() => { setWizardDone(true); firstRunQ.refetch(); }} />
       )}
+      <style>{hiddenFieldsCss()}</style>
       {meQuery.data?.mustChangePassword && <ChangeMyPasswordDialog open required onClose={() => { void meQuery.refetch(); }} />}
       {children}
     </>

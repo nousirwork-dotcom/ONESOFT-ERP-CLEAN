@@ -4,11 +4,20 @@
  * so a path missing here only means a button that ends in a refusal.
  */
 export type Right = "view" | "add" | "edit" | "delete" | "print" | "post" | "unpost";
-export type MyRights = { isAdmin: boolean; screens: Record<string, Right[] | undefined>; actions: string[] };
+export type MyRights = { isAdmin: boolean; screens: Record<string, Right[] | undefined>; actions: string[]; hidden: string[] };
 
 let mine: MyRights | null = null;
 /** Set by AuthGuard before any screen renders. */
 export const setMyRights = (rights: MyRights | null | undefined) => { mine = rights ?? null; };
+
+/** A part of a screen hidden from this user. Mark it with data-f, and this hides it. */
+export const hides = (field: string) => !!mine && !mine.isAdmin && mine.hidden.includes(field);
+export const hiddenFieldsCss = () => !mine || mine.isAdmin || !mine.hidden.length ? "" : `${mine.hidden.map(field => `[data-f="${field}"]`).join(",")}{display:none!important}`;
+/** The same field under the names invoices give it. */
+export const invoiceField = (label: string) => ({
+  "بناءً على": "inv_based_on", "العملة": "inv_currency", "سعر الصرف": "inv_currency", "تاريخ الاستحقاق": "inv_due", "تاريخ الدفع": "inv_due",
+  "البائع / المندوب": "inv_seller", "البائع": "inv_seller", "ملاحظة": "inv_note", "ملحوظة": "inv_note",
+} as Record<string, string>)[label];
 
 const ADMIN = "admin";
 const PATHS: Array<[prefix: string, screens: string[]]> = [

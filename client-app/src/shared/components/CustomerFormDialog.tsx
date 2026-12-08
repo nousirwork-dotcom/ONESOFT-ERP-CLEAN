@@ -3,6 +3,7 @@
  * نافذة إضافة / تعديل العميل — متعددة التبويبات بأسلوب ERP الكلاسيكي
  */
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { hides } from "@/shared/lib/rights";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
@@ -426,7 +427,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           background: "#e5e4e1", borderBottom: "1px solid #9da3a8",
           display: "flex", flexShrink: 0, overflowX: "auto", paddingRight: 7,
         }}>
-          {TABS.map(t => (
+          {TABS.filter(t => !hides(({ pricing: "cust_pricing", balances: "cust_balance", sales: "cust_sales", purchases: "cust_sales" } as Record<string, string>)[t.id] ?? "")).map(t => (
             <button className="customer-tab-button" key={t.id} onClick={() => setTab(t.id)} style={{
               padding: "6px 12px 5px", fontSize: 10,
               fontWeight: tab === t.id ? 700 : 500,

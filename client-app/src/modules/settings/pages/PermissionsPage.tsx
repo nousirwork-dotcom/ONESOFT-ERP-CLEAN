@@ -17,7 +17,7 @@ type Right = Catalog["rights"][number];
 type ScreenKey = keyof Rights["screens"];
 
 const LABELS: Record<Right, string> = { view: "عرض", add: "إضافة", edit: "تعديل", delete: "حذف", print: "طباعة", post: "اعتماد وترحيل", unpost: "فك الترحيل" };
-const EMPTY: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [] };
+const EMPTY: Rights = { screens: {}, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [] };
 const toggle = <T,>(list: readonly T[], value: T) => list.includes(value) ? list.filter(item => item !== value) : [...list, value];
 
 const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) => (
@@ -170,6 +170,25 @@ function ApprovalTab({ catalog, rights, change }: { catalog: Catalog; rights: Ri
   );
 }
 
+function FieldsTab({ catalog, rights, change, personal }: { catalog: Catalog; rights: Rights; change: (rights: Rights) => void; personal: boolean }) {
+  const sections = [...new Set(catalog.fields.map(f => f.section))];
+  return (
+    <div className="space-y-3">
+      <Hint>المعلَّم ظاهر. شيل العلامة عن اللي عايزه يختفي. {personal ? "بيختفي عنه هو، حتى لو مجموعته بتشوفه." : "لو المستخدم في أكتر من مجموعة، بيختفي لما كلهم يخفوه."}</Hint>
+      {sections.map(section => (
+        <section key={section} className="rounded-xl border p-3">
+          <h4 className="mb-1 text-sm font-semibold">{section}</h4>
+          <div className="grid grid-cols-2">
+            {catalog.fields.filter(f => f.section === section).map(f => (
+              <Check key={f.key} label={f.label} checked={!(rights.hidden as string[]).includes(f.key)} onChange={() => change({ ...rights, hidden: toggle(rights.hidden as string[], f.key) as Rights["hidden"] })} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function RightsWindow({ target, targets, catalog, onClose }: { target: Target; targets: Target[]; catalog: Catalog; onClose: () => void }) {
   const utils = trpc.useUtils();
   const id = { kind: target.kind, id: target.id };
@@ -220,12 +239,14 @@ function RightsWindow({ target, targets, catalog, onClose }: { target: Target; t
               <TabsTrigger value="scope">الفروع والدفاتر</TabsTrigger>
               <TabsTrigger value="selling">الإجراءات والخصومات</TabsTrigger>
               <TabsTrigger value="approval">الاعتمادات</TabsTrigger>
+              <TabsTrigger value="fields">إخفاء الحقول</TabsTrigger>
             </TabsList>
             <div className="min-h-0 flex-1 overflow-y-auto py-2">
               <TabsContent value="screens" className="m-0"><ScreensTab catalog={catalog} rights={rights} change={setEdited} /></TabsContent>
               <TabsContent value="scope" className="m-0"><ScopeTab rights={rights} change={setEdited} /></TabsContent>
               <TabsContent value="selling" className="m-0"><SellingTab catalog={catalog} rights={rights} change={setEdited} /></TabsContent>
               <TabsContent value="approval" className="m-0"><ApprovalTab catalog={catalog} rights={rights} change={setEdited} /></TabsContent>
+              <TabsContent value="fields" className="m-0"><FieldsTab catalog={catalog} rights={rights} change={setEdited} personal={target.kind === "user"} /></TabsContent>
             </div>
           </Tabs>
         )}

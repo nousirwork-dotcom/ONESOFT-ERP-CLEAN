@@ -8,6 +8,7 @@
  * - بحث الأصناف بالاسم أو الكود
  */
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
+import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -1894,7 +1895,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           </div>
 
           {/* col 3-4: بناءً على */}
-          <div className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "3/5" }}>
+          <div data-f={invoiceField("بناءً على")} className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "3/5" }}>
             <label style={compactHeaderLabelStyle}>بناءً على</label>
             <div className="flex flex-1 min-w-0" style={{ gap: 6 }}>
               <div style={{ flexShrink: 0, width: 120, display: "flex" }}>
@@ -2059,7 +2060,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           </div>
 
           {/* col 4: العملة — بجانب العميل، والبائع تحتها */}
-          <div className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "4" }}>
+          <div data-f={invoiceField("العملة")} className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "4" }}>
             <label style={compactHeaderLabelStyle}>العملة</label>
             <ContextSelectInput
               value={currency}
@@ -2115,7 +2116,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           </div>
 
           {/* col 3: تاريخ الدفع — حاوية موحدة بحد واحد */}
-          <div className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "3" }}>
+          <div data-f={invoiceField("تاريخ الدفع")} className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "3" }}>
             <label style={compactHeaderLabelStyle}>تاريخ الدفع</label>
             <div data-date-field className="flex min-w-0" style={{ flex: "0 0 118px", width: 118, transform: "translateX(-11px)", height: "var(--work-field-h, 26px)", border: "1px solid #d1d5db", borderRadius: 4, overflow: "hidden" }}>
               <DateSegmentInput value={dueDate} onChange={setDueDate} style={{ flex: 1, minWidth: 0, width: "100%", height: "var(--work-field-h, 26px)", border: "none", borderRadius: 0, justifyContent: "center", textAlign: "center", paddingInline: 2 }} />
@@ -2131,7 +2132,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             const sellerName = sellerObj ? (sellerObj.name || sellerObj.username) : (currentUser?.name || currentUser?.username || "");
             const sellerDisabled = !warehouseId || erpMode === "view" || !canChangeSeller;
             return (
-              <div className="flex items-center relative w-full min-w-0" style={{ gap: 3, gridColumn: "4" }}>
+              <div data-f={invoiceField("البائع")} className="flex items-center relative w-full min-w-0" style={{ gap: 3, gridColumn: "4" }}>
                 <label style={compactHeaderLabelStyle}>البائع</label>
                   <div className="flex relative flex-1 min-w-0 w-full" style={{ flexBasis: 0, height: "var(--work-field-h, 26px)" }}>
                   <button
@@ -2202,7 +2203,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             );
           })()}
           {/* ══ صف 4: ملحوظة ══ */}
-          <div className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "1/-1" }}>
+          <div data-f={invoiceField("ملاحظة")} className="flex items-center w-full min-w-0" style={{ gap: 3, gridColumn: "1/-1" }}>
             <label style={compactHeaderLabelStyle}>ملاحظة</label>
             <input value={notes} onChange={e => setNotes(e.target.value)} className="classic-input flex-1" style={{ height: "var(--work-field-h, 26px)" }} />
           </div>
@@ -2216,7 +2217,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           { id: "invoice", label: "📋 بيانات الفاتورة" },
           { id: "zatca",   label: "🏛️ الهيئة (ZATCA)", disabled: !currentInvId },
         ].map(t => (
-          <button key={t.id} onClick={() => !t.disabled && setActiveMainTab(t.id as "invoice" | "zatca")}
+          <button key={t.id} data-f={t.id === "zatca" ? "inv_zatca" : undefined} onClick={() => !t.disabled && setActiveMainTab(t.id as "invoice" | "zatca")}
             style={{ height: "var(--work-btn-h, 30px)", padding: "0 14px", border: "none", borderBottom: activeMainTab === t.id ? "2px solid #D19C05" : "2px solid transparent", background: "transparent", color: activeMainTab === t.id ? "#D19C05" : t.disabled ? "#bbb" : "#4a4a4a", fontWeight: activeMainTab === t.id ? 800 : 600, fontSize: "11px", cursor: t.disabled ? "not-allowed" : "pointer", fontFamily: "'Cairo', Tahoma, Arial, sans-serif", marginBottom: -1 }}>
             {t.label}
             {t.id === "zatca" && currentInvId && zatcaQuery.data?.zatcaStatus === "cleared" && (
@@ -2344,8 +2345,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               <th className="inv-th text-center">الكمية</th>
               <th className="inv-th text-center">الوحدة</th>
               <th className="inv-th text-center">السعر</th>
-              <th className="inv-th text-center">خصم%</th>
-              <th className="inv-th text-center">الخصم ﷼</th>
+              <th data-f="inv_discount" className="inv-th text-center">خصم%</th>
+              <th data-f="inv_discount" className="inv-th text-center">الخصم ﷼</th>
               <th className="inv-th text-center">ض%</th>
               <th className="inv-th text-center font-bold">الإجمالي</th>
               <th className="inv-th"></th>
@@ -2493,9 +2494,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   />
                 </td>
 
-                <td className="inv-td p-0">
+                <td data-f="inv_discount" className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-5`, el); }}
+                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }}
                     type="number"
                     value={line.discountPct}
                     onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
@@ -2506,9 +2507,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   />
                 </td>
 
-                <td className="inv-td p-0">
+                <td data-f="inv_discount" className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-6`, el); }}
+                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); }}
                     type="number"
                     value={line.discountAmt}
                     onChange={e => updateLine(rowIdx, "discountAmt", e.target.value)}

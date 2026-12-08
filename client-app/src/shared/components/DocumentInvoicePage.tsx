@@ -3,6 +3,7 @@
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
+import { hides, invoiceField } from "@/shared/lib/rights";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
@@ -86,7 +87,7 @@ function fmt(n: number) { return n.toFixed(3); }
 // ─── Helper: Header Field ──────────────────────────────────────────────────────
 function HF({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div data-f={invoiceField(label)} className="flex flex-col gap-0.5">
       <label style={{ fontSize: "var(--app-font-size-field-label)", fontWeight: 700, color: "var(--app-text-primary)", fontFamily: "var(--app-font-family)" }}>
         {label}
       </label>
@@ -105,7 +106,7 @@ function PurchaseField({
   alignStart?: boolean;
 }) {
   return (
-    <div className={`purchase-field-row${alignStart ? " purchase-field-row-start" : ""}`}>
+    <div data-f={invoiceField(label)} className={`purchase-field-row${alignStart ? " purchase-field-row-start" : ""}`}>
       <label>{label}</label>
       <div className="purchase-field-control">{children}</div>
     </div>
@@ -1954,8 +1955,8 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
               <th className="inv-th text-center">الكمية</th>
               <th className="inv-th text-center">الوحدة</th>
               <th className="inv-th text-center">السعر</th>
-              <th className="inv-th text-center">خصم%</th>
-              <th className="inv-th text-center">الخصم ﷼</th>
+              <th data-f="inv_discount" className="inv-th text-center">خصم%</th>
+              <th data-f="inv_discount" className="inv-th text-center">الخصم ﷼</th>
               <th className="inv-th text-center">ض%</th>
               <th className="inv-th text-center font-bold">الإجمالي</th>
               {config.docCategory === "purchase" && <th className="inv-th text-center">التشغيلة</th>}
@@ -2012,14 +2013,14 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 4)}
                     className="inv-cell text-center" min="0" />
                 </td>
-                <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-5`, el); }} type="number"
+                <td data-f="inv_discount" className="inv-td p-0">
+                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }} type="number"
                     value={line.discountPct} onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 5)}
                     className="inv-cell text-center" min="0" max="100" />
                 </td>
-                <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-6`, el); }} type="number"
+                <td data-f="inv_discount" className="inv-td p-0">
+                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); }} type="number"
                     value={line.discountAmt} onChange={e => updateLine(rowIdx, "discountAmt", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 6)}
                     className="inv-cell text-center" min="0" />
