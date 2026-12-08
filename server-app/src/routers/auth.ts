@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { router, publicProcedure, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
+import { closedFor } from '../lib/apps.js';
 import { isAdmin, rightsOf } from '../lib/permissions.js';
 import { users, organizations, appSettings, userGroups, userGroupMembers } from '../schema.js';
 import { and, eq } from 'drizzle-orm';
@@ -46,7 +47,7 @@ export const authRouter = router({
       },
       canBeSalesperson: ctx.user.canBeSalesperson ?? false,
       mustChangePassword: ctx.user.forcePasswordChange === true,
-      rights: { isAdmin: isAdmin(ctx.user), ...await rightsOf(ctx.user) },
+      rights: { isAdmin: isAdmin(ctx.user), closedApps: await closedFor(ctx.user.orgId), ...await rightsOf(ctx.user) },
       defaultWarehouseId: ctx.user.defaultWarehouseId ?? null,
     };
   }),

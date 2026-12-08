@@ -842,7 +842,7 @@ async function main() {
     const procedures = (appRouter as any)._def.procedures as Record<string, any>;
     const adminOnly = Object.keys(procedures).filter((path) => procedures[path]._def.type === 'mutation' && !ruleOf(path)).map((path) => path.split('.')[0]);
     // A new router's changes are refused to everyone but administrators until it is given a rule here or in permissions.ts.
-    assert([...new Set(adminOnly)].sort().join() === 'appSettings,backup,documentJournals,fiscalPeriods,foundationAdmin,groupMembers,licenseCenter,orgs,permissions,postingEngine,setup,sourceCode,sync,uiPrefs,updates,userGroups,users'.split(',').filter((r) => adminOnly.includes(r)).join(), `administrators only: ${[...new Set(adminOnly)].sort()}`);
+    assert([...new Set(adminOnly)].sort().join() === 'appSettings,apps,backup,documentJournals,fiscalPeriods,foundationAdmin,groupMembers,licenseCenter,orgs,permissions,postingEngine,setup,sourceCode,sync,uiPrefs,updates,userGroups,users'.split(',').filter((r) => adminOnly.includes(r)).join(), `administrators only: ${[...new Set(adminOnly)].sort()}`);
     const member = async (role: string, name: string) => { const u = (await q(client, `INSERT INTO users (org_id, username, name, password_hash, role) VALUES ($1, $2, $2, 'x', $3) RETURNING *`, [orgId, name, role])).rows[0];
       return { id: Number(u.id), call: createCallerFactory(appRouter)({ req: { headers: {}, socket: {} } as any, res: {} as any, user: { id: Number(u.id), orgId, role, name, passwordStatus: 'set' } as any }) }; };
     const day = new Date().toLocaleDateString('en-CA');
@@ -1118,6 +1118,12 @@ async function main() {
     await refused(() => lSell({ customerId: dCustomer, giftCard: wallet.code, paymentBreakdown: { GIFT: 5, CASH: 195 } }), 'لعميل تاني', 'another customer wallet');
     void first;
     pass('loyalty: requests, points, cards');
+    { // ── Apps ──
+      const { APPS, appOfPath, closedApps } = await import('../../client-app/src/shared/lib/apps.js'); const shut = (modules: string[] | null, hidden: string[] = []) => closedApps(modules, hidden); const soon = APPS.filter((a) => a.soon).map((a) => a.id);
+      assert(shut(null).join() === soon.join() && shut(['sales']).join() === soon.join(), 'a trial and an old license keep everything'); assert(!shut(['sales', 'pos', 'apps_only']).includes('pos') && shut(['sales', 'pos', 'apps_only']).includes('hr') && !shut(['sales', 'apps_only']).includes('help_services'), 'a listed license'); assert(shut(null, ['sales']).includes('pos'), 'no till without sales'); assert(appOfPath('/sales/pos')?.id === 'pos' && appOfPath('/sales/invoice')?.id === 'sales' && !appOfPath('/cfg/apps') && !appOfPath('/position'), 'paths');
+      await caller.apps.setShown({ id: 'pos', shown: false }); assert((await caller.apps.list()).find((a) => a.id === 'pos')!.open === false && (await caller.auth.me() as any).rights.closedApps.includes('pos'), 'hidden'); await refused(() => caller.pos.open({ registerId: 1, cash: 0 }), 'غير مفعّل', 'saving in a hidden app'); await caller.apps.setShown({ id: 'pos', shown: true }); await refused(() => caller.apps.setShown({ id: 'law', shown: true }), 'غير مشمول', 'an app not licensed');
+      pass('apps: license, hiding, closed routers');
+    }
     { // ── Point of sale ──
       const { posTick } = await import('../src/services/pos.js'); const uuid = () => crypto.randomUUID(); const psBook = async (type: string, code: string) => Number((await q(client, 'INSERT INTO document_journals (org_id, code, name, doc_type, warehouse_id) VALUES ($1, $2, $2, $3, $4) RETURNING id', [orgId, code, type, warehouseId])).rows[0].id); const book = salesBook; const back = await psBook('sales_return', 'PSR');
       const register = { name: 'Till', warehouseId, journalId: book, returnJournalId: back, active: true, settings: { columns: '5', numpad: 'x' } }; await refused(() => caller.pos.saveRegister({ ...register, journalId: back }), 'دفترًا مناسبًا', 'a return book for sales'); const till = (await caller.pos.saveRegister(register)).id; const kept = (await caller.pos.registers()).find((r) => r.id === till)!; assert(kept.settings.columns === '5' && kept.settings.numpad === true && kept.last === null, 'a register, its settings checked');

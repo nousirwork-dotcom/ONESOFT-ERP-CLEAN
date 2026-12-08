@@ -28,6 +28,10 @@ export const MODULE_CATALOG = [
   { id: 'api',           name: 'API',                group: 'connectivity' },
   { id: 'ecommerce',     name: 'المتجر الإلكتروني',  group: 'advanced' },
   { id: 'AI_ASSISTANT',  name: 'المساعد الذكي',      group: 'advanced' },
+  { id: 'tailoring',     name: 'الخياطة',            group: 'special' },
+  { id: 'law',           name: 'المحاماة',           group: 'special' },
+  // With it, the program opens only what the license lists.
+  { id: 'apps_only',     name: 'إظهار التطبيقات المحددة فقط', group: 'control' },
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

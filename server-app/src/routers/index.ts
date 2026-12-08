@@ -64,6 +64,7 @@ import { portalRouter } from './portal.js';
 import { remindersRouter } from './reminders.js';
 import { printLibraryRouter } from './printLibrary.js';
 import { printCenterRouter } from './printCenter.js';
+import { appsRouter } from './apps.js';
 import { posRouter } from './pos.js';
 import { printDesignsRouter } from './printDesigns.js';
 import { customerGroupsRouter } from './customerGroups.js';
@@ -102,6 +103,7 @@ const baseConfig = {
   reminders:           remindersRouter,
   printLibrary:        printLibraryRouter,
   printCenter:         printCenterRouter,
+  apps:                appsRouter,
   pos:                 posRouter,
   printDesigns:        printDesignsRouter,
   customerGroups:      customerGroupsRouter,

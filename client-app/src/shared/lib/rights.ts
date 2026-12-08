@@ -1,10 +1,11 @@
+import { appOfPath } from "./apps";
 /**
  * What the signed-in user may open and do, for hiding menus and disabling
  * buttons. The server refuses the same things (server-app/src/lib/permissions.ts),
  * so a path missing here only means a button that ends in a refusal.
  */
 export type Right = "view" | "add" | "edit" | "delete" | "print" | "post" | "unpost";
-export type MyRights = { isAdmin: boolean; screens: Record<string, Right[] | undefined>; actions: string[]; hidden: string[] };
+export type MyRights = { isAdmin: boolean; screens: Record<string, Right[] | undefined>; actions: string[]; hidden: string[]; closedApps: string[] };
 
 let mine: MyRights | null = null;
 /** Set by AuthGuard before any screen renders. */
@@ -36,7 +37,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/hr/", ["hr"]], ["/assets/", ["assets"]], ["/mfg/", ["manufacturing"]],
   ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],
   ["/cfg/discounts", ["discounts"]], ["/cfg/loyalty", ["loyalty"]], ["/cfg/messaging", ["messaging"]], ["/cfg/reminders", []], ["/cfg/branding", ["branding", "settings"]], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses", "discounts", "loyalty", "messaging", "branding"]],
-  ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
+  ["/apps", [ADMIN]], ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
   ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],
   ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "inventory_count", "stock_reports"]],
   ["/accounting-module", ["journal_entry", "receipt_voucher", "payment_voucher", "accounts", "posting_center", "reports"]],
@@ -44,7 +45,12 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
 ];
 const screensOf = (path: string) => PATHS.find(([prefix]) => path.startsWith(prefix))?.[1] ?? [];
 
+/** The app a path belongs to, when it is closed here. */
+export const closedApp = (path: string) => { const app = mine?.closedApps.length ? appOfPath(path) : undefined; return app && mine!.closedApps.includes(app.id) ? app : undefined; };
+
 export function mayDo(path: string, ...rights: Right[]): boolean {
+  // A closed app is closed to the administrator too.
+  if (closedApp(path)) return false;
   if (!mine || mine.isAdmin) return true;
   const screens = screensOf(path);
   if (!screens.length) return true;

@@ -15,6 +15,7 @@ import TrialBanner from "@/shared/components/TrialBanner";
 import ApplicationExitGuard from "@/shared/components/ApplicationExitGuard";
 import { LanguageProvider } from "@/core/contexts/LanguageContext";
 import Dashboard from "@/modules/dashboard/pages/Dashboard";
+import AppsPage from "@/modules/settings/pages/AppsPage";
 import PosApp from "@/modules/pos/PosApp";
 import Invoices from "@/modules/sales/pages/Invoices";
 import PurchasesModule, {
@@ -107,7 +108,7 @@ import RePurchasesPage from "@/modules/helpservices/pages/RePurchasesPage";
 import { ReDocumentsPage, ReTrialBalancePage } from "@/modules/helpservices/pages/ReSubPages";
 import ReUnitsPage from "@/modules/helpservices/pages/ReUnitsPage";
 import { TabPathContext } from "@/core/contexts/TabPathContext";
-import { hiddenFieldsCss, mayOpen, setMyRights } from "@/shared/lib/rights";
+import { hiddenFieldsCss, mayOpen, closedApp, setMyRights } from "@/shared/lib/rights";
 import ChangeMyPasswordDialog from "@/shared/components/ChangeMyPasswordDialog";
 import LicenseActivationPage from "@/modules/license/pages/LicenseActivationPage";
 import SuperAdminPage from "@/core/admin/SuperAdminPage";
@@ -135,6 +136,7 @@ const _DevUpdatePreview = import.meta.env.DEV
 export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/":                     Dashboard,
   "/pos":                  PosApp,
+  "/apps":                 AppsPage,
   "/invoices":             Invoices,
   "/inventory-module":     InventoryModule,
   "/purchases-module":     PurchasesModule,
@@ -341,6 +343,7 @@ export const NO_TOOLBAR_PATHS = new Set<string>([
   "/help-services-module",// قسم المساعدة والخدمات
   "/pos",
   "/sales/pos",
+  "/apps",
 
   // ─── تقارير المبيعات ───────────────────────────────────────────────
   "/sales/items-reports",
@@ -521,7 +524,7 @@ function TabContent() {
           <AppWindow key={tab.id} tab={effectiveTab} showToolbar={showToolbar}>
             <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }} dir="rtl">
               <TabPathContext.Provider value={effectivePath}>
-                {!mayOpen(effectivePath) ? <NoAccess /> : Component ? <Component /> : <NotFound />}
+                {closedApp(effectivePath) ? <div className="p-16 text-center"><p className="text-lg font-semibold">تطبيق «{closedApp(effectivePath)!.name}» غير مفعّل</p><p className="mt-2 text-muted-foreground">يفعّله مدير النظام من شاشة التطبيقات.</p></div> : !mayOpen(effectivePath) ? <NoAccess /> : Component ? <Component /> : <NotFound />}
               </TabPathContext.Provider>
             </div>
           </AppWindow>

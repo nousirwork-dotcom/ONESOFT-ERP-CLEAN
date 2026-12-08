@@ -31,11 +31,11 @@ export default function AppsHome() {
 
   const modules = useMemo(
     () => visibleModules(user?.role, user?.extraPermissions),
-    [user?.role, user?.extraPermissions],
+    [user],
   );
   const results = useMemo(
     () => searchNav(query, lang, user?.role, user?.extraPermissions),
-    [query, lang, user?.role, user?.extraPermissions],
+    [query, lang, user],
   );
 
   const open = (path: string, label: string) => {

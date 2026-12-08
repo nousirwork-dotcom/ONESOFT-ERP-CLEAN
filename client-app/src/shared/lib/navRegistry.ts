@@ -1,6 +1,6 @@
 import { mayOpen, openSections } from "@/shared/lib/rights";
 import {
-  Boxes, Calculator, Factory, LayoutDashboard, LifeBuoy, Settings,
+  Boxes, Calculator, Factory, LayoutDashboard, LayoutGrid, LifeBuoy, Settings,
   ShoppingBag, ShoppingCart, TrendingUp, UserCheck, Wrench,
 } from "lucide-react";
 import { t } from "@/shared/lib/translations";
@@ -42,6 +42,7 @@ export const APP_MODULES: AppModule[] = [
   { path: "/hr-module",            labelKey: "hr",                icon: UserCheck },
   { path: "/assets-module",        labelKey: "fixedAssets",       icon: Wrench },
   { path: "/help-services-module", labelKey: "helpServices",      icon: LifeBuoy },
+  { path: "/apps",                 labelKey: "apps",              icon: LayoutGrid },
   { path: "/settings",             labelKey: "settings",          icon: Settings },
 ];
 

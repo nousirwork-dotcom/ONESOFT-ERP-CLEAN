@@ -294,7 +294,7 @@ function makeDefaultForm(): CreateForm {
     startDate: today, expiryDate: addMonths(today, 12),
     maxUsers: 5, maxBranches: 1, maxPos: 1, maxDevices: 3, maxWeb: 0,
     webAllowed: false, desktopAllowed: true, offlineAllowed: false, syncAllowed: false,
-    enabledModules: [],
+    enabledModules: ["sales", "purchases", "inventory", "accounting", "reports", "zatca", "apps_only"],
   };
 }
 
@@ -362,7 +362,7 @@ function CreateClientDialog({ modules, onClose, onCreated }: {
   };
 
   const groups = Array.from(new Set(modules.map(m => m.group)));
-  const groupLabels: Record<string, string> = {
+  const groupLabels: Record<string, string> = { special: "متخصصة", control: "التحكم",
     core: "الوحدات الأساسية", integration: "التكامل", hr: "الموارد البشرية",
     advanced: "وحدات متقدمة", connectivity: "الاتصال والمزامنة",
   };

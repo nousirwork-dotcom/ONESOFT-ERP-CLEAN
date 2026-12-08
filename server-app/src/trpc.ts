@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { getUserFromRequest } from './auth.js';
 import type { User } from './schema.js';
 import { getLicense } from './lib/license.js';
+import { assertAppOpen } from './lib/apps.js';
 import { assertAllowed, visibleTo } from './lib/permissions.js';
 import { getTrialState, isTrialExpired, markTrialExpiredIfNeeded } from './lib/trial.js';
 
@@ -85,6 +86,7 @@ function assertTrialAccess(path: string): void {
 const requireAuth = t.middleware(async ({ ctx, next, path, type, getRawInput }) => {
   if (!ctx.user) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'يجب تسجيل الدخول أولاً' });
   assertTrialAccess(path);
+  await assertAppOpen(ctx.user.orgId, path, type);
   await assertAllowed(ctx.user, path, type, getRawInput);
   const result = await next({ ctx: { ...ctx, user: ctx.user } });
   if (result.ok) result.data = await visibleTo(ctx.user, path, type, result.data);

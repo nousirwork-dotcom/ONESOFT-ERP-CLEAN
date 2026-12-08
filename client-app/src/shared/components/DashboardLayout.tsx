@@ -59,6 +59,7 @@ import {
   RotateCcw,
   Settings,
   ShoppingBag,
+  ShoppingCart,
   Store,
   Tag,
   TrendingDown,
@@ -120,6 +121,7 @@ function allNavGroups(lang: "ar" | "en"): NavGroup[] {
       items: [
         { icon: LayoutDashboard, label: t(lang, "dashboard"),        path: "/" },
         { icon: TrendingUp,      label: t(lang, "salesMgmt"),        path: "/sales-module" },
+        { icon: ShoppingCart,    label: t(lang, "pos"),              path: "/pos" },
         { icon: ShoppingBag,     label: t(lang, "purchasesMgmt"),    path: "/purchases-module" },
         { icon: Boxes,           label: t(lang, "inventoryMgmt"),    path: "/inventory-module" },
         { icon: Factory,         label: t(lang, "manufacturingMgmt"),path: "/manufacturing-module" },
@@ -127,6 +129,7 @@ function allNavGroups(lang: "ar" | "en"): NavGroup[] {
         { icon: UserCheck,       label: t(lang, "hr"),               path: "/hr-module" },
         { icon: Wrench,          label: t(lang, "fixedAssets"),      path: "/assets-module" },
         { icon: LifeBuoy,        label: t(lang, "helpServices"),     path: "/help-services-module" },
+        { icon: LayoutGrid,      label: t(lang, "apps"),             path: "/apps" },
         { icon: Settings,        label: t(lang, "settings"),         path: "/settings" },
       ],
     },
