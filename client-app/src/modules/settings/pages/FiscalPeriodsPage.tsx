@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { ChevronDown, ChevronLeft, Lock, LockOpen } from "lucide-react";
+import { ChevronDown, ChevronLeft, Lock, LockOpen, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/core/ui/badge";
 import { Button } from "@/core/ui/button";
@@ -21,31 +21,34 @@ function monthsOf({ from, to }: { from: string; to: string }) {
     const month = `${y}-${String(m).padStart(2, "0")}`;
     if (month > to.slice(0, 7)) return months;
     const end = `${month}-${new Date(y, m, 0).getDate()}`;
-    months.push({ month, monthEnd: end, name: `${MONTHS[m - 1]} ${y}`, from: month === from.slice(0, 7) ? from : `${month}-01`, to: end > to ? to : end });
+    months.push({ month, monthEnd: end, name: MONTHS[m - 1], from: month === from.slice(0, 7) ? from : `${month}-01`, to: end > to ? to : end });
   }
 }
 
-/** When the open year starts and ends: the first one, or one that changes the year, can be shorter. */
-function YearDates({ open, canEdit, canChangeStart }: { open: { from: string; to: string }; canEdit: boolean; canChangeStart: boolean }) {
+type YearRow = { from: string; to: string; canSetStart: boolean; canRemove: boolean };
+
+/** The dates of a year not closed yet, changed in its own row. */
+function YearDates({ row }: { row: YearRow }) {
   const utils = trpc.useUtils();
-  const [from, setFrom] = useState(open.from);
-  const [to, setTo] = useState(open.to);
+  const [from, setFrom] = useState(row.from);
+  const [to, setTo] = useState(row.to);
   const save = trpc.fiscalPeriods.setYearDates.useMutation({
     onSuccess: () => { toast.success("تم الحفظ"); void utils.invalidate(); },
     onError: e => { toast.error(e.message); },
   });
-  const style = { padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 };
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="font-semibold">السنة المالية من تاريخ</span>
-      <DateSegmentInput value={from} standalone style={style} disabled={!canEdit || !canChangeStart}
-        onChange={day => { setFrom(day); if (day) setTo(yearFrom(day).to); }} />
-      <span className="font-semibold">إلى تاريخ</span>
-      <DateSegmentInput value={to} standalone style={style} disabled={!canEdit} onChange={setTo} />
-      {canEdit && <Button className="h-8 px-4 text-xs" disabled={!from || !to || save.isPending || (from === open.from && to === open.to)} onClick={() => save.mutate({ from, to })}>حفظ</Button>}
-      <span className="text-muted-foreground">{canChangeStart ? "ممكن تكون أقصر من 12 شهر." : "بتبدأ بعد آخر سنة مقفولة، وممكن تكون أقصر من 12 شهر."} السنة اللي بعدها 12 شهر لحد ما تغيّرها.</span>
-    </div>
-  );
+  const style = { padding: "2px 6px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12, width: "fit-content" };
+  const changed = from !== row.from || to !== row.to;
+  return <>
+    <TableCell className="text-xs">
+      {row.canSetStart ? <DateSegmentInput value={from} standalone style={style} onChange={day => { setFrom(day); if (day) setTo(yearFrom(day).to); }} /> : row.from}
+    </TableCell>
+    <TableCell className="text-xs">
+      <div className="flex items-center gap-2">
+        <DateSegmentInput value={to} standalone style={style} onChange={setTo} />
+        {changed && <Button className="h-7 px-3 text-xs" disabled={!from || !to || save.isPending} onClick={() => save.mutate({ end: row.to, from, to })}>حفظ</Button>}
+      </div>
+    </TableCell>
+  </>;
 }
 
 /** Shows the year's result and what still blocks it, then closes it. */
@@ -148,7 +151,7 @@ function CloseYearWindow({ end, label, canEdit, onClose }: { end: string; label:
 export default function FiscalPeriodsPage() {
   const utils = trpc.useUtils();
   const { data, error } = trpc.fiscalPeriods.list.useQuery();
-  const [expanded, setExpanded] = useState<string | null | undefined>(); // undefined: the newest year
+  const [expanded, setExpanded] = useState<string | null | undefined>(); // undefined: the current year
   const [closing, setClosing] = useState<{ to: string; label: string } | null>(null);
   const options = {
     onSuccess: () => { toast.success("تم الحفظ"); void utils.invalidate(); },
@@ -157,12 +160,14 @@ export default function FiscalPeriodsPage() {
   const closeMonth = trpc.fiscalPeriods.closeMonth.useMutation(options);
   const openMonth = trpc.fiscalPeriods.openMonth.useMutation(options);
   const reopenYear = trpc.fiscalPeriods.reopenYear.useMutation(options);
+  const addYear = trpc.fiscalPeriods.addYear.useMutation(options);
+  const removeYear = trpc.fiscalPeriods.removeYear.useMutation(options);
   const setRetained = trpc.fiscalPeriods.setRetainedAccount.useMutation(options);
-  const busy = closeMonth.isPending || openMonth.isPending || reopenYear.isPending;
+  const busy = closeMonth.isPending || openMonth.isPending || reopenYear.isPending || addYear.isPending || removeYear.isPending;
 
   if (error) return <p className="text-destructive text-sm">{error.message}</p>;
   if (!data) return <p className="text-muted-foreground text-sm">جاري التحميل...</p>;
-  const shown = expanded === undefined ? data.years[0]?.to : expanded;
+  const shown = expanded === undefined ? data.years.find(row => data.today >= row.from && data.today <= row.to)?.to : expanded;
   const isLocked = (day: string) => !!data.closedUntil && day <= data.closedUntil;
   const badge = (locked: boolean, isMonth = false) => (
     <Badge variant="secondary" className={`text-xs ${locked ? "bg-red-50 text-red-700 border-red-200" : "bg-green-50 text-green-700 border-green-200"}`}>{locked ? "مقفول" : "مفتوح"}{isMonth ? "" : "ة"}</Badge>
@@ -184,7 +189,8 @@ export default function FiscalPeriodsPage() {
         </select>
         <span className="text-muted-foreground">صافي ربح أو خسارة السنة ينتقل له عند الإقفال.</span>
       </div>
-      <YearDates key={`${data.open.from}-${data.open.to}`} open={data.open} canEdit={data.canEdit} canChangeStart={data.canChangeStart} />
+      <p className="text-xs text-muted-foreground">كل سنة لها مدتها: غيّر تاريخ «إلى» في سطر السنة واضغط «حفظ». السنة اللي بعدها بتبدأ لوحدها في اليوم التالي.</p>
+      {data.canEdit && <Button variant="outline" className="h-8 gap-1 text-xs" disabled={busy} onClick={() => addYear.mutate()}><Plus className="h-3.5 w-3.5" />إضافة سنة</Button>}
       <Card className="border-border/50">
         <Table>
           <TableHeader>
@@ -206,12 +212,15 @@ export default function FiscalPeriodsPage() {
                       {shown === row.to ? <ChevronDown className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}سنة <bdi>{row.label}</bdi>
                     </button>
                   </TableCell>
-                  <TableCell className="text-xs">{row.from}</TableCell>
-                  <TableCell className="text-xs">{row.to}</TableCell>
+                  {data.canEdit && !row.isClosed ? <YearDates key={`${row.from}-${row.to}`} row={row} /> : <>
+                    <TableCell className="text-xs">{row.from}</TableCell>
+                    <TableCell className="text-xs">{row.to}</TableCell>
+                  </>}
                   <TableCell className="text-center">{badge(row.isClosed)}</TableCell>
                   <TableCell className="text-xs">{row.netProfit === null ? "—" : <><span dir="ltr">{money(row.netProfit)}</span> {row.entryNumber && <span className="text-muted-foreground">({row.entryNumber})</span>}</>}</TableCell>
                   <TableCell>
                     {row.canClose && <button className="text-primary text-xs hover:underline" onClick={() => setClosing(row)}>إقفال السنة</button>}
+                    {row.canRemove && data.canEdit && <button className="text-destructive text-xs hover:underline" disabled={busy} onClick={() => removeYear.mutate({ end: row.to })}>حذف</button>}
                     {row.canReopen && data.canEdit && (
                       <button className="text-amber-700 text-xs hover:underline" disabled={busy}
                         onClick={() => { if (window.confirm(`فتح سنة ${row.label}؟ قيد الإقفال هيتلغي، والشهور كلها هتتفتح.`)) reopenYear.mutate({ end: row.to }); }}>فتح السنة</button>
@@ -222,7 +231,7 @@ export default function FiscalPeriodsPage() {
                   const locked = isLocked(to);
                   return (
                     <TableRow key={month}>
-                      <TableCell className="text-xs pr-10">{name}</TableCell>
+                      <TableCell className="text-xs pr-10"><span className="inline-block w-16">{name}</span><span className="tabular-nums">{month.slice(0, 4)}</span></TableCell>
                       <TableCell className="text-xs">{from}</TableCell>
                       <TableCell className="text-xs">{to}</TableCell>
                       <TableCell className="text-center">{badge(locked, true)}</TableCell>

@@ -757,7 +757,7 @@ async function main() {
 
     // ── A fiscal year from July to June ──
     await q(client, `UPDATE chart_of_accounts SET is_active = true WHERE org_id = $1`, [fyOrg]);
-    await fy.fiscalPeriods.setYearDates({ from: `${y1 - 1}-07-01`, to: `${y1}-06-30` });
+    await fy.fiscalPeriods.setYearDates({ end: `${y1}-12-31`, from: `${y1 - 1}-07-01`, to: `${y1}-06-30` });
     const julyYears = (await fy.fiscalPeriods.list()).years;
     const oldest = julyYears.at(-1)!;
     assert(oldest.label === `${y1 - 1}/${y1}` && oldest.from === `${y1 - 1}-07-01` && oldest.to === `${y1}-06-30` && oldest.canClose, `July years, got ${JSON.stringify(oldest)}`);
@@ -769,7 +769,7 @@ async function main() {
     const closingEntry = await fy.journal.getByNumber({ entryNumber: closing.entryNumber! });
     assert(closing.entryNumber!.startsWith('MJ1-') && closingEntry?.description === 'My note', `closing entry numbered by its book, got ${closing.entryNumber}`);
     assert((await fy.accounting.trialBalance({ warehouseId: branchId })).every((r) => !r.closingBalance), 'the closing entry belongs to no branch');
-    await refused(() => fy.fiscalPeriods.setYearDates({ from: `${y1}-08-01`, to: `${y2}-06-30` }), 'مقفولة', 'a gap after a closed year');
+    await refused(() => fy.fiscalPeriods.setYearDates({ end: `${y2}-06-30`, from: `${y1}-08-01`, to: `${y2}-06-30` }), 'لازم تبدأ', 'a gap after a closed year');
     await refused(() => book(`${y1}-06-30`, 'E', 'C', '1'), 'الفترة مقفولة', 'saving on the last day of a closed July year');
     await book(`${y1}-07-01`, 'E', 'C', '1');
     const span = async (from: string, to: string) => fy.accounting.trialBalance({ fromDate: new Date(from), toDate: new Date(to), postedOnly: true });
@@ -783,12 +783,21 @@ async function main() {
     assert((await fy.fiscalPeriods.list()).closedUntil === null, 'reopening a July year unlocks it');
     // A short year, then one back to the calendar: two closings ending in one year.
     const refusedDates: Array<[string, string, string]> = [[`${y1}-04-01`, `${y1}-12-31`, 'قبل بداية'], [`${y1}-01-01`, `${y1}-01-01`, 'بعد بدايتها'], [`${y1}-01-01`, `${y2}-12-31`, '18 شهر']];
-    for (const [from, to, message] of refusedDates) await refused(() => fy.fiscalPeriods.setYearDates({ from, to }), message, `year ${from} to ${to}`);
+    for (const [from, to, message] of refusedDates) await refused(() => fy.fiscalPeriods.setYearDates({ end: `${y1}-06-30`, from, to }), message, `year ${from} to ${to}`);
     const firstEntry = await fy.journal.list();
     for (const e of firstEntry.filter((e) => e.status === 'unposted')) await fy.journal.post({ id: e.id });
-    await fy.fiscalPeriods.setYearDates({ from: `${y1}-01-01`, to: `${y1}-06-15` });
+    await fy.fiscalPeriods.setYearDates({ end: `${y1}-06-30`, from: `${y1}-01-01`, to: `${y1}-06-15` });
+    // Each open year has its own length, kept through closing.
+    await fy.fiscalPeriods.setYearDates({ end: `${y2}-06-15`, from: `${y1}-06-16`, to: `${y1}-12-31` });
+    await refused(() => fy.fiscalPeriods.setYearDates({ end: `${y1}-06-15`, from: `${y1}-01-01`, to: `${y1}-12-31` }), 'اللي بعدها', 'a year swallowing the next');
+    await fy.fiscalPeriods.addYear();
+    const added = (await fy.fiscalPeriods.list()).years[0];
+    assert(added.from === `${thisYear + 1}-01-01` && added.canRemove, `added year, got ${JSON.stringify(added)}`);
+    await fy.fiscalPeriods.setYearDates({ end: added.to, from: added.from, to: `${thisYear + 1}-03-31` });
+    assert((await fy.fiscalPeriods.list()).years[0].to === `${thisYear + 1}-03-31`, 'a coming year can be shorter');
+    await fy.fiscalPeriods.removeYear({ end: `${thisYear + 1}-03-31` });
+    await refused(() => fy.fiscalPeriods.removeYear({ end: `${thisYear}-12-31` }), 'قبل ما تبدأ', 'removing the running year');
     await fy.fiscalPeriods.closeYear({ end: `${y1}-06-15`, retainedAccountId });
-    await fy.fiscalPeriods.setYearDates({ from: `${y1}-06-16`, to: `${y1}-12-31` });
     const shortYears = (await fy.fiscalPeriods.list()).years.slice(-3).map((r) => r.label);
     assert(JSON.stringify(shortYears) === JSON.stringify([String(y2), `${y1} (حتى ${y1}-12-31)`, `${y1} (حتى ${y1}-06-15)`]), `short years, got ${JSON.stringify(shortYears)}`);
     await fy.fiscalPeriods.closeMonth({ month: `${y1}-07` });
@@ -798,7 +807,7 @@ async function main() {
     const afterShort = balanceSheet(await rowsOfYear(y2), [], false);
     assert(afterShort.difference === 0 && amountOf(afterShort.funding, 'Retained') === 449, `two short years carried, got ${JSON.stringify(afterShort.funding)}`);
     await fy.fiscalPeriods.reopenYear({ end: `${y1}-12-31` });
-    assert((await fy.fiscalPeriods.list()).open.from === `${y1}-06-16`, 'a reopened year keeps its dates');
+    assert((await fy.fiscalPeriods.list()).years.find((r) => r.canClose)!.from === `${y1}-06-16`, 'a reopened year keeps its dates');
     await fy.fiscalPeriods.reopenYear({ end: `${y1}-06-15` });
     pass('fiscal years between any dates: July to June, short years');
     const openingBook = Number((await q(client, `INSERT INTO document_journals (org_id, code, name, doc_type, number_prefix) VALUES ($1, 'OP', 'Opening', 'opening_entry', 'OP-') RETURNING id`, [fyOrg])).rows[0].id);

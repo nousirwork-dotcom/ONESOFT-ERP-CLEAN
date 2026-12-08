@@ -32,9 +32,10 @@ const setClosedUntil = (tx: DbClient, orgId: number, userId: number, closedUntil
   ON CONFLICT (org_id) DO UPDATE SET closed_until = EXCLUDED.closed_until, updated_by = EXCLUDED.updated_by, updated_at = now()
 `);
 
-const setFiscalDates = (tx: DbClient, orgId: number, userId: number, from: string | null, to: string | null) => tx.execute(sql`
-  INSERT INTO posting_settings (org_id, fiscal_from, fiscal_to, updated_by) VALUES (${orgId}, ${from}::date, ${to}::date, ${userId})
-  ON CONFLICT (org_id) DO UPDATE SET fiscal_from = EXCLUDED.fiscal_from, fiscal_to = EXCLUDED.fiscal_to, updated_by = EXCLUDED.updated_by, updated_at = now()
+/** Where the first open year starts, and the last days chosen for the years not closed yet. */
+const setFiscalDates = (tx: DbClient, orgId: number, userId: number, from: string | null, ends: string[]) => tx.execute(sql`
+  INSERT INTO posting_settings (org_id, fiscal_from, fiscal_ends, updated_by) VALUES (${orgId}, ${from}::date, ${`{${ends.join(',')}}`}::date[], ${userId})
+  ON CONFLICT (org_id) DO UPDATE SET fiscal_from = EXCLUDED.fiscal_from, fiscal_ends = EXCLUDED.fiscal_ends, updated_by = EXCLUDED.updated_by, updated_at = now()
 `);
 
 /** The day of the oldest recorded movement. */
@@ -54,16 +55,19 @@ async function firstMovement(client: DbClient, orgId: number): Promise<string | 
 type Year = { from: string; to: string; label: string };
 const yearBetween = (from: string, to: string): Year => ({ from, to, label: yearLabel(from, to) });
 
-/** The closed years, the open one, and the ones after it up to today; each starts the day after the last. */
+/** The closed years, then the chosen ones, then 12-month ones up to today; each starts the day after the last. */
 async function fiscalYears(client: DbClient, orgId: number) {
   const closed = await closedYears(client, orgId);
-  const { fiscalFrom, fiscalTo } = await postingSettings(orgId, client);
+  const { fiscalFrom, fiscalEnds } = await postingSettings(orgId, client);
   const from = closed.length ? dayAfter(closed[closed.length - 1].end)
     : fiscalFrom ?? `${(await firstMovement(client, orgId) ?? today()).slice(0, 4)}-01-01`;
-  const open = yearBetween(from, fiscalTo && fiscalTo > from ? fiscalTo : moveDay(from, 1, -1));
-  const later: Year[] = [];
-  for (let last = open; last.to < today(); later.push(last)) last = yearBetween(dayAfter(last.to), moveDay(dayAfter(last.to), 1, -1));
-  return { closed, open, all: [...closed.map((row): Year => ({ from: row.from, to: row.end, label: row.label })), open, ...later] };
+  const opened: Year[] = [];
+  const chosen = fiscalEnds.filter((end) => end > from);
+  for (let start = from; chosen.length || !opened.length || start <= today(); start = dayAfter(opened[opened.length - 1].to)) {
+    opened.push(yearBetween(start, chosen.shift() ?? moveDay(start, 1, -1)));
+  }
+  return { closed, opened, open: opened[0], chosenCount: fiscalEnds.filter((end) => end > from).length,
+    all: [...closed.map((row): Year => ({ from: row.from, to: row.end, label: row.label })), ...opened] };
 }
 
 /** The equity accounts a year's profit can go to, and the one chosen (or recognised by name). */
@@ -125,30 +129,64 @@ const locked = <T>(orgId: number, work: (tx: DbClient) => Promise<T>) => db.tran
 export const fiscalPeriodsRouter = router({
   years: protectedProcedure.query(async ({ ctx }) => (await fiscalYears(db, ctx.user.orgId)).all.map(({ from, to }) => ({ from, to })).reverse()),
 
-  /** The open year's dates. Its start follows the last closed year, when there is one. */
-  setYearDates: adminProcedure.input(z.object({ from: day, to: day })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
+  /**
+   * Changes the dates of the open year that ends on `end`. Only the first year
+   * ever chooses its start. Later 12-month years move along; others keep their end.
+   */
+  setYearDates: adminProcedure.input(z.object({ end: day, from: day, to: day })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
     const { id: userId, orgId } = ctx.user;
-    const { closed, open } = await fiscalYears(tx, orgId);
-    if (closed.length && input.from !== open.from) throw refuse(`السنة لازم تبدأ ${open.from}، اليوم اللي بعد آخر سنة مقفولة`);
-    if (input.to <= input.from) throw refuse('نهاية السنة لازم تكون بعد بدايتها');
-    if (input.to >= moveDay(input.from, 0, 550)) throw refuse('السنة المالية ما تزيدش عن 18 شهر');
+    const { closed, opened, chosenCount } = await fiscalYears(tx, orgId);
+    const index = opened.findIndex((row) => row.to === input.end);
+    if (index < 0) throw refuse('السنة مقفولة أو تواريخها اتغيّرت؛ افتح الشاشة من جديد');
+    if (input.from !== opened[index].from && (index || closed.length)) throw refuse(`السنة لازم تبدأ ${opened[index].from}، اليوم اللي بعد السنة اللي قبلها`);
+    const from = index ? opened[0].from : input.from;
+    const ends = opened.slice(0, index).map((row) => row.to);
+    let start = input.from;
+    for (const row of opened.slice(index, Math.max(chosenCount, index + 1))) {
+      const changed = row === opened[index];
+      const to = changed ? input.to : row.to === moveDay(row.from, 1, -1) ? moveDay(start, 1, -1) : row.to;
+      const name = changed ? '' : ` اللي بعدها (تنتهي ${to})`;
+      if (to <= start) throw refuse(`نهاية السنة${name} لازم تكون بعد بدايتها ${start}`);
+      if (to >= moveDay(start, 0, 550)) throw refuse(`السنة${name} ما تزيدش عن 18 شهر`);
+      ends.push(to);
+      start = dayAfter(to);
+    }
     const first = await firstMovement(tx, orgId);
-    if (!closed.length && first && first < input.from) throw refuse(`فيه مستند بتاريخ ${first}، قبل بداية السنة ${input.from}`);
-    await setFiscalDates(tx, orgId, userId, input.from, input.to);
+    if (!closed.length && first && first < from) throw refuse(`فيه مستند بتاريخ ${first}، قبل بداية السنة ${from}`);
+    await setFiscalDates(tx, orgId, userId, from, ends);
+    return { success: true };
+  })),
+
+  /** One more year of 12 months after the last; its dates can then be changed. */
+  addYear: adminProcedure.mutation(({ ctx }) => locked(ctx.user.orgId, async (tx) => {
+    const { opened } = await fiscalYears(tx, ctx.user.orgId);
+    if (opened.length >= 10) throw refuse('فيه 10 سنين مفتوحة؛ اقفل القديمة الأول');
+    const ends = opened.map((row) => row.to);
+    await setFiscalDates(tx, ctx.user.orgId, ctx.user.id, opened[0].from, [...ends, moveDay(dayAfter(ends[ends.length - 1]), 1, -1)]);
+    return { success: true };
+  })),
+
+  /** Takes the last year off the list, while it has not started. */
+  removeYear: adminProcedure.input(z.object({ end: day })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
+    const { opened } = await fiscalYears(tx, ctx.user.orgId);
+    const last = opened[opened.length - 1];
+    if (last.to !== input.end || opened.length < 2 || last.from <= today()) throw refuse('تُحذف آخر سنة بس، وقبل ما تبدأ');
+    await setFiscalDates(tx, ctx.user.orgId, ctx.user.id, opened[0].from, opened.slice(0, -1).map((row) => row.to));
     return { success: true };
   })),
 
   list: protectedProcedure.query(async ({ ctx }) => {
     const { orgId } = ctx.user;
-    const [{ closed, open, all }, { closedUntil }] = await Promise.all([fiscalYears(db, orgId), postingSettings(orgId)]);
+    const [{ closed, opened, open, all }, { closedUntil }] = await Promise.all([fiscalYears(db, orgId), postingSettings(orgId)]);
     const years = all.map((row) => {
       const closing = closed.find((c) => c.end === row.to);
       return {
         ...row, isClosed: !!closing, netProfit: closing?.netProfit ?? null, entryId: closing?.entryId ?? null, entryNumber: closing?.entryNumber ?? null,
         canClose: row.to === open.to, canReopen: !!closing && closing === closed.at(-1),
+        canSetStart: !closed.length && row.to === open.to, canRemove: opened.length > 1 && row.to === opened[opened.length - 1].to && row.from > today(),
       };
     }).reverse();
-    return { years, open, closedUntil, canChangeStart: !closed.length, ...await retainedChoices(orgId), today: today(), canEdit: ctx.user.role === 'admin' || ctx.user.role === 'superadmin' };
+    return { years, closedUntil, ...await retainedChoices(orgId), today: today(), canEdit: ctx.user.role === 'admin' || ctx.user.role === 'superadmin' };
   }),
 
   setRetainedAccount: adminProcedure.input(z.object({ accountId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
@@ -200,7 +238,7 @@ export const fiscalPeriodsRouter = router({
       const { id: userId, orgId } = ctx.user;
       const { end } = input;
       const { closedUntil } = await postingSettings(orgId, tx);
-      const { closed, open, all } = await fiscalYears(tx, orgId);
+      const { closed, opened, open, all, chosenCount } = await fiscalYears(tx, orgId);
       const chosen = all.find((row) => row.to === end);
       if (!chosen) throw refuse('تواريخ السنة اتغيّرت؛ افتح الشاشة من جديد');
       const { label } = chosen;
@@ -233,14 +271,14 @@ export const fiscalPeriodsRouter = router({
         INSERT INTO fiscal_year_closings (org_id, starts_on, ends_on, journal_entry_id, retained_account_id, net_profit, closed_by)
         VALUES (${orgId}, ${open.from}::date, ${end}::date, ${entry?.id ?? null}, ${retained.id}, ${result.netProfit.toFixed(4)}, ${userId})
       `);
-      await setFiscalDates(tx, orgId, userId, null, null);
+      await setFiscalDates(tx, orgId, userId, null, opened.slice(1, chosenCount).map((row) => row.to));
       return { netProfit: result.netProfit, entryNumber: entry?.entryNumber ?? null };
     })),
 
   /** Takes the closing entry back and opens the year. Only the last closed one. */
   reopenYear: adminProcedure.input(z.object({ end: day })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
     const { id: userId, orgId } = ctx.user;
-    const closed = await closedYears(tx, orgId);
+    const { closed, opened, chosenCount } = await fiscalYears(tx, orgId);
     const last = closed.at(-1);
     if (!last || !closed.some((row) => row.end === input.end)) throw refuse('السنة مفتوحة بالفعل');
     if (last.end !== input.end) throw refuse(`افتح سنة ${last.label} أولًا`);
@@ -248,7 +286,7 @@ export const fiscalPeriodsRouter = router({
     await tx.execute(sql`DELETE FROM fiscal_year_closings WHERE org_id = ${orgId} AND ends_on = ${input.end}::date`);
     if (last.entryId) await tx.delete(journalEntries).where(and(eq(journalEntries.id, last.entryId), eq(journalEntries.orgId, orgId)));
     await setClosedUntil(tx, orgId, userId, closed.at(-2)?.end ?? null);
-    await setFiscalDates(tx, orgId, userId, last.from, last.end);
+    await setFiscalDates(tx, orgId, userId, last.from, [last.end, ...opened.slice(0, chosenCount).map((row) => row.to)]);
     return { success: true };
   })),
 });

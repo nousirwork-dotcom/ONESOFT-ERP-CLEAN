@@ -99,7 +99,7 @@ export async function postingRules(orgId: number, client: DbClient = db): Promis
 export async function postingSettings(orgId: number, client: DbClient = db) {
   const [row] = rowsOf(await client.execute(sql`
     SELECT to_char(closed_until, 'YYYY-MM-DD') AS closed_until, require_posted_stock, fx_account_id, retained_account_id,
-      to_char(fiscal_from, 'YYYY-MM-DD') AS fiscal_from, to_char(fiscal_to, 'YYYY-MM-DD') AS fiscal_to
+      to_char(fiscal_from, 'YYYY-MM-DD') AS fiscal_from, array_to_string(fiscal_ends, ',') AS fiscal_ends
     FROM posting_settings WHERE org_id = ${orgId}
   `));
   return {
@@ -108,7 +108,7 @@ export async function postingSettings(orgId: number, client: DbClient = db) {
     fxAccountId: row?.fx_account_id ? Number(row.fx_account_id) : null,
     retainedAccountId: row?.retained_account_id ? Number(row.retained_account_id) : null,
     fiscalFrom: row?.fiscal_from ? String(row.fiscal_from) : null,
-    fiscalTo: row?.fiscal_to ? String(row.fiscal_to) : null,
+    fiscalEnds: String(row?.fiscal_ends ?? '').split(',').filter(Boolean),
   };
 }
 
