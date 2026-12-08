@@ -1276,7 +1276,7 @@ function PlainPrint({ print, onDone }: { print: () => void; onDone: () => void }
 }
 
 // ─── Voucher Print Helper ─────────────────────────────────────────────────────
-function buildVoucherHtml(v: {
+export function buildVoucherHtml(v: {
   voucherNumber: string;
   voucherDate: string | Date;
   party: string;

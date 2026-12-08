@@ -6,11 +6,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dial
 import { Input } from "@/core/ui/input";
 import { Textarea } from "@/core/ui/textarea";
 import { PaperFrame } from "@/shared/components/DocumentPrintWindow";
+import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { FormSection, FormTitle } from "@/shared/components/FormWindow";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 
 type Design = RouterOutputs["printLibrary"]["catalogue"]["designs"][number];
-type Type = RouterOutputs["printLibrary"]["catalogue"]["types"][number]["type"];
+export type Type = RouterOutputs["printLibrary"]["catalogue"]["types"][number]["type"];
 type Options = RouterOutputs["printLibrary"]["settings"]["options"];
 const SELECT = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 const CATEGORIES: Record<Design["category"], string> = { commercial: "فواتير وعروض وأوامر", voucher: "سندات قبض وصرف", stock: "مخزون", pos: "إيصالات 80 مم", journal: "قيود يومية", confirmation: "مصادقات رصيد" };
@@ -18,22 +19,27 @@ const picture = (design: Design) => `/print-library/${design.picture}`;
 const Field = ({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) => <label className={`block space-y-1.5 text-sm ${wide ? "col-span-2" : ""}`}><span>{label}</span>{children}{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</label>;
 const failed = (e: { message: string }) => { let text = e.message; try { text = JSON.parse(text)[0]?.message ?? text; } catch { /* already words */ } toast.error(text); };
 
-function useSaveDesigns() {
+export function useSaveDesigns() {
   const utils = trpc.useUtils();
   return trpc.printLibrary.saveDesigns.useMutation({ onSuccess: () => { toast.success("تم حفظ النموذج"); void utils.printLibrary.invalidate(); }, onError: failed });
 }
 
-function PreviewWindow({ design, type, options, onClose }: { design: string; type?: Type; options?: Options; onClose: () => void }) {
-  const preview = trpc.printLibrary.preview.useMutation({ onError: failed });
-  useEffect(() => { preview.mutate({ design, type, options }); }, [design, type]);
+/** A page as it prints, with a button that prints it. Without `html` it is still being made. */
+export function PrintPreview({ title, html, width, failed: broken, onClose }: { title: string; html?: string; width: number; failed?: boolean; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent dir="rtl" className="flex max-h-[var(--window-max-h)] w-fit max-w-[calc(100vw-32px)] flex-col gap-3 rounded-2xl bg-card p-4 sm:max-w-[calc(100vw-32px)]">
-        <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">معاينة {design} ببيانات تجريبية</DialogTitle></DialogHeader>
-        <div className="flex min-h-60 min-w-80 justify-center overflow-auto bg-neutral-600 p-4">{preview.data ? <PaperFrame html={preview.data.html} width={preview.data.paper.width} title={design} /> : <p className="text-sm text-white">{preview.error ? "تعذرت المعاينة" : "جاري التجهيز..."}</p>}</div>
+        <DialogHeader className="w-full pl-10 text-right"><div className="flex items-center justify-between gap-6"><DialogTitle className="text-base">معاينة {title} ببيانات تجريبية</DialogTitle><Button size="sm" disabled={!html} onClick={() => { if (html) PdfExporter.print(html); }}><Printer className="ml-1 h-4 w-4" />طباعة تجربة / PDF</Button></div></DialogHeader>
+        <div className="flex min-h-60 min-w-80 justify-center-safe overflow-auto bg-neutral-600 p-4">{html ? <PaperFrame html={html} width={width} title={title} /> : <p className="text-sm text-white">{broken ? "تعذرت المعاينة" : "جاري التجهيز..."}</p>}</div>
       </DialogContent>
     </Dialog>
   );
+}
+
+function PreviewWindow({ design, type, onClose }: { design: string; type?: Type; onClose: () => void }) {
+  const preview = trpc.printLibrary.preview.useMutation({ onError: failed });
+  useEffect(() => { preview.mutate({ design, type }); }, [design, type]);
+  return <PrintPreview title={design} html={preview.data?.html} width={preview.data?.paper.width ?? 210} failed={!!preview.error} onClose={onClose} />;
 }
 
 function Gallery({ designs, chosen, onPick }: { designs: Design[]; chosen?: string; onPick: (design: Design) => void }) {
@@ -55,37 +61,39 @@ function Gallery({ designs, chosen, onPick }: { designs: Design[]; chosen?: stri
 
 // ── Documents: the design of each ─────────────────────────────────────────────
 
-function DocumentsTab() {
+/** What the template designer draws too. */
+const DESIGNED: Type[] = ["out_invoice", "out_refund", "in_invoice", "in_refund", "purchase_order", "payment_in", "payment_out"];
+
+/** The design a document prints with: its picture, a preview, and another choice. */
+export function DocumentDesign({ type, title }: { type: Type; title?: string }) {
   const { data: library } = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
   const { data: settings } = trpc.printLibrary.settings.useQuery();
   const save = useSaveDesigns();
-  const [pick, setPick] = useState<{ type: Type; label: string } | null>(null);
-  const [preview, setPreview] = useState<{ design: string; type: Type } | null>(null);
+  const [open, setOpen] = useState<"pick" | "preview" | null>(null); const close = () => setOpen(null);
   if (!library || !settings) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;
+  const label = library.types.find(t => t.type === type)?.label; const design = library.designs.find(d => d.code === settings.designs[type]);
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {library.types.map(({ type, label }) => {
-        const design = library.designs.find(d => d.code === settings.designs[type]);
-        return (
-          <section key={type} className="flex gap-3 rounded-2xl border bg-muted/20 p-3">
-            <div className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">{design ? <img src={picture(design)} alt="" className="h-full w-full object-contain object-top" /> : <Printer className="h-6 w-6 text-muted-foreground" />}</div>
-            <div className="flex min-w-0 flex-1 flex-col gap-2"><h3 className="text-sm font-semibold">{label}</h3><p className="flex-1 text-xs text-muted-foreground">{design ? <span dir="ltr" className="font-mono">{design.code}</span> : "من مصمم النماذج"}</p>
-              <div className="flex flex-wrap gap-1"><Button size="sm" className="h-7 text-xs" onClick={() => setPick({ type, label })}>اختيار</Button>{design && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setPreview({ design: design.code, type })}>معاينة</Button>}</div></div>
-          </section>
-        );
-      })}
-      {pick && (
-        <Dialog open onOpenChange={open => { if (!open) setPick(null); }}>
+    <section className="flex gap-3 rounded-2xl border bg-muted/20 p-3">
+      <button type="button" disabled={!design} aria-label={`معاينة ${label}`} className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white" onClick={() => setOpen("preview")}>{design ? <img src={picture(design)} alt="" className="h-full w-full object-contain object-top" /> : <Printer className="h-6 w-6 text-muted-foreground" />}</button>
+      <div className="flex min-w-0 flex-1 flex-col gap-2"><h3 className="text-sm font-semibold">{title ?? label}</h3><p className="flex-1 text-xs text-muted-foreground">{design ? <span dir="ltr" className="font-mono">{design.code}</span> : "من مصمم النماذج"}</p>
+        <div className="flex flex-wrap gap-1">{design && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen("preview")}>معاينة الطباعة</Button>}<Button type="button" size="sm" className="h-7 text-xs" onClick={() => setOpen("pick")}>{design ? "تغيير" : "اختيار من المكتبة"}</Button></div></div>
+      {open === "pick" && (
+        <Dialog open onOpenChange={on => { if (!on) close(); }}>
           <DialogContent dir="rtl" className="flex max-h-[var(--window-max-h)] w-[1080px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-2xl bg-card p-5 sm:max-w-[1080px]">
-            <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">نموذج {pick.label}</DialogTitle></DialogHeader>
-            <div className="overflow-y-auto p-1"><Gallery designs={library.designs.filter(d => (d.types as string[]).includes(pick.type))} chosen={settings.designs[pick.type]} onPick={design => save.mutate({ [pick.type]: design.code }, { onSuccess: () => setPick(null) })} /></div>
-            {["out_invoice", "out_refund", "in_invoice", "in_refund", "purchase_order", "payment_in", "payment_out"].includes(pick.type) && settings.designs[pick.type] && <Button variant="outline" className="self-start" onClick={() => save.mutate({ [pick.type]: "" }, { onSuccess: () => setPick(null) })}>استخدم نموذج المصمم</Button>}
+            <DialogHeader className="w-full items-start pl-10 text-right"><DialogTitle className="text-base">نموذج {label}</DialogTitle></DialogHeader>
+            <div className="overflow-y-auto p-1"><Gallery designs={library.designs.filter(d => (d.types as string[]).includes(type))} chosen={settings.designs[type]} onPick={one => save.mutate({ [type]: one.code }, { onSuccess: close })} /></div>
+            {DESIGNED.includes(type) && design && <Button type="button" variant="outline" className="self-start" onClick={() => save.mutate({ [type]: "" }, { onSuccess: close })}>استخدم نموذج المصمم</Button>}
           </DialogContent>
         </Dialog>
       )}
-      {preview && <PreviewWindow {...preview} onClose={() => setPreview(null)} />}
-    </div>
+      {open === "preview" && design && <PreviewWindow design={design.code} type={type} onClose={close} />}
+    </section>
   );
+}
+
+function DocumentsTab() {
+  const { data: library } = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
+  return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{library?.types.map(({ type }) => <DocumentDesign key={type} type={type} />)}</div>;
 }
 
 // ── The library ───────────────────────────────────────────────────────────────

@@ -9,6 +9,8 @@ import RightClickSelect from "@/core/ui/RightClickSelect";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Button } from "@/core/ui/button";
 import { trpc } from "@/shared/lib/trpc";
+import { DocumentDesign, useSaveDesigns, type Type } from "./PrintLibraryPage";
+import TemplatePreview from "./TemplatePreview";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   Printer, BookOpen, BookMarked, RotateCcw, ClipboardList,
@@ -107,7 +109,9 @@ const DOC_TYPES = [
   { id: "payment_voucher",  label: "سند صرف",           icon: <Tag className="w-3.5 h-3.5" />,           cat: "finance"  },
 ];
 
-/** These print from the print library only; here they have the screen's look alone. */
+/** The same documents by the print library's names. */
+const PRINTED_AS: Record<string, Type> = { sales_invoice: "out_invoice", sales_quotation: "quotation", pos_receipt: "pos_receipt", sales_return: "out_refund", purchase_invoice: "in_invoice", purchase_order: "purchase_order", purchase_return: "in_refund", stock_receipt: "picking_in", stock_issue: "picking_out", stock_transfer: "picking_int", receipt_voucher: "payment_in", payment_voucher: "payment_out" };
+/** The designer does not draw these: they print from the library alone. */
 const LIBRARY_ONLY = ["sales_quotation", "stock_receipt", "stock_issue", "stock_transfer"];
 
 const DOC_CATS = [
@@ -273,6 +277,14 @@ export default function TemplatesManagerPage() {
     onSuccess: () => { toast.success("تم النسخ ✓"); listQuery.refetch(); },
     onError:   e  => toast.error(e.message),
   });
+
+  const [preview, setPreview] = useState<{ name: string; layout: string | null | undefined } | null>(null);
+  const { data: printSettings } = trpc.printLibrary.settings.useQuery();
+  const designed = printSettings ? !printSettings.designs[PRINTED_AS[selectedType]] : false;
+  const saveDesigns = useSaveDesigns();
+  const printWith = async (t: Tpl) => {
+    try { if (!t.isDefault) await updateMut.mutateAsync({ id: t.id, docType: selectedType, isDefault: true }); saveDesigns.mutate({ [PRINTED_AS[selectedType]]: "" }); } catch { /* already told */ }
+  };
 
   /* ── helpers ── */
   const set = <K extends keyof TplForm>(k: K, v: TplForm[K]) => {
@@ -460,7 +472,7 @@ export default function TemplatesManagerPage() {
         <div className="flex mx-2 mt-2 mb-1 rounded-lg overflow-hidden shrink-0"
           style={{ border: "1px solid #334155" }}>
           {(["print","ui"] as TemplateCategory[]).map(tab => (
-            <button key={tab} onClick={() => { setActiveTab(tab); if (tab === "print" && LIBRARY_ONLY.includes(selectedType)) setSelectedType("sales_invoice"); }}
+            <button key={tab} onClick={() => setActiveTab(tab)}
               className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold transition-colors"
               style={{ background: activeTab === tab ? "#4A6FA5" : "transparent", color: activeTab === tab ? "#fff" : "#64748B" }}>
               {tab === "print" ? <><Printer className="w-3 h-3" />طباعة</> : <><Monitor className="w-3 h-3" />واجهة</>}
@@ -470,8 +482,7 @@ export default function TemplatesManagerPage() {
 
         <div className="flex-1 overflow-y-auto py-1">
           {DOC_CATS.map(cat => {
-            const items  = DOC_TYPES.filter(d => d.cat === cat.id && (activeTab === "ui" || !LIBRARY_ONLY.includes(d.id)));
-            if (!items.length) return null;
+            const items  = DOC_TYPES.filter(d => d.cat === cat.id);
             const isOpen = !collapsedCats[cat.id];
             return (
               <div key={cat.id}>
@@ -501,7 +512,7 @@ export default function TemplatesManagerPage() {
 
         <div className="px-3 py-2 shrink-0 text-[9px] text-slate-600 leading-relaxed"
           style={{ borderTop: "1px solid #334155", background: "#0F172A" }}>
-          {activeTab === "print" ? "النموذج اللي تعدله هنا بيتطبع بيه مستنده، إلا لو مختار له نموذج من «نماذج الطباعة»" : "خصّص مظهر الشاشة وإظهار الحقول"}
+          {activeTab === "print" ? "اختار المستند وشوف بيتطبع إزاي" : "خصّص مظهر الشاشة وإظهار الحقول"}
         </div>
       </div>
 
@@ -527,6 +538,10 @@ export default function TemplatesManagerPage() {
             <>
               {view === "form" && (
                 <>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-sky-700 hover:bg-sky-50 border border-sky-200"
+                    onClick={() => setPreview({ name: form.nameAr, layout: form.layoutJson })}>
+                    <Eye className="w-3.5 h-3.5" />معاينة الطباعة
+                  </Button>
                   <Button size="sm" variant="ghost"
                     className="h-7 px-2 text-[11px] gap-1 text-purple-700 hover:bg-purple-50 border border-purple-200"
                     onClick={openDesigner}>
@@ -546,7 +561,7 @@ export default function TemplatesManagerPage() {
                 <Save className="w-3.5 h-3.5" />حفظ
               </Button>
               <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-indigo-700 hover:bg-indigo-50"
-                onClick={openNew}>
+                onClick={openNew} disabled={LIBRARY_ONLY.includes(selectedType)}>
                 <Plus className="w-3.5 h-3.5" />جديد
               </Button>
               <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] gap-1 text-red-600 hover:bg-red-50"
@@ -581,26 +596,10 @@ export default function TemplatesManagerPage() {
           <>
             {view === "list" ? (
               <div className="flex-1 overflow-y-auto p-4">
-                <div className="grid grid-cols-4 gap-3 mb-4">
-                  {[
-                    { label: "إجمالي النماذج",  value: templates.length,                           color: "#4A6FA5", icon: <FileText className="w-4 h-4" /> },
-                    { label: "مصمّمة بصرياً",   value: templates.filter(t => { try { return (JSON.parse(t.layoutJson ?? "{}") as TemplateLayout).elements?.length > 0; } catch { return false; } }).length, color: "#7C3AED", icon: <Paintbrush className="w-4 h-4" /> },
-                    { label: "افتراضي",          value: templates.filter(t => t.isDefault).length,  color: "#D97706", icon: <Star className="w-4 h-4" /> },
-                    { label: "فعالة",            value: templates.filter(t => t.isActive).length,   color: "#059669", icon: <CheckCircle2 className="w-4 h-4" /> },
-                  ].map((s, i) => (
-                    <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-lg"
-                      style={{ background: "#F8F5EE", border: "1px solid #E8E4DB" }}>
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                        style={{ background: s.color + "18", color: s.color }}>{s.icon}</div>
-                      <div>
-                        <div className="text-[18px] font-bold leading-none" style={{ color: s.color }}>{s.value}</div>
-                        <div className="text-[9px] text-slate-500 mt-0.5">{s.label}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <div className="mb-5 max-w-xl"><DocumentDesign key={selectedType} type={PRINTED_AS[selectedType]} title={`${currentTypeMeta?.label} بيتطبع بالنموذج ده`} /></div>
+                {!LIBRARY_ONLY.includes(selectedType) && <h3 className="mb-2 text-sm font-semibold">نماذج المصمم <span className="text-xs font-normal text-muted-foreground">{selectedType === "pos_receipt" ? "لإيصال شاشة نقاط البيع" : designed ? "بيتطبع منها اللي عليه النجمة" : "مش مستخدمة دلوقتي"}</span></h3>}
 
-                {listQuery.isLoading ? (
+                {LIBRARY_ONLY.includes(selectedType) ? null : listQuery.isLoading ? (
                   <div className="text-center text-slate-400 text-[11px] py-8">جاري التحميل…</div>
                 ) : templates.length === 0 ? (
                   <div className="text-center py-16">
@@ -641,7 +640,9 @@ export default function TemplatesManagerPage() {
                                 {hasDesign && (<><span className="text-slate-300">·</span><span className="text-[10px] text-purple-600">{elCount} عنصر</span></>)}
                               </div>
                             </div>
-                            <button onClick={e => { e.stopPropagation(); cloneMut.mutate({ id: t.id, newCode: `${t.code}-COPY`, newNameAr: `${t.nameAr} (نسخة)` }); }}
+                            {selectedType !== "pos_receipt" && !(designed && t.isDefault) && t.isActive && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={updateMut.isPending || saveDesigns.isPending} onClick={e => { e.stopPropagation(); void printWith(t); }}>اطبع بيه</Button>}
+                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={e => { e.stopPropagation(); setPreview({ name: t.nameAr, layout: t.layoutJson }); }}>معاينة الطباعة</Button>
+                            <button aria-label={`نسخ ${t.nameAr}`} onClick={e => { e.stopPropagation(); cloneMut.mutate({ id: t.id, newCode: `${t.code}-COPY`, newNameAr: `${t.nameAr} (نسخة)` }); }}
                               className="w-7 h-7 flex items-center justify-center rounded-md text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 opacity-0 group-hover:opacity-100 transition-all">
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -1005,6 +1006,7 @@ export default function TemplatesManagerPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {preview && <TemplatePreview docType={selectedType} {...preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }

@@ -264,7 +264,7 @@ ${show.thankYou ? `${dash("=")}<div style="text-align:center;font-weight:bold;pa
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col" dir="rtl">
+    <div className="fixed inset-x-0 bottom-0 top-[var(--titlebar-h)] z-50 flex flex-col" dir="rtl">
       {/* Toolbar */}
       <div className="flex items-center gap-3 px-6 py-3 shrink-0 shadow-md" style={{ background: color }}>
         <Receipt className="w-5 h-5 text-white/80" />
