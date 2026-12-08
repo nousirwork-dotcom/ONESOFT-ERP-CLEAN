@@ -22,47 +22,79 @@ const Check = ({ label, checked, onChange }: { label: string; checked: boolean; 
 const Act = ({ children, ...props }: React.ComponentProps<typeof Button>) => <Button size="sm" variant="outline" className="ml-1 h-7 text-xs" {...props}>{children}</Button>;
 const failed = (e: { message: string }) => { toast.error(e.message); };
 const waiting = (data: unknown, error: { message: string } | null, empty: string) => error?.message ?? (data ? empty : "جاري التحميل...");
-function ChannelSelect({ value, onChange, disabled }: { value: ChannelKey; onChange: (value: ChannelKey) => void; disabled?: boolean }) {
-  return <select className={SELECT} disabled={disabled} value={value} onChange={e => onChange(e.target.value as ChannelKey)}>{CHANNELS.map(key => <option key={key} value={key}>{CHANNEL_LABELS[key]}</option>)}</select>;
+type Channel = RouterOutputs["messaging"]["channels"][number];
+/** The added channels, by name. */
+function ChannelSelect({ value, onChange, disabled }: { value: number; onChange: (channel: Channel) => void; disabled?: boolean }) {
+  const { data = [] } = trpc.messaging.channels.useQuery();
+  return (
+    <select required className={SELECT} disabled={disabled} value={data.some(c => c.id === value) ? value : ""} onChange={e => { const channel = data.find(c => c.id === Number(e.target.value)); if (channel) onChange(channel); }}>
+      <option value="" disabled>{data.length ? "اختار القناة" : "ضيف قناة من «الإعدادات» الأول"}</option>
+      {data.map(c => <option key={c.id} value={c.id}>{c.name} ({CHANNEL_LABELS[c.channel]}){!c.enabled && " مقفولة"}</option>)}
+    </select>
+  );
+}
+/** Its kind and name from its number. */
+function useChannel() {
+  const { data } = trpc.messaging.channels.useQuery();
+  return (id: number) => data?.find(c => c.id === id);
 }
 
 // ── Channels ──────────────────────────────────────────────────────────────────
 
-type Channels = RouterOutputs["messaging"]["channels"];
 const HINTS: Record<ChannelKey, string> = {
   telegram: "مجاني. أسرع طريقة لتقارير الإدارة وإشعارات الفواتير.",
   whatsapp: "الإرسال التلقائي محتاج واتساب الرسمي من Meta، وبيتحاسب على الرسالة. من غيره الفاتورة بتفتح في واتساب بتاعك وتدوس إرسال.",
   email: "من إيميل الشركة نفسه (SMTP)، أو من خدمة Resend.",
 };
 
-function ChannelWindow({ channel, channels, onClose }: { channel: ChannelKey; channels: Channels; onClose: () => void }) {
+const NEW_SETTINGS = {
+  telegram: { botUsername: "", welcome: "أهلًا بيك! هتوصلك رسائلنا هنا. 🌟" },
+  whatsapp: { phoneNumberId: "", sendMode: "template" as "template" | "text", template: "", documentTemplate: "", language: "" },
+  email: { provider: "smtp" as "smtp" | "resend", host: "", port: 587, user: "", fromName: "", fromEmail: "" },
+};
+
+function ChannelWindow({ id: openId, onClose }: { id?: number; onClose: () => void }) {
   const utils = trpc.useUtils();
-  const [telegram, setTelegram] = useState(channels.telegram.settings);
-  const [whatsapp, setWhatsapp] = useState(channels.whatsapp.settings);
-  const [email, setEmail] = useState(channels.email.settings);
-  const [enabled, setEnabled] = useState(channels[channel].enabled);
+  const { data: channels = [] } = trpc.messaging.channels.useQuery();
+  const [id, setId] = useState(openId);
+  const saved = channels.find(c => c.id === id);
+  const [channel, setChannel] = useState<ChannelKey>(saved?.channel ?? "telegram");
+  const [name, setName] = useState(saved?.name ?? "");
+  const [telegram, setTelegram] = useState(saved?.channel === "telegram" ? saved.settings : NEW_SETTINGS.telegram);
+  const [whatsapp, setWhatsapp] = useState(saved?.channel === "whatsapp" ? saved.settings : NEW_SETTINGS.whatsapp);
+  const [email, setEmail] = useState(saved?.channel === "email" ? saved.settings : NEW_SETTINGS.email);
+  const hasSecret = saved?.hasSecret ?? false; const bot = saved?.channel === "telegram" ? saved.settings.botUsername : "";
+  const [enabled, setEnabled] = useState(saved?.enabled ?? true);
   const [secret, setSecret] = useState("");
   const check = trpc.messaging.checkChannel.useMutation({ onSuccess: ({ message }) => toast.success(message), onError: failed, onSettled: () => void utils.messaging.channels.invalidate() });
-  const save = trpc.messaging.saveChannel.useMutation({
-    // Saved first, so a check that fails loses nothing.
-    onSuccess: () => { toast.success("تم الحفظ"); void utils.messaging.invalidate(); if (enabled) check.mutate({ channel }); onClose(); },
-    onError: failed,
-  });
+  const save = trpc.messaging.saveChannel.useMutation({ onSuccess: saved => { setId(saved.id); setSecret(""); void utils.messaging.invalidate(); }, onError: failed });
   const secretField = (label: string, hint: ReactNode) => (
-    <Field wide label={label} hint={hint}><Input type="password" autoComplete="new-password" dir="ltr" placeholder={channels[channel].hasSecret ? "محفوظ. سيبه فاضي لو مش هتغيره" : ""} value={secret} onChange={e => setSecret(e.target.value)} /></Field>
+    <Field wide label={label} hint={hint}><Input type="password" autoComplete="new-password" dir="ltr" placeholder={hasSecret ? "محفوظ. سيبه فاضي لو مش هتغيره" : ""} value={secret} onChange={e => setSecret(e.target.value)} /></Field>
   );
-  const submit = () => {
-    const rest = { enabled, secret: secret || undefined };
-    if (channel === "telegram") save.mutate({ channel, settings: telegram, ...rest });
-    else if (channel === "whatsapp") save.mutate({ channel, settings: whatsapp, ...rest });
-    else save.mutate({ channel, settings: email, ...rest });
+  /** A test saves first, since it is the saved key that is tested, and stays open to show the result. */
+  const submit = (test: boolean) => {
+    const rest = { id, name, enabled, secret: secret || undefined };
+    save.mutate(channel === "telegram" ? { channel, settings: { ...telegram, botUsername: bot }, ...rest } : channel === "whatsapp" ? { channel, settings: whatsapp, ...rest } : { channel, settings: email, ...rest },
+      { onSuccess: saved => { if (test) check.mutate({ id: saved.id }); else { toast.success("تم الحفظ"); onClose(); } } });
   };
   return (
-    <FormWindow icon={ICONS[channel]} title={CHANNEL_LABELS[channel]} hint={HINTS[channel]} saving={save.isPending} submitLabel="حفظ وتجربة" onClose={onClose} onSubmit={submit}>
-      <FormSection title="الحالة"><label className="col-span-2 flex cursor-pointer items-center gap-3 text-sm"><Switch checked={enabled} onCheckedChange={setEnabled} />{enabled ? "شغالة" : "مقفولة"}</label></FormSection>
+    <FormWindow icon={ICONS[channel]} title={saved?.name ?? "قناة جديدة"} hint={HINTS[channel]} saving={save.isPending} onClose={onClose} onSubmit={() => submit(false)}
+      footer={<Button type="button" variant="outline" disabled={save.isPending || check.isPending || (!secret && !hasSecret && channel !== "email")} onClick={e => { if (e.currentTarget.form?.reportValidity()) submit(true); }}>{check.isPending ? "جاري الاختبار..." : "اختبار الاتصال"}</Button>}>
+      <FormSection title="القناة">
+        <Field label="الاسم"><Input required autoFocus maxLength={150} placeholder={channel === "telegram" ? "مثلًا: بوت تقارير الشركة" : channel === "whatsapp" ? "مثلًا: واتساب المبيعات" : "مثلًا: إيميل الحسابات"} value={name} onChange={e => setName(e.target.value)} /></Field>
+        <Field label="النوع"><select className={SELECT} disabled={!!id} value={channel} onChange={e => setChannel(e.target.value as ChannelKey)}>{CHANNELS.map(key => <option key={key} value={key}>{CHANNEL_LABELS[key]}</option>)}</select></Field>
+        <label className="col-span-2 flex cursor-pointer items-center gap-3 text-sm"><Switch checked={enabled} onCheckedChange={setEnabled} />{enabled ? "شغالة" : "مقفولة"}</label></FormSection>
       {channel === "telegram" && (
         <FormSection title="البوت">
-          {secretField("توكن البوت", "افتح تليجرام وكلم ⁦@BotFather⁩، ابعت له ⁦/newbot⁩ واختار الاسم، وانسخ التوكن هنا. بيتحفظ مشفر وما بيظهرش تاني.")}
+          <ol className="col-span-2 list-decimal space-y-1 rounded-xl border bg-card p-3 pr-8 text-xs leading-6">
+            <li>من تليجرام افتح <b dir="ltr">@BotFather</b> واكتب <b dir="ltr">/newbot</b>، اختار اسم، وانسخ التوكن وحطه تحت.</li>
+            <li>دوس «اختبار الاتصال»، فيتحفظ ويظهر اسم البوت ورابطه هنا.</li>
+            <li>ابعت الرابط لصاحب الشركة أو العملاء. كل واحد يدوس Start بيتسجل لوحده في «المستلمون».</li>
+            <li>لقناة أو مجموعة تليجرام: ضيف البوت مشرف فيها واكتب أي رسالة، وبعدها «تحديث مشتركي تليجرام».</li>
+          </ol>
+          {secretField("توكن البوت", "بيتحفظ مشفر وما بيظهرش تاني.")}
+          <Field label="اسم البوت"><Input readOnly dir="ltr" className="bg-muted/40" placeholder="بيظهر بعد الاختبار" value={bot && `@${bot}`} /></Field>
+          <Field label="رابط البوت"><span className="flex gap-1"><Input readOnly dir="ltr" className="bg-muted/40" placeholder="بيظهر بعد الاختبار" value={bot && `https://t.me/${bot}`} /><Button type="button" variant="outline" disabled={!bot} onClick={() => void navigator.clipboard.writeText(`https://t.me/${bot}`).then(() => toast.success("اتنسخ الرابط"), () => toast.error("انسخه يدوي"))}>نسخ</Button></span></Field>
           <Field wide label="رسالة الترحيب (اختياري)" hint="بتتبعت مرة واحدة لأي حد يدوس Start في البوت."><Textarea rows={2} maxLength={1000} value={telegram.welcome} onChange={e => setTelegram({ ...telegram, welcome: e.target.value })} /></Field>
         </FormSection>
       )}
@@ -97,24 +129,24 @@ function ChannelWindow({ channel, channels, onClose }: { channel: ChannelKey; ch
   );
 }
 
-function ChannelsTab() {
+function SettingsTab() {
+  const utils = trpc.useUtils();
   const { data, error } = trpc.messaging.channels.useQuery();
-  const [open, setOpen] = useState<ChannelKey | null>(null);
-  if (!data) return <p className="text-sm text-muted-foreground">{error?.message ?? "جاري التحميل..."}</p>;
+  const check = trpc.messaging.checkChannel.useMutation({ onSuccess: ({ message }) => toast.success(message), onError: failed, onSettled: () => void utils.messaging.channels.invalidate() });
+  const remove = trpc.messaging.removeChannel.useMutation({ onSuccess: () => void utils.messaging.invalidate(), onError: failed });
+  const [open, setOpen] = useState<{ id?: number } | null>(null);
   return (
-    <div className="grid gap-4 md:grid-cols-3">
-      {CHANNELS.map(key => {
-        const Icon = ICONS[key]; const { enabled } = data[key];
-        return (
-          <section key={key} className="flex flex-col gap-3 rounded-2xl border bg-muted/20 p-4">
-            <div className="flex items-center gap-2"><Icon className="h-5 w-5 text-primary" /><h3 className="text-sm font-semibold">{CHANNEL_LABELS[key]}</h3><span className={`mr-auto rounded-full px-2 py-0.5 text-xs font-semibold ${enabled ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>{enabled ? "شغالة" : "مقفولة"}</span></div>
-            <p className="flex-1 text-xs leading-6 text-muted-foreground">{HINTS[key]}</p>
-            {key === "telegram" && data.telegram.settings.botUsername && <p className="text-xs">رابط البوت للعملاء: <a className="font-mono text-primary underline" dir="ltr" target="_blank" rel="noreferrer" href={`https://t.me/${data.telegram.settings.botUsername}`}>t.me/{data.telegram.settings.botUsername}</a></p>}
-            <Button type="button" variant="outline" size="sm" onClick={() => setOpen(key)}>الإعدادات</Button>
-          </section>
-        );
-      })}
-      {open && <ChannelWindow channel={open} channels={data} onClose={() => setOpen(null)} />}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2"><Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setOpen({})}><Plus className="h-3 w-3" />إضافة قناة</Button><p className="text-xs text-muted-foreground">ضيف أي عدد: بوت للإدارة وبوت للعملاء مثلًا، وكل واحد له مستلمينه.</p></div>
+      <ListTable heads={["الاسم", "النوع", "رابط البوت", "المستلمون", "الحالة", ""]} empty={!data?.length && waiting(data, error, "مفيش قنوات. دوس «إضافة قناة» وابدأ بتليجرام، مجاني.")}>
+        {data?.map(c => (
+          <tr key={c.id} className="border-t"><td className="p-2 font-semibold">{c.name}</td><td className="p-2">{CHANNEL_LABELS[c.channel]}</td>
+            <td className="p-2">{c.channel === "telegram" && c.settings.botUsername && <a className="font-mono text-primary underline" dir="ltr" target="_blank" rel="noreferrer" href={`https://t.me/${c.settings.botUsername}`}>t.me/{c.settings.botUsername}</a>}</td>
+            <td className="p-2 font-mono">{c.recipients}</td><td className={`p-2 font-semibold ${c.enabled ? "text-emerald-700" : "text-muted-foreground"}`}>{c.enabled ? "شغالة" : "مقفولة"}</td>
+            <td className="whitespace-nowrap p-2"><Act onClick={() => setOpen(c)}>تعديل</Act><Act disabled={check.isPending} onClick={() => check.mutate({ id: c.id })}>{check.isPending && check.variables.id === c.id ? "جاري الاختبار..." : "اختبار الاتصال"}</Act><Act disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف القناة ${c.name}؟ مستلمينها (${c.recipients}) هيتحذفوا معاها.`)) remove.mutate({ id: c.id }); }}>حذف</Act></td></tr>
+        ))}
+      </ListTable>
+      {open && <ChannelWindow id={open.id} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -129,6 +161,7 @@ function RecipientsTab() {
   const utils = trpc.useUtils();
   const { data, error } = trpc.messaging.recipients.useQuery();
   const { data: customers = [] } = trpc.customers.list.useQuery();
+  const channelOf = useChannel();
   const [edit, setEdit] = useState<(Omit<Recipient, "id"> & { id?: number }) | null>(null);
   const [search, setSearch] = useState("");
   const done = () => void utils.messaging.invalidate();
@@ -140,14 +173,14 @@ function RecipientsTab() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEdit({ channel: "whatsapp", address: "", name: "", kind: "person", customerId: null, customer: null, isInternal: true, isActive: true })}><Plus className="h-3 w-3" />مستلم جديد</Button>
+        <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEdit({ channelId: 0, channel: "telegram", address: "", name: "", kind: "person", customerId: null, customer: null, isInternal: true, isActive: true })}><Plus className="h-3 w-3" />مستلم جديد</Button>
         <Button size="sm" variant="outline" className="h-8 text-xs" disabled={refresh.isPending} onClick={() => refresh.mutate()}>{refresh.isPending ? "جاري التحديث..." : "تحديث مشتركي تليجرام"}</Button>
         <Input className="h-8 w-56 text-xs" aria-label="بحث في المستلمين" placeholder="بحث بالاسم أو الرقم" value={search} onChange={e => setSearch(e.target.value)} />
         <p className="text-xs text-muted-foreground">أي حد يدوس Start في البوت بيظهر هنا لوحده. واللي يبعت ⁦/stop⁩ بيتوقف.</p>
       </div>
       <ListTable heads={["الاسم", "القناة", "العنوان", "العميل", "من الإدارة", "الحالة", ""]} empty={!shown?.length && waiting(data, error, "مفيش مستلمين")}>
         {shown?.map(r => (
-          <tr key={r.id} className="border-t"><td className="p-2 font-semibold">{r.name}{r.kind !== "person" && ` (${KINDS[r.kind]})`}</td><td className="p-2">{CHANNEL_LABELS[r.channel]}</td><td className="p-2 text-right font-mono"><span dir="ltr">{r.address}</span></td><td className="p-2">{r.customer}</td><td className="p-2">{r.isInternal && "✓"}</td>
+          <tr key={r.id} className="border-t"><td className="p-2 font-semibold">{r.name}{r.kind !== "person" && ` (${KINDS[r.kind]})`}</td><td className="p-2">{channelOf(r.channelId)?.name}</td><td className="p-2 text-right font-mono"><span dir="ltr">{r.address}</span></td><td className="p-2">{r.customer}</td><td className="p-2">{r.isInternal && "✓"}</td>
             <td className={`p-2 font-semibold ${r.isActive ? "text-emerald-700" : "text-muted-foreground"}`}>{r.isActive ? "شغال" : "موقوف"}</td>
             <td className="whitespace-nowrap p-2"><Act onClick={() => setEdit(r)}>تعديل</Act><Act disabled={test.isPending || !r.isActive} onClick={() => test.mutate({ id: r.id })}>رسالة تجربة</Act><Act disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف ${r.name} من المستلمين؟`)) remove.mutate({ id: r.id }); }}>حذف</Act></td></tr>
         ))}
@@ -155,7 +188,7 @@ function RecipientsTab() {
       {edit && (
         <FormWindow icon={UserRound} title={edit.id ? edit.name : "مستلم جديد"} saving={save.isPending} onClose={() => setEdit(null)} onSubmit={() => save.mutate(edit)}>
           <FormSection title="المستلم">
-            <Field label="القناة"><ChannelSelect disabled={!!edit.id} value={edit.channel} onChange={channel => setEdit({ ...edit, channel })} /></Field>
+            <Field label="القناة"><ChannelSelect disabled={!!edit.id} value={edit.channelId} onChange={c => setEdit({ ...edit, channelId: c.id, channel: c.channel })} /></Field>
             <Field label={ADDRESS[edit.channel]} hint={edit.channel === "telegram" ? "بيتملى لوحده لما الشخص يدوس Start في البوت." : undefined}><Input required dir="ltr" value={edit.address} onChange={e => setEdit({ ...edit, address: e.target.value })} /></Field>
             <Field label="الاسم"><Input required maxLength={150} value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="العميل (اختياري)" hint="عشان الحملات حسب مجموعات العملاء، وإرسال فواتيره على تليجرام."><select className={SELECT} value={edit.customerId ?? ""} onChange={e => setEdit({ ...edit, customerId: Number(e.target.value) || null })}><option value="">مش مربوط بعميل</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
@@ -180,7 +213,7 @@ const span = (minutes: number) => (minutes < 60 ? `${minutes} دقيقة` : minu
 const clock = (hour: number, minute = 0) => `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "ص" : "م"}`;
 const when = (s: ReportSettings) => s.kind === "invoice" ? "مع كل فاتورة" : s.every === "minutes" ? `كل ${span(s.minutes)} من ${clock(s.fromHour)} لـ${clock(s.toHour, 59)}`
   : `${s.every === "day" ? "كل يوم" : s.every === "week" ? `كل ${WEEKDAYS[s.weekday]}` : `يوم ${s.monthDay} من كل شهر`} ${clock(s.hour, s.minute)}`;
-const NEW_REPORT: ReportSettings = { kind: "sales", channel: "telegram", recipients: [], period: "yesterday", branches: [], profit: true, returns: false, excel: false, note: "", every: "day", minutes: 60, fromHour: 8, toHour: 23, hour: 8, minute: 0, weekday: 0, monthDay: 1 };
+const NEW_REPORT: ReportSettings = { kind: "sales", channelId: 0, recipients: [], period: "yesterday", branches: [], profit: true, returns: false, excel: false, note: "", every: "day", minutes: 60, fromHour: 8, toHour: 23, hour: 8, minute: 0, weekday: 0, monthDay: 1 };
 
 function ReportWindow({ report, onClose }: { report: { id?: number; name: string; isActive: boolean; settings: ReportSettings }; onClose: () => void }) {
   const utils = trpc.useUtils();
@@ -195,7 +228,7 @@ function ReportWindow({ report, onClose }: { report: { id?: number; name: string
   const hours = (value: number, onChange: (hour: number) => void) => <select className={SELECT} value={value} onChange={e => onChange(Number(e.target.value))}>{Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{clock(hour)}</option>)}</select>;
   return (
     <FormWindow icon={BarChart3} title={report.id ? report.name : "تقرير مجدول جديد"} hint="بيتعمل بصلاحيات وفروع آخر واحد حفظه." saving={save.isPending} onClose={onClose} onSubmit={() => save.mutate({ ...form, name })}
-      footer={s.kind !== "invoice" && <Button type="button" variant="outline" disabled={preview.isPending} onClick={() => { if (s.recipients.length) preview.mutate({ name, settings: s }); else toast.error("اختار المستلمين"); }}>{preview.isPending ? "جاري التجهيز..." : "معاينة"}</Button>}>
+      footer={s.kind !== "invoice" && <Button type="button" variant="outline" disabled={preview.isPending} onClick={() => { if (s.channelId && s.recipients.length) preview.mutate({ name, settings: s }); else toast.error("اختار القناة والمستلمين"); }}>{preview.isPending ? "جاري التجهيز..." : "معاينة"}</Button>}>
       <FormSection title="التقرير">
         <Field label="النوع"><select className={SELECT} value={s.kind} onChange={e => set({ kind: e.target.value as ReportSettings["kind"] })}>{Object.entries(REPORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="الاسم"><Input maxLength={150} placeholder={REPORTS[s.kind]} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></Field>
@@ -205,8 +238,8 @@ function ReportWindow({ report, onClose }: { report: { id?: number; name: string
         {s.kind === "invoice" ? <Check label="والمرتجعات كمان" checked={s.returns} onChange={returns => set({ returns })} /> : <Check label="مع ملف Excel" checked={s.excel} onChange={excel => set({ excel })} />}
       </FormSection>
       <FormSection title="يوصل لمين">
-        <Field label="القناة"><ChannelSelect value={s.channel} onChange={channel => set({ channel, recipients: [] })} /></Field>
-        <ListPicker label="المستلمون" empty="اختار المستلمين" options={recipients.filter(r => r.channel === s.channel && (r.isActive || s.recipients.includes(r.id)))} value={s.recipients} onChange={value => set({ recipients: value })} />
+        <Field label="القناة"><ChannelSelect value={s.channelId} onChange={c => set({ channelId: c.id, recipients: [] })} /></Field>
+        <ListPicker label="المستلمون" empty="اختار المستلمين" options={recipients.filter(r => r.channelId === s.channelId && (r.isActive || s.recipients.includes(r.id)))} value={s.recipients} onChange={value => set({ recipients: value })} />
         {s.kind !== "invoice" && <Field wide label="ملاحظة في أول الرسالة (اختياري)"><Input maxLength={500} value={s.note} onChange={e => set({ note: e.target.value })} /></Field>}
       </FormSection>
       <FormSection title="الميعاد" hint={s.kind === "invoice" ? "بيوصل أول ما الفاتورة تتحفظ. المسودات ما بتتبعتش." : "لو الجهاز كان مقفول وقت الإرسال، بيتبعت أول ما يفتح في نفس اليوم."}>
@@ -237,6 +270,7 @@ function ReportWindow({ report, onClose }: { report: { id?: number; name: string
 function ReportsTab() {
   const utils = trpc.useUtils();
   const { data, error } = trpc.messaging.reports.useQuery();
+  const channelOf = useChannel();
   const [edit, setEdit] = useState<Parameters<typeof ReportWindow>[0]["report"] | null>(null);
   const done = () => void utils.messaging.invalidate();
   const send = trpc.messaging.sendReport.useMutation({ onSuccess: ({ count }) => { toast.success(`بيتبعت لـ${count}. النتيجة في السجل.`); done(); }, onError: failed });
@@ -246,7 +280,7 @@ function ReportsTab() {
       <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEdit({ name: "", isActive: true, settings: NEW_REPORT })}><Plus className="h-3 w-3" />تقرير مجدول</Button>
       <ListTable heads={["التقرير", "النوع", "الميعاد", "القناة", "آخر إرسال", "الحالة", ""]} empty={!data?.length && waiting(data, error, "مفيش تقارير مجدولة. مثال: مبيعات امبارح لكل فرع على تليجرام كل يوم الساعة 8")}>
         {data?.map(r => (
-          <tr key={r.id} className="border-t"><td className="p-2 font-semibold">{r.name}<div className="font-normal text-muted-foreground">بصلاحيات {r.owner ?? "مستخدم محذوف"}</div></td><td className="p-2">{REPORTS[r.settings.kind]}</td><td className="p-2">{when(r.settings)}</td><td className="p-2">{CHANNEL_LABELS[r.settings.channel]} ({r.settings.recipients.length})</td>
+          <tr key={r.id} className="border-t"><td className="p-2 font-semibold">{r.name}<div className="font-normal text-muted-foreground">بصلاحيات {r.owner ?? "مستخدم محذوف"}</div></td><td className="p-2">{REPORTS[r.settings.kind]}</td><td className="p-2">{when(r.settings)}</td><td className="p-2">{channelOf(r.settings.channelId)?.name} ({r.settings.recipients.length})</td>
             <td className="p-2">{r.lastSentAt ?? "لسه"}{r.error && <div className="max-w-60 text-destructive">{r.error}</div>}</td><td className={`p-2 font-semibold ${r.isActive ? "text-emerald-700" : "text-muted-foreground"}`}>{r.isActive ? "شغال" : "موقوف"}</td>
             <td className="whitespace-nowrap p-2"><Act onClick={() => setEdit(r)}>تعديل</Act>{r.settings.kind !== "invoice" && <Act disabled={send.isPending} onClick={() => send.mutate({ id: r.id })}>إرسال الآن</Act>}<Act disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف التقرير ${r.name}؟`)) remove.mutate({ id: r.id }); }}>حذف</Act></td></tr>
         ))}
@@ -268,21 +302,21 @@ function CampaignWindow({ campaign, onClose }: { campaign: CampaignForm; onClose
   const { data: customers = [] } = trpc.customers.list.useQuery();
   const { data: groups = [] } = trpc.customerGroups.list.useQuery();
   const [form, setForm] = useState(campaign);
-  const s = form.settings;
+  const s = form.settings; const kind = useChannel()(s.channelId)?.channel;
   const set = (values: Partial<Campaign["settings"]>) => setForm({ ...form, settings: { ...s, ...values } });
   const save = trpc.messaging.saveCampaign.useMutation({ onSuccess: () => { toast.success("تم حفظ الحملة. لسه ما اتبعتتش."); void utils.messaging.invalidate(); onClose(); }, onError: failed });
   return (
     <FormWindow icon={Megaphone} title={campaign.id ? campaign.name : "حملة جديدة"} hint="الحفظ ما بيبعتش. الإرسال من القائمة بعد ما تشوف العدد." saving={save.isPending} onClose={onClose} onSubmit={() => save.mutate(form)}>
       <FormSection title="لمين">
         <Field label="اسم الحملة"><Input required maxLength={150} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></Field>
-        <Field label="القناة"><ChannelSelect value={s.channel} onChange={channel => set({ channel, recipients: [] })} /></Field>
+        <Field label="القناة"><ChannelSelect value={s.channelId} onChange={c => set({ channelId: c.id, recipients: [] })} /></Field>
         <Field label="المستهدفون"><select className={SELECT} value={s.target} onChange={e => set({ target: e.target.value as typeof s.target })}>{Object.entries(TARGETS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         {s.target === "groups" && <ListPicker label="المجموعات" empty="اختار المجموعات" options={groups} value={s.groups} onChange={value => set({ groups: value })} />}
         {s.target === "customers" && <ListPicker label="العملاء" empty="اختار العملاء" options={customers} value={s.customers} onChange={value => set({ customers: value })} />}
-        {s.target === "recipients" && <ListPicker label="المستلمون" empty="اختار المستلمين" options={recipients.filter(r => r.channel === s.channel && r.isActive)} value={s.recipients} onChange={value => set({ recipients: value })} />}
+        {s.target === "recipients" && <ListPicker label="المستلمون" empty="اختار المستلمين" options={recipients.filter(r => r.channelId === s.channelId && r.isActive)} value={s.recipients} onChange={value => set({ recipients: value })} />}
       </FormSection>
       <FormSection title="الرسالة">
-        {s.channel === "email" && <Field wide label="عنوان الإيميل"><Input maxLength={200} placeholder={form.name} value={s.subject} onChange={e => set({ subject: e.target.value })} /></Field>}
+        {kind === "email" && <Field wide label="عنوان الإيميل"><Input maxLength={200} placeholder={form.name} value={s.subject} onChange={e => set({ subject: e.target.value })} /></Field>}
         <Field wide label="النص" hint="{name} بيتبدل باسم العميل."><Textarea required rows={6} maxLength={3500} placeholder={"أهلاً {name}، خصم 10% لحد يوم الخميس."} value={s.body} onChange={e => set({ body: e.target.value })} /></Field>
       </FormSection>
     </FormWindow>
@@ -292,11 +326,12 @@ function CampaignWindow({ campaign, onClose }: { campaign: CampaignForm; onClose
 function LaunchWindow({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
   const utils = trpc.useUtils();
   const { data, error } = trpc.messaging.audience.useQuery({ id: campaign.id }, { staleTime: 0, gcTime: 0 });
+  const channel = useChannel()(campaign.settings.channelId);
   const launch = trpc.messaging.launchCampaign.useMutation({
     onSuccess: ({ count }, { test }) => { toast.success(test ? `التجربة رايحة لـ${count} من الإدارة` : `الحملة بدأت لـ${count}`); void utils.messaging.invalidate(); if (!test) onClose(); }, onError: failed,
   });
   return (
-    <FormWindow icon={Megaphone} title={`إرسال ${campaign.name}`} hint={`على ${CHANNEL_LABELS[campaign.settings.channel]}. بعد الإرسال ما ينفعش ترجع في اللي وصل.`} saving={launch.isPending} disabled={!data?.count} submitLabel={`إرسال لـ${data?.count ?? "..."}`} onClose={onClose} onSubmit={() => launch.mutate({ id: campaign.id, test: false })}
+    <FormWindow icon={Megaphone} title={`إرسال ${campaign.name}`} hint={`على ${channel?.name ?? "قناة محذوفة"}. بعد الإرسال ما ينفعش ترجع في اللي وصل.`} saving={launch.isPending} disabled={!data?.count} submitLabel={`إرسال لـ${data?.count ?? "..."}`} onClose={onClose} onSubmit={() => launch.mutate({ id: campaign.id, test: false })}
       footer={<Button type="button" variant="outline" disabled={launch.isPending} onClick={() => launch.mutate({ id: campaign.id, test: true })}>تجربة للإدارة الأول</Button>}>
       <FormSection title={TARGETS[campaign.settings.target]}>
         <p className="col-span-2 text-sm">{error?.message ?? (!data ? "جاري الحساب..." : !data.count ? "مفيش حد هتوصله. اتأكد إن العملاء ليهم رقم أو إيميل للقناة دي." : `هتوصل لـ${data.count}: ${data.names.join("، ")}${data.count > data.names.length ? " وغيرهم" : ""}`)}</p>
@@ -309,6 +344,7 @@ function LaunchWindow({ campaign, onClose }: { campaign: Campaign; onClose: () =
 function CampaignsTab() {
   const utils = trpc.useUtils();
   const { data, error } = trpc.messaging.campaigns.useQuery(undefined, { refetchInterval: query => (query.state.data?.some(c => c.waiting) ? 5000 : false) });
+  const channelOf = useChannel();
   const [edit, setEdit] = useState<CampaignForm | null>(null);
   const [launch, setLaunch] = useState<Campaign | null>(null);
   const done = () => void utils.messaging.invalidate();
@@ -316,10 +352,10 @@ function CampaignsTab() {
   const remove = trpc.messaging.deleteCampaign.useMutation({ onSuccess: done, onError: failed });
   return (
     <div className="space-y-3">
-      <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEdit({ name: "", settings: { channel: "telegram", target: "all", groups: [], customers: [], recipients: [], subject: "", body: "" } })}><Plus className="h-3 w-3" />حملة جديدة</Button>
+      <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEdit({ name: "", settings: { channelId: 0, target: "all", groups: [], customers: [], recipients: [], subject: "", body: "" } })}><Plus className="h-3 w-3" />حملة جديدة</Button>
       <ListTable heads={["الحملة", "القناة", "المستهدفون", "الميعاد", "اتبعتت", "فشلت", "مستنية", ""]} empty={!data?.length && waiting(data, error, "مفيش حملات")}>
         {data?.map(c => (
-          <tr key={c.id} className="border-t"><td className="p-2 font-semibold">{c.name}</td><td className="p-2">{CHANNEL_LABELS[c.settings.channel]}</td><td className="p-2">{TARGETS[c.settings.target]}</td><td className="p-2">{c.sentAt ?? "مسودة"}</td>
+          <tr key={c.id} className="border-t"><td className="p-2 font-semibold">{c.name}</td><td className="p-2">{channelOf(c.settings.channelId)?.name ?? "محذوفة"}</td><td className="p-2">{TARGETS[c.settings.target]}</td><td className="p-2">{c.sentAt ?? "مسودة"}</td>
             <td className="p-2 font-mono text-emerald-700">{c.sentAt && c.sent}</td><td className="p-2 font-mono text-destructive">{c.sentAt && c.failed}</td><td className="p-2 font-mono">{c.sentAt && c.waiting}</td>
             <td className="whitespace-nowrap p-2">
               {!c.sentAt && <><Act onClick={() => setLaunch(c)}>إرسال</Act><Act onClick={() => setEdit(c)}>تعديل</Act><Act disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف الحملة ${c.name}؟`)) remove.mutate({ id: c.id }); }}>حذف</Act></>}
@@ -344,7 +380,7 @@ function TemplatesTab() {
   if (!data) return <p className="text-sm text-muted-foreground">{error?.message ?? "جاري التحميل..."}</p>;
   return (
     <form className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(edited); }}>
-      <FormSection title="نص الرسالة مع كل مستند" hint="بيظهر جاهز لما تدوس «إرسال» في الفاتورة، وتقدر تعدله قبل الإرسال. الكلمات اللي بتتبدل: {customer} العميل، {document} نوع المستند، {number} رقمه، {amount} المبلغ، {currency} العملة، {company} الشركة.">
+      <FormSection title="نص الرسالة مع كل مستند" hint="بيظهر جاهز لما تدوس «إرسال» في الفاتورة، وتقدر تعدله قبل الإرسال. الكلمات اللي بتتبدل: {customer} العميل، {document} نوع المستند، {number} رقمه، {amount} المبلغ، {currency} العملة، {company} الشركة، {portal} رابط العميل في البوابة لو له رابط.">
         {data.map(t => (
           <div key={t.key} className="space-y-1">
             <Field label={t.label}><Textarea required rows={5} maxLength={2000} value={edited[t.key] ?? t.text} onChange={e => setEdited({ ...edited, [t.key]: e.target.value })} /></Field>
@@ -376,7 +412,7 @@ function LogTab() {
       </div>
       <ListTable heads={["الوقت", "المصدر", "القناة", "المستلم", "الحالة", "المستخدم", ""]} empty={!data?.length && waiting(data, error, "مفيش رسائل")}>
         {data?.map(m => (
-          <tr key={m.id} className="border-t"><td className="whitespace-nowrap p-2 font-mono">{m.at}</td><td className="p-2">{ORIGINS[m.docType as keyof typeof ORIGINS] ?? "مستند"}{m.docNumber && `: ${m.docNumber}`}</td><td className="p-2">{CHANNEL_LABELS[m.channel] ?? m.channel}</td><td className="p-2">{m.name} <span className="font-mono text-muted-foreground" dir="ltr">{m.contact}</span></td>
+          <tr key={m.id} className="border-t"><td className="whitespace-nowrap p-2 font-mono">{m.at}</td><td className="p-2">{ORIGINS[m.docType as keyof typeof ORIGINS] ?? "مستند"}{m.docNumber && `: ${m.docNumber}`}</td><td className="p-2">{m.channelName ?? CHANNEL_LABELS[m.channel] ?? m.channel}</td><td className="p-2">{m.name} <span className="font-mono text-muted-foreground" dir="ltr">{m.contact}</span></td>
             <td className="p-2"><span className={`font-semibold ${STATUS[m.status]?.[1] ?? ""}`}>{STATUS[m.status]?.[0] ?? m.status}</span>{m.error && <div className="max-w-64 text-muted-foreground">{m.error}</div>}</td><td className="p-2">{m.user}</td><td className="p-2"><Act onClick={() => setShow(m)}>الرسالة</Act></td></tr>
         ))}
       </ListTable>
@@ -390,10 +426,12 @@ function LogTab() {
   );
 }
 
-const TABS = { channels: ["القنوات", ChannelsTab], recipients: ["المستلمون", RecipientsTab], reports: ["التقارير المجدولة", ReportsTab], campaigns: ["الحملات", CampaignsTab], templates: ["نصوص الرسائل", TemplatesTab], log: ["السجل", LogTab] } as const;
+const TABS = { reports: ["التقارير المجدولة", ReportsTab], campaigns: ["الحملات", CampaignsTab], recipients: ["المستلمون", RecipientsTab], templates: ["نصوص الرسائل", TemplatesTab], log: ["سجل الرسائل", LogTab], settings: ["الإعدادات", SettingsTab] } as const;
 export default function MessagingPage() {
-  const [tab, setTab] = useState<keyof typeof TABS>("channels");
-  const Tab = TABS[tab][1];
+  const { data: channels } = trpc.messaging.channels.useQuery();
+  const [picked, setTab] = useState<keyof typeof TABS>();
+  // Nothing works without a channel, so it starts there until one is added.
+  const tab = picked ?? (channels && !channels.length ? "settings" : "reports"); const Tab = TABS[tab][1];
   return (
     <div className="p-4" dir="rtl">
       <div className="mx-auto w-full max-w-6xl rounded-2xl border border-border bg-card shadow-lg">

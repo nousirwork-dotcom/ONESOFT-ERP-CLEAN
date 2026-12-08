@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { channelOf, deliver } from '../services/messageChannels.js';
+import { channelsOf, deliver } from '../services/messageChannels.js';
 import { hsCustodyRecords, hsCustodyEntries, organizations } from '../schema.js';
 
 // ─── التحقق من صلاحية العهدة ──────────────────────────────────────────────────
@@ -342,9 +342,9 @@ export const custodyTrackingRouter = router({
           </p>
         </div>`;
 
-      const { enabled } = await channelOf(ctx.user.orgId, 'email');
-      const errorMsg = !enabled ? 'قناة الإيميل مقفولة. شغّلها من مركز الرسائل.'
-        : await deliver(ctx.user.orgId, 'email', { to: record.email, subject, body: '', html: bodyHtml }).then(() => undefined, (e: Error) => e.message);
+      const channel = (await channelsOf(ctx.user.orgId)).find((one) => one.channel === 'email' && one.enabled); const enabled = !!channel;
+      const errorMsg = !channel ? 'قناة الإيميل مقفولة. شغّلها من مركز الرسائل.'
+        : await deliver(ctx.user.orgId, channel.id, { to: record.email, subject, body: '', html: bodyHtml }).then(() => undefined, (e: Error) => e.message);
       return { status: !enabled ? 'not_configured' : errorMsg ? 'failed' : 'sent', emailEnabled: enabled, errorMsg };
     }),
 

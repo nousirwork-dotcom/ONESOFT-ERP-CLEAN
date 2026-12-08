@@ -20,20 +20,23 @@ export default function SendDocumentPanel(props: Props) {
 
 function SendForm({ invoiceId, getHtml, onPrint, onClose, data }: Props & { data: RouterOutputs["messaging"]["forDocument"] }) {
   const utils = trpc.useUtils();
-  const [channel, setChannel] = useState<ChannelKey>(data.preferred);
+  // Every channel that is on, and one's own WhatsApp when there is no official one.
+  const ways = [...data.channels, ...(data.channels.some(c => c.channel === "whatsapp") ? [] : [{ id: null, name: "واتساب", channel: "whatsapp" as const }])];
+  const [channelId, setChannelId] = useState<number | null>((ways.find(w => w.channel === data.preferred) ?? ways[0]).id);
+  const way = ways.find(w => w.id === channelId) ?? ways[0]; const { channel } = way;
   const [to, setTo] = useState(data.to);
   const [subject, setSubject] = useState(data.title);
   const [body, setBody] = useState(data.body);
   const [withPdf, setWithPdf] = useState(true);
   const [busy, setBusy] = useState(false);
   const send = trpc.messaging.sendDocument.useMutation();
-  const ready = data.ready[channel]; const byHand = channel === "whatsapp" && !ready;
+  const byHand = way.id === null;
   const submit = async () => {
     setBusy(true);
     try {
-      const html = withPdf && ready ? await getHtml() : undefined;
+      const html = withPdf && !byHand ? await getHtml() : undefined;
       if (html === null) return;
-      const result = await send.mutateAsync({ invoiceId, channel, to: to[channel], subject, body, html });
+      const result = await send.mutateAsync({ invoiceId, channel, channelId: way.id, to: to[channel], subject, body, html });
       if (result.url) { window.open(result.url, "_blank"); toast.info("اتفتح واتساب. دوس إرسال هناك."); }
       else if (result.status === "sent") toast.success(`اتبعتت على ${CHANNEL_LABELS[channel]}`);
       else toast.error(result.error ?? "ما اتبعتتش", { description: result.status === "queued" ? "هنحاول تاني لوحدنا كمان شوية." : undefined });
@@ -45,14 +48,14 @@ function SendForm({ invoiceId, getHtml, onPrint, onClose, data }: Props & { data
     }
   };
   return (
-    <FormWindow icon={Send} title={`إرسال ${data.title}`} hint={data.customer} saving={false} disabled={busy || (!ready && !byHand)} submitLabel={busy ? "جاري الإرسال..." : byHand ? "فتح واتساب" : "إرسال"} onClose={onClose} onSubmit={() => void submit()}
+    <FormWindow icon={Send} title={`إرسال ${data.title}`} hint={data.customer} saving={false} disabled={busy} submitLabel={busy ? "جاري الإرسال..." : byHand ? "فتح واتساب" : "إرسال"} onClose={onClose} onSubmit={() => void submit()}
       footer={<Button type="button" variant="outline" onClick={onPrint}>طباعة أو حفظ PDF</Button>}>
-      <div role="tablist" className="flex gap-1">{(["whatsapp", "telegram", "email"] as const).map(key => <Button key={key} type="button" role="tab" aria-selected={channel === key} size="sm" variant={channel === key ? "default" : "outline"} onClick={() => setChannel(key)}>{CHANNEL_LABELS[key]}</Button>)}</div>
-      <FormSection title="الرسالة" hint={byHand ? "واتساب الرسمي مش مفعّل، فالرسالة هتفتح في واتساب بتاعك. لو عايز الملف معاها احفظه PDF وأرفقه هناك." : !ready ? "القناة دي مقفولة. شغّلها من الإعدادات، مركز الرسائل." : undefined}>
+      <div role="tablist" className="flex flex-wrap gap-1">{ways.map(w => <Button key={w.id ?? "own"} type="button" role="tab" aria-selected={way === w} size="sm" variant={way === w ? "default" : "outline"} onClick={() => setChannelId(w.id)}>{w.name}</Button>)}</div>
+      <FormSection title="الرسالة" hint={byHand ? "واتساب الرسمي مش مفعّل، فالرسالة هتفتح في واتساب بتاعك. لو عايز الملف معاها احفظه PDF وأرفقه هناك." : undefined}>
         <label className="space-y-1.5 text-sm"><span>{ADDRESS[channel]}</span><Input required dir="ltr" type={channel === "email" ? "email" : "text"} value={to[channel]} onChange={e => setTo({ ...to, [channel]: e.target.value })} /></label>
         {channel === "email" && <label className="space-y-1.5 text-sm"><span>العنوان</span><Input required maxLength={200} value={subject} onChange={e => setSubject(e.target.value)} /></label>}
         <label className="col-span-2 space-y-1.5 text-sm"><span>النص</span><Textarea required rows={6} maxLength={3500} value={body} onChange={e => setBody(e.target.value)} /></label>
-        {ready && <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={withPdf} onChange={e => setWithPdf(e.target.checked)} />مع ملف PDF</label>}
+        {!byHand && <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={withPdf} onChange={e => setWithPdf(e.target.checked)} />مع ملف PDF</label>}
       </FormSection>
       {data.log.length > 0 && (
         <FormSection title="اتبعت قبل كده">

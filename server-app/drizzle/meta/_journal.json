@@ -848,6 +848,20 @@
       "when": 1787206300000,
       "tag": "0121_messaging_center",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1787206400000,
+      "tag": "0122_customer_portal",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1787206500000,
+      "tag": "0123_many_message_channels",
+      "breakpoints": true
     }
   ]
 }

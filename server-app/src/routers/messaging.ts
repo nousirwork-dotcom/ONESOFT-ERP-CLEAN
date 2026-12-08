@@ -4,9 +4,10 @@ import { z } from 'zod';
 import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { salesScreen, worksIn } from '../lib/permissions.js';
-import { addressOf, channelKey, channelOf, channelSettings, checkChannel, saveChannel, type ChannelKey } from '../services/messageChannels.js';
+import { addressOf, channelKey, channelOf, channelsOf, channelSettings, checkChannel, saveChannel, type ChannelKey } from '../services/messageChannels.js';
 import { dueTurn, newInvoices, renderReport, reportSettings } from '../services/messageReports.js';
 import { audienceOf, campaignSettings, enqueue, pullSubscribers, runReport, sendNext } from '../services/messaging.js';
+import { customerLink } from '../services/customerPortal.js';
 import { pdfOf } from '../services/pdf.js';
 
 const id = z.number().int().positive();
@@ -38,61 +39,68 @@ export const messagingRouter = router({
   // ── Channels ──
   /** Keys never leave the server: only whether there is one. */
   channels: protectedProcedure.query(async ({ ctx }) => {
-    const [telegram, whatsapp, email] = await Promise.all([channelOf(ctx.user.orgId, 'telegram'), channelOf(ctx.user.orgId, 'whatsapp'), channelOf(ctx.user.orgId, 'email')]);
-    return {
-      telegram: { enabled: telegram.enabled, hasSecret: telegram.hasSecret, settings: telegram.settings },
-      whatsapp: { enabled: whatsapp.enabled, hasSecret: whatsapp.hasSecret, settings: whatsapp.settings },
-      email: { enabled: email.enabled, hasSecret: email.hasSecret, settings: email.settings },
-    };
+    const [channels, { rows }] = await Promise.all([channelsOf(ctx.user.orgId), db.execute(sql`SELECT channel_id, count(*) AS n FROM message_recipients WHERE org_id = ${ctx.user.orgId} AND is_active GROUP BY channel_id`)]);
+    return channels.map(({ secret: _key, lastUpdateId: _last, orgId: _org, ...channel }) => ({ ...channel, recipients: Number(rows.find((row) => Number(row.channel_id) === channel.id)?.n ?? 0) }));
   }),
   saveChannel: protectedProcedure.input(z.discriminatedUnion('channel', [
-    z.object({ channel: z.literal('telegram'), enabled: z.boolean(), settings: channelSettings.telegram, secret }),
-    z.object({ channel: z.literal('whatsapp'), enabled: z.boolean(), settings: channelSettings.whatsapp, secret }),
-    z.object({ channel: z.literal('email'), enabled: z.boolean(), settings: channelSettings.email, secret }),
-  ])).mutation(async ({ ctx, input }) => {
-    const { orgId } = ctx.user;
-    const { hasSecret } = await channelOf(orgId, input.channel);
-    if (input.channel === 'email') {
-      // A kept password must not follow the settings to another server.
-      const { settings } = await channelOf(orgId, 'email');
-      if (hasSecret && !input.secret && (settings.host !== input.settings.host || settings.provider !== input.settings.provider)) throw refuse('سيرفر الإيميل اتغير، فاكتب كلمة المرور من جديد');
-    } else if (input.enabled && !input.secret && !hasSecret) throw refuse('حط التوكن قبل تشغيل القناة');
-    await saveChannel(orgId, input.channel, input.enabled, input.settings, input.secret || undefined);
+    z.object({ id: id.optional(), name, channel: z.literal('telegram'), enabled: z.boolean(), settings: channelSettings.telegram, secret }),
+    z.object({ id: id.optional(), name, channel: z.literal('whatsapp'), enabled: z.boolean(), settings: channelSettings.whatsapp, secret }),
+    z.object({ id: id.optional(), name, channel: z.literal('email'), enabled: z.boolean(), settings: channelSettings.email, secret }),
+  ])).mutation(({ ctx, input }) => told((async () => {
+    const old = input.id ? await channelOf(ctx.user.orgId, input.id) : null;
+    if (input.channel !== 'email') { if (input.enabled && !input.secret && !old?.hasSecret) throw refuse('حط التوكن قبل تشغيل القناة'); }
+    // A kept password must not follow the settings to another server.
+    else if (old?.channel === 'email' && old.hasSecret && !input.secret && (old.settings.host !== input.settings.host || old.settings.provider !== input.settings.provider)) throw refuse('سيرفر الإيميل اتغير، فاكتب كلمة المرور من جديد');
+    return { id: await saveChannel(ctx.user.orgId, { ...input, secret: input.secret || undefined }) };
+  })())),
+  checkChannel: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => ({ message: await told(checkChannel(ctx.user.orgId, input.id)) })),
+  /** Its recipients go with it. */
+  removeChannel: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
+    const { rows: [used] } = await db.execute(sql`SELECT name FROM message_reports WHERE org_id = ${ctx.user.orgId} AND (settings ->> 'channelId')::int = ${input.id} LIMIT 1`);
+    if (used) throw refuse(`القناة مستخدمة في التقرير المجدول «${used.name}». غيّر قناته أو احذفه الأول.`);
+    await db.execute(sql`DELETE FROM message_channels WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}`);
     return { success: true };
   }),
-  checkChannel: protectedProcedure.input(z.object({ channel: channelKey })).mutation(async ({ ctx, input }) => ({ message: await told(checkChannel(ctx.user.orgId, input.channel)) })),
 
   // ── Recipients ──
   recipients: protectedProcedure.query(async ({ ctx }) => {
     const { rows } = await db.execute(sql`
-      SELECT r.id, r.channel, r.address, r.name, r.kind, r.customer_id AS "customerId", c.name AS customer, r.is_internal AS "isInternal", r.is_active AS "isActive"
+      SELECT r.id, r.channel_id AS "channelId", r.channel, r.address, r.name, r.kind, r.customer_id AS "customerId", c.name AS customer, r.is_internal AS "isInternal", r.is_active AS "isActive"
       FROM message_recipients r LEFT JOIN customers c ON c.id = r.customer_id WHERE r.org_id = ${ctx.user.orgId} ORDER BY r.is_active DESC, r.channel, r.name`);
-    return rows as Array<{ id: number; channel: ChannelKey; address: string; name: string; kind: 'person' | 'group' | 'channel'; customerId: number | null; customer: string | null; isInternal: boolean; isActive: boolean }>;
+    return rows as Array<{ id: number; channelId: number; channel: ChannelKey; address: string; name: string; kind: 'person' | 'group' | 'channel'; customerId: number | null; customer: string | null; isInternal: boolean; isActive: boolean }>;
   }),
-  saveRecipient: protectedProcedure.input(z.object({ id: id.optional(), channel: channelKey, address: z.string().max(255), name, customerId: id.nullable(), isInternal: z.boolean(), isActive: z.boolean() })).mutation(async ({ ctx, input }) => {
+  saveRecipient: protectedProcedure.input(z.object({ id: id.optional(), channelId: id, address: z.string().max(255), name, customerId: id.nullable(), isInternal: z.boolean(), isActive: z.boolean() })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
-    const address = addressOf(input.channel, input.address);
-    if (!address) throw refuse(WRONG[input.channel]);
+    const { channel } = await told(channelOf(orgId, input.channelId));
+    const address = addressOf(channel, input.address);
+    if (!address) throw refuse(WRONG[channel]);
     if (input.customerId && !(await db.execute(sql`SELECT 1 FROM customers WHERE id = ${input.customerId} AND org_id = ${orgId}`)).rows.length) throw refuse('العميل غير موجود');
-    const { rows: [same] } = await db.execute(sql`SELECT name FROM message_recipients WHERE org_id = ${orgId} AND channel = ${input.channel} AND address = ${address} AND id <> ${input.id ?? 0}`);
+    const { rows: [same] } = await db.execute(sql`SELECT name FROM message_recipients WHERE channel_id = ${input.channelId} AND address = ${address} AND id <> ${input.id ?? 0}`);
     if (same) throw refuse(`متسجل قبل كده باسم «${same.name}»`);
     const { rows: [saved] } = await db.execute(input.id
-      ? sql`UPDATE message_recipients SET address = ${address}, name = ${input.name}, customer_id = ${input.customerId}, is_internal = ${input.isInternal}, is_active = ${input.isActive} WHERE id = ${input.id} AND org_id = ${orgId} AND channel = ${input.channel} RETURNING id`
-      : sql`INSERT INTO message_recipients (org_id, channel, address, name, customer_id, is_internal, is_active) VALUES (${orgId}, ${input.channel}, ${address}, ${input.name}, ${input.customerId}, ${input.isInternal}, ${input.isActive}) RETURNING id`);
+      ? sql`UPDATE message_recipients SET address = ${address}, name = ${input.name}, customer_id = ${input.customerId}, is_internal = ${input.isInternal}, is_active = ${input.isActive} WHERE id = ${input.id} AND org_id = ${orgId} AND channel_id = ${input.channelId} RETURNING id`
+      : sql`INSERT INTO message_recipients (org_id, channel_id, channel, address, name, customer_id, is_internal, is_active) VALUES (${orgId}, ${input.channelId}, ${channel}, ${address}, ${input.name}, ${input.customerId}, ${input.isInternal}, ${input.isActive}) RETURNING id`);
     if (!saved) throw refuse('المستلم غير موجود');
     // So that the customer's invoices find them too.
-    if (input.customerId && input.channel === 'telegram') await db.execute(sql`UPDATE customers SET telegram_id = ${address} WHERE id = ${input.customerId} AND org_id = ${orgId}`);
+    if (input.customerId && channel === 'telegram') await db.execute(sql`UPDATE customers SET telegram_id = ${address} WHERE id = ${input.customerId} AND org_id = ${orgId}`);
     return { id: Number(saved.id) };
   }),
   deleteRecipient: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
     await db.execute(sql`DELETE FROM message_recipients WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}`);
     return { success: true };
   }),
-  refreshSubscribers: protectedProcedure.mutation(async ({ ctx }) => ({ added: await told(pullSubscribers(ctx.user.orgId)) })),
+  /** From every bot that is on. */
+  refreshSubscribers: protectedProcedure.mutation(async ({ ctx }) => {
+    const bots = (await channelsOf(ctx.user.orgId)).filter((one) => one.channel === 'telegram' && one.enabled);
+    if (!bots.length) throw refuse('مفيش بوت تليجرام شغال. ضيفه من «الإعدادات».');
+    let added = 0;
+    for (const bot of bots) added += await told(pullSubscribers(ctx.user.orgId, bot.id));
+    return { added };
+  }),
   testRecipient: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
-    const { rows: [to] } = await db.execute(sql`SELECT r.channel, r.address, r.name, o.name AS company FROM message_recipients r JOIN organizations o ON o.id = r.org_id WHERE r.id = ${input.id} AND r.org_id = ${ctx.user.orgId}`);
+    const { rows: [to] } = await db.execute(sql`SELECT r.channel, r.channel_id, r.address, r.name, o.name AS company FROM message_recipients r JOIN organizations o ON o.id = r.org_id WHERE r.id = ${input.id} AND r.org_id = ${ctx.user.orgId}`);
     if (!to) throw refuse('المستلم غير موجود');
-    const queued = await enqueue({ orgId: ctx.user.orgId, channel: to.channel as ChannelKey, to: String(to.address), name: String(to.name), subject: 'رسالة تجربة', body: `رسالة تجربة من ${to.company} ✅`, docType: 'test', userId: ctx.user.id });
+    const queued = await enqueue({ orgId: ctx.user.orgId, channel: to.channel as ChannelKey, channelId: Number(to.channel_id), to: String(to.address), name: String(to.name), subject: 'رسالة تجربة', body: `رسالة تجربة من ${to.company} ✅`, docType: 'test', userId: ctx.user.id });
     return await sendNext(queued) ?? { status: 'queued' as const, error: null };
   }),
 
@@ -155,9 +163,10 @@ export const messagingRouter = router({
     const { rows: [row] } = await db.execute(sql`SELECT name, settings FROM message_campaigns WHERE id = ${input.id} AND org_id = ${orgId}`);
     if (!row) throw refuse('الحملة غير موجودة');
     const s = campaignSettings.parse(row.settings);
-    if (!(await channelOf(orgId, s.channel)).enabled) throw refuse(s.channel === 'whatsapp' ? 'الحملات على واتساب محتاجة واتساب الرسمي (API). شغّله من القنوات.' : 'القناة دي مقفولة. شغّلها من القنوات.');
+    const { channel, enabled } = await told(channelOf(orgId, s.channelId));
+    if (!enabled) throw refuse('القناة دي مقفولة. شغّلها من «الإعدادات».');
     const people = input.test
-      ? (await db.execute(sql`SELECT name, address FROM message_recipients WHERE org_id = ${orgId} AND channel = ${s.channel} AND is_internal AND is_active`)).rows as Array<{ name: string; address: string }>
+      ? (await db.execute(sql`SELECT name, address FROM message_recipients WHERE org_id = ${orgId} AND channel_id = ${s.channelId} AND is_internal AND is_active`)).rows as Array<{ name: string; address: string }>
       : await audienceOf(orgId, s);
     if (!people.length) throw refuse(input.test ? 'علّم مستلم واحد على الأقل إنه «من الإدارة» في القناة دي عشان التجربة توصله' : 'مفيش حد هتوصله الحملة');
     const messages = JSON.stringify(people.map((one) => ({ name: one.name.slice(0, 255), address: one.address, body: s.body.replaceAll('{name}', () => one.name) })));
@@ -167,8 +176,8 @@ export const messagingRouter = router({
         if (!mine) throw refuse('الحملة اتبعتت خلاص. اعمل نسخة منها.');
       }
       await tx.execute(sql`
-        INSERT INTO document_send_logs (org_id, doc_type, doc_id, doc_number, method, status, recipient_name, recipient_contact, subject, message_sent, sent_by_user_id, next_at)
-        SELECT ${orgId}::int, ${input.test ? 'test' : 'campaign'}, ${input.id}::int, ${String(row.name).slice(0, 100)}, ${s.channel}, 'queued', p ->> 'name', p ->> 'address', ${s.subject || String(row.name)}, p ->> 'body', ${ctx.user.id}::int, now()
+        INSERT INTO document_send_logs (org_id, doc_type, doc_id, doc_number, method, channel_id, status, recipient_name, recipient_contact, subject, message_sent, sent_by_user_id, next_at)
+        SELECT ${orgId}::int, ${input.test ? 'test' : 'campaign'}, ${input.id}::int, ${String(row.name).slice(0, 100)}, ${channel}, ${s.channelId}::int, 'queued', p ->> 'name', p ->> 'address', ${s.subject || String(row.name)}, p ->> 'body', ${ctx.user.id}::int, now()
         FROM jsonb_array_elements(${messages}::jsonb) p`);
     });
     return { count: people.length };
@@ -197,56 +206,59 @@ export const messagingRouter = router({
   // ── Log ──
   log: protectedProcedure.input(z.object({ channel: channelKey.optional(), origin: z.enum(['document', 'report', 'campaign', 'test']).optional(), status: z.enum(['sent', 'failed', 'queued', 'opened']).optional(), search: z.string().trim().max(100).default('') })).query(async ({ ctx, input }) => {
     const { rows } = await db.execute(sql`
-      SELECT l.id, l.doc_type AS "docType", l.doc_number AS "docNumber", l.method AS channel, l.status, l.recipient_name AS name, l.recipient_contact AS contact, l.message_sent AS body, l.file_name AS file, l.error_message AS error,
+      SELECT l.id, l.doc_type AS "docType", l.doc_number AS "docNumber", l.method AS channel, mc.name AS "channelName", l.status, l.recipient_name AS name, l.recipient_contact AS contact, l.message_sent AS body, l.file_name AS file, l.error_message AS error,
         to_char(l.sent_at, 'YYYY-MM-DD HH24:MI') AS at, u.name AS "user"
-      FROM document_send_logs l LEFT JOIN users u ON u.id = l.sent_by_user_id
+      FROM document_send_logs l LEFT JOIN message_channels mc ON mc.id = l.channel_id LEFT JOIN users u ON u.id = l.sent_by_user_id
       WHERE l.org_id = ${ctx.user.orgId} AND ${input.channel ? sql`l.method = ${input.channel}` : sql`true`}
         AND ${!input.origin ? sql`true` : input.origin === 'document' ? sql`l.doc_type NOT IN ('report', 'campaign', 'test')` : sql`l.doc_type = ${input.origin}`}
         AND ${!input.status ? sql`true` : input.status === 'queued' ? sql`l.status IN ('queued', 'sending')` : sql`l.status = ${input.status}`}
         AND strpos(lower(concat_ws(' ', l.recipient_name, l.recipient_contact, l.doc_number)), lower(${input.search})) > 0
       ORDER BY l.id DESC LIMIT 200`);
-    return rows as Array<{ id: number; docType: string; docNumber: string | null; channel: ChannelKey; status: string; name: string | null; contact: string | null; body: string | null; file: string | null; error: string | null; at: string; user: string | null }>;
+    return rows as Array<{ id: number; docType: string; docNumber: string | null; channel: ChannelKey; channelName: string | null; status: string; name: string | null; contact: string | null; body: string | null; file: string | null; error: string | null; at: string; user: string | null }>;
   }),
 
   // ── A document to its customer ──
   forDocument: protectedProcedure.input(z.object({ invoiceId: id })).query(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
     const { rows: [doc] } = await db.execute(sql`
-      SELECT d.invoice_type AS type, d.invoice_number AS number, d.warehouse_id AS branch, d.total, d.currency, COALESCE(NULLIF(d.customer_name, ''), c.name) AS customer, o.name AS company,
+      SELECT d.invoice_type AS type, d.invoice_number AS number, d.warehouse_id AS branch, d.customer_id, d.total, d.currency, COALESCE(NULLIF(d.customer_name, ''), c.name) AS customer, o.name AS company,
         COALESCE(NULLIF(c.whatsapp_phone, ''), c.phone) AS whatsapp, c.telegram_id AS telegram, c.email, c.default_send_method AS preferred
       FROM sales_invoices d JOIN organizations o ON o.id = d.org_id LEFT JOIN customers c ON c.id = d.customer_id WHERE d.id = ${input.invoiceId} AND d.org_id = ${orgId}`);
     if (!doc || (doc.branch && !await worksIn(ctx.user, Number(doc.branch)))) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستند غير موجود' });
     const key = doc.type as DocumentKey;
     const words: Record<string, string> = {
       customer: String(doc.customer ?? 'العميل'), document: DOCUMENTS[key], number: String(doc.number), company: String(doc.company), currency: String(doc.currency ?? 'SAR'),
+      portal: doc.customer_id ? await customerLink(orgId, Number(doc.customer_id)) ?? '' : '',
       amount: Number(doc.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     };
-    const [templates, telegram, whatsapp, email, { rows: log }] = await Promise.all([templatesOf(orgId), channelOf(orgId, 'telegram'), channelOf(orgId, 'whatsapp'), channelOf(orgId, 'email'),
+    const [templates, channels, { rows: bots }, { rows: log }] = await Promise.all([templatesOf(orgId), channelsOf(orgId), db.execute(sql`SELECT channel_id FROM message_recipients WHERE org_id = ${orgId} AND channel = 'telegram' AND address = ${doc.telegram} AND is_active`),
       db.execute(sql`SELECT id, method AS channel, status, recipient_contact AS contact, error_message AS error, to_char(sent_at, 'YYYY-MM-DD HH24:MI') AS at FROM document_send_logs
         WHERE org_id = ${orgId} AND doc_type = ${salesScreen(key)} AND doc_id = ${input.invoiceId} ORDER BY id DESC LIMIT 20`)]);
     return {
       title: `${words.document} رقم ${words.number}`, customer: words.customer, body: (templates[key] ?? standardText(key)).replace(/\{(\w+)\}/g, (all, word) => words[word] ?? all),
       to: { whatsapp: String(doc.whatsapp ?? ''), telegram: String(doc.telegram ?? ''), email: String(doc.email ?? '') },
-      ready: { whatsapp: whatsapp.enabled, telegram: telegram.enabled, email: email.enabled },
+      /** The bot the customer started comes first. */
+      channels: channels.filter((one) => one.enabled).map((one) => ({ id: one.id, name: one.name, channel: one.channel })).sort((a, b) => Number(bots.some((bot) => Number(bot.channel_id) === b.id)) - Number(bots.some((bot) => Number(bot.channel_id) === a.id))),
       preferred: channelKey.safeParse(doc.preferred).data ?? 'whatsapp' as ChannelKey,
       log: log as Array<{ id: number; channel: ChannelKey; status: string; contact: string; error: string | null; at: string }>,
     };
   }),
   /** `html` is the printed document; it goes as a PDF. Without the WhatsApp API the user's own WhatsApp is opened instead, and the log says so. */
-  sendDocument: protectedProcedure.input(z.object({ invoiceId: id, channel: channelKey, to: z.string().max(255), subject: z.string().trim().max(200).default(''), body: z.string().trim().min(1, 'اكتب الرسالة').max(3500), html: z.string().max(8_000_000).optional() })).mutation(async ({ ctx, input }) => {
+  sendDocument: protectedProcedure.input(z.object({ invoiceId: id, channel: channelKey, channelId: id.nullable(), to: z.string().max(255), subject: z.string().trim().max(200).default(''), body: z.string().trim().min(1, 'اكتب الرسالة').max(3500), html: z.string().max(8_000_000).optional() })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
     const { rows: [doc] } = await db.execute(sql`SELECT invoice_type, invoice_number, customer_name FROM sales_invoices WHERE id = ${input.invoiceId} AND org_id = ${orgId}`);
     if (!doc) throw refuse('المستند غير موجود');
     const to = addressOf(input.channel, input.to);
     if (!to) throw refuse(WRONG[input.channel]);
-    const { enabled } = await channelOf(orgId, input.channel);
+    const using = input.channelId ? await told(channelOf(orgId, input.channelId)) : null;
+    if (using && using.channel !== input.channel) throw refuse('القناة غير موجودة');
     const number = String(doc.invoice_number);
-    const message = { orgId, channel: input.channel, to, name: String(doc.customer_name ?? ''), subject: input.subject || number, body: input.body, docType: salesScreen(doc.invoice_type), docId: input.invoiceId, docNumber: number, userId: ctx.user.id };
-    if (!enabled && input.channel === 'whatsapp') {
+    const message = { orgId, channel: input.channel, channelId: using?.id ?? null, to, name: String(doc.customer_name ?? ''), subject: input.subject || number, body: input.body, docType: salesScreen(doc.invoice_type), docId: input.invoiceId, docNumber: number, userId: ctx.user.id };
+    if (!using && input.channel === 'whatsapp') {
       await enqueue({ ...message, status: 'opened' });
       return { status: 'opened' as const, error: null, url: `https://wa.me/${to}?text=${encodeURIComponent(input.body)}` };
     }
-    if (!enabled) throw refuse('القناة دي مقفولة. شغّلها من مركز الرسائل.');
+    if (!using?.enabled) throw refuse('القناة دي مقفولة. شغّلها من مركز الرسائل.');
     const file = input.html ? { name: `${number.replace(/[^\w.-]+/g, '-')}.pdf`, content: await told(pdfOf(input.html)) } : null;
     return { ...(await sendNext(await enqueue({ ...message, file })) ?? { status: 'queued' as const, error: null }), url: null };
   }),

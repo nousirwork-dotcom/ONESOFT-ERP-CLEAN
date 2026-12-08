@@ -44,6 +44,7 @@ import ClosingEntryPage from "./ClosingEntryPage";
 import { fiscalYearOf, useFiscalYears, type FiscalYear } from "@/shared/hooks/useFiscalYear";
 import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
 import { PrintEngine } from "@/shared/lib/print";
+import { usePrintStamp, type PrintStamp } from "@/shared/components/usePrintStamp";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -1261,6 +1262,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   );
 }
 
+const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 // ─── Voucher Print Helper ─────────────────────────────────────────────────────
 function buildVoucherHtml(v: {
   voucherNumber: string;
@@ -1271,7 +1274,7 @@ function buildVoucherHtml(v: {
   description?: string;
   notes?: string;
   voucherType: "receipt" | "payment";
-}, orgName?: string, templateCfg?: { primaryColor?: string } | null) {
+}, orgName?: string, templateCfg?: { primaryColor?: string } | null, foot: PrintStamp = {}) {
   const isReceipt = v.voucherType === "receipt";
   const defaultColor = isReceipt ? "#16A34A" : "#DC2626";
   const color     = templateCfg?.primaryColor ?? defaultColor;
@@ -1279,7 +1282,7 @@ function buildVoucherHtml(v: {
   const titleEn   = isReceipt ? "RECEIPT VOUCHER" : "PAYMENT VOUCHER";
   const partyLabel = isReceipt ? "استُلم من / Received From" : "صُرف لـ / Paid To";
   const amt       = parseFloat(String(v.amount) || "0");
-  const fmtAmt    = amt.toLocaleString("ar-SA", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const fmtAmt    = amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   const dateStr   = fmtDate(v.voucherDate);
   const pmLabels: Record<string, string> = { cash: "نقدي / Cash", check: "شيك / Cheque", transfer: "تحويل / Transfer", card: "بطاقة / Card" };
   const pmLabel = pmLabels[v.paymentMethod] ?? v.paymentMethod;
@@ -1299,24 +1302,26 @@ function buildVoucherHtml(v: {
   .amount-box{border:2px solid ${color};border-radius:8px;padding:16px 24px;text-align:center;margin:20px 0}
   .amount-label{font-size:11px;color:#666;margin-bottom:4px}
   .amount-val{font-size:28px;font-weight:bold;color:${color}}
-  .sigs{display:flex;gap:32px;margin-top:40px}
+  .sigs{display:flex;gap:32px;margin-top:40px;align-items:flex-end}
+  .sig-col{flex:1;text-align:center}
+  .sig-col img{display:block;margin:0 auto 4px;max-height:110px;max-width:200px}
   .sig{flex:1;text-align:center;border-top:1px solid #999;padding-top:6px;font-size:11px;color:#666}
   @media print{body{padding:12px}@page{margin:10mm;size:A4}}
 </style></head><body>
 <div class="header">
   <div><div class="title">${titleAr}</div><div class="title-en">${titleEn}</div></div>
-  <div class="org">${orgName ?? "OneSoft ERP"}<br/><span style="font-size:11px;color:#888">${v.voucherNumber}</span></div>
+  <div class="org">${escapeHtml(orgName)}<br/><span style="font-size:11px;color:#888">${escapeHtml(v.voucherNumber)}</span></div>
 </div>
 <div class="row">
-  <div class="field"><label>رقم السند / Voucher No.</label><div class="val">${v.voucherNumber}</div></div>
+  <div class="field"><label>رقم السند / Voucher No.</label><div class="val">${escapeHtml(v.voucherNumber)}</div></div>
   <div class="field"><label>التاريخ / Date</label><div class="val">${dateStr}</div></div>
-  <div class="field"><label>طريقة الدفع / Payment Method</label><div class="val">${pmLabel}</div></div>
+  <div class="field"><label>طريقة الدفع / Payment Method</label><div class="val">${escapeHtml(pmLabel)}</div></div>
 </div>
 <div class="row">
-  <div class="field" style="flex:2"><label>${partyLabel}</label><div class="val">${v.party || "—"}</div></div>
+  <div class="field" style="flex:2"><label>${partyLabel}</label><div class="val">${escapeHtml(v.party || "—")}</div></div>
 </div>
-${v.description ? `<div class="row"><div class="field" style="flex:2"><label>البيان / Description</label><div class="val">${v.description}</div></div></div>` : ""}
-${v.notes ? `<div class="row"><div class="field" style="flex:2"><label>ملاحظات / Notes</label><div class="val">${v.notes}</div></div></div>` : ""}
+${v.description ? `<div class="row"><div class="field" style="flex:2"><label>البيان / Description</label><div class="val">${escapeHtml(v.description)}</div></div></div>` : ""}
+${v.notes ? `<div class="row"><div class="field" style="flex:2"><label>ملاحظات / Notes</label><div class="val">${escapeHtml(v.notes)}</div></div></div>` : ""}
 <div class="amount-box">
   <div class="amount-label">المبلغ / Amount</div>
   <div class="amount-val">${fmtAmt}</div>
@@ -1324,7 +1329,8 @@ ${v.notes ? `<div class="row"><div class="field" style="flex:2"><label>ملاح�
 <div class="sigs">
   <div class="sig">المستلم / Receiver</div>
   <div class="sig">المحاسب / Accountant</div>
-  <div class="sig">المدير / Manager</div>
+  ${foot.signature ? `<div class="sig-col"><img src="${escapeHtml(foot.signature)}" alt="" />${escapeHtml(foot.name)}<div class="sig">${escapeHtml(foot.title)} / Manager</div></div>` : `<div class="sig">المدير / Manager</div>`}
+  ${foot.stamp ? `<div class="sig-col"><img src="${escapeHtml(foot.stamp)}" alt="" /><div class="sig">الختم / Stamp</div></div>` : ""}
 </div>
 </body></html>`;
 }
@@ -1354,7 +1360,9 @@ function VoucherPrintModal({ data, docType, onClose }: {
       return parsed.type === "config_v1" ? parsed : null;
     } catch { return null; }
   })();
-  const html = buildVoucherHtml(data, undefined, templateCfg);
+  const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const stamp = usePrintStamp();
+  const html = buildVoucherHtml(data, org?.name, templateCfg, stamp.chosen);
   return (
     <div className="fixed inset-0 z-50 flex flex-col" dir="rtl">
       <div className="flex items-center gap-3 px-6 py-3 shrink-0 shadow-md"
@@ -1363,6 +1371,7 @@ function VoucherPrintModal({ data, docType, onClose }: {
         <span className="text-white font-bold text-base flex-1">
           معاينة الطباعة — {docType === "receipt_voucher" ? "سند قبض" : "سند صرف"} {data.voucherNumber}
         </span>
+        <div className="flex gap-4 text-sm text-white">{stamp.choices}</div>
         <Button size="sm"
           onClick={() => PrintEngine.print(html)}
           className="bg-white hover:bg-gray-100 h-8 px-4 text-sm font-bold gap-1"

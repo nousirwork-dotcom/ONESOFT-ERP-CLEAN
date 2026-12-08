@@ -315,7 +315,7 @@ const CHANGES: Record<string, Rule> = {
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
   alerts: 'settings', documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
   paymentMethods: 'settings', taxDefinitions: 'settings', currencies: 'settings', qrSettings: 'settings', postingDefinitions: 'settings', zatca: 'settings',
-  messaging: 'messaging', 'messaging.saveChannel': 'settings', 'messaging.checkChannel': 'settings', 'messaging.sendDocument': salesDocument,
+  portal: 'customers', 'portal.saveSettings': 'settings', messaging: 'messaging', 'messaging.saveChannel': 'settings', 'messaging.checkChannel': 'settings', 'messaging.removeChannel': 'settings', 'messaging.sendDocument': salesDocument,
   'orgs.updateCurrent': 'settings', 'setup.updateCompanyInfo': 'settings',
   auth: 'anyone', recovery: 'anyone', 'users.changeMyPassword': 'anyone', 'users.setAdminPassword': 'anyone', 'uiPrefs.save': 'anyone', license: 'anyone', branding: 'anyone',
   approvals: 'anyone', chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone',
@@ -335,7 +335,7 @@ const READS: Record<string, readonly ScreenKey[]> = {
   'accounting.trialBalance': ['reports'], 'accounting.accountStatement': ['reports'],
   'partyAccounts.statement': ['reports', 'customers', 'suppliers'], 'partyAccounts.balances': ['reports', 'customers', 'suppliers'],
   'discounts.list': ['discounts'], 'loyalty.points': ['loyalty'], 'loyalty.cards': ['loyalty'], 'loyalty.moves': ['loyalty'], 'discounts.log': ['discounts'], 'discounts.tiers': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
-  'messaging.channels': ['messaging', 'settings'], 'messaging.recipients': ['messaging'], 'messaging.reports': ['messaging'], 'messaging.campaigns': ['messaging'], 'messaging.audience': ['messaging'],
+  'portal.customers': ['customers', 'reports'], 'portal.link': ['customers', 'reports'], 'messaging.channels': ['messaging', 'settings'], 'messaging.recipients': ['messaging'], 'messaging.reports': ['messaging'], 'messaging.campaigns': ['messaging'], 'messaging.audience': ['messaging'],
   'messaging.templates': ['messaging'], 'messaging.log': ['messaging'], 'messaging.forDocument': anySales,
   'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
 };

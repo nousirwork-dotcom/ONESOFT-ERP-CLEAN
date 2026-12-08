@@ -5,13 +5,12 @@ import { db } from '../db.js';
 import { can, hidesCost, rightsOf, type PermissionUser } from '../lib/permissions.js';
 import { alertsFor } from '../routers/alerts.js';
 import { baseCurrencyCode } from './baseCurrency.js';
-import { channelKey } from './messageChannels.js';
 
 const ids = z.array(z.number().int().positive()).max(1000);
 const hour = z.number().int().min(0).max(23);
 export const reportSettings = z.object({
   kind: z.enum(['sales', 'products', 'alerts', 'invoice']),
-  channel: channelKey,
+  channelId: z.number().int().positive('اختار القناة'),
   recipients: ids.min(1, 'اختار المستلمين'),
   period: z.enum(['today', 'yesterday', 'last_7', 'last_30', 'this_month', 'last_month']).default('yesterday'),
   /** Empty: all that the one who saved the report may see. */

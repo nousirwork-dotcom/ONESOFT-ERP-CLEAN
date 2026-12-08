@@ -584,6 +584,12 @@ try {
 } catch (err) {
   console.error('[messaging] worker could not start:', err);
 }
+try {
+  const { syncPortal } = await import('./services/customerPortal.js');
+  await syncPortal();
+} catch (err) {
+  console.error('[portal] could not start:', err);
+}
 
 export type { AppRouter } from './routers/index.js';
 

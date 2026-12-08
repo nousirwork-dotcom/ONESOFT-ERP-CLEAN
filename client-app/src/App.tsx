@@ -83,6 +83,7 @@ import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
 import MessagingPage from "@/modules/settings/pages/MessagingPage";
+import PortalPage from "@/modules/settings/pages/PortalPage";
 import { AlertSettingsTab } from "@/modules/settings/pages/AlertSettingsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
@@ -292,6 +293,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/field-specs":       CfgFieldSpecsTab,
   "/cfg/loyalty":           LoyaltyPage,
   "/cfg/messaging":         MessagingPage,
+  "/cfg/portal":            PortalPage,
   "/cfg/ai-assistant":           CfgAiAssistantTab,
   "/cfg/print-settings":         CfgPrintSettingsTab,
   "/cfg/logo-stamp":             CfgLogoStampTab,

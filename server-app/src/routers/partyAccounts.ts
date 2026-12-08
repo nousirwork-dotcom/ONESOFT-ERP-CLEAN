@@ -60,6 +60,51 @@ export function movements(kind: Party, orgId: number) {
 const sign = (kind: Party) => (kind === 'customer' ? 1 : -1);
 const tableOf = (kind: Party) => sql.identifier(kind === 'customer' ? 'customers' : 'suppliers');
 
+type StatementInput = { kind: Party; id: number; fromDate?: string; toDate?: string; postedOnly?: boolean; /** Documents paid in full on the spot, which leave the balance as it was. */ includeCash?: boolean };
+export async function statementOf(orgId: number, input: StatementInput) {
+  const [owner] = rowsOf(await db.execute(sql`
+    SELECT id, code, name, phone, tax_number, opening_balance FROM ${tableOf(input.kind)}
+    WHERE id = ${input.id} AND org_id = ${orgId}
+  `));
+  if (!owner) throw new Error(input.kind === 'customer' ? 'العميل غير موجود' : 'المورد غير موجود');
+  const rows = rowsOf(await db.execute(sql`
+    SELECT type, id, number, to_char(date, 'YYYY-MM-DD') AS day, note, debit, credit, posted
+    FROM ${movements(input.kind, orgId)} x
+    WHERE party_id = ${input.id}
+      AND ${input.toDate ? sql`date::date <= ${input.toDate}::date` : sql`true`}
+      AND ${input.postedOnly ? sql`posted` : sql`true`}
+    ORDER BY date::date, created_at, type, id
+  `));
+  let balance = Number(owner.opening_balance);
+  let opening = balance;
+  const lines = [];
+  for (const row of rows) {
+    const debit = Number(row.debit);
+    const credit = Number(row.credit);
+    balance += sign(input.kind) * (debit - credit);
+    if (input.fromDate && String(row.day) < input.fromDate) {
+      opening = balance;
+      continue;
+    }
+    if (!input.includeCash && Math.abs(debit - credit) < 0.005) continue;
+    lines.push({
+      type: String(row.type), id: Number(row.id), number: String(row.number ?? ''), day: String(row.day),
+      note: String(row.note ?? ''), debit, credit, balance, posted: row.posted === true,
+    });
+  }
+  return {
+    party: {
+      id: Number(owner.id), code: String(owner.code ?? ''), name: String(owner.name), phone: String(owner.phone ?? ''),
+      taxNumber: String(owner.tax_number ?? ''), openingBalance: Number(owner.opening_balance),
+    },
+    opening,
+    lines,
+    totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
+    totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
+    closing: balance,
+  };
+}
+
 export const partyAccountsRouter = router({
   balances: protectedProcedure
     .input(z.object({ kind: party, toDate: day.optional(), postedOnly: z.boolean().default(false) }))
@@ -104,52 +149,9 @@ export const partyAccountsRouter = router({
     .input(z.object({
       kind: party, id: z.number().int().positive(), fromDate: day.optional(), toDate: day.optional(),
       postedOnly: z.boolean().default(false),
-      // Documents paid in full on the spot, which leave the balance as it was.
       includeCash: z.boolean().default(false),
     }))
-    .query(async ({ ctx, input }) => {
-      const [owner] = rowsOf(await db.execute(sql`
-        SELECT id, code, name, phone, tax_number, opening_balance FROM ${tableOf(input.kind)}
-        WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}
-      `));
-      if (!owner) throw new Error(input.kind === 'customer' ? 'العميل غير موجود' : 'المورد غير موجود');
-      const rows = rowsOf(await db.execute(sql`
-        SELECT type, id, number, to_char(date, 'YYYY-MM-DD') AS day, note, debit, credit, posted
-        FROM ${movements(input.kind, ctx.user.orgId)} x
-        WHERE party_id = ${input.id}
-          AND ${input.toDate ? sql`date::date <= ${input.toDate}::date` : sql`true`}
-          AND ${input.postedOnly ? sql`posted` : sql`true`}
-        ORDER BY date::date, created_at, type, id
-      `));
-      let balance = Number(owner.opening_balance);
-      let opening = balance;
-      const lines = [];
-      for (const row of rows) {
-        const debit = Number(row.debit);
-        const credit = Number(row.credit);
-        balance += sign(input.kind) * (debit - credit);
-        if (input.fromDate && String(row.day) < input.fromDate) {
-          opening = balance;
-          continue;
-        }
-        if (!input.includeCash && Math.abs(debit - credit) < 0.005) continue;
-        lines.push({
-          type: String(row.type), id: Number(row.id), number: String(row.number ?? ''), day: String(row.day),
-          note: String(row.note ?? ''), debit, credit, balance, posted: row.posted === true,
-        });
-      }
-      return {
-        party: {
-          id: Number(owner.id), code: String(owner.code ?? ''), name: String(owner.name), phone: String(owner.phone ?? ''),
-          taxNumber: String(owner.tax_number ?? ''), openingBalance: Number(owner.opening_balance),
-        },
-        opening,
-        lines,
-        totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
-        totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
-        closing: balance,
-      };
-    }),
+    .query(({ ctx, input }) => statementOf(ctx.user.orgId, input)),
 
   setOpeningBalance: adminProcedure
     .input(z.object({ kind: party, id: z.number().int().positive(), amount: z.number().finite() }))

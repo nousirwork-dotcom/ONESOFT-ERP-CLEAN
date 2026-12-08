@@ -16,7 +16,7 @@ export const channelKey = z.enum(CHANNELS);
 
 const text = (max: number) => z.string().trim().max(max).default('');
 export const channelSettings = {
-  telegram: z.object({ botUsername: text(100), welcome: text(1000) }),
+  telegram: z.object({ botUsername: text(100), welcome: z.string().trim().max(1000).default('أهلًا بيك! هتوصلك رسائلنا هنا. 🌟') }),
   whatsapp: z.object({
     phoneNumberId: text(50).refine((id) => /^\d*$/.test(id), 'Phone number ID أرقام بس'),
     /** Meta lets a plain text through only within a day of the customer's last message. */
@@ -28,32 +28,50 @@ export const channelSettings = {
   }),
 };
 type Settings = { [K in ChannelKey]: z.infer<(typeof channelSettings)[K]> };
-export type Channel<K extends ChannelKey = ChannelKey> = { orgId: number; channel: K; enabled: boolean; settings: Settings[K]; secret: string; hasSecret: boolean; lastUpdateId: number };
+export type Channel<K extends ChannelKey = ChannelKey> = { id: number; orgId: number; channel: K; name: string; enabled: boolean; settings: Settings[K]; secret: string; hasSecret: boolean; lastUpdateId: number };
+type AnyChannel = { [K in ChannelKey]: Channel<K> }[ChannelKey];
 
-export async function channelOf<K extends ChannelKey>(orgId: number, channel: K): Promise<Channel<K>> {
-  const { rows: [row] } = await db.execute(sql`SELECT * FROM message_channels WHERE org_id = ${orgId} AND channel = ${channel}`);
-  const parsed = channelSettings[channel].safeParse(row?.settings ?? {});
-  const secret = row?.secret ? decrypt(String(row.secret)) : '';
+function fromRow(row: Record<string, unknown>): AnyChannel {
+  const channel = row.channel as ChannelKey;
+  const parsed = channelSettings[channel].safeParse(row.settings ?? {});
+  const secret = row.secret ? decrypt(String(row.secret)) : '';
   return {
-    orgId, channel, enabled: !!row?.enabled, settings: (parsed.success ? parsed.data : channelSettings[channel].parse({})) as Settings[K],
-    secret, hasSecret: !!secret, lastUpdateId: Number(row?.last_update_id ?? 0),
-  };
+    id: Number(row.id), orgId: Number(row.org_id), channel, name: String(row.name), enabled: !!row.enabled, settings: parsed.success ? parsed.data : channelSettings[channel].parse({}),
+    secret, hasSecret: !!secret, lastUpdateId: Number(row.last_update_id),
+  } as AnyChannel;
+}
+/** In the order they were added. */
+export async function channelsOf(orgId: number): Promise<AnyChannel[]> {
+  return (await db.execute(sql`SELECT * FROM message_channels WHERE org_id = ${orgId} ORDER BY id`)).rows.map(fromRow);
+}
+export async function channelOf(orgId: number, id: number): Promise<AnyChannel> {
+  const { rows: [row] } = await db.execute(sql`SELECT * FROM message_channels WHERE org_id = ${orgId} AND id = ${id}`);
+  if (!row) throw new SendError('القناة اتحذفت. اختار قناة تانية.');
+  return fromRow(row);
 }
 
+type ChannelInput = { id?: number; channel: ChannelKey; name: string; enabled: boolean; settings: object; secret?: string };
 /** A key left out of `secret` keeps the one that is there. */
-export async function saveChannel(orgId: number, channel: ChannelKey, enabled: boolean, settings: object, secret?: string) {
-  const kept = secret ? encrypt(secret) : null;
-  await db.execute(sql`
-    INSERT INTO message_channels (org_id, channel, enabled, settings, secret) VALUES (${orgId}, ${channel}, ${enabled}, ${JSON.stringify(settings)}::jsonb, ${kept})
-    ON CONFLICT (org_id, channel) DO UPDATE SET enabled = EXCLUDED.enabled, settings = EXCLUDED.settings, secret = COALESCE(EXCLUDED.secret, message_channels.secret),
-      last_update_id = CASE WHEN EXCLUDED.secret IS NULL THEN message_channels.last_update_id ELSE 0 END`);
+export async function saveChannel(orgId: number, input: ChannelInput): Promise<number> {
+  const others = (await channelsOf(orgId)).filter((one) => one.id !== input.id);
+  if (others.some((one) => one.name === input.name)) throw new SendError('فيه قناة بنفس الاسم');
+  // One bot read by two channels would hand each new subscriber to only one of them.
+  if (input.channel === 'telegram' && input.secret) { const same = others.find((one) => one.channel === 'telegram' && one.secret === input.secret); if (same) throw new SendError(`البوت ده مضاف قبل كده باسم «${same.name}»`); }
+  const kept = input.secret ? encrypt(input.secret) : null;
+  const settings = JSON.stringify(input.secret ? { ...input.settings, botUsername: undefined } : input.settings);
+  const { rows: [row] } = await db.execute(input.id
+    ? sql`UPDATE message_channels SET name = ${input.name}, enabled = ${input.enabled}, settings = ${settings}::jsonb, secret = COALESCE(${kept}, secret), last_update_id = CASE WHEN ${kept}::text IS NULL THEN last_update_id ELSE 0 END
+        WHERE id = ${input.id} AND org_id = ${orgId} AND channel = ${input.channel} RETURNING id`
+    : sql`INSERT INTO message_channels (org_id, channel, name, enabled, settings, secret) VALUES (${orgId}, ${input.channel}, ${input.name}, ${input.enabled}, ${settings}::jsonb, ${kept}) RETURNING id`);
+  if (!row) throw new SendError('القناة غير موجودة');
+  return Number(row.id);
 }
 
 /** Keys moved over by the migration are still readable; encrypt them once. */
 export async function encryptOldKeys() {
-  const { rows } = await db.execute(sql`SELECT org_id, channel, secret FROM message_channels WHERE secret IS NOT NULL`);
+  const { rows } = await db.execute(sql`SELECT id, secret FROM message_channels WHERE secret IS NOT NULL`);
   for (const row of rows.filter((one) => !isEncrypted(String(one.secret)))) {
-    await db.execute(sql`UPDATE message_channels SET secret = ${encrypt(String(row.secret))} WHERE org_id = ${row.org_id} AND channel = ${row.channel} AND secret = ${row.secret}`);
+    await db.execute(sql`UPDATE message_channels SET secret = ${encrypt(String(row.secret))} WHERE id = ${row.id} AND secret = ${row.secret}`);
   }
 }
 
@@ -102,19 +120,17 @@ function smtp({ settings, secret }: Channel<'email'>) {
 const smtpError = (error: any) => new SendError(`سيرفر الإيميل رفض: ${error?.code === 'EAUTH' ? 'اسم المستخدم أو كلمة المرور غلط' : error?.message ?? error}`, !error?.responseCode || (error.responseCode >= 400 && error.responseCode < 500) ? error?.code !== 'EAUTH' : false);
 
 /** Says who the channel is when it works. */
-export async function checkChannel(orgId: number, key: ChannelKey): Promise<string> {
-  if (key === 'telegram') {
-    const channel = await channelOf(orgId, key);
+export async function checkChannel(orgId: number, id: number): Promise<string> {
+  const channel = await channelOf(orgId, id);
+  if (channel.channel === 'telegram') {
     const me = await telegram(channel, 'getMe');
-    await db.execute(sql`UPDATE message_channels SET settings = settings || ${JSON.stringify({ botUsername: me.username ?? '' })}::jsonb WHERE org_id = ${orgId} AND channel = 'telegram'`);
+    await db.execute(sql`UPDATE message_channels SET settings = settings || ${JSON.stringify({ botUsername: me.username ?? '' })}::jsonb WHERE id = ${id}`);
     return `البوت شغال: @${me.username}`;
   }
-  if (key === 'whatsapp') {
-    const channel = await channelOf(orgId, key);
+  if (channel.channel === 'whatsapp') {
     const info = await whatsapp(channel, `${channel.settings.phoneNumberId}?fields=display_phone_number,verified_name`);
     return `واتساب شغال: ${info.verified_name ?? ''} ${info.display_phone_number ?? ''}`;
   }
-  const channel = await channelOf(orgId, key);
   if (channel.settings.provider === 'resend') {
     if (!channel.secret || !channel.settings.fromEmail) throw new SendError('حط مفتاح Resend وإيميل المرسل الأول');
     return 'الإعدادات كاملة. ابعت رسالة تجربة لمستلم عشان تتأكد من المفتاح.';
@@ -152,12 +168,12 @@ const TYPES: Record<string, string> = { pdf: 'application/pdf', xlsx: 'applicati
 const blob = (file: NonNullable<Message['file']>) => new Blob([new Uint8Array(file.content)], { type: TYPES[file.name.split('.').pop() ?? ''] ?? 'application/octet-stream' });
 
 /** Sends now, or throws SendError. Answers the provider's number for the message. */
-export async function deliver(orgId: number, key: ChannelKey, message: Message): Promise<string | null> {
+export async function deliver(orgId: number, channelId: number, message: Message): Promise<string | null> {
+  const channel = await channelOf(orgId, channelId); const key = channel.channel;
+  if (!channel.enabled) throw new SendError(`القناة «${channel.name}» مقفولة`);
   const to = addressOf(key, message.to);
   if (!to) throw new SendError(key === 'email' ? 'الإيميل مش صحيح' : key === 'whatsapp' ? 'رقم الواتساب مش صحيح. اكتبه زي 05XXXXXXXX أو دولي' : 'رقم محادثة تليجرام مش صحيح');
-  if (key === 'telegram') {
-    const channel = await channelOf(orgId, key);
-    if (!channel.enabled) throw new SendError('قناة تليجرام مقفولة');
+  if (channel.channel === 'telegram') {
     if (!message.file) {
       let id: string | null = null;
       for (const piece of pieces(message.body)) id = String((await telegram(channel, 'sendMessage', { chat_id: to, text: piece, link_preview_options: { is_disabled: true } })).message_id);
@@ -169,9 +185,8 @@ export async function deliver(orgId: number, key: ChannelKey, message: Message):
     else for (const piece of pieces(message.body)) await telegram(channel, 'sendMessage', { chat_id: to, text: piece });
     return String((await telegram(channel, 'sendDocument', form)).message_id);
   }
-  if (key === 'whatsapp') {
-    const channel = await channelOf(orgId, key); const { settings } = channel;
-    if (!channel.enabled) throw new SendError('واتساب الرسمي (API) مقفول');
+  if (channel.channel === 'whatsapp') {
+    const { settings } = channel;
     const template = message.file ? settings.documentTemplate : settings.template;
     if (settings.sendMode === 'template' && !template) throw new SendError(message.file ? 'حط اسم قالب المستندات المعتمد في قناة واتساب' : 'حط اسم القالب المعتمد في قناة واتساب');
     let document: Json | null = null;
@@ -187,8 +202,6 @@ export async function deliver(orgId: number, key: ChannelKey, message: Message):
       : document ? { type: 'document', document: { ...document, caption: message.body.slice(0, 1024) } } : { type: 'text', text: { body: message.body.slice(0, 4096), preview_url: false } };
     return (await whatsapp(channel, `${settings.phoneNumberId}/messages`, post({ messaging_product: 'whatsapp', to, ...content }))).messages?.[0]?.id ?? null;
   }
-  const channel = await channelOf(orgId, key);
-  if (!channel.enabled) throw new SendError('قناة الإيميل مقفولة');
   const { rows: [org] } = await db.execute(sql`SELECT name FROM organizations WHERE id = ${orgId}`);
   const sender = from(channel, String(org?.name ?? ''));
   if (!sender.address) throw new SendError('حط إيميل المرسل في القنوات الأول');

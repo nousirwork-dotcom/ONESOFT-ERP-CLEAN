@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
+import { usePrintStamp } from "@/shared/components/usePrintStamp";
+import CustomerLinkWindow from "@/shared/components/CustomerLinkWindow";
 import { BORDER, HEAD_BG, INPUT } from "./postingShared";
 import { ACTION, CELL, money, printTable } from "./postingUi";
 
@@ -111,6 +113,8 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
   const [toDate, setToDate] = useState("");
   const [postedOnly, setPostedOnly] = useState(false);
   const [includeCash, setIncludeCash] = useState(false);
+  const [showLink, setShowLink] = useState(false);
+  const stamp = usePrintStamp();
   const { data: parties = [] } = trpc.partyAccounts.balances.useQuery({ kind });
   const { data: me } = trpc.auth.me.useQuery();
   const { data: org } = trpc.orgs.currentOrg.useQuery();
@@ -130,7 +134,7 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
         ["", "رصيد سابق", "", "", "", "", amountWithSide(kind, data.opening)],
         ...data.lines.map((l) => [l.day, TYPES[l.type] ?? l.type, l.number, l.note, money(l.debit), money(l.credit), amountWithSide(kind, l.balance)]),
         ["", "الإجمالي", "", "", money(data.totalDebit), money(data.totalCredit), amountWithSide(kind, data.closing)],
-      ],
+      ], stamp.chosen,
     );
   };
 
@@ -145,8 +149,11 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
         <label className="flex items-center gap-1">إلى <input type="date" className={INPUT} value={toDate} onChange={(e) => setToDate(e.target.value)} /></label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={postedOnly} onChange={() => setPostedOnly(!postedOnly)} /> المرحّل فقط</label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={includeCash} onChange={() => setIncludeCash(!includeCash)} /> اعرض الفواتير النقدية</label>
+        {stamp.choices}
         <button type="button" className={ACTION} disabled={!data} onClick={print}>طباعة</button>
+        {kind === "customer" && <button type="button" className={ACTION} disabled={!data} onClick={() => setShowLink(true)}>رابط العميل</button>}
       </div>
+      {showLink && data && <CustomerLinkWindow customer={data.party} onClose={() => setShowLink(false)} />}
       {error && <p style={{ color: "#B91C1C" }}>{error.message}</p>}
       {id === null && <p className="p-3 text-slate-500">اختر {LABEL[kind]} عشان يظهر كشف حسابه.</p>}
       {id !== null && data && (

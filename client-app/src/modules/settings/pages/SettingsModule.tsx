@@ -52,6 +52,7 @@ import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
 import AlertSettingsPage from "./AlertSettingsPage";
 import MessagingPage from "./MessagingPage";
+import PortalPage from "./PortalPage";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { openSections } from "@/shared/lib/rights";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
@@ -153,6 +154,7 @@ export const menuSections = [
     emoji: "💬",
     children: [
       { id: "messaging-center", label: "مركز الرسائل", status: "done", path: "/cfg/messaging" },
+      { id: "customer-portal",  label: "بوابة العميل", status: "done", path: "/cfg/portal" },
       { id: "ai-assistant",        label: "المساعد الذكي",        status: "partial", path: "/cfg/ai-assistant"        },
     ],
   },
@@ -3952,6 +3954,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "gazt-config":          return <ComingSoon title="الزكاة والدخل (GAZT)" />;
     // مركز الرسائل والتكاملات
     case "messaging-center":     return <MessagingPage />;
+    case "customer-portal":      return <PortalPage />;
     case "ai-assistant":         return <AISettingsPage />;
     // التصميم والطباعة
     case "print-settings":       return <PrintSettingsPage />;
