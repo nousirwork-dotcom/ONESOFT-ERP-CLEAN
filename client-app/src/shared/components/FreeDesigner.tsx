@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { Barcode, Copy, Image as ImageIcon, Minus, Printer, QrCode, Redo2, Save, SeparatorVertical, Square, Stamp, Trash2, Type, Undo2, X } from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Barcode, Copy, Image as ImageIcon, Minus, Printer, QrCode, Redo2, Save, SeparatorVertical, Square, Stamp, Trash2, Type, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { PaperFrame } from "@/shared/components/DocumentPrintWindow";
+import { boundsOf, lineUp, marks, snap, type Align } from "@/shared/lib/designAlign";
 import { BANDS, CONDITIONS, designCss, designPage, drawBand, fieldsOf, fontFaces, FONTS, groupOf, KINDS, PAID_STATES, PAPERS, sizeOf, type Band, type Design, type DesignData, type Group, type Kind, type Piece, type When } from "@/shared/lib/freeDesign";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { smallerPicture } from "@/shared/lib/smallerPicture";
@@ -34,7 +35,9 @@ export function DesignThumb({ design, group, width = 96 }: { design: Design; gro
   return <div className="relative h-full w-full overflow-hidden bg-white">{data && <Drawn css={designCss(design)} zoom={zoom} html={drawBand(design, "header", data) + drawBand(design, "columns", data) + rows.map(line => drawBand(design, "line", data, line)).join("") + drawBand(design, "footer", data)} />}</div>;
 }
 
-type Drag = { x: number; y: number; from: Piece[]; resize: boolean } | { y: number; band: Band; height: number };
+/** Moving or resizing pieces, a band's height, or a rectangle that picks what is inside it. `inside` is the big box it began on, which a plain click picks. */
+type Drag = ({ kind: "pieces"; from: Piece[]; resize: boolean } | { kind: "band"; band: Band; height: number } | { kind: "area"; kept: string[]; inside?: string }) & { x: number; y: number; moved?: boolean };
+const ALIGN: Array<[Align, typeof Type, string]> = [["right", AlignEndVertical, "محاذاة لليمين"], ["center", AlignCenterVertical, "توسيط أفقي"], ["left", AlignStartVertical, "محاذاة لليسار"], ["top", AlignStartHorizontal, "محاذاة للأعلى"], ["middle", AlignCenterHorizontal, "توسيط رأسي"], ["bottom", AlignEndHorizontal, "محاذاة للأسفل"], ["across", AlignHorizontalDistributeCenter, "مسافات أفقية متساوية"], ["down", AlignVerticalDistributeCenter, "مسافات رأسية متساوية"]];
 
 /** The designer: bands from top to bottom, and pieces anywhere on them. */
 export default function FreeDesigner({ id: opened, base, group, name: openedName, design: start, onClose, onSaved }: { id?: number; /** One of the program's designs: saved under its own name. */ base?: string; group: Group; name: string; design: Design; onClose: () => void; onSaved: (id: number) => void }) {
@@ -44,6 +47,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   const [id, setId] = useState(opened); const [name, setName] = useState(openedName);
   const [design, setDesign] = useState(start); const [chosen, setChosen] = useState<string[]>([]); const [zoom, setZoom] = useState(1); const [names, setNames] = useState(false); const [preview, setPreview] = useState(false); const [dirty, setDirty] = useState(false);
   const past = useRef<Design[]>([]); const future = useRef<Design[]>([]); const drag = useRef<Drag | null>(null); const latest = useRef(design); latest.current = design;
+  const [guide, setGuide] = useState<{ x: number | null; y: number | null; band: Band | null }>({ x: null, y: null, band: null }); const [area, setArea] = useState<{ left: number; top: number; width: number; height: number } | null>(null); const canvas = useRef<HTMLDivElement>(null);
   useFont(design.font);
   const save = trpc.printDesigns.save.useMutation({ onError: e => { let text = e.message; try { text = JSON.parse(text)[0]?.message ?? text; } catch { /* already words */ } toast.error(text); } });
 
@@ -64,6 +68,10 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   const addPicture = async (file?: File) => { if (!file) return; try { add("image", { src: await smallerPicture(file, 1200) }); } catch { toast.error("الملف ليس صورة"); } };
   const remove = () => { if (!picked.length) return; change({ ...design, pieces: design.pieces.filter(p => !chosen.includes(p.id)) }); setChosen([]); };
   const duplicate = () => { let n = Number(newId().slice(1)); const copies = picked.map(p => ({ ...p, id: `p${n++}`, x: p.x + 3, y: p.y + 3 })); if (!copies.length) return; change({ ...design, pieces: [...design.pieces, ...copies] }); setChosen(copies.map(p => p.id)); };
+  /** Several with each other; one with the page. */
+  const align = (how: Align) => { const next = lineUp(picked, how, one ? { x: 0, y: 0, w: width, h: design.bands[one.band] } : undefined); change({ ...design, pieces: design.pieces.map(p => next.find(x => x.id === p.id) ?? p) }); };
+  const oneBand = picked.every(p => p.band === picked[0]?.band);
+  const aligns = ALIGN.filter(([how]) => (one ? how === "center" || how === "middle" : how === "across" || how === "down" ? oneBand && picked.length > 2 : oneBand || how === "right" || how === "center" || how === "left"));
   const layer = (front: boolean) => { const rest = design.pieces.filter(p => !chosen.includes(p.id)); change({ ...design, pieces: front ? [...rest, ...picked] : [...picked, ...rest] }); };
   /** Its title, its field and the lines at its edges. */
   const column = (piece: Piece) => setChosen(design.pieces.filter(p => p.id === piece.id || ((p.band === "columns" || p.band === "line") && p.w <= piece.w + 1 && p.x >= piece.x - 0.5 && p.x < piece.x + piece.w - 0.5)).map(p => p.id));
@@ -71,19 +79,36 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   useEffect(() => {
     const move = (e: MouseEvent) => {
       const d = drag.current; if (!d) return;
-      if ("band" in d) { setDesign(now => ({ ...now, bands: { ...now.bands, [d.band]: round(Math.max(0, d.height + (e.clientY - d.y) / scale)) } })); return; }
-      const dx = round((e.clientX - d.x) / scale); const dy = round((e.clientY - d.y) / scale);
-      setDesign(now => ({ ...now, pieces: now.pieces.map(p => { const from = d.from.find(one => one.id === p.id); if (!from) return p; const thin = p.kind === "line"; return d.resize ? { ...p, w: thin && from.w < from.h ? from.w : round(Math.max(0.2, from.w + dx)), h: thin && from.h <= from.w ? from.h : round(Math.max(0.2, from.h + (d.from.length > 1 ? 0 : dy))) } : { ...p, x: round(from.x + dx), y: round(from.y + dy) }; }) }));
+      const px = e.clientX - d.x; const py = e.clientY - d.y;
+      // A click that trembles is still a click.
+      if (!d.moved) { if (Math.hypot(px, py) < 3) return; d.moved = true; if (d.kind !== "area") remember(); }
+      if (d.kind === "band") { setDesign(now => ({ ...now, bands: { ...now.bands, [d.band]: round(Math.max(0, d.height + py / scale)) } })); return; }
+      if (d.kind === "area") {
+        const box = { left: Math.min(d.x, e.clientX), top: Math.min(d.y, e.clientY), width: Math.abs(px), height: Math.abs(py) }; setArea(box);
+        const inside = [...(canvas.current?.querySelectorAll<HTMLElement>("[data-piece]") ?? [])].filter(el => { const r = el.getBoundingClientRect(); return r.left >= box.left && r.top >= box.top && r.right <= box.left + box.width && r.bottom <= box.top + box.height; }).map(el => el.dataset.piece!);
+        setChosen([...new Set([...d.kept, ...inside])]); return;
+      }
+      let dx = round(px / scale); let dy = round(py / scale); const ids = d.from.map(p => p.id); const now = latest.current; const band = d.from.every(p => p.band === d.from[0].band) ? d.from[0].band : null;
+      if (!e.altKey && !(d.resize && d.from.length > 1)) {
+        const b = boundsOf(d.from); const rest = now.pieces.filter(p => !ids.includes(p.id)); const reach = 5 / scale; const page = sizeOf(now).width; const thin = d.resize && d.from[0].kind === "line";
+        const x = snap(d.resize ? [b.x + b.w] : marks(b.x, b.w), dx, thin && b.w < b.h ? [] : [page / 2, ...rest.flatMap(p => marks(p.x, p.w))], reach); const y = snap(d.resize ? [b.y + b.h] : marks(b.y, b.h), dy, !band || (thin && b.h <= b.w) ? [] : rest.filter(p => p.band === band).flatMap(p => marks(p.y, p.h)), reach);
+        dx = x.by; dy = y.by; setGuide({ x: x.at, y: y.at, band });
+      } else setGuide({ x: null, y: null, band: null });
+      const tidy = (value: number) => Math.round(value * 100) / 100;
+      setDesign(was => ({ ...was, pieces: was.pieces.map(p => { const start = d.from.find(x => x.id === p.id); if (!start) return p; const thin = p.kind === "line"; return d.resize ? { ...p, w: thin && start.w < start.h ? start.w : tidy(Math.max(0.2, start.w + dx)), h: thin && start.h <= start.w ? start.h : tidy(Math.max(0.2, start.h + (d.from.length > 1 ? 0 : dy))) } : { ...p, x: tidy(start.x + dx), y: tidy(start.y + dy) }; }) }));
     };
-    const up = () => { drag.current = null; };
+    const up = () => { const d = drag.current; drag.current = null; setArea(null); setGuide({ x: null, y: null, band: null }); if (d?.kind === "area" && !d.moved) setChosen(d.inside ? [d.inside] : d.kept); };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
     return () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
   }, [scale]);
+  const pickArea = (e: ReactMouseEvent, inside?: string) => { if (e.button) return; (document.activeElement as HTMLElement | null)?.blur(); e.preventDefault(); const kept = e.shiftKey || e.ctrlKey ? chosen : []; if (!inside) setChosen(kept); drag.current = { kind: "area", x: e.clientX, y: e.clientY, kept, inside }; };
   const grab = (e: ReactMouseEvent, piece: Piece, resize = false) => {
     e.stopPropagation(); if (e.button) return; (document.activeElement as HTMLElement | null)?.blur(); e.preventDefault();
     if (e.shiftKey || e.ctrlKey) { setChosen(now => (now.includes(piece.id) ? now.filter(x => x !== piece.id) : [...now, piece.id])); return; }
-    const ids = chosen.includes(piece.id) ? chosen : [piece.id]; setChosen(ids); remember();
-    drag.current = { x: e.clientX, y: e.clientY, from: design.pieces.filter(p => ids.includes(p.id)), resize };
+    // A frame round other pieces is moved once it is picked; until then a drag in it picks what it holds.
+    if (piece.kind === "box" && !chosen.includes(piece.id) && design.pieces.some(p => p.id !== piece.id && p.band === piece.band && p.x >= piece.x && p.y >= piece.y && p.x + p.w <= piece.x + piece.w && p.y + p.h <= piece.y + piece.h)) return pickArea(e, piece.id);
+    const ids = chosen.includes(piece.id) ? chosen : [piece.id]; setChosen(ids);
+    drag.current = { kind: "pieces", x: e.clientX, y: e.clientY, from: design.pieces.filter(p => ids.includes(p.id)), resize };
   };
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = e => {
@@ -147,6 +172,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
               <select aria-label="إدخال حقل" className={SELECT} value="" onChange={e => insert(e.target.value)}><option value="">إدراج حقل في النص...</option>{choices}</select><p className="text-[11px] leading-5 text-muted-foreground">أو أدخل رمز الحقل بين قوسين، مثل <span dir="ltr" className="font-mono">{"{CUSTOMER_NAME}"}</span>.</p>{unknown.length > 0 && <p role="alert" className="text-[11px] text-destructive">رمز غير معروف: <span dir="ltr">{unknown.join(", ")}</span></p>}</>}
             {texts && <><div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>حجم الخط</span><Input type="number" min={4} max={80} step={0.5} dir="ltr" className="h-8 text-xs" value={picked[0].size ?? 10} onChange={e => { const size = e.target.valueAsNumber; if (size >= 4 && size <= 80) set({ size }); }} /></label><label className="flex items-end gap-2 pb-2 text-xs"><input type="checkbox" checked={!!picked[0].bold} onChange={e => set({ bold: e.target.checked })} />خط عريض</label></div>
               <div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>المحاذاة</span><select className={SELECT} value={picked[0].align ?? "right"} onChange={e => set({ align: e.target.value as Piece["align"] })}><option value="right">يمين</option><option value="center">وسط</option><option value="left">يسار</option></select></label><label className="space-y-1 text-xs"><span>المحاذاة الرأسية</span><select className={SELECT} value={picked[0].top ? "top" : "middle"} onChange={e => set({ top: e.target.value === "top" })}><option value="middle">وسط</option><option value="top">أعلى</option></select></label></div></>}
+            <div role="group" aria-label={one ? "المحاذاة في الصفحة" : "محاذاة العناصر"} className="space-y-1 text-xs"><span>{one ? "المحاذاة في الصفحة" : "محاذاة العناصر"}</span><div className="flex flex-wrap gap-1">{aligns.map(([how, Icon, label]) => <Button key={how} type="button" size="icon" variant="outline" className="h-8 w-8" title={label} aria-label={label} onClick={() => align(how)}><Icon className="h-4 w-4" /></Button>)}</div></div>
             {one && <div className="grid grid-cols-2 gap-2">{number("x", "من اليسار (مم)")}{number("y", "من الأعلى (مم)")}{number("w", "العرض (مم)")}{number("h", "الارتفاع (مم)")}</div>}
             {picked.some(p => p.kind === "text" || p.kind === "line" || p.kind === "box") && colour("color", "اللون")}{picked.every(p => p.kind !== "line" && p.kind !== "barcode") && <>{colour("fill", "الخلفية", true)}<label className="block space-y-1 text-xs"><span>سمك الإطار (مم)</span><Input type="number" min={0} max={5} step={0.1} dir="ltr" className="h-8 text-xs" value={picked[0].border ?? 0} onChange={e => { const border = e.target.valueAsNumber; if (border >= 0 && border <= 5) set({ border }); }} /></label></>}
             {condition}
@@ -160,26 +186,29 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
             {!!PAPERS[design.paper][1] && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={design.landscape} onChange={e => change({ ...design, landscape: e.target.checked })} />اتجاه عرضي</label>}
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!design.arabicDigits} onChange={e => change({ ...design, arabicDigits: e.target.checked })} />أرقام عربية (١٢٣)</label>
             {Object.keys(groupOf(group).line).length > 0 && <label className="block space-y-1 text-xs"><span>الحد الأدنى لأسطر الجدول</span><Input type="number" min={0} max={60} dir="ltr" className="h-8 text-xs" value={design.rows} onChange={e => { const rows = e.target.valueAsNumber; if (rows >= 0 && rows <= 60) change({ ...design, rows: Math.round(rows) }); }} /></label>}
-            <ul className="list-disc space-y-1 pr-4 text-xs leading-5 text-muted-foreground"><li>انقر على أي عنصر لتعديله.</li><li>اسحب العنصر لتحريكه، والمربع الأزرق لتغيير حجمه.</li><li>تحرك الأسهم العنصر 1 مم.</li><li>استخدم Shift مع النقر لتحديد أكثر من عنصر.</li><li>اسحب الشريط الرمادي لتغيير ارتفاع القسم الذي فوقه.</li><li>Ctrl+Z للتراجع.</li></ul>
+            <ul className="list-disc space-y-1 pr-4 text-xs leading-5 text-muted-foreground"><li>انقر على أي عنصر لتعديله.</li><li>اسحب العنصر لتحريكه، والمربع الأزرق لتغيير حجمه.</li><li>تحرك الأسهم العنصر 1 مم.</li><li>اسحب على مساحة فارغة لتحديد كل ما بداخلها، أو استخدم Shift مع النقر.</li><li>تلتصق العناصر بحواف بعضها عند السحب. اضغط Alt لإيقاف الالتصاق.</li><li>انقر على الإطار الكبير لتحديده، ثم اسحبه.</li><li>اسحب الشريط الرمادي لتغيير ارتفاع القسم الذي فوقه.</li><li>Ctrl+Z للتراجع.</li></ul>
           </>}
         </aside>
-        <div className="flex-1 overflow-auto p-6" dir="ltr" onMouseDown={() => setChosen([])}>
-          <div className="mx-auto shadow-xl" style={{ width: width * scale }}>
+        <div className="flex-1 overflow-auto p-6" dir="ltr" onMouseDown={e => { const box = e.currentTarget.getBoundingClientRect(); if (e.clientX < box.left + e.currentTarget.clientWidth && e.clientY < box.top + e.currentTarget.clientHeight) pickArea(e); }}>
+          <div ref={canvas} className="relative mx-auto shadow-xl" style={{ width: width * scale }}>
+            {guide.x !== null && <div className="pointer-events-none absolute inset-y-0 z-20 w-px bg-pink-500" style={{ left: guide.x * scale }} />}
             {data && bandNames.filter(band => band === "header" || band === "footer" || Object.keys(groupOf(group).line).length > 0).map(band => (
               <div key={band}>
                 <div className="relative bg-white" style={{ height: design.bands[band] * scale }}>
+                  {guide.y !== null && guide.band === band && <div className="pointer-events-none absolute inset-x-0 z-20 h-px bg-pink-500" style={{ top: guide.y * scale }} />}
                   <Drawn css={css} zoom={zoom} html={drawBand(design, band, data, data.lines[0] ?? null, names ? labels : undefined, true)} />
                   {design.pieces.filter(p => p.band === band).map(p => { const on = chosen.includes(p.id); return (
-                    <div key={p.id} title={p.when ? `${KINDS[p.kind]} (يظهر بشرط)` : KINDS[p.kind]} className={`absolute cursor-move ${p.when ? "border border-dashed border-amber-500" : ""} ${on ? "z-10 outline outline-2 outline-blue-500" : "hover:outline hover:outline-1 hover:outline-blue-400"}`} style={{ left: p.x * scale, top: p.y * scale - (p.h * scale < 5 ? 2 : 0), width: Math.max(5, p.w * scale), height: Math.max(5, p.h * scale) }} onMouseDown={e => grab(e, p)} onDoubleClick={() => { if (p.band === "line" || p.band === "columns") column(p); }}>
+                    <div key={p.id} data-piece={p.id} title={p.when ? `${KINDS[p.kind]} (يظهر بشرط)` : KINDS[p.kind]} className={`absolute cursor-move ${p.when ? "border border-dashed border-amber-500" : ""} ${on ? "z-10 outline outline-2 outline-blue-500" : "hover:outline hover:outline-1 hover:outline-blue-400"}`} style={{ left: p.x * scale, top: p.y * scale - (p.h * scale < 5 ? 2 : 0), width: Math.max(5, p.w * scale), height: Math.max(5, p.h * scale) }} onMouseDown={e => grab(e, p)} onDoubleClick={() => { if (p.band === "line" || p.band === "columns") column(p); }}>
                       {on && <span className="absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-se-resize border border-white bg-blue-600" onMouseDown={e => grab(e, p, true)} />}
                     </div>); })}
                 </div>
-                <div className="flex h-5 cursor-ns-resize select-none items-center justify-center bg-neutral-500 text-[11px] text-white" title="اسحب لتغيير ارتفاع القسم" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); remember(); drag.current = { y: e.clientY, band, height: design.bands[band] }; }}><span dir="rtl">↑ {BANDS[band]}</span></div>
+                <div className="flex h-5 cursor-ns-resize select-none items-center justify-center bg-neutral-500 text-[11px] text-white" title="اسحب لتغيير ارتفاع القسم" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); drag.current = { kind: "band", x: e.clientX, y: e.clientY, band, height: design.bands[band] }; }}><span dir="rtl">↑ {BANDS[band]}</span></div>
               </div>
             ))}
           </div>
         </div>
       </div>
+      {area && <div className="pointer-events-none fixed z-30 border border-blue-500 bg-blue-500/10" style={area} />}
       {preview && data && <DesignPreview design={design} data={data} name={name} onClose={() => setPreview(false)} />}
     </div>, document.body);
 }
