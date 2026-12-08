@@ -11,6 +11,7 @@
   Customer databases and C:\ProgramData\OneSoft are never used: the server is
   pointed at a separate config path and data directory under C:\OneSoftDev.
 #>
+param([string]$Database = 'onesoft_dev')
 $ErrorActionPreference = 'Stop'
 
 # Only one launcher at a time (double-clicks would otherwise start duplicates).
@@ -66,7 +67,7 @@ try {
   # Environment shared by the dev server — dev database and dev folders only.
   $env:NODE_ENV         = 'development'
   $env:PORT             = '3000'
-  $env:DATABASE_URL     = "postgresql://onesoft_dev@127.0.0.1:$PgPort/onesoft_dev"
+  $env:DATABASE_URL     = "postgresql://onesoft_dev@127.0.0.1:$PgPort/$Database"
   $env:ONESOFT_CONFIG   = Join-Path $DevRoot 'config\onesoft.config.json'
   $env:ONESOFT_DATA_DIR = Join-Path $DevRoot 'data'
   $env:UPLOADS_DIR      = Join-Path $DevRoot 'uploads'

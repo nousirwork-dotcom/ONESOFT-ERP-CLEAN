@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Printer, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
-import { sendTo, whereIAm, type PrintKind } from "@/shared/lib/print/directPrint";
+import { desktop, printOut, printScreen, whereIAm, type PrintKind } from "@/shared/lib/print/directPrint";
 import { trpc, type RouterInputs } from "@/shared/lib/trpc";
 
 export type PrintRef = Omit<RouterInputs["printLibrary"]["document"], "design">;
@@ -28,11 +28,12 @@ export default function DocumentPrintWindow({ doc, onClose, fallback }: { doc: P
   const deciding = doc.kind === "sale" && chosen === undefined && asked.some(one => one.isFetching);
   const receipt = chosen ?? (doc.kind === "sale" && !asked[0].data && !!asked[1].data);
   const { data, error, isFetching } = trpc.printLibrary.document.useQuery({ ...doc, receipt, design }, { enabled: !deciding, staleTime: 0, gcTime: 0, retry: false, placeholderData: previous => previous });
-  const { data: route, isFetching: routing } = trpc.printCenter.route.useQuery({ kind: KINDS[data?.type.split("_")[0] ?? ""] ?? "accounts", branchId: data?.branch ?? null, ...whereIAm() }, { enabled: !!data, staleTime: 0, gcTime: 0, retry: false });
+  const kind = KINDS[data?.type.split("_")[0] ?? ""] ?? "accounts";
+  const { data: route, isFetching: routing } = trpc.printCenter.route.useQuery({ kind, branchId: data?.branch ?? null, ...whereIAm() }, { enabled: !!data, staleTime: 0, gcTime: 0, retry: false });
   const [sending, setSending] = useState(false); const started = useRef(false);
-  const send = async () => { if (!data || !route) return; setSending(true); const sent = await sendTo(route, { html: data.html, name: data.number }); setSending(false); if (sent) onClose(); };
+  const send = async () => { if (!data) return; setSending(true); const sent = await printOut({ html: data.html, name: data.number, kind, branchId: data.branch ?? null }); setSending(false); if (sent) onClose(); };
   // "Preview first" is off for this printer: it goes there at once, and the window stays only if it could not.
-  const straight = !!route && !route.preview;
+  const atOnce = !printScreen.get() && (!!route || !!desktop); const straight = atOnce && !!route && !route.preview;
   useEffect(() => { if (data && straight && !isFetching && !routing && !started.current) { started.current = true; void send(); } }, [data, straight, isFetching, routing]);
   const { data: library } = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
   if (data === null && fallback) return <>{fallback}</>;
@@ -45,8 +46,8 @@ export default function DocumentPrintWindow({ doc, onClose, fallback }: { doc: P
         {doc.kind === "sale" && (data?.type === "out_invoice" || data?.type === "pos_receipt") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={receipt} onChange={e => { setReceipt(e.target.checked); setDesign(undefined); }} />إيصال 80 مم</label>}
         {data && <label className="flex items-center gap-2 text-sm">النموذج<select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={data.design} onChange={e => setDesign(e.target.value)}>{designs.map(d => <option key={d.code} value={d.code}>{d.name}</option>)}</select></label>}
         {data?.second && <Button variant="outline" disabled={isFetching} onClick={() => setDesign(data.second)}>النموذج الثانوي</Button>}
-        {route && <Button autoFocus disabled={!data || isFetching || sending} title={`${route.device}، ${route.copies} نسخة`} onClick={() => void send()}>{sending ? "جاري الإرسال..." : `طباعة على ${route.printer}`}</Button>}
-        <Button variant={route ? "outline" : "default"} disabled={!data || isFetching || routing} onClick={() => { if (data) PdfExporter.print(data.html); }}>{route ? "طابعة أخرى / PDF" : "طباعة / PDF"}</Button>
+        {atOnce && <Button autoFocus disabled={!data || isFetching || routing || sending} title={route ? `${route.device}، ${route.copies} نسخة` : "على الطابعة الافتراضية في ويندوز"} onClick={() => void send()}>{sending ? "جاري الإرسال..." : route ? `طباعة على ${route.printer}` : "طباعة"}</Button>}
+        <Button variant={atOnce ? "outline" : "default"} disabled={!data || isFetching || routing} onClick={() => { if (data) PdfExporter.print(data.html); }}>{atOnce ? "طابعة أخرى / PDF" : "طباعة / PDF"}</Button>
         <Button variant="outline" size="icon" aria-label="إغلاق" onClick={onClose}><X className="h-4 w-4" /></Button>
       </div>
       <div className="flex flex-1 items-start justify-center overflow-auto p-6">

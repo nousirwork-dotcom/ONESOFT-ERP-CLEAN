@@ -3,7 +3,7 @@ import { Network, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { sendTo, type PrintKind } from "@/shared/lib/print/directPrint";
+import { printScreen, sendTo, type PrintKind } from "@/shared/lib/print/directPrint";
 import { ListPicker } from "./FormWindow";
 import type { PosPrinter } from "@/shared/lib/posSettings";
 import { trpc } from "@/shared/lib/trpc";
@@ -35,6 +35,12 @@ export function AddNetworkPrinter({ devices, onAdded }: { devices: Array<{ id: n
       <p className="text-xs text-muted-foreground">لطابعات الإيصالات والمطبخ الحرارية. طابعات A4 تُضاف من إعدادات ويندوز.</p>
     </div>
   );
+}
+
+/** "Print to the screen", kept on this computer. */
+export function PrintScreenCheck({ className = "" }: { className?: string }) {
+  const [on, setOn] = useState(printScreen.get);
+  return <label className={`flex cursor-pointer items-start gap-2 text-sm ${className}`}><input type="checkbox" className="mt-1" checked={on} onChange={e => { try { printScreen.set(e.target.checked); setOn(e.target.checked); } catch { toast.error("تعذر حفظ الاختيار على هذا الجهاز"); } }} /><span>طباعة للشاشة<small className="block text-xs text-muted-foreground">عند تفعيلها تظهر نافذة الطباعة لاختيار الطابعة، وعند إيقافها يُطبع مباشرة. تسري على هذا الجهاز فقط.</small></span></label>;
 }
 
 /** More printers of a register, kept with its settings. With `categories` each one prepares what is chosen for it. */
@@ -70,6 +76,7 @@ export function PrinterPicker({ kind, branchId, title, none }: { kind: Extract<P
         </select>
         <Button type="button" variant="outline" size="sm" className="h-9" disabled={!now || add.isPending} onClick={() => void test()}>طباعة تجربة</Button>
       </div>
+      {kind === "receipt" && <PrintScreenCheck />}
       <AddNetworkPrinter devices={data.devices.filter(d => d.kind === "desktop")} onAdded={(onDevice, windowsName) => put.mutate({ kind, branchId, printer: { onDevice, windowsName } })} />
       <p className="text-xs text-muted-foreground">يُحفظ اختيار الطابعة فورًا ويسري على الفرع كله.{special && " يوجد في مركز الطباعة توجيه خاص بجهاز معيّن، وله الأولوية على هذا الاختيار."}</p>
     </section>

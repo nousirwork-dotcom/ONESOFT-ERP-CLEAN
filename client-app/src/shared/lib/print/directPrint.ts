@@ -9,7 +9,7 @@ export type PrintKind = RouterInputs["printCenter"]["route"]["kind"];
 export type PrintRoute = NonNullable<RouterOutputs["printCenter"]["route"]>;
 export type Job = { html: string; kind: PrintKind; name: string; branchId?: number | null };
 
-type Desktop = { printKey: () => string; printers: () => Promise<{ computer: string; printers: string[] }>; printHtml: (job: { html: string; printer: string; copies: number; name: string }) => Promise<{ error: string }> };
+type Desktop = { printKey: () => string; printers: () => Promise<{ computer: string; printers: string[]; /** Windows' default printer; a desktop older than it says nothing. */ standard?: string }>; printHtml: (job: { html: string; printer: string; copies: number; name: string }) => Promise<{ error: string }> };
 /** Printing by the desktop program. Absent in a browser, and in a desktop older than it. */
 export const desktop: Desktop | null = (window as any).erpAPI?.printHtml ? (window as any).erpAPI : null;
 
@@ -20,6 +20,10 @@ export const desktopKey = () => key;
 /** Which computer this browser is on, as the user said in the print center. */
 export const browserDevice = { get: () => Number(stored(DEVICE)) || undefined, set: (id: number | null) => { if (id) localStorage.setItem(DEVICE, String(id)); else localStorage.removeItem(DEVICE); } };
 export const whereIAm = () => (desktop ? { key: desktopKey() } : { deviceId: browserDevice.get() });
+
+const SCREEN = "onesoft_print_screen";
+/** "Print to the screen", of this computer: the Windows print window opens each time. Off, paper goes straight to its printer. */
+export const printScreen = { get: () => stored(SCREEN) === "1", set: (on: boolean) => { if (on) localStorage.setItem(SCREEN, "1"); else localStorage.removeItem(SCREEN); } };
 
 type Client = ReturnType<typeof trpc.useUtils>["client"];
 let client: Client | null = null;
@@ -80,10 +84,24 @@ export async function printWithoutServer(job: Job, printer?: string): Promise<bo
   const { error } = await desktop.printHtml({ html: await withPictures(job.html), printer: route.printer, copies: route.copies, name: job.name }).catch((e: Error) => ({ error: e.message })); if (error) toast.error(`تعذرت الطباعة على ${route.printer}`, { description: error }); return !error;
 }
 
-/** For a page the user has already seen, or has no preview: the chosen printer, or else the usual dialog. `shown: false` respects "preview first" and opens `dialog` then. Answers whether it went to a printer. */
+/** A receipt printed while the server does not answer. Answers whether it printed. */
+export async function printPaperHere(job: Job): Promise<boolean> {
+  if (!desktop || printScreen.get()) return false;
+  return printWithoutServer(job, routes()[`${job.kind}/${job.branchId ?? ""}`] ? undefined : (await desktop.printers()).standard);
+}
+
+/** This computer's default printer, for paper that no rule sends anywhere. */
+async function standardPrinter() {
+  if (!desktop) return null;
+  try { const { computer, printers, standard } = await desktop.printers(); if (!standard) return null; const { deviceId } = await client!.printCenter.hello.mutate({ key: desktopKey()!, name: computer, printers }); return { onDevice: deviceId, windowsName: standard }; } catch { return null; }
+}
+
+/** For a page the user has already seen, or has no preview: the chosen printer, then this computer's default one, or else the usual dialog. `shown: false` respects "preview first" and opens `dialog` then. Answers whether it went to a printer. */
 export async function printOut(job: Job, { shown = true, dialog = () => { PdfExporter.print(job.html); } }: { shown?: boolean; dialog?: () => void } = {}): Promise<boolean> {
+  if (printScreen.get()) { dialog(); return false; }
   const route = await routeFor(job);
   if (route && (shown || !route.preview)) return sendTo(route, job);
+  const standard = shown && !route ? await standardPrinter() : null; if (standard) return sendToPrinterOf(standard, job);
   dialog(); return false;
 }
 

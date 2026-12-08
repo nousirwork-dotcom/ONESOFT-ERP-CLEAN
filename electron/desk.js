@@ -41,7 +41,7 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   ipcMain.handle('print:printers', async (event) => {
     if (!fromMainWindow(event)) return { computer: '', printers: [] };
     const printers = await getWindow().webContents.getPrintersAsync();
-    return { computer: os.hostname(), printers: printers.map((p) => p.name) };
+    return { computer: os.hostname(), printers: printers.map((p) => p.name), standard: printers.find((p) => p.isDefault)?.name || '' };
   });
   let printing = Promise.resolve();
   ipcMain.handle('print:html', (event, job) => {

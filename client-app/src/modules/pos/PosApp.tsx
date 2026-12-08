@@ -38,7 +38,7 @@ export default function PosApp() {
     reports: (Object.keys(REPORTS) as ReportTab[]).map(key => ({ label: REPORTS[key], on: section === "reports" && report === key, run: () => { if (go("reports")) setReport(key); } })),
     config: [...([["registers", "نقاط البيع"], ["categories", "فئات نقطة البيع"], ["tables", "الطاولات"]] as const).map(([key, label]) => ({ label, on: section === "config" && view === key, run: () => { if (go("config")) setView(key); } })), ...[["/cfg/payment-methods", "وسائل الدفع"], ["/cfg/print-center", "مركز الطباعة"], ["/cfg/document-templates", "مصمم النماذج"], ["/cfg/messaging", "مركز الرسائل"]].filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))],
   };
-  if (session) return <PosTill key={session} sessionId={session} onHome={() => { sell(null); setSection("board"); }} onReports={() => { sell(null); setSection("reports"); }} open={open} />;
+  if (session) return <PosTill key={session} sessionId={session} onHome={() => { sell(null); setSection("board"); }} open={open} />;
   return (
     <div dir="rtl" className="absolute inset-0 flex flex-col bg-background">
       <header className="flex shrink-0 flex-wrap items-center gap-1 bg-primary px-4 py-2 text-primary-foreground"><Button type="button" size="icon" variant="ghost" aria-label="العودة إلى البرنامج" title="العودة إلى البرنامج" className="!text-white hover:bg-white/15" onClick={() => { if (mayLeave()) showDashboard(); }}><Home className="h-5 w-5" /></Button><h1 className="mx-3 flex items-center gap-2 text-base font-semibold !text-white"><ShoppingCart className="h-5 w-5" />نقطة البيع</h1>

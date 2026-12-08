@@ -5,7 +5,7 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { Switch } from "@/core/ui/switch";
 import { FormPage, ListTable } from "@/shared/components/FormWindow";
-import { AddNetworkPrinter, isNetworkPrinter, printerTestPage } from "@/shared/components/PrinterPicker";
+import { AddNetworkPrinter, isNetworkPrinter, PrintScreenCheck, printerTestPage } from "@/shared/components/PrinterPicker";
 import { browserDevice, desktop, sendTo } from "@/shared/lib/print/directPrint";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 
@@ -33,7 +33,8 @@ function RulesTab() {
   const printer = (value: string) => { const cut = value.indexOf("/"); return { onDevice: Number(value.slice(0, cut)), windowsName: value.slice(cut + 1) }; };
   const add = () => setEdited([...rules, { kind: rules.some(r => r.kind === "document") ? "receipt" : "document", branchId: null, deviceId: null, copies: 1, preview: true, ...printer(printers[0].value) }]);
   return (
-    <FormPage icon={Printer} title="توجيه المستندات إلى الطابعات" hint="الأولوية للتوجيه المخصص للجهاز، ثم للفرع، ثم العام. المستند الذي ليس له توجيه تُفتح له نافذة الطباعة المعتادة." saving={save.isPending} disabled={!edited} onSubmit={() => save.mutate(rules)}>
+    <FormPage icon={Printer} title="توجيه المستندات إلى الطابعات" hint="الأولوية للتوجيه المخصص للجهاز، ثم للفرع، ثم العام. المستند الذي ليس له توجيه يُطبع من برنامج سطح المكتب على الطابعة الافتراضية في ويندوز، ومن المتصفح تُفتح له نافذة الطباعة." saving={save.isPending} disabled={!edited} onSubmit={() => save.mutate(rules)}>
+      <PrintScreenCheck />
       <ListTable heads={["المستند", "الفرع", "الجهاز الطالب للطباعة", "الطابعة", "نسخ", "معاينة مسبقة", ""]} empty={!rules.length && (printers.length ? "لا توجد توجيهات. ابدأ بتحديد طابعة لجميع المستندات." : "لا توجد طابعات. راجع تبويب «الأجهزة والطابعات».")}>
         {rules.map((r, i) => (
           <tr key={i} className="border-t">

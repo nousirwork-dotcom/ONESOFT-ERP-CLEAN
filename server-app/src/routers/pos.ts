@@ -8,6 +8,7 @@ import { cashAccountOf, closeSession, closingOf, postponeClosing, dayHere, enter
 import { protectedProcedure, router, type Context } from '../trpc.js';
 import { asLateSale } from '../lib/lateSale.js';
 import { discountsOffline } from '../services/discounts.js';
+import { reportCashiers, salesReport, salesReportInput } from '../services/posSalesReport.js';
 import { assertPosCategory } from './products.js';
 import type { salesRouter } from './sales.js';
 
@@ -241,6 +242,9 @@ export const posRouter = router({
     const { branches } = await rightsOf(ctx.user); const { rows } = await db.execute(sql`SELECT s.*, r.name AS register, a.name AS opener, b.name AS closer, e.entry_number FROM pos_sessions s JOIN pos_registers r ON r.id = s.register_id LEFT JOIN users a ON a.id = s.opened_by LEFT JOIN users b ON b.id = s.closed_by LEFT JOIN journal_entries e ON e.id = s.entry_id WHERE s.org_id = ${ctx.user.orgId} ${branches.length ? sql`AND r.warehouse_id IN (${sql.join(branches.map((x) => sql`${x}`), sql`, `)})` : sql``} ${input.registerId ? sql`AND r.id = ${input.registerId}` : sql``} AND s.opened_at >= ${input.from}::date AND s.opened_at < ${input.to}::date + 1 ORDER BY s.opened_at DESC LIMIT 200`);
     const list = []; for (const s of rows) list.push({ id: n(s.id), register: String(s.register), opener: String(s.opener ?? ''), closer: s.closed_at ? String(s.closer ?? 'تلقائي') : '', openedAt: new Date(s.opened_at as string), closedAt: s.closed_at ? new Date(s.closed_at as string) : null, opening: n(s.opening_cash), expected: s.expected_cash === null ? null : n(s.expected_cash), counted: s.counted_cash === null ? null : n(s.counted_cash), note: String(s.note), entryNumber: s.entry_number ? String(s.entry_number) : '', entryError: String(s.entry_error), totals: await totalsOf(ctx.user.orgId, { sessionId: n(s.id) }) }); return list;
   }),
+  /** The till's sales summary and sales details. */
+  salesReport: protectedProcedure.input(salesReportInput).query(async ({ ctx, input }) => { const register = await findRegister(ctx.user.orgId, input.registerId); if (!(await worksIn(ctx.user, register.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك'); return salesReport(ctx.user.orgId, register, input); }),
+  reportCashiers: protectedProcedure.input(z.object({ registerId: id })).query(async ({ ctx, input }) => { const register = await findRegister(ctx.user.orgId, input.registerId); if (!(await worksIn(ctx.user, register.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك'); return reportCashiers(register.id, ctx.user.id); }),
   report: protectedProcedure.input(z.object({ registerId: id.optional(), userId: id.optional(), from: day, to: day })).query(async ({ ctx, input }) => reportOf(ctx.user.orgId, { ...input, branches: (await rightsOf(ctx.user)).branches })),
   /** Every product, whether the till shows it, and how many there are in the user's branches. */
   goods: protectedProcedure.query(async ({ ctx }) => {
