@@ -62,7 +62,7 @@ export const POS_SETTINGS: SettingsGroup[] = [
     { key: "kitchenStations", label: "طابعات التجهيز", kind: "printers", usual: [], when: ["kitchen", true], help: "لكل قسم طابعته، مثل المشويات والمشروبات: حدد الفئات أو الأصناف التي تُطبع عليها. ما ليس له طابعة تجهيز يُطبع على طابعة المطبخ الأساسية." },
   ] },
   { tab: "pay", title: "الدفع السريع", help: "الدفع بالمبلغ كاملًا بضغطة واحدة.", fields: [
-    check("cashPrint", "زر نقدًا وطباعة", true), check("cardPrint", "زر شبكة وطباعة", true), check("cashSave", "زر نقدًا بدون طباعة"), check("cardSave", "زر شبكة بدون طباعة"), { key: "cashMethod", label: "طريقة الدفع النقدية", kind: "method", usual: "CASH" }, { key: "cardMethod", label: "طريقة دفع الشبكة", kind: "method", usual: "CARD" },
+    check("cashPrint", "زر نقدًا وطباعة", true), check("cardPrint", "زر شبكة وطباعة", true), check("cashSave", "زر نقدًا بدون طباعة", true), check("cardSave", "زر شبكة بدون طباعة", true), { key: "cashMethod", label: "طريقة الدفع النقدية", kind: "method", usual: "CASH" }, { key: "cardMethod", label: "طريقة دفع الشبكة", kind: "method", usual: "CARD" },
     check("shortcuts", "اختصارات: F10 نقدًا وطباعة، F9 شبكة وطباعة، F8 نقدًا، F7 شبكة", true), number("cashCopies", "نسخ الإيصال مع النقد", 1, 1, 5), number("cardCopies", "نسخ الإيصال مع الشبكة", 1, 1, 5), check("cashKitchen", "إرسال إلى المطبخ مع النقد"), check("cardKitchen", "إرسال إلى المطبخ مع الشبكة"),
   ] },
   { tab: "pay", title: "الطباعة بعد البيع", help: "كل عملية بيع تُحفظ كفاتورة ضريبية. هنا تختار ما يُطبع منها.", fields: [
