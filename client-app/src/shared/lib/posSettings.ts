@@ -24,6 +24,9 @@ export const POS_SETTINGS: SettingsGroup[] = [
   { tab: "session", title: "فتح الكاشير وإغلاقه", help: "رقابة الصندوق عند بداية الجلسة ونهايتها.", fields: [
     check("noOpening", "إلغاء الرصيد الافتتاحي وبدء الكاشير بصفر"), check("noCounting", "إلغاء رقابة العجز والزيادة عند إغلاق الكاشير", false, { help: "يُعتمد المبلغ المتوقع تلقائيًا دون عدّ الصندوق." }),
   ] },
+  { tab: "session", title: "قفل الشاشة", help: "واجهة بالشعار والساعة تغطي شاشة البيع. يبقى الطلب كما هو حتى إلغاء القفل.", fields: [
+    check("welcome", "إظهار واجهة القفل عند فتح الكاشير", true), check("lockSleep", "القفل بعد سكون الجهاز", true), number("lockAfter", "القفل بعد التوقف عن الاستخدام (دقيقة، 0 دون قفل)", 10, 0, 480), check("lockPassword", "طلب كلمة المرور لإلغاء القفل", false, { help: "كلمة مرور المستخدم الذي سجل الدخول على الجهاز." }),
+  ] },
   { tab: "session", title: "قيد العجز والزيادة", help: "قيد محاسبي تلقائي بالفرق بين النقد المتوقع والمعدود عند إغلاق الكاشير.", fields: [
     check("difference", "تسجيل قيد بالفرق عند الإغلاق"), { key: "shortAccount", label: "حساب عجز الصندوق", kind: "account", usual: null, when: ["difference", true] }, { key: "overAccount", label: "حساب زيادة الصندوق", kind: "account", usual: null, when: ["difference", true] }, { key: "cashAccount", label: "حساب الصندوق", kind: "account", usual: null, when: ["difference", true], help: "دون تحديد يُستخدم حساب النقد في دفتر فواتير المبيعات." }, { key: "differenceBook", label: "دفتر القيد", kind: "book", usual: null, when: ["difference", true], help: "دون تحديد يُستخدم الترقيم العام للقيود." },
   ] },

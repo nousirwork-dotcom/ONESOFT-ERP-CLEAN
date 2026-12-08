@@ -22,6 +22,8 @@ async function openSession(user: PermissionUser, sessionId: number) {
 /** Through the whole router, so the sale's own rights are asked; typed by its own, since the whole one holds this file. */
 const sales = async (ctx: Context) => ((await import('./index.js')) as { appRouter: { createCaller: (ctx: Context) => unknown } }).appRouter.createCaller(ctx) as { salesInvoices: ReturnType<typeof salesRouter.createCaller> };
 
+/** Wrong passwords on a locked till, by user. */
+const misses = new Map<number, { count: number; until: number }>();
 /** Two requests for the same order share one saving. */
 type Saved = { id: number; number: string; ticket?: Ticket | null };
 const saving = new Map<string, Promise<Saved>>();
@@ -102,6 +104,14 @@ export const posRouter = router({
   /** Whether a product is on the till, and where. */
   setProduct: protectedProcedure.input(z.object({ id, visible: z.boolean(), categoryId: id.nullable() })).mutation(async ({ ctx, input }) => { await assertPosCategory(input.categoryId, ctx.user.orgId); await db.execute(sql`UPDATE products SET pos_visible = ${input.visible}, pos_category_id = ${input.categoryId} WHERE id = ${input.id} AND org_id = ${ctx.user.orgId}`); return { success: true }; }),
 
+  /** The password of whoever is signed in, for a locked till. Five wrong ones wait a minute. */
+  unlock: protectedProcedure.input(z.object({ password: z.string().max(200) })).mutation(async ({ ctx, input }) => {
+    const before = misses.get(ctx.user.id); if (before && before.count >= 5 && before.until > Date.now()) throw refuse('محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.'); const count = before && before.until > Date.now() ? before.count : 0;
+    // Counted before it is checked, so that many at once are counted too.
+    misses.set(ctx.user.id, { count: count + 1, until: Date.now() + 60_000 }); const { rows: [user] } = await db.execute(sql`SELECT password_hash FROM users WHERE id = ${ctx.user.id} AND org_id = ${ctx.user.orgId}`); const { verifyPassword } = await import('../auth.js');
+    if (!user?.password_hash || !(await verifyPassword(input.password, String(user.password_hash)))) throw refuse('كلمة المرور غير صحيحة'); misses.delete(ctx.user.id); return { success: true };
+  }),
+
   open: protectedProcedure.input(z.object({ registerId: id, cash: z.number().min(0).max(1e9) })).mutation(async ({ ctx, input }) => {
     await sell(ctx.user); const register = await findRegister(ctx.user.orgId, input.registerId); if (!register.active) throw refuse('نقطة البيع متوقفة'); if (!(await worksIn(ctx.user, register.warehouseId))) throw refuse('هذا الفرع خارج صلاحياتك');
     const { rows: [made] } = await db.execute(sql`INSERT INTO pos_sessions (org_id, register_id, opened_by, opening_cash) VALUES (${ctx.user.orgId}, ${register.id}, ${ctx.user.id}, ${register.settings.noOpening ? 0 : input.cash}) ON CONFLICT (register_id) WHERE closed_at IS NULL DO NOTHING RETURNING id`);
@@ -111,7 +121,7 @@ export const posRouter = router({
   till: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => {
     const { register } = await openSession(ctx.user, input.sessionId); const { orgId } = ctx.user;
     const { rows: products } = await db.execute(sql`SELECT p.id, p.code, p.barcode, p.name, p.unit, ${posCategory} AS group_id, p.item_type, COALESCE(NULLIF(p.branch_prices ->> ${String(register.warehouseId)}, '')::numeric, p.sale_price, 0) AS price, COALESCE(t.value, 0) AS tax, (SELECT sum(v.quantity + v.unposted_quantity) FROM inventory v WHERE v.product_id = p.id AND v.warehouse_id = ${register.warehouseId}) AS stock FROM products p LEFT JOIN tax_definitions t ON t.id = p.tax_id AND t.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active AND p.pos_visible ORDER BY p.name`);
-    const { rows: groups } = await db.execute(sql`SELECT g.id, g.name, g.color FROM pos_categories g WHERE g.org_id = ${orgId} AND EXISTS (SELECT 1 FROM products p WHERE p.org_id = g.org_id AND p.is_active AND p.pos_visible AND ${posCategory} = g.id) ORDER BY g.sort, g.id`); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
+    const { rows: groups } = await db.execute(sql`SELECT g.id, g.name, g.color FROM pos_categories g WHERE g.org_id = ${orgId} ORDER BY g.sort, g.id`); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
     return { register: { id: register.id, name: register.name, warehouseId: register.warehouseId, returns: !!register.returnJournalId, settings: register.settings }, products: products.map((p) => ({ id: n(p.id), code: String(p.code ?? ''), barcode: String(p.barcode ?? ''), name: String(p.name), unit: String(p.unit ?? ''), groupId: p.group_id ? n(p.group_id) : null, price: n(p.price), tax: n(p.tax), stock: p.item_type === 'service' ? null : n(p.stock) })), groups: groups.map((g) => ({ id: n(g.id), name: String(g.name), color: g.color ? String(g.color) : null })), methods: methods.map((m) => ({ code: String(m.code), name: String(m.name_ar) })) };
   }),
   session: protectedProcedure.input(z.object({ sessionId: id })).query(async ({ ctx, input }) => { const { opening } = await openSession(ctx.user, input.sessionId); const totals = await totalsOf(ctx.user.orgId, { sessionId: input.sessionId }); const { rows: [held] } = await db.execute(sql`SELECT count(*)::int AS count FROM pos_orders WHERE session_id = ${input.sessionId} AND state = 'held'`); return { opening, expected: Math.round((opening + totals.cash) * 100) / 100, held: n(held.count), totals }; }),
