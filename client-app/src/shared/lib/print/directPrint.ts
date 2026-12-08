@@ -65,7 +65,20 @@ export async function sendToPrinterOf(printer: { onDevice: number; windowsName: 
   try { return await sendTo({ copies: 1, ...(await client!.printCenter.addPrinter.mutate({ deviceId: printer.onDevice, windowsName: printer.windowsName })) }, job); } catch (e) { toast.error(`تعذرت الطباعة على ${printer.windowsName}`, { description: (e as Error).message }); return false; }
 }
 
-export const routeFor = (job: Omit<Job, "html" | "name">): Promise<PrintRoute | null> => client?.printCenter.route.query({ kind: job.kind, branchId: job.branchId ?? null, ...whereIAm() }).catch(() => null) ?? Promise.resolve(null);
+const ROUTES = "onesoft_print_routes"; const routes = (): Record<string, { printer: string; copies: number } | null> => { try { return JSON.parse(stored(ROUTES)) ?? {}; } catch { return {}; } };
+export async function routeFor(job: Omit<Job, "html" | "name">): Promise<PrintRoute | null> {
+  try {
+    const route = await client!.printCenter.route.query({ kind: job.kind, branchId: job.branchId ?? null, ...whereIAm() });
+    // Remembered for printing while the server does not answer.
+    localStorage.setItem(ROUTES, JSON.stringify({ ...routes(), [`${job.kind}/${job.branchId ?? ""}`]: route && { printer: route.printer, copies: route.copies } })); return route;
+  } catch { return null; }
+}
+/** Without the server: this computer's own printer, when that is where it goes. Answers whether it printed. */
+export async function printWithoutServer(job: Job, printer?: string): Promise<boolean> {
+  const route = printer ? { printer, copies: 1 } : routes()[`${job.kind}/${job.branchId ?? ""}`]; if (!desktop || !route) return false;
+  const here = route.printer.startsWith("IP ") || (await desktop.printers()).printers.includes(route.printer); if (!here) return false;
+  const { error } = await desktop.printHtml({ html: await withPictures(job.html), printer: route.printer, copies: route.copies, name: job.name }).catch((e: Error) => ({ error: e.message })); if (error) toast.error(`تعذرت الطباعة على ${route.printer}`, { description: error }); return !error;
+}
 
 /** For a page the user has already seen, or has no preview: the chosen printer, or else the usual dialog. `shown: false` respects "preview first" and opens `dialog` then. Answers whether it went to a printer. */
 export async function printOut(job: Job, { shown = true, dialog = () => { PdfExporter.print(job.html); } }: { shown?: boolean; dialog?: () => void } = {}): Promise<boolean> {

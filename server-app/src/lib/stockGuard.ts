@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { isLateSale } from './lateSale.js';
 
 type SqlClient = { execute: (query: ReturnType<typeof sql>) => Promise<unknown> };
 
@@ -9,7 +10,7 @@ type SqlClient = { execute: (query: ReturnType<typeof sql>) => Promise<unknown> 
  * product may say otherwise for itself (products.negative_stock).
  */
 export async function lacksStock(tx: SqlClient, warehouseId: number | null | undefined, productId: number | null | undefined, next: number, change: number): Promise<boolean> {
-  if (next >= -0.0001 || change >= 0) return false;
+  if (next >= -0.0001 || change >= 0 || isLateSale()) return false;
   const { rows: [row] } = (await tx.execute(sql`SELECT COALESCE((SELECT negative_stock FROM products WHERE id = ${productId ?? null}), (SELECT allow_negative_stock FROM warehouses WHERE id = ${warehouseId ?? null}), false) AS allowed`)) as { rows: Array<Record<string, unknown>> };
   return row?.allowed !== true;
 }

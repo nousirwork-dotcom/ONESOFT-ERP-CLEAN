@@ -5,6 +5,7 @@ import { db } from '../db.js';
 import { salesInvoices, salesInvoiceItems, salesInvoicePayments, paymentMethods, products, customers, stockVouchers, stockVoucherItems, journalEntries, documentJournals, documentRelations, warehouses, users, zatcaPosUnits, organizations } from '../schema.js';
 import { TRPCError } from '@trpc/server';
 import { validateSalesInvoiceWarehouseContext } from '../lib/salesWarehouseValidation.js';
+import { isLateSale } from '../lib/lateSale.js';
 import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.js';
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
@@ -243,7 +244,7 @@ async function automaticDiscounts(
     const agreed = new Map(rows.map((row) => [Number(row.product_id), Number(row.quantity)]));
     for (const [productId, quantity] of wanted) {
       const given = Math.max(result.free.find((item) => item.productId === productId)?.quantity ?? 0, agreed.get(productId) ?? 0);
-      if (quantity > given + 0.0001) throw new TRPCError({ code: 'BAD_REQUEST', message: `الكمية المجانية ${quantity} أكتر من العرض (${given})` });
+      if (quantity > given + 0.0001 && !isLateSale()) throw new TRPCError({ code: 'BAD_REQUEST', message: `الكمية المجانية ${quantity} أكتر من العرض (${given})` });
     }
   }
   return result;
@@ -530,7 +531,11 @@ export const salesRouter = router({
       await assertJournalAccess(ctx.user, invoiceData.journalId);
       await assertWarehouseAccess(ctx.user, invoiceData.warehouseId);
       const automatic = await automaticDiscounts(orgId, invoiceData, rawItems, { coupon: couponCode, points: redeemPoints, userId: ctx.user.id });
-      const excess = await assertSaleLimits(ctx.user, invoiceData, rawItems, automatic?.lines.map((line) => line.percent));
+      const excess = await assertSaleLimits(ctx.user, invoiceData, rawItems, automatic?.lines.map((line) => line.percent)).catch((error: unknown) => {
+        if (!isLateSale()) throw error;
+        invoiceData.notes = `${invoiceData.notes ?? ''}\nتجاوز الحد المسموح: ${error instanceof Error ? error.message : error}`.trim();
+        return null;
+      });
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       const isDraft = invoiceData.status === 'draft';
       if (!isDraft) await assertSalesJournalUnitCanBeUsed(orgId, invoiceData.journalId);
