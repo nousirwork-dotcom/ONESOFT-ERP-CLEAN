@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
 import { usePrintStamp } from "@/shared/components/usePrintStamp";
+import ReminderWindow, { newReminder } from "@/shared/components/ReminderWindow";
 import CustomerLinkWindow from "@/shared/components/CustomerLinkWindow";
 import { BORDER, HEAD_BG, INPUT } from "./postingShared";
 import { ACTION, CELL, money, printTable } from "./postingUi";
@@ -114,6 +115,7 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
   const [postedOnly, setPostedOnly] = useState(false);
   const [includeCash, setIncludeCash] = useState(false);
   const [showLink, setShowLink] = useState(false);
+  const [promise, setPromise] = useState(false);
   const stamp = usePrintStamp();
   const { data: parties = [] } = trpc.partyAccounts.balances.useQuery({ kind });
   const { data: me } = trpc.auth.me.useQuery();
@@ -152,7 +154,9 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
         {stamp.choices}
         <button type="button" className={ACTION} disabled={!data} onClick={print}>طباعة</button>
         {kind === "customer" && <button type="button" className={ACTION} disabled={!data} onClick={() => setShowLink(true)}>رابط العميل</button>}
+        {kind === "customer" && <button type="button" className={ACTION} disabled={!data} onClick={() => setPromise(true)}>وعد بالسداد</button>}
       </div>
+      {promise && data && <ReminderWindow reminder={{ ...newReminder("promise", data.party.id), amount: data.closing > 0.005 ? data.closing.toFixed(2) : "" }} onClose={() => setPromise(false)} />}
       {showLink && data && <CustomerLinkWindow customer={data.party} onClose={() => setShowLink(false)} />}
       {error && <p style={{ color: "#B91C1C" }}>{error.message}</p>}
       {id === null && <p className="p-3 text-slate-500">اختر {LABEL[kind]} عشان يظهر كشف حسابه.</p>}

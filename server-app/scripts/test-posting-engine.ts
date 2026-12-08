@@ -1138,6 +1138,19 @@ async function main() {
     await caller.alerts.save({ ...(await caller.alerts.settings()), stock: false }); assert(!(await alertsOf(caller, 'stock')).length, 'an alert switched off');
     pass('alerts');
 
+    // ── Reminders ──
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('en-CA'); const told = async (who: typeof caller) => (await who.alerts.list()).filter((a) => a.kind === 'reminder').map((a) => a.title);
+    const rCustomer = Number((await q(client, "INSERT INTO customers (org_id, name, phone) VALUES ($1, 'R customer', '0551112223') RETURNING id", [orgId])).rows[0].id);
+    await refused(() => caller.reminders.save({ kind: 'promise', dueOn: inDays(0) }), 'العميل', 'a promise of no one'); await refused(() => caller.reminders.save({ kind: 'task', dueOn: inDays(0) }), 'اكتب', 'a reminder of nothing');
+    await caller.reminders.save({ kind: 'promise', customerId: rCustomer, amount: 100, dueOn: inDays(0) }); await caller.reminders.save({ kind: 'task', title: 'later', dueOn: inDays(5), daysBefore: 2 });
+    const monthly = await caller.reminders.save({ kind: 'task', title: 'rent', dueOn: inDays(-40), repeat: 'month' }); await caller.reminders.save({ kind: 'task', title: 'private', dueOn: inDays(-1), forUserId: clerk.id });
+    assert((await told(caller)).sort().join() === 'private,rent,طالب R customer بـ100', 'what is due, not what is later'); assert((await told(seller.call)).join() === 'rent,طالب R customer بـ100', 'not what is for another user');
+    const rPay = (amount: number) => q(client, "INSERT INTO receipt_vouchers (org_id, voucher_number, voucher_date, amount, customer_id, status, is_posted) VALUES ($1, 'RM-' || ($2::numeric)::text, now(), $2::numeric, $3, 'unposted', false)", [orgId, amount, rCustomer]);
+    await rPay(30); assert((await told(caller)).includes('طالب R customer بـ70'), 'a part payment lowers it'); assert((await caller.reminders.list()).find((r) => r.kind === 'promise')!.whatsappUrl.startsWith('https://wa.me/966551112223'), 'a claim by WhatsApp');
+    await rPay(70); assert(!(await told(caller)).some((t) => t.includes('R customer')), 'paid, the promise is kept');
+    await caller.reminders.setDone({ id: monthly.id, done: true }); const next = (await caller.reminders.list()).find((r) => r.id === monthly.id)!; assert(!next.done && next.days > 0 && next.days <= 31, 'a monthly one moves on'); await refused(() => seller.call.reminders.remove({ id: monthly.id }), 'الحذف', 'deleting another user reminder');
+    pass('reminders: promises to pay, work, repeats');
+
     // ── Messages: nothing leaves, every provider is played here ──
     const msg = await import('../src/services/messaging.js'); const { dueTurn, reportSettings } = await import('../src/services/messageReports.js');
     const realFetch = globalThis.fetch; const calls: Array<{ url: string; body: any }> = []; let answer: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true, result: { message_id: 7, username: 'shop_bot' } } });

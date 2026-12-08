@@ -61,6 +61,7 @@ import { loyaltyRouter } from './loyalty.js';
 import { alertsRouter } from './alerts.js';
 import { messagingRouter } from './messaging.js';
 import { portalRouter } from './portal.js';
+import { remindersRouter } from './reminders.js';
 import { customerGroupsRouter } from './customerGroups.js';
 import {
   userGroupsRouter, groupMembersRouter,
@@ -94,6 +95,7 @@ const baseConfig = {
   alerts:              alertsRouter,
   messaging:           messagingRouter,
   portal:              portalRouter,
+  reminders:           remindersRouter,
   customerGroups:      customerGroupsRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,

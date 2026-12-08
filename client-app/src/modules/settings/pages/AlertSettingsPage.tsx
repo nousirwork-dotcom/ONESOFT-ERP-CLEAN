@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui/tabs";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 
-type Key = "stock" | "expiry" | "receivable" | "payable" | "credit";
+type Key = "reminder" | "stock" | "expiry" | "receivable" | "payable" | "credit";
 type DaysKey = "expiryDays" | "receivableDays" | "payableDays" | "creditFrom";
 const ALERTS: Array<{ key: Key; label: string; hint: string; when?: [key: DaysKey, before: string, after: string, max: number] }> = [
   { key: "stock", label: "نقص المخزون", hint: "لما رصيد الصنف يوصل للحد الأدنى اللي في كارته." },
@@ -15,6 +15,7 @@ const ALERTS: Array<{ key: Key; label: string; hint: string; when?: [key: DaysKe
   { key: "receivable", label: "فواتير العملاء", hint: "الآجل اللي لسه ما اتحصّلش. سندات القبض بتسدد الأقدم فالأقدم.", when: ["receivableDays", "نبّه قبل الاستحقاق بـ", "يوم", 365] },
   { key: "payable", label: "فواتير الموردين", hint: "الآجل اللي لسه ما اتدفعش. سندات الصرف بتسدد الأقدم فالأقدم.", when: ["payableDays", "نبّه قبل الاستحقاق بـ", "يوم", 365] },
   { key: "credit", label: "حد الائتمان", hint: "من حد الائتمان في كارت العميل. ما يظهرش لمستخدم محدد بفروع.", when: ["creditFrom", "نبّه لما العميل يوصل لـ", "% من حده", 100] },
+  { key: "reminder", label: "التذكيرات ووعود السداد", hint: "من شاشة «التذكيرات ووعود السداد». كل تذكير له ميعاده." },
 ];
 
 /** Which alerts the bell in the top bar shows, and when. */

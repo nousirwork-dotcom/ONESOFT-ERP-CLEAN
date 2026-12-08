@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0123_many_message_channels',
+    schemaVersion: '0124_reminders',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

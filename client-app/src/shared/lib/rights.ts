@@ -35,7 +35,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/accounting/", ["reports"]],
   ["/hr/", ["hr"]], ["/assets/", ["assets"]], ["/mfg/", ["manufacturing"]],
   ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],
-  ["/cfg/discounts", ["discounts"]], ["/cfg/loyalty", ["loyalty"]], ["/cfg/messaging", ["messaging"]], ["/cfg/branding", ["branding", "settings"]], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses", "discounts", "loyalty", "messaging", "branding"]],
+  ["/cfg/discounts", ["discounts"]], ["/cfg/loyalty", ["loyalty"]], ["/cfg/messaging", ["messaging"]], ["/cfg/reminders", []], ["/cfg/branding", ["branding", "settings"]], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses", "discounts", "loyalty", "messaging", "branding"]],
   ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
   ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],
   ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "inventory_count", "stock_reports"]],

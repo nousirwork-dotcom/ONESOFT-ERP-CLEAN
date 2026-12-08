@@ -4,6 +4,7 @@ import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { can, rightsOf, type PermissionUser, type ScreenKey } from '../lib/permissions.js';
 import { movements } from './partyAccounts.js';
+import { remindersOf } from './reminders.js';
 
 const days = z.number().int().min(0).max(365);
 const settingsSchema = z.object({
@@ -18,9 +19,10 @@ const settingsSchema = z.object({
   payableDays: days.default(3),
   expiry: z.boolean().default(true),
   expiryDays: days.default(30),
+  reminder: z.boolean().default(true),
 });
 type Settings = z.infer<typeof settingsSchema>;
-export type AlertKind = 'stock' | 'credit' | 'receivable' | 'payable' | 'expiry';
+export type AlertKind = 'stock' | 'credit' | 'receivable' | 'payable' | 'expiry' | 'reminder';
 export type Alert = { id: string; kind: AlertKind; title: string; detail: string; urgent: boolean };
 
 const LIMIT = 100;
@@ -106,6 +108,11 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
 
   // A customer's whole balance crosses branches, so it is not for a branch's users.
   const found = await Promise.all([
+    settings.reminder ? remindersOf(user, true).then((rows) => rows.filter((row) => !row.kept).map((row): Alert => ({
+      id: `reminder:${row.id}:${row.dueOn}:${row.days < 0 ? 'late' : 'due'}`, kind: 'reminder', urgent: row.days <= 0,
+      title: row.kind === 'promise' ? `طالب ${row.customer}${row.amount ? ` بـ${money(row.amount - row.paid)}` : ' بالسداد'}` : row.title,
+      detail: `${row.kind === 'promise' ? 'وعد يسدد ' : 'الميعاد '}${row.dueOn}${row.days < 0 ? `، متأخر ${-row.days} يوم` : row.days === 0 ? '، النهارده' : `، بعد ${row.days} يوم`}${row.kind === 'promise' && row.title ? `. ${row.title}` : ''}`,
+    }))) : [],
     settings.receivable && sees('reports', 'customers') ? dueInvoices(orgId, 'customer', settings.receivableDays, inBranch(sql`d.warehouse_id`)) : [],
     settings.payable && sees('reports', 'suppliers') ? dueInvoices(orgId, 'supplier', settings.payableDays, inBranch(sql`d.warehouse_id`)) : [],
     settings.credit && sees('reports', 'customers') && !rights.branches.length ? credit() : [],

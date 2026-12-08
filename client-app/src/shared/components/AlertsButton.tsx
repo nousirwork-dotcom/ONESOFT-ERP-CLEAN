@@ -6,6 +6,7 @@ import { trpc } from "@/shared/lib/trpc";
 
 /** What each kind is called, and the screen that deals with it. */
 const KINDS = {
+  reminder: ["التذكيرات ووعود السداد", "/cfg/reminders", "التذكيرات ووعود السداد"],
   receivable: ["فواتير عملاء مستحقة", "/sales/customer-statement", "كشف حساب عميل"],
   payable: ["فواتير موردين مستحقة", "/purchases/supplier-statement", "كشف حساب مورد"],
   credit: ["حد الائتمان", "/sales/customer-balances", "أرصدة العملاء"],
