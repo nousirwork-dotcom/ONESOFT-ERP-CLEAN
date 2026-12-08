@@ -27,8 +27,8 @@ const Toggle = ({ label, help, checked, onChange }: { label: string; help?: stri
 /** How the till works, in one choice. Each is a pair of settings that stay open to change on their own. */
 const MODES = [
   { key: "store", icon: ShoppingBag, title: "متجر", help: "بيع مباشر دون مطبخ ولا طاولات.", values: { restaurant: false, kitchen: false } },
-  { key: "takeaway", icon: ChefHat, title: "كافيه أو سفري", help: "يُرسل الطلب إلى المطبخ دون طاولات.", values: { restaurant: false, kitchen: true, cashKitchen: true, cardKitchen: true } },
-  { key: "restaurant", icon: UtensilsCrossed, title: "مطعم", help: "طاولات، وإرسال الطلبات إلى المطبخ.", values: { restaurant: true, kitchen: true, cashKitchen: true, cardKitchen: true } },
+  { key: "takeaway", icon: ChefHat, title: "كافيه أو سفري", help: "يُرسل الطلب إلى المطبخ دون طاولات.", values: { restaurant: false, kitchen: true, cashKitchen: true, cardKitchen: true, receiptOrderNo: true } },
+  { key: "restaurant", icon: UtensilsCrossed, title: "مطعم", help: "طاولات، وإرسال الطلبات إلى المطبخ.", values: { restaurant: true, kitchen: true, cashKitchen: true, cardKitchen: true, receiptOrderNo: true } },
 ] as const;
 const modeOf = (s: PosSettings) => (s.restaurant ? "restaurant" : s.kitchen ? "takeaway" : "store");
 
