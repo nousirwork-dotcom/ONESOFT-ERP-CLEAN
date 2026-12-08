@@ -49,6 +49,16 @@ async function assertProductTaxSupported(taxId: number | null | undefined, orgId
 }
 
 export const productsRouter = router({
+  /** The product's own discount, its limit, and whether automatic discounts leave it alone. */
+  setDiscount: protectedProcedure
+    .input(z.object({ id: z.number(), defaultDiscount: z.number().min(0).max(100), maxDiscount: z.number().min(0).max(100).nullable(), noPromotions: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.maxDiscount !== null && input.defaultDiscount > input.maxDiscount) throw new Error('خصم الصنف أكبر من أقصى خصم مسموح عليه');
+      await db.update(products).set({ defaultDiscount: String(input.defaultDiscount), maxDiscount: input.maxDiscount === null ? null : String(input.maxDiscount), noPromotions: input.noPromotions })
+        .where(and(eq(products.id, input.id), eq(products.orgId, ctx.user.orgId)));
+      return { success: true };
+    }),
+
   getById: protectedProcedure
     .input(z.object({ id: z.number().int().positive() }))
     .query(async ({ ctx, input }) => {

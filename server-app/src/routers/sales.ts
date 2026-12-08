@@ -15,7 +15,7 @@ import { documentCurrency } from '../services/baseCurrency.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
 import { assertSaleLimits, inBranches, salesScreen, type PermissionUser } from '../lib/permissions.js';
 import { dropApproval, holdForApproval } from '../services/approvals.js';
-import { discountsFor, recordDiscounts } from '../services/discounts.js';
+import { discountsFor, recordDiscounts, refreshTiers } from '../services/discounts.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
@@ -780,6 +780,8 @@ export const salesRouter = router({
         };
       });
 
+      if (!isDraft) await refreshTiers(orgId, invoice.customerId).catch((error) => console.error('[customer-tiers]', error));
+
       return {
         ...invoice,
         invoiceNumber: finalInvoiceNumber,
@@ -1158,6 +1160,7 @@ export const salesRouter = router({
         };
       });
 
+      if (!isNowDraft) await refreshTiers(ctx.user.orgId, finalSale?.customerId).catch((error) => console.error('[customer-tiers]', error));
       return { success: true, invoiceNumber: isFinalizing ? finalInvoiceNumber : undefined, ...(await postAfterSave(ctx.user, 'sales', id)) };
     }),
 

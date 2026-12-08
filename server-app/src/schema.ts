@@ -281,6 +281,10 @@ export const products = pgTable('products', {
   taxId: integer('tax_id').references(() => taxDefinitions.id, { onDelete: 'set null' }),
   salePrice: decimal('sale_price', { precision: 18, scale: 4 }).default('0'),
   // Sale price per branch (warehouse id), in the branch's currency.
+  // Its own discount, the most it may be discounted (null: no limit), and whether rules leave it alone.
+  defaultDiscount: decimal('default_discount', { precision: 5, scale: 2 }).notNull().default('0'),
+  maxDiscount: decimal('max_discount', { precision: 5, scale: 2 }),
+  noPromotions: boolean('no_promotions').notNull().default(false),
   branchPrices: jsonb('branch_prices').$type<Record<string, string>>().notNull().default({}),
   purchasePrice: decimal('purchase_price', { precision: 18, scale: 4 }).default('0'),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).default('0'),
@@ -319,6 +323,7 @@ export const customers = pgTable('customers', {
   // ─── التسعير والضوابط ─────────────────────────────────────────────────────
   priceLevel:       integer('price_level').notNull().default(1),
   maxDiscountPct:   decimal('max_discount_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+  groupId:          integer('group_id'), // customer_groups
   canSellOnCredit:  boolean('can_sell_on_credit').notNull().default(true),
   dealStartDate:    timestamp('deal_start_date'),
   dealEndDate:      timestamp('deal_end_date'),

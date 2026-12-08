@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
-import { discountRules, discountSettings, discountsFor, KINDS, settingsSchema, termsSchemas } from '../services/discounts.js';
+import { customerTiers, discountRules, discountSettings, discountsFor, KINDS, settingsSchema, STATES, termsSchemas } from '../services/discounts.js';
 
 const id = z.number().int().positive();
 
@@ -16,7 +16,7 @@ export const discountsRouter = router({
   }),
 
   save: protectedProcedure.input(z.object({
-    id: id.optional(), name: z.string().trim().min(1).max(200), kind: z.enum(KINDS), isActive: z.boolean(), terms: z.record(z.string(), z.unknown()),
+    id: id.optional(), name: z.string().trim().min(1).max(200), kind: z.enum(KINDS), state: z.enum(STATES), terms: z.record(z.string(), z.unknown()),
   })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
     const parsed = termsSchemas[input.kind].safeParse(input.terms);
@@ -28,10 +28,10 @@ export const discountsRouter = router({
     }
     const terms = JSON.stringify(parsed.data);
     const { rows: [row] } = await db.execute(input.id
-      ? sql`UPDATE discount_rules SET name = ${input.name}, is_active = ${input.isActive}, terms = ${terms}::jsonb, updated_by = ${ctx.user.id}, updated_at = now()
+      ? sql`UPDATE discount_rules SET name = ${input.name}, state = ${input.state}, terms = ${terms}::jsonb, updated_by = ${ctx.user.id}, updated_at = now()
           WHERE id = ${input.id} AND org_id = ${orgId} AND kind = ${input.kind} RETURNING id`
-      : sql`INSERT INTO discount_rules (org_id, name, kind, is_active, terms, updated_by)
-          VALUES (${orgId}, ${input.name}, ${input.kind}, ${input.isActive}, ${terms}::jsonb, ${ctx.user.id}) RETURNING id`);
+      : sql`INSERT INTO discount_rules (org_id, name, kind, state, terms, updated_by)
+          VALUES (${orgId}, ${input.name}, ${input.kind}, ${input.state}, ${terms}::jsonb, ${ctx.user.id}) RETURNING id`);
     if (!row) throw new Error('الخصم غير موجود');
     return { id: Number(row.id) };
   }),
@@ -56,6 +56,9 @@ export const discountsRouter = router({
       WHERE u.org_id = ${ctx.user.orgId} ORDER BY u.id DESC LIMIT 300`);
     return rows as Array<{ id: number; name: string; amount: string; number: string; day: string; customer: string | null; user: string | null }>;
   }),
+
+  /** Which purchase tier each customer is in. */
+  tiers: protectedProcedure.query(({ ctx }) => customerTiers(ctx.user.orgId)),
 
   /** The automatic discount of each line of a sale being written. */
   calculate: protectedProcedure.input(z.object({

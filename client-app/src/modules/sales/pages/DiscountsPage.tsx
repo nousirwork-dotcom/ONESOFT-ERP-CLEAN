@@ -1,72 +1,53 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Tag, Trash2, Users } from "lucide-react";
 import { Button } from "@/core/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Input } from "@/core/ui/input";
+import DateSegmentInput from "@/shared/components/DateSegmentInput";
+import { FormSection, FormWindow, ListPicker } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 
 type Kind = "customer" | "product" | "invoice" | "tier" | "offer" | "coupon";
+type State = "draft" | "active" | "paused";
 /** Every kind's fields; the server keeps the ones of the rule's kind and checks them. */
 type Terms = {
-  from: string | null; to: string | null; branches: number[]; customers: number[]; excluded: number[]; exclusive: boolean;
+  from: string | null; to: string | null; branches: number[]; customers: number[]; customerGroups: number[]; excluded: number[]; exclusive: boolean; priority: number; maxPct: number;
   value: number; valueType: "percent" | "fixed"; minAmount: number; products: number[]; groups: number[]; minQty: number;
-  period: "month" | "year" | "fiscal_year" | "rolling_12" | "all"; includeCurrent: boolean; tiers: Array<{ name: string; minAmount: number; value: number }>;
+  period: "month" | "year" | "fiscal_year" | "rolling_12" | "all"; includeCurrent: boolean; paidOnly: boolean; accrualBranches: number[]; allowDowngrade: boolean; retentionDays: number;
+  tiers: Array<{ name: string; minAmount: number; value: number }>;
   buy: number; free: number; code: string; maxUses: number;
 };
-type Draft = { id?: number; name: string; kind: Kind; isActive: boolean; terms: Terms };
-type Option = { id: number; name: string };
+type Draft = { id?: number; name: string; kind: Kind; state: State; terms: Terms };
 
 const EMPTY: Terms = {
-  from: null, to: null, branches: [], customers: [], excluded: [], exclusive: false, value: 0, valueType: "percent", minAmount: 0, products: [], groups: [], minQty: 0,
-  period: "fiscal_year", includeCurrent: false, tiers: [{ name: "الشريحة 1", minAmount: 0, value: 0 }], buy: 1, free: 1, code: "", maxUses: 0,
+  from: null, to: null, branches: [], customers: [], customerGroups: [], excluded: [], exclusive: false, priority: 10, maxPct: 0,
+  value: 0, valueType: "percent", minAmount: 0, products: [], groups: [], minQty: 0,
+  period: "fiscal_year", includeCurrent: false, paidOnly: false, accrualBranches: [], allowDowngrade: true, retentionDays: 0,
+  tiers: [{ name: "الشريحة 1", minAmount: 1000, value: 0 }], buy: 1, free: 1, code: "", maxUses: 0,
 };
-const KINDS: Array<{ kind: Kind; tab: string; add: string; hint: string }> = [
-  { kind: "customer", tab: "خصومات العملاء", add: "خصم عميل", hint: "نسبة على كل أصناف الفاتورة لعملاء محددين، أو لكل العملاء." },
-  { kind: "product", tab: "الأصناف والمجموعات", add: "خصم صنف", hint: "نسبة على أصناف أو مجموعات محددة، وممكن من كمية معينة." },
-  { kind: "invoice", tab: "خصم الفاتورة", add: "خصم فاتورة", hint: "نسبة أو مبلغ على الفاتورة كلها لما توصل قيمة معينة. بيتوزع على السطور عشان الضريبة تتحسب صح." },
-  { kind: "tier", tab: "الشرائح التراكمية", add: "خصم تراكمي", hint: "نسبة العميل بتزيد حسب صافي مشترياته في الفترة، بعد المرتجعات وقبل الضريبة." },
-  { kind: "offer", tab: "العروض", add: "عرض", hint: "اشتري كمية وخد كمية مجانًا من نفس الصنف." },
-  { kind: "coupon", tab: "الكوبونات", add: "كوبون", hint: "كود البائع يكتبه في الفاتورة، وممكن تحدد عدد مرات استخدامه." },
+const KINDS: Array<{ kind: Kind; tab: string; label: string; hint: string }> = [
+  { kind: "customer", tab: "خصومات العملاء", label: "خصم عميل", hint: "نسبة على كل أصناف الفاتورة، لعملاء أو مجموعات عملاء محددة." },
+  { kind: "product", tab: "الأصناف والمجموعات", label: "خصم صنف / مجموعة", hint: "نسبة على أصناف أو مجموعات محددة، وممكن من كمية معينة." },
+  { kind: "invoice", tab: "خصم الفاتورة", label: "خصم فاتورة", hint: "نسبة أو مبلغ على الفاتورة كلها لما توصل قيمة معينة." },
+  { kind: "tier", tab: "الشرائح التراكمية", label: "خصم تراكمي (شرائح)", hint: "نسبة العميل بتزيد حسب صافي مشترياته، بعد المرتجعات وقبل الضريبة." },
+  { kind: "offer", tab: "العروض", label: "عرض", hint: "اشتري كمية وخد كمية مجانًا من نفس الصنف." },
+  { kind: "coupon", tab: "الكوبونات", label: "كوبون", hint: "كود البائع يكتبه في الفاتورة." },
 ];
-const PERIODS = { month: "الشهر الحالي", year: "السنة الميلادية", fiscal_year: "السنة المالية", rolling_12: "آخر 12 شهر", all: "من البداية" };
-const POLICIES = { sequential: "الاتنين بالتتابع (10% وبعده 5% = 14.5%)", highest: "الأعلى بس", customer_first: "خصم العميل الأول", product_first: "خصم الصنف الأول" };
-const SELECT = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
+const STATES: Record<State, string> = { active: "نشطة", draft: "مسودة", paused: "موقوفة" };
+const PERIODS = { month: "الشهر الحالي", year: "السنة الميلادية", fiscal_year: "السنة المالية", rolling_12: "آخر 12 شهر", all: "من بداية التعامل" };
+const POLICIES = { sequential: "بالتتابع على الصافي (10% وبعده 5% = 14.5%)", highest: "الخصم الأعلى فقط", customer_first: "أولوية خصم العميل", product_first: "أولوية خصم الصنف" };
+const SELECT = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 const money = (value: number | string) => Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="block space-y-1 text-xs"><span>{label}</span>{children}</label>;
-const NumberField = ({ label, value, onChange, max }: { label: string; value: number; onChange: (value: number) => void; max?: number }) => (
-  <Field label={label}><Input type="number" min={0} max={max} step="any" className="h-8 text-xs" value={value || ""} placeholder="0" onChange={e => onChange(Math.max(0, Number(e.target.value) || 0))} /></Field>
+const Field = ({ label, children, required }: { label: string; children: ReactNode; required?: boolean }) => (
+  <label className="block space-y-1.5 text-sm"><span>{label}{required && <span className="text-destructive"> *</span>}</span>{children}</label>
 );
-
-/** Search and add; what is chosen shows as removable chips. */
-function Picker({ label, empty, options, value, onChange }: { label: string; empty: string; options: Option[]; value: number[]; onChange: (value: number[]) => void }) {
-  const [search, setSearch] = useState("");
-  const found = search.trim() ? options.filter(o => !value.includes(o.id) && o.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : [];
-  const add = (id: number) => { onChange([...value, id]); setSearch(""); };
-  return (
-    <div className="space-y-1 text-xs">
-      <span>{label}</span>
-      <div className="relative">
-        <Input aria-label={label} className="h-8 text-xs" placeholder={value.length ? "ضيف كمان..." : empty} value={search} onChange={e => setSearch(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (found[0]) add(found[0].id); } }} />
-        {found.length > 0 && (
-          <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-lg">
-            {found.map(o => <button key={o.id} type="button" className="block w-full px-2 py-1.5 text-right hover:bg-accent" onClick={() => add(o.id)}>{o.name}</button>)}
-          </div>
-        )}
-      </div>
-      {value.length > 0 && (
-        <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
-          {value.map(id => {
-            const name = options.find(o => o.id === id)?.name ?? `#${id}`;
-            return <button key={id} type="button" aria-label={`شيل ${name}`} className="flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5" onClick={() => onChange(value.filter(x => x !== id))}>{name}<X className="h-3 w-3" /></button>;
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
+const NumberField = ({ label, value, onChange, max, required }: { label: string; value: number; onChange: (value: number) => void; max?: number; required?: boolean }) => (
+  <Field label={label} required={required}><Input type="number" min={0} max={max} step="any" dir="ltr" className="text-left" value={value || ""} placeholder="0" onChange={e => onChange(Math.max(0, Number(e.target.value) || 0))} /></Field>
+);
+const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => (
+  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />{label}</label>
+);
 
 function RuleForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const utils = trpc.useUtils();
@@ -74,6 +55,7 @@ function RuleForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const { terms, kind } = rule;
   const set = (values: Partial<Terms>) => setRule(r => ({ ...r, terms: { ...r.terms, ...values } }));
   const { data: customers = [] } = trpc.customers.list.useQuery();
+  const { data: customerGroups = [] } = trpc.customerGroups.list.useQuery();
   const { data: products = [] } = trpc.products.list.useQuery();
   const { data: groups = [] } = trpc.productGroups.list.useQuery();
   const { data: branches = [] } = trpc.warehouses.list.useQuery();
@@ -82,70 +64,68 @@ function RuleForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
     onSuccess: () => { toast.success("تم حفظ الخصم"); void utils.discounts.invalidate(); onClose(); },
     onError: e => toast.error(e.message),
   });
-  const submit = () => {
-    if (!rule.name.trim()) return toast.error("اكتب اسم الخصم");
-    save.mutate(rule);
-  };
-  const onProducts = kind === "product" || kind === "offer";
   const onAmount = kind === "invoice" || kind === "coupon";
+  const fixed = onAmount && terms.valueType === "fixed";
   return (
-    <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto" dir="rtl">
-        <DialogHeader><DialogTitle className="text-sm">{rule.id ? `تعديل: ${draft.name}` : `${KINDS.find(k => k.kind === kind)!.add} جديد`}</DialogTitle></DialogHeader>
-        <form className="space-y-4" onSubmit={e => { e.preventDefault(); submit(); }}>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2"><Field label="الاسم"><Input autoFocus className="h-8 text-xs" maxLength={200} value={rule.name} onChange={e => setRule({ ...rule, name: e.target.value })} /></Field></div>
-            <label className="flex items-end gap-2 pb-2 text-xs"><input type="checkbox" checked={rule.isActive} onChange={() => setRule({ ...rule, isActive: !rule.isActive })} />شغال</label>
+    <FormWindow icon={Tag} title={rule.id ? `تعديل: ${draft.name}` : "قاعدة خصم جديدة"} hint="الخصم بينزل لوحده في الفاتورة والعروض والأوامر ونقطة البيع." saving={save.isPending} onClose={onClose}
+      onSubmit={() => save.mutate(rule)}>
+      <FormSection title="القاعدة" hint={KINDS.find(k => k.kind === kind)!.hint}>
+        <Field label="اسم القاعدة" required><Input autoFocus required maxLength={200} placeholder="مثال: خصم عملاء الجملة 5%" value={rule.name} onChange={e => setRule({ ...rule, name: e.target.value })} /></Field>
+        <Field label="الحالة"><select className={SELECT} value={rule.state} onChange={e => setRule({ ...rule, state: e.target.value as State })}>{Object.entries(STATES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+        <Field label="نوع القاعدة"><select className={SELECT} disabled={!!rule.id} value={kind} onChange={e => setRule({ ...rule, kind: e.target.value as Kind })}>{KINDS.map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select></Field>
+        {onAmount && <Field label="نوع القيمة"><select className={SELECT} value={terms.valueType} onChange={e => set({ valueType: e.target.value as Terms["valueType"] })}><option value="percent">نسبة %</option><option value="fixed">مبلغ ثابت</option></select></Field>}
+        {kind !== "tier" && kind !== "offer" && <NumberField required label={fixed ? "المبلغ (بالعملة الأساسية)" : "قيمة الخصم %"} value={terms.value} max={fixed ? undefined : 100} onChange={value => set({ value })} />}
+        {kind === "coupon" && <Field label="كود الكوبون" required><Input className="text-left uppercase" dir="ltr" maxLength={40} value={terms.code} onChange={e => set({ code: e.target.value })} /></Field>}
+        {kind === "coupon" && <NumberField label="عدد مرات الاستخدام (0 = بلا حد)" value={terms.maxUses} onChange={value => set({ maxUses: Math.floor(value) })} />}
+        {onAmount && <NumberField label="حد أدنى لقيمة الفاتورة" value={terms.minAmount} onChange={minAmount => set({ minAmount })} />}
+        {kind === "product" && <NumberField label="حد أدنى للكمية في السطر" value={terms.minQty} onChange={minQty => set({ minQty })} />}
+        {kind === "offer" && <NumberField required label="اشتري" value={terms.buy} onChange={value => set({ buy: Math.floor(value) })} />}
+        {kind === "offer" && <NumberField required label="وخد مجانًا" value={terms.free} onChange={value => set({ free: Math.floor(value) })} />}
+      </FormSection>
 
-            {kind === "coupon" && <Field label="كود الكوبون"><Input className="h-8 text-xs uppercase" dir="ltr" maxLength={40} value={terms.code} onChange={e => set({ code: e.target.value })} /></Field>}
-            {onAmount && <Field label="نوع الخصم"><select className={SELECT} value={terms.valueType} onChange={e => set({ valueType: e.target.value as Terms["valueType"] })}><option value="percent">نسبة %</option><option value="fixed">مبلغ ثابت</option></select></Field>}
-            {kind !== "tier" && kind !== "offer" && <NumberField label={onAmount && terms.valueType === "fixed" ? "المبلغ (بالعملة الأساسية)" : "النسبة %"} value={terms.value} max={onAmount && terms.valueType === "fixed" ? undefined : 100} onChange={value => set({ value })} />}
-            {onAmount && <NumberField label="من قيمة فاتورة" value={terms.minAmount} onChange={minAmount => set({ minAmount })} />}
-            {kind === "coupon" && <NumberField label="عدد مرات الاستخدام (0 = بلا حد)" value={terms.maxUses} onChange={value => set({ maxUses: Math.floor(value) })} />}
-            {kind === "product" && <NumberField label="من كمية" value={terms.minQty} onChange={minQty => set({ minQty })} />}
-            {kind === "offer" && <>
-              <NumberField label="اشتري" value={terms.buy} onChange={value => set({ buy: Math.floor(value) })} />
-              <NumberField label="وخد مجانًا" value={terms.free} onChange={value => set({ free: Math.floor(value) })} />
-            </>}
-            {kind === "tier" && <>
-              <Field label="مشترياته خلال"><select className={SELECT} value={terms.period} onChange={e => set({ period: e.target.value as Terms["period"] })}>{Object.entries(PERIODS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
-              <label className="col-span-2 flex items-end gap-2 pb-2 text-xs"><input type="checkbox" checked={terms.includeCurrent} onChange={() => set({ includeCurrent: !terms.includeCurrent })} />احسب الفاتورة الحالية معاها</label>
-            </>}
+      {kind === "tier" && (
+        <FormSection title="الشرائح" hint="العميل ياخد نسبة أعلى شريحة وصلها.">
+          <div className="col-span-2 space-y-2">
+            {terms.tiers.map((tier, i) => {
+              const change = (values: Partial<typeof tier>) => set({ tiers: terms.tiers.map((t, x) => (x === i ? { ...t, ...values } : t)) });
+              return (
+                <div key={i} className="grid grid-cols-[1.3fr_1fr_0.8fr_auto] items-end gap-2">
+                  <Field label="الشريحة"><Input value={tier.name} maxLength={100} onChange={e => change({ name: e.target.value })} /></Field>
+                  <NumberField label="من مشتريات" value={tier.minAmount} onChange={minAmount => change({ minAmount })} />
+                  <NumberField label="الخصم %" max={100} value={tier.value} onChange={value => change({ value })} />
+                  <Button type="button" variant="ghost" size="icon" className="text-destructive" aria-label={`حذف ${tier.name}`} disabled={terms.tiers.length === 1} onClick={() => set({ tiers: terms.tiers.filter((_, x) => x !== i) })}><Trash2 className="h-4 w-4" /></Button>
+                </div>
+              );
+            })}
+            <Button type="button" variant="outline" size="sm" onClick={() => set({ tiers: [...terms.tiers, { name: `الشريحة ${terms.tiers.length + 1}`, minAmount: Math.max(...terms.tiers.map(t => t.minAmount)) + 1000, value: 0 }] })}>إضافة شريحة</Button>
           </div>
-          {kind === "tier" && (
-            <div className="space-y-2 rounded-xl border p-3">
-              {terms.tiers.map((tier, i) => {
-                const change = (values: Partial<typeof tier>) => set({ tiers: terms.tiers.map((t, x) => (x === i ? { ...t, ...values } : t)) });
-                return (
-                  <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
-                    <Field label="الشريحة"><Input className="h-8 text-xs" value={tier.name} onChange={e => change({ name: e.target.value })} /></Field>
-                    <NumberField label="من مشتريات" value={tier.minAmount} onChange={minAmount => change({ minAmount })} />
-                    <NumberField label="الخصم %" max={100} value={tier.value} onChange={value => change({ value })} />
-                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive" aria-label={`حذف ${tier.name}`} disabled={terms.tiers.length === 1} onClick={() => set({ tiers: terms.tiers.filter((_, x) => x !== i) })}><Trash2 className="h-4 w-4" /></Button>
-                  </div>
-                );
-              })}
-              <Button type="button" variant="outline" className="h-7 text-xs" onClick={() => set({ tiers: [...terms.tiers, { name: `الشريحة ${terms.tiers.length + 1}`, minAmount: Math.max(...terms.tiers.map(t => t.minAmount)) + 1000, value: 0 }] })}>إضافة شريحة</Button>
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            {onProducts && <>
-              <Picker label="الأصناف" empty="ابحث بالكود أو الاسم" options={productOptions} value={terms.products} onChange={value => set({ products: value })} />
-              <Picker label="مجموعات الأصناف" empty="ابحث باسم المجموعة" options={groups} value={terms.groups} onChange={value => set({ groups: value })} />
-            </>}
-            <Picker label="العملاء" empty={kind === "tier" ? "كل العملاء المسجلين" : "كل العملاء"} options={customers} value={terms.customers} onChange={value => set({ customers: value })} />
-            <Picker label="الفروع" empty="كل الفروع" options={branches} value={terms.branches} onChange={value => set({ branches: value })} />
-            <Picker label="أصناف مستثناة" empty="مفيش" options={productOptions} value={terms.excluded} onChange={value => set({ excluded: value })} />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="من تاريخ"><Input type="date" className="h-8 text-xs" value={terms.from ?? ""} onChange={e => set({ from: e.target.value || null })} /></Field>
-              <Field label="إلى تاريخ"><Input type="date" className="h-8 text-xs" value={terms.to ?? ""} onChange={e => set({ to: e.target.value || null })} /></Field>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={terms.exclusive} onChange={() => set({ exclusive: !terms.exclusive })} />لوحده: ما يتجمعش مع أي خصم تاني</label>
-          <Button type="submit" className="h-8 text-xs" disabled={save.isPending}>{save.isPending ? "جاري الحفظ..." : "حفظ"}</Button>
-        </form>
-      </DialogContent>
-    </Dialog>
+          <Field label="فترة التراكم"><select className={SELECT} value={terms.period} onChange={e => set({ period: e.target.value as Terms["period"] })}>{Object.entries(PERIODS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+          <Field label="تطبيق الشريحة الجديدة"><select className={SELECT} value={String(terms.includeCurrent)} onChange={e => set({ includeCurrent: e.target.value === "true" })}><option value="false">من الفاتورة التالية</option><option value="true">على الفاتورة الحالية</option></select></Field>
+          <NumberField label="مدة الاحتفاظ بالشريحة (أيام)" value={terms.retentionDays} onChange={value => set({ retentionDays: Math.floor(value) })} />
+          <div className="space-y-2 self-end"><Check label="السماح بتخفيض الشريحة" checked={terms.allowDowngrade} onChange={allowDowngrade => set({ allowDowngrade })} /><Check label="الفواتير المدفوعة فقط" checked={terms.paidOnly} onChange={paidOnly => set({ paidOnly })} /></div>
+          <div className="col-span-2"><ListPicker label="فروع التراكم" empty="مشترياته من كل الفروع" options={branches} value={terms.accrualBranches} onChange={accrualBranches => set({ accrualBranches })} /></div>
+        </FormSection>
+      )}
+
+      <FormSection title="لمين وعلى إيه" hint="لو اخترت مجموعات وعملاء، الخصم للاتنين. من غير اختيار = كل العملاء.">
+        <ListPicker label="مجموعات العملاء" empty="كل العملاء" options={customerGroups} value={terms.customerGroups} onChange={value => set({ customerGroups: value })} />
+        <ListPicker label="العملاء" empty="كل العملاء" options={customers} value={terms.customers} onChange={value => set({ customers: value })} />
+        {(kind === "product" || kind === "offer") && <>
+          <ListPicker label="الأصناف" empty="اختار الأصناف" options={productOptions} value={terms.products} onChange={value => set({ products: value })} />
+          <ListPicker label="مجموعات الأصناف" empty="اختار المجموعات" options={groups} value={terms.groups} onChange={value => set({ groups: value })} />
+        </>}
+        <Field label="من تاريخ"><DateSegmentInput value={terms.from ?? ""} onChange={from => set({ from: from || null })} standalone className="h-10 w-full" /></Field>
+        <Field label="إلى تاريخ"><DateSegmentInput value={terms.to ?? ""} onChange={to => set({ to: to || null })} standalone className="h-10 w-full" /></Field>
+      </FormSection>
+
+      <FormSection title="إعدادات متقدمة">
+        <NumberField label="الأولوية (الأصغر أولًا عند التساوي)" value={terms.priority} onChange={value => set({ priority: Math.floor(value) })} />
+        {!fixed && <NumberField label="أقصى نسبة خصم % (0 = بلا حد)" max={100} value={terms.maxPct} onChange={maxPct => set({ maxPct })} />}
+        <ListPicker label="الفروع" empty="كل الفروع" options={branches} value={terms.branches} onChange={value => set({ branches: value })} />
+        <ListPicker label="أصناف مستثناة" empty="مفيش" options={productOptions} value={terms.excluded} onChange={value => set({ excluded: value })} />
+        {!onAmount && <Field label="الجمع مع خصومات أخرى"><select className={SELECT} value={String(terms.exclusive)} onChange={e => set({ exclusive: e.target.value === "true" })}><option value="false">يجمع مع غيره حسب الإعدادات</option><option value="true">حصري (لا يجمع)</option></select></Field>}
+      </FormSection>
+    </FormWindow>
   );
 }
 
@@ -160,10 +140,77 @@ function describe({ kind, terms }: Draft): string {
 
 function stateOf(rule: Draft): [string, string] {
   const today = new Date().toLocaleDateString("en-CA");
-  if (!rule.isActive) return ["موقوف", "text-muted-foreground"];
-  if (rule.terms.to && today > rule.terms.to) return ["منتهي", "text-destructive"];
-  if (rule.terms.from && today < rule.terms.from) return [`يبدأ ${rule.terms.from}`, "text-sky-700"];
-  return ["شغال", "text-emerald-700"];
+  if (rule.state !== "active") return [STATES[rule.state], "text-muted-foreground"];
+  if (rule.terms.to && today > rule.terms.to) return ["منتهية", "text-destructive"];
+  if (rule.terms.from && today < rule.terms.from) return [`تبدأ ${rule.terms.from}`, "text-sky-700"];
+  return ["نشطة", "text-emerald-700"];
+}
+
+function ListTable({ heads, empty, children }: { heads: string[]; empty?: string | false; children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border bg-card">
+      <table className="w-full text-xs">
+        <thead className="bg-muted/40"><tr>{heads.map((head, i) => <th key={i} className="p-2 text-right">{head}</th>)}</tr></thead>
+        <tbody>{empty ? <tr><td colSpan={heads.length} className="p-8 text-center text-muted-foreground">{empty}</td></tr> : children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Customer groups and who is in each; also the customers' own screen for them. */
+export function CustomerGroupsTab() {
+  const utils = trpc.useUtils();
+  const { data, error } = trpc.customerGroups.list.useQuery(undefined, { staleTime: 0 });
+  const { data: customers = [] } = trpc.customers.list.useQuery();
+  const [edit, setEdit] = useState<{ id?: number; name: string; customers: number[] } | null>(null);
+  const refresh = () => { void utils.customerGroups.invalidate(); void utils.customers.invalidate(); };
+  const save = trpc.customerGroups.save.useMutation({ onSuccess: () => { toast.success("تم حفظ المجموعة"); refresh(); setEdit(null); }, onError: e => toast.error(e.message) });
+  const remove = trpc.customerGroups.remove.useMutation({ onSuccess: refresh, onError: e => toast.error(e.message) });
+  return (
+    <div className="space-y-3" dir="rtl">
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => setEdit({ name: "", customers: [] })}><Plus className="h-3 w-3" />مجموعة عملاء</Button>
+        <p className="text-xs text-muted-foreground">زي ذهبي وفضي وجملة. العميل في مجموعة واحدة، وتديها خصمها من «خصم عميل».</p>
+      </div>
+      <ListTable heads={["المجموعة", "عدد العملاء", ""]} empty={!data?.length && (error?.message ?? (data ? "مفيش مجموعات لسه" : "جاري التحميل..."))}>
+        {data?.map(group => (
+          <tr key={group.id} className="border-t"><td className="p-2 font-semibold">{group.name}</td><td className="p-2">{group.customers.length}</td>
+            <td className="p-2"><Button size="sm" variant="outline" className="ml-1 h-7 text-xs" onClick={() => setEdit(group)}>تعديل</Button>
+              <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف مجموعة «${group.name}»؟ العملاء نفسهم مش هيتحذفوا.`)) remove.mutate({ id: group.id }); }}>حذف</Button></td></tr>
+        ))}
+      </ListTable>
+      {edit && (
+        <FormWindow icon={Users} title={edit.id ? "تعديل مجموعة عملاء" : "مجموعة عملاء جديدة"} hint="العميل اللي في مجموعة تانية هيتنقل لهنا." saving={save.isPending} onClose={() => setEdit(null)} onSubmit={() => save.mutate(edit)}>
+          <FormSection title="المجموعة">
+            <Field label="الاسم" required><Input autoFocus required maxLength={200} placeholder="مثال: ذهبي" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
+            <div className="col-span-2"><ListPicker label="العملاء" empty="اختار العملاء" options={customers} value={edit.customers} onChange={value => setEdit({ ...edit, customers: value })} /></div>
+          </FormSection>
+        </FormWindow>
+      )}
+    </div>
+  );
+}
+
+function TierStatusTab() {
+  const { data, error } = trpc.discounts.tiers.useQuery(undefined, { staleTime: 0 });
+  return (
+    <ListTable heads={["العميل", "القاعدة", "مشترياته", "الشريحة الحالية", "الخصم", "الشريحة التالية", "الباقي عليها"]} empty={!data?.length && (error?.message ?? (data ? "ضيف «خصم تراكمي» نشط عشان تظهر شرائح العملاء" : "جاري التحميل..."))}>
+      {data?.map(row => (
+        <tr key={`${row.ruleId}:${row.customerId}`} className="border-t"><td className="p-2 font-semibold">{row.customer}</td><td className="p-2">{row.rule}</td><td className="p-2 font-mono">{money(row.amount)}</td>
+          <td className="p-2">{row.tier ? `${row.tier.name}${row.isKept ? " (محتفظ بها)" : ""}` : "لسه ما وصلش"}</td><td className="p-2">{row.tier ? `${row.tier.value}%` : ""}</td>
+          <td className="p-2">{row.next ? `${row.next.name} (${row.next.value}%)` : "أعلى شريحة"}</td><td className="p-2 font-mono">{row.toNext === null ? "" : money(row.toNext)}</td></tr>
+      ))}
+    </ListTable>
+  );
+}
+
+function LogTab() {
+  const { data, error } = trpc.discounts.log.useQuery(undefined, { staleTime: 0 });
+  return (
+    <ListTable heads={["التاريخ", "الفاتورة", "العميل", "الخصم", "القيمة", "المستخدم"]} empty={!data?.length && (error?.message ?? (data ? "مفيش خصومات تلقائية اتطبقت لسه" : "جاري التحميل..."))}>
+      {data?.map(row => <tr key={row.id} className="border-t"><td className="p-2">{row.day}</td><td className="p-2 font-mono">{row.number}</td><td className="p-2">{row.customer}</td><td className="p-2">{row.name}</td><td className="p-2 font-mono">{money(row.amount)}</td><td className="p-2">{row.user}</td></tr>)}
+    </ListTable>
+  );
 }
 
 function SettingsTab() {
@@ -171,36 +218,25 @@ function SettingsTab() {
   const { data } = trpc.discounts.settings.useQuery();
   const save = trpc.discounts.saveSettings.useMutation({ onSuccess: () => { toast.success("تم الحفظ"); }, onError: e => toast.error(e.message), onSettled: () => void utils.discounts.settings.invalidate() });
   if (!data) return <p className="text-xs text-muted-foreground">جاري التحميل...</p>;
+  const number = (key: "cap" | "minMargin", label: string, max: number) => (
+    <Field label={label}><Input key={data[key]} type="number" min={0} max={max} step="any" className="w-40" defaultValue={data[key]} disabled={save.isPending}
+      onBlur={e => { const value = Math.min(max, Math.max(0, Number(e.target.value) || 0)); if (value !== data[key]) save.mutate({ ...data, [key]: value }); }} /></Field>
+  );
   return (
-    <div className="max-w-xl space-y-4 rounded-xl border bg-card p-4">
-      <Field label="لو الصنف عليه خصم عميل وخصم صنف"><select className={SELECT} disabled={save.isPending} value={data.policy} onChange={e => save.mutate({ ...data, policy: e.target.value as typeof data.policy })}>{Object.entries(POLICIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
-      <Field label="أقصى خصم تلقائي على أي صنف %"><Input key={data.cap} type="number" min={0} max={100} className="h-8 w-32 text-xs" defaultValue={data.cap} disabled={save.isPending}
-        onBlur={e => { const cap = Math.min(100, Math.max(0, Number(e.target.value) || 0)); if (cap !== data.cap) save.mutate({ ...data, cap }); }} /></Field>
-      <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={save.isPending} checked={!data.belowCost} onChange={() => save.mutate({ ...data, belowCost: !data.belowCost })} />الخصم التلقائي ما ينزلش السعر تحت التكلفة</label>
-      <p className="text-xs leading-relaxed text-muted-foreground">لو البائع كتب خصم بإيده على سطر، خصمه يحل محل التلقائي في السطر ده، ويتحسب على حدود خصمه في الصلاحيات. وحد الخصم في كارت العميل بيتطبق على التلقائي كمان.</p>
+    <div className="max-w-xl space-y-4 rounded-2xl border bg-card p-4">
+      <Field label="سياسة تداخل الخصومات"><select className={SELECT} disabled={save.isPending} value={data.policy} onChange={e => save.mutate({ ...data, policy: e.target.value as typeof data.policy })}>{Object.entries(POLICIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+      {number("cap", "السقف العام للخصم على أي سطر % (تلقائي ويدوي)", 100)}
+      <Check label="الخصم التلقائي لا ينزل تحت التكلفة" checked={!data.belowCost} onChange={on => save.mutate({ ...data, belowCost: !on })} />
+      {!data.belowCost && number("minMargin", "أقل هامش ربح فوق التكلفة %", 1000)}
+      <p className="text-xs leading-relaxed text-muted-foreground">لو البائع كتب خصم أكبر من التلقائي، الزيادة بس بتتحسب على حده في الصلاحيات. والسقف العام وحد الصنف على الكل ما عدا مدير النظام.</p>
     </div>
   );
 }
 
-function LogTab() {
-  const { data, error } = trpc.discounts.log.useQuery(undefined, { staleTime: 0 });
-  return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full text-xs">
-        <thead className="bg-muted/40"><tr>{["التاريخ", "الفاتورة", "العميل", "الخصم", "القيمة", "المستخدم"].map(h => <th key={h} className="p-2 text-right">{h}</th>)}</tr></thead>
-        <tbody>
-          {!data?.length && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">{error?.message ?? (data ? "مفيش خصومات تلقائية اتطبقت لسه" : "جاري التحميل...")}</td></tr>}
-          {data?.map(row => <tr key={row.id} className="border-t"><td className="p-2">{row.day}</td><td className="p-2 font-mono">{row.number}</td><td className="p-2">{row.customer}</td><td className="p-2">{row.name}</td><td className="p-2 font-mono">{money(row.amount)}</td><td className="p-2">{row.user}</td></tr>)}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** Discounts that apply by themselves on the sales invoice, offers and coupons. */
+/** Discounts that apply by themselves, customer groups and tiers, offers and coupons. */
 export default function DiscountsPage() {
   const utils = trpc.useUtils();
-  const [tab, setTab] = useState<Kind | "all" | "log" | "settings">("all");
+  const [tab, setTab] = useState<Kind | "all" | "groups" | "standing" | "log" | "settings">("all");
   const [draft, setDraft] = useState<Draft | null>(null);
   const { data, error } = trpc.discounts.list.useQuery(undefined, { staleTime: 0 });
   const options = { onError: (e: { message: string }) => { toast.error(e.message); }, onSettled: () => void utils.discounts.invalidate() };
@@ -209,42 +245,37 @@ export default function DiscountsPage() {
   const rules = (data ?? []).map(rule => ({ ...rule, terms: { ...EMPTY, ...(rule.terms as Partial<Terms>) } }));
   const shown = rules.filter(rule => tab === "all" || rule.kind === tab);
   const current = KINDS.find(k => k.kind === tab);
-  const start = (kind: Kind) => setDraft({ name: "", kind, isActive: true, terms: EMPTY });
-  const tabs: Array<[typeof tab, string]> = [["all", "كل الخصومات"], ...KINDS.map(k => [k.kind, k.tab] as [typeof tab, string]), ["log", "السجل"], ["settings", "الإعدادات"]];
+  const tabs: Array<[typeof tab, string]> = [["all", "كل القواعد"], ...KINDS.map(k => [k.kind, k.tab] as [typeof tab, string]), ["groups", "مجموعات العملاء"], ["standing", "شرائح العملاء"], ["log", "السجل"], ["settings", "الإعدادات"]];
+  const other = { groups: CustomerGroupsTab, standing: TierStatusTab, log: LogTab, settings: SettingsTab }[tab as string];
+  const Other = other;
   return (
     <div className="space-y-3 p-3" dir="rtl">
       <div role="tablist" className="flex flex-wrap gap-1">
         {tabs.map(([key, label]) => <Button key={key} role="tab" aria-selected={tab === key} size="sm" variant={tab === key ? "default" : "outline"} className="h-8 text-xs" onClick={() => setTab(key)}>{label}</Button>)}
       </div>
-      {tab === "log" ? <LogTab /> : tab === "settings" ? <SettingsTab /> : <>
+      {Other ? <Other /> : <>
         <div className="flex flex-wrap items-center gap-2">
-          {(current ? [current] : KINDS).map(k => <Button key={k.kind} size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => start(k.kind)}><Plus className="h-3 w-3" />{k.add}</Button>)}
-          <p className="text-xs text-muted-foreground">{current?.hint ?? "الخصم الشغال بينزل لوحده في فاتورة المبيعات."}</p>
+          <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setDraft({ name: "", kind: current?.kind ?? "customer", state: "active", terms: EMPTY })}><Plus className="h-3 w-3" />{current ? `${current.label} جديد` : "قاعدة جديدة"}</Button>
+          <p className="text-xs text-muted-foreground">{current?.hint ?? "القاعدة النشطة بتنزل لوحدها في الفاتورة والعروض والأوامر ونقطة البيع."}</p>
         </div>
-        <div className="overflow-x-auto rounded-xl border bg-card">
-          <table className="w-full text-xs">
-            <thead className="bg-muted/40"><tr>{["الاسم", "النوع", "الخصم", "الفترة", "اتستخدم", "إجمالي الخصم", "الحالة", ""].map((h, i) => <th key={i} className="p-2 text-right">{h}</th>)}</tr></thead>
-            <tbody>
-              {!shown.length && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">{error?.message ?? (data ? "مفيش خصومات هنا لسه" : "جاري التحميل...")}</td></tr>}
-              {shown.map(rule => {
-                const { uses, given, ...edit } = rule;
-                const [state, color] = stateOf(rule);
-                return (
-                  <tr key={rule.id} className="border-t hover:bg-muted/20">
-                    <td className="p-2 font-semibold">{rule.name}</td><td className="p-2">{KINDS.find(k => k.kind === rule.kind)!.add}</td><td className="p-2">{describe(rule)}</td>
-                    <td className="p-2">{rule.terms.from || rule.terms.to ? `${rule.terms.from ?? "..."} - ${rule.terms.to ?? "..."}` : "دائم"}</td>
-                    <td className="p-2">{uses || ""}</td><td className="p-2 font-mono">{given ? money(given) : ""}</td><td className={`p-2 font-semibold ${color}`}>{state}</td>
-                    <td className="whitespace-nowrap p-2">
-                      <Button size="sm" variant="outline" className="ml-1 h-7 text-xs" onClick={() => setDraft(edit)}>تعديل</Button>
-                      <Button size="sm" variant="outline" className="ml-1 h-7 text-xs" disabled={save.isPending} onClick={() => save.mutate({ ...edit, isActive: !rule.isActive })}>{rule.isActive ? "إيقاف" : "تشغيل"}</Button>
-                      <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف «${rule.name}»؟ الفواتير القديمة مش هتتغير.`)) remove.mutate({ id: rule.id }); }}>حذف</Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ListTable heads={["الاسم", "النوع", "الخصم", "الفترة", "اتستخدم", "إجمالي الخصم", "الحالة", ""]} empty={!shown.length && (error?.message ?? (data ? "مفيش خصومات هنا لسه" : "جاري التحميل..."))}>
+          {shown.map(rule => {
+            const { uses, given, ...edit } = rule;
+            const [state, color] = stateOf(rule);
+            return (
+              <tr key={rule.id} className="border-t hover:bg-muted/20">
+                <td className="p-2 font-semibold">{rule.name}</td><td className="p-2">{KINDS.find(k => k.kind === rule.kind)!.label}</td><td className="p-2">{describe(rule)}</td>
+                <td className="p-2">{rule.terms.from || rule.terms.to ? `${rule.terms.from ?? "..."} - ${rule.terms.to ?? "..."}` : "دائم"}</td>
+                <td className="p-2">{uses || ""}</td><td className="p-2 font-mono">{given ? money(given) : ""}</td><td className={`p-2 font-semibold ${color}`}>{state}</td>
+                <td className="whitespace-nowrap p-2">
+                  <Button size="sm" variant="outline" className="ml-1 h-7 text-xs" onClick={() => setDraft(edit)}>تعديل</Button>
+                  <Button size="sm" variant="outline" className="ml-1 h-7 text-xs" disabled={save.isPending} onClick={() => save.mutate({ ...edit, state: rule.state === "active" ? "paused" : "active" })}>{rule.state === "active" ? "إيقاف" : "تفعيل"}</Button>
+                  <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" disabled={remove.isPending} onClick={() => { if (window.confirm(`حذف «${rule.name}»؟ الفواتير القديمة مش هتتغير.`)) remove.mutate({ id: rule.id }); }}>حذف</Button>
+                </td>
+              </tr>
+            );
+          })}
+        </ListTable>
       </>}
       {draft && <RuleForm draft={draft} onClose={() => setDraft(null)} />}
     </div>

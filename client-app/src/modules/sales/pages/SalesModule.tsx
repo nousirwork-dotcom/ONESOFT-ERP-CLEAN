@@ -11,6 +11,7 @@ import SalesReturnPage from "./SalesReturnPage";
 import SalesCreditNotePage from "./SalesCreditNotePage";
 import SalesDebitNotePage from "./SalesDebitNotePage";
 import SalesQuotePage from "./SalesQuotePage";
+import { CustomerGroupsTab } from "./DiscountsPage";
 import SalesOrderPage from "./SalesOrderPage";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import {
@@ -64,14 +65,6 @@ export const menuSections = [
     icon: ShoppingCart,
     children: [
       { id: "pos-screen", label: "نقطة البيع", icon: ShoppingCart, path: "/sales/pos" },
-    ],
-  },
-  {
-    id: "discounts",
-    label: "الخصومات والعروض",
-    icon: Tag,
-    children: [
-      { id: "discount-rules", label: "الخصومات والعروض والكوبونات", icon: Tag, path: "/sales/discounts" },
     ],
   },
   {
@@ -2638,7 +2631,7 @@ export function SalesOrderTab()         { return <div className="h-full flex fle
 export function SalesDeliveryTab()      { return <div className="h-full overflow-auto p-5" dir="rtl"><DeliveryOrderPage /></div>; }
 export function SalesPosTab()           { return <div className="h-full flex flex-col overflow-hidden"><LivePOSPage /></div>; }
 export function SalesCustomersTab()     { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomersPage /></div>; }
-export function SalesCustomerGroupsTab()    { return <div className="h-full overflow-auto p-5" dir="rtl"><ComingSoon title="مجموعات العملاء" /></div>; }
+export function SalesCustomerGroupsTab()    { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerGroupsTab /></div>; }
 export function SalesCustomerBalancesTab()  { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerBalancesPage /></div>; }
 export function SalesCustomerStatementTab() { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerStatementPage /></div>; }
 export function SalesCustomerReportsTab()   { return <div className="h-full overflow-auto p-5" dir="rtl"><ComingSoon title="تقارير العملاء" /></div>; }

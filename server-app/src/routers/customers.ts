@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { customers } from '../schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
+
+async function assertGroup(orgId: number, groupId: number | null | undefined) {
+  if (!groupId) return;
+  const { rows } = await db.execute(sql`SELECT 1 FROM customer_groups WHERE id = ${groupId} AND org_id = ${orgId}`);
+  if (!rows.length) throw new Error('مجموعة العملاء غير موجودة');
+}
 
 export const customersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -29,6 +35,7 @@ export const customersRouter = router({
       creditLimit: z.string().optional(),
       priceLevel: z.number().int().min(1).max(5).optional(),
       maxDiscountPct: z.string().optional(),
+      groupId: z.number().int().positive().nullable().optional(),
       canSellOnCredit: z.boolean().optional(),
       whatsappPhone: z.string().optional(),
       telegramId: z.string().optional(),
@@ -41,6 +48,7 @@ export const customersRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const { dealStartDate, dealEndDate, ...rest } = input;
+      await assertGroup(ctx.user.orgId, rest.groupId);
       const [c] = await db.insert(customers).values({
         ...rest,
         customerType: rest.customerType ?? 'individual',
@@ -73,6 +81,7 @@ export const customersRouter = router({
       creditLimit: z.string().optional(),
       priceLevel: z.number().int().min(1).max(5).optional(),
       maxDiscountPct: z.string().optional(),
+      groupId: z.number().int().positive().nullable().optional(),
       canSellOnCredit: z.boolean().optional(),
       whatsappPhone: z.string().optional(),
       telegramId: z.string().optional(),
@@ -85,6 +94,7 @@ export const customersRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const { id, dealStartDate, dealEndDate, ...rest } = input;
+      await assertGroup(ctx.user.orgId, rest.groupId);
       await db.update(customers).set({
         ...rest,
         dealStartDate: dealStartDate !== undefined ? (dealStartDate ? new Date(dealStartDate) : null) : undefined,

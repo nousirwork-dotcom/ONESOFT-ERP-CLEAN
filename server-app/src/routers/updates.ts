@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0117_discounts',
+    schemaVersion: '0118_discount_groups_and_limits',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

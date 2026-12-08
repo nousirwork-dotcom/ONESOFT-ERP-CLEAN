@@ -39,6 +39,7 @@ interface CustomerData {
   // التسعير والضوابط
   priceLevel?: number;
   maxDiscountPct?: string;
+  groupId?: number | null;
   canSellOnCredit?: boolean;
   dealStartDate?: string | null;
   dealEndDate?:   string | null;
@@ -79,7 +80,7 @@ const EMPTY: CustomerData = {
   phone: "", email: "", taxNumber: "", registrationNumber: "",
   city: "", address: "", shortAddress: "", buildingNumber: "",
   additionalNumber: "", postalCode: "", creditLimit: "",
-  priceLevel: 1, maxDiscountPct: "0", canSellOnCredit: true,
+  priceLevel: 1, maxDiscountPct: "0", groupId: null, canSellOnCredit: true,
   dealStartDate: null, dealEndDate: null,
   whatsappPhone: "", telegramId: "", defaultSendMethod: "",
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
@@ -129,6 +130,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   const modalRef        = useRef<HTMLDivElement>(null);
   const { contentRef: attentionRef, attractAttention } = useModalAttention();
   const utils           = trpc.useUtils();
+  const { data: customerGroups = [] } = trpc.customerGroups.list.useQuery();
 
   /* فلاتر تبويب المبيعات */
   const [slYear,  setSlYear]  = useState<number | null>(CURRENT_YEAR);
@@ -197,6 +199,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         creditLimit:        editData.creditLimit        ?? "",
         priceLevel:         editData.priceLevel         ?? 1,
         maxDiscountPct:     editData.maxDiscountPct     ?? "0",
+        groupId:            editData.groupId ?? null,
         canSellOnCredit:    editData.canSellOnCredit    ?? true,
         dealStartDate:      editData.dealStartDate ? String(editData.dealStartDate).slice(0,10) : null,
         dealEndDate:        editData.dealEndDate   ? String(editData.dealEndDate).slice(0,10)   : null,
@@ -241,6 +244,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
       creditLimit:        form.creditLimit?.trim()        || undefined,
       priceLevel:         form.priceLevel ?? 1,
       maxDiscountPct:     form.maxDiscountPct?.trim()     || "0",
+      groupId:            form.groupId ?? null,
       canSellOnCredit:    form.canSellOnCredit ?? true,
       dealStartDate:      form.dealStartDate || null,
       dealEndDate:        form.dealEndDate   || null,
@@ -550,6 +554,15 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
                     </div>
                   );
                 })()}
+              </ESection>
+
+              {/* ── مجموعة العميل ── */}
+              <ESection title="مجموعة العميل" headerColor="#406B93">
+                <select aria-label="مجموعة العميل" value={form.groupId ?? ""} onChange={e => setForm(f => ({ ...f, groupId: e.target.value ? Number(e.target.value) : null }))}
+                  style={{ width: "100%", height: 36, borderRadius: 6, border: "1px solid #CFC8BA", padding: "0 8px", fontSize: 13, background: "#fff" }}>
+                  <option value="">بدون مجموعة</option>
+                  {customerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+                </select>
               </ESection>
 
               {/* ── حدود الخصم ── */}

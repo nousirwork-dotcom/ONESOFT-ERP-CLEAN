@@ -48,6 +48,8 @@ import { notifyNoChanges, useSavedForm } from "@/shared/hooks/useSavedForm";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
 import { DesktopWorkWindow } from "@/components/work-window/DesktopWorkWindow";
 import PermissionsPage from "./PermissionsPage";
+import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
+import { openSections } from "@/shared/lib/rights";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 
 type MenuId = string;
@@ -81,10 +83,11 @@ export const menuSections = [
   },
   {
     id: "loyalty",
-    label: "إدارة الولاء والعروض",
+    label: "إدارة الخصومات والولاء",
     color: "#f59e0b",
     emoji: "🏆",
     children: [
+      { id: "discounts",        label: "الخصومات والعروض والكوبونات", status: "done", path: "/cfg/discounts" },
       { id: "loyalty-points",   label: "إعدادات النقاط",     status: "partial", path: "/cfg/loyalty-points"   },
       { id: "loyalty-tiers",    label: "مستويات العضوية",    status: "partial", path: "/cfg/loyalty-tiers"    },
       { id: "loyalty-messages", label: "رسائل الولاء",       status: "partial", path: "/cfg/loyalty-messages" },
@@ -229,7 +232,7 @@ function SettingsMenu({ activeId, onSelect }: { activeId: MenuId; onSelect: (id:
         </div>
       </div>
       {!collapsed && <div className="min-h-0 flex-1 overflow-y-auto py-1">
-        {menuSections.map(section => (
+        {openSections(menuSections).map(section => (
           <div key={section.id}>
             <button onClick={() => toggle(section.id)}
               className="w-full flex items-center gap-2 px-3 py-2 hover:bg-white/5 transition-colors">
@@ -271,7 +274,7 @@ function SettingsOverview({ onSelect }: { onSelect: (id: MenuId) => void }) {
         <p className="text-muted-foreground text-sm">إدارة إعدادات النظام والتهيئة العامة لـ ONESOFT ERP</p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {menuSections.map(group => (
+        {openSections(menuSections).map(group => (
           <Card key={group.id} className="border-border/50 hover:border-primary/30 transition-colors">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm flex items-center gap-2">
@@ -5364,6 +5367,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "test-files-edit":      return <ComingSoon title="تحرير ملفات الاختبار" />;
     case "field-specs":          return <ComingSoon title="مواصفات الحقول" />;
     // إدارة الولاء والعروض
+    case "discounts":            return <DiscountsPage />;
     case "loyalty-points":       return <LoyaltyPointsPage />;
     case "loyalty-tiers":        return <LoyaltyTiersPage />;
     case "loyalty-messages":     return <LoyaltyMessagesPage />;

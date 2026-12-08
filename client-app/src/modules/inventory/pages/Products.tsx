@@ -41,6 +41,7 @@ import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 import BranchPrices from "./BranchPrices";
+import ProductDiscount from "./ProductDiscount";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
 import { toast } from "sonner";
 
@@ -1165,6 +1166,7 @@ export function ProductCard({
         {activeTab === "prices" && (
           <div className="space-y-4">
             {productId && <BranchPrices productId={productId} salePrice={form.salePrice} readOnly={readOnly} />}
+            {productId && <ProductDiscount key={productId} productId={productId} readOnly={readOnly} />}
             {/* جدول الأسعار */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
               <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">

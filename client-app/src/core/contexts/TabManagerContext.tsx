@@ -150,6 +150,7 @@ function normalizeTabTarget(path: string, label: string): { path: string; label:
   if (REMOVED_GOVERNMENT_PATHS.has(path)) {
     return { path: SETTINGS_PATH, label: SETTINGS_LABEL };
   }
+  if (path === "/sales/discounts") return { path: "/cfg/discounts", label };
   if (path === LEGACY_QR_PATH) {
     return { path: ELECTRONIC_INVOICING_QR_PATH, label: ELECTRONIC_INVOICING_LABEL };
   }

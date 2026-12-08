@@ -20,7 +20,7 @@ const order = plain;
 export const SCREENS = {
   sales_invoice: ['المبيعات', 'فاتورة المبيعات ونقطة البيع', document], sales_return: ['المبيعات', 'مردود المبيعات', document],
   sales_note: ['المبيعات', 'الإشعارات الدائنة والمدينة', document], sales_order: ['المبيعات', 'أوامر البيع', order],
-  sales_quote: ['المبيعات', 'عروض الأسعار', order], customers: ['المبيعات', 'العملاء', plain], discounts: ['المبيعات', 'الخصومات والعروض', ['view', 'edit', 'delete']],
+  sales_quote: ['المبيعات', 'عروض الأسعار', order], customers: ['المبيعات', 'العملاء', plain],
   purchase_invoice: ['المشتريات', 'فاتورة المشتريات', document], purchase_return: ['المشتريات', 'مردود المشتريات', document],
   purchase_order: ['المشتريات', 'أوامر الشراء', order], suppliers: ['المشتريات', 'الموردين', plain],
   products: ['المخزون', 'الأصناف والمجموعات والأسعار', plain], stock_receipt: ['المخزون', 'سند توريد أصناف', document],
@@ -32,6 +32,7 @@ export const SCREENS = {
   reports: ['الحسابات', 'التقارير المالية وكشوف الحساب', ['view']], stock_reports: ['التقارير', 'تقارير المبيعات والمشتريات والمخزون', ['view']],
   hr: ['الموارد البشرية', 'الموارد البشرية', ['view']], assets: ['الأصول الثابتة', 'الأصول الثابتة', ['view']], manufacturing: ['التصنيع', 'التصنيع', ['view']],
   settings: ['الإعدادات', 'الإعدادات', plain], warehouses: ['الإعدادات', 'المخازن والفروع', plain],
+  discounts: ['الإعدادات', 'الخصومات والعروض والكوبونات', ['view', 'edit', 'delete']],
   branding: ['الإعدادات', 'تعديل هوية النظام', ['view']],
   hs_rentals: ['المساعدة والخدمات', 'الإيجارات والعقود', ['view']], hs_custody: ['المساعدة والخدمات', 'العهد والمصروفات', ['view']],
   hs_customers: ['المساعدة والخدمات', 'متابعة العملاء', ['view']], hs_tasks: ['المساعدة والخدمات', 'المهام والتذكيرات', ['view']],
@@ -307,7 +308,7 @@ const CHANGES: Record<string, Rule> = {
   stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
   inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
   journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
-  discounts: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
+  discounts: 'discounts', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
   products: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
   documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
@@ -331,7 +332,7 @@ const READS: Record<string, readonly ScreenKey[]> = {
   'receiptVouchers.list': ['receipt_voucher', 'reports'], 'paymentVouchers.list': ['payment_voucher', 'reports'], 'vouchers.list': ['receipt_voucher', 'payment_voucher', 'reports'],
   'accounting.trialBalance': ['reports'], 'accounting.accountStatement': ['reports'],
   'partyAccounts.statement': ['reports', 'customers', 'suppliers'], 'partyAccounts.balances': ['reports', 'customers', 'suppliers'],
-  'discounts.list': ['discounts'], 'discounts.log': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
+  'discounts.list': ['discounts'], 'discounts.log': ['discounts'], 'discounts.tiers': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
   'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
 };
 
@@ -443,8 +444,16 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
     const { rows: [customer] } = await db.execute(sql`SELECT max_discount_pct FROM customers WHERE id = ${sale.customerId} AND org_id = ${user.orgId}`);
     if (Number(customer?.max_discount_pct) > 0) docLimit = Math.min(docLimit, Number(customer.max_discount_pct));
   }
+  // The product's own limit and the general one hold for everyone but administrators.
+  const { rows: limits } = await db.execute(sql`
+    SELECT p.id, LEAST(COALESCE(p.max_discount, 100), COALESCE((SELECT (s.settings ->> 'cap')::numeric FROM discount_settings s WHERE s.org_id = p.org_id), 100)) AS most
+    FROM products p WHERE p.org_id = ${user.orgId} AND p.id = ANY(${`{${priced.flatMap((line) => line.productId ?? []).join(',')}}`}::int[])`);
+  const mostOf = new Map(limits.map((row) => [Number(row.id), Number(row.most)]));
   for (const line of priced) {
-    if (line.gross > 0 && line.discount > line.byRules + EPS && line.discount / line.gross * 100 > lineLimit + EPS) throw forbid(`خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%)`);
+    const most = mostOf.get(line.productId ?? 0) ?? 100;
+    if (line.gross > 0 && line.discount / line.gross * 100 > most + EPS) throw forbid(`أقصى خصم مسموح على «${line.productName ?? ''}» هو ${most}%`);
+    const given = line.gross - line.byRules;
+    if (given > EPS && (line.discount - line.byRules) / given * 100 > lineLimit + EPS) throw forbid(`خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%${line.byRules > EPS ? ' فوق الخصم التلقائي' : ''})`);
   }
   const own = discount - priced.reduce((sum, line) => sum + Math.min(line.discount, line.byRules), 0);
   if (gross > 0 && own / gross * 100 > docLimit + EPS) throw forbid(`إجمالي الخصم ${(discount / gross * 100).toFixed(1)}% أكبر من المسموح (${docLimit}%)`);

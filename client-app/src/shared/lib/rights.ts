@@ -23,7 +23,7 @@ const ADMIN = "admin";
 const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/sales/invoice", ["sales_invoice"]], ["/sales/pos", ["sales_invoice"]], ["/pos", ["sales_invoice"]], ["/sales/return", ["sales_return"]],
   ["/sales/credit-note", ["sales_note"]], ["/sales/debit-note", ["sales_note"]], ["/sales/order", ["sales_order"]], ["/sales/quotation", ["sales_quote"]],
-  ["/sales/discounts", ["discounts"]], ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],
+  ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],
   ["/sales/customer", ["customers"]], ["/sales/invoices-report", ["stock_reports"]], ["/sales/items-reports", ["stock_reports"]], ["/sales/totals-reports", ["stock_reports"]],
   ["/sales/", ["sales_invoice", "stock_reports"]],
   ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],
@@ -35,7 +35,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/accounting/", ["reports"]],
   ["/hr/", ["hr"]], ["/assets/", ["assets"]], ["/mfg/", ["manufacturing"]],
   ["/cfg/users", [ADMIN]], ["/cfg/user-groups", [ADMIN]], ["/cfg/permissions", [ADMIN]], ["/cfg/fiscal", [ADMIN]], ["/cfg/backup", [ADMIN]], ["/cfg/sync", [ADMIN]], ["/cfg/updates", [ADMIN]],
-  ["/cfg/branding", []], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses"]],
+  ["/cfg/discounts", ["discounts"]], ["/cfg/branding", ["branding", "settings"]], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses", "discounts", "branding"]],
   ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
   ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],
   ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "inventory_count", "stock_reports"]],
@@ -55,6 +55,8 @@ export const mayOpen = (path?: string) => !path || mayDo(path, "view");
 /** A module's menu without the screens the user cannot open. */
 export function openSections<T extends { path?: string; children?: Array<{ path?: string }> }>(sections: T[]): T[] {
   return sections
-    .map(section => section.children ? { ...section, children: section.children.filter(child => mayOpen(child.path)) } : section)
+    .map(section => section.children ? { ...section, children: section.children.filter(child => mayOpen(child.path)
+      // Open to all when the license asks for it, but listed only for who runs the settings.
+      && (child.path !== "/cfg/license" || mayOpen("/cfg/company"))) } : section)
     .filter(section => section.children ? section.children.length > 0 : mayOpen(section.path));
 }
