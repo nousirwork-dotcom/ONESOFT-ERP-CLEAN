@@ -106,13 +106,17 @@ function receipt(boxed: boolean): Design {
   return { paper: "R80", landscape: false, font: "tahoma", color: "#111111", rows: 0, bands: { header: 62, columns: 7, line: 6, footer: 69 }, pieces: p.pieces };
 }
 
+/** Half a page: the company on cream, framed rows whose titles are on cream, and a box for each signature. */
 function voucher(): Design {
-  const p = new Page();
-  p.box(10, 0, 190, 125, { border: 0.3, color: "#b9b4a6" }).text(115, 4, 80, 9, "{company}", 15, { bold: true, color: "main" }).text(115, 13, 80, 12, "سجل تجاري: {company_cr}\nالرقم الضريبي: {company_vat}", 8.5, { top: true }).put("logo", 15, 4, 50, 21).line(10, 28, 190, 0.5, "main");
-  p.box(75, 32, 60, 12, { fill: "#f4f2ec", border: 0.2, color: "#d6d1c4" }).text(75, 32, 60, 12, "{title}", 16, { bold: true, align: "center", color: "main" }).pair(140, 34, 55, 8, "رقم", "{number}").pair(15, 34, 55, 8, "التاريخ", "{date}");
-  p.text(150, 50, 45, 9, "{party_label}", 11).text(15, 50, 135, 9, "{party}", 12, { bold: true }).line(15, 59, 135, 0.2).text(150, 62, 45, 9, "مبلغ وقدره", 11).box(105, 62, 45, 9, { border: 0.4, color: "main" }).text(105, 62, 45, 9, "{amount} {currency}", 12.5, { bold: true, align: "center" }).text(15, 62, 88, 9, "{words}", 9.5, { bold: true }).line(15, 71, 88, 0.2);
-  p.text(150, 74, 45, 9, "وذلك عن", 11).text(15, 74, 135, 9, "{about}", 11, { bold: true }).line(15, 83, 135, 0.2).text(150, 86, 45, 9, "طريقة الدفع", 11).text(80, 86, 70, 9, "{method}", 11, { bold: true }).text(15, 86, 62, 9, "رقم الشيك: {check_no}", 10);
-  p.text(140, 101, 50, 6, "المستلم", 10, { align: "center" }).text(80, 101, 50, 6, "المحاسب", 10, { align: "center" }).text(20, 101, 50, 6, "المدير", 10, { align: "center" }).line(140, 118, 50, 0.2).line(80, 118, 50, 0.2).line(20, 118, 50, 0.2);
+  const p = new Page(); const cream = "#f7f6f2"; const rule = "#dad6ca"; const soft = "#6b7280"; const ink = "#374151";
+  p.box(10, 0, 190, 125, { border: 0.3, color: "#cfcabb" }).box(10.3, 0.3, 189.4, 27.7, { fill: cream, border: 0 }).text(110, 4, 85, 9, "{company}", 15, { bold: true, color: "main" }).text(110, 13, 85, 12, "سجل تجاري: {company_cr}\nالرقم الضريبي: {company_vat}", 8.5, { top: true, color: soft }).put("logo", 15, 3.5, 50, 21).line(10, 28, 190, 0.3, rule);
+  p.box(75, 32, 60, 12, { fill: "#f4f2ec", border: 0.2, color: rule }).text(75, 32, 60, 12, "{title}", 16, { bold: true, align: "center", color: "main" });
+  const row = (x: number, y: number, w: number, h: number, head: number, label: string, value: string, size: number, more: More = {}) => { p.box(x + w - head, y, head, h, { fill: cream, border: 0 }).box(x, y, w, h, { border: 0.2, color: rule }).line(x + w - head, y, 0.2, h, rule).text(x + w - head, y, head, h, label, head > 30 ? 10 : 9, { color: soft, align: head > 30 ? "right" : "center" }); if (value) p.text(x, y, w - head, h, value, size, { bold: true, color: ink, ...more }); };
+  row(140, 34, 55, 8, 18, "الرقم", "{number}", 10.5, { align: "center" }); row(15, 34, 55, 8, 18, "التاريخ", "{date}", 10.5, { align: "center" });
+  row(15, 49, 180, 10, 42, "{party_label}", "{party}", 12); row(15, 59, 180, 10, 42, "مبلغ وقدره", "", 10);
+  p.box(106, 59.2, 46.8, 9.6, { fill: "#f4f2ec", border: 0 }).line(106, 59, 0.2, 10, rule).text(106, 59, 47, 10, "{amount} {currency}", 13, { bold: true, align: "center", color: "main" }).text(15, 59, 91, 10, "{words}", 9.5, { bold: true, color: ink });
+  row(15, 69, 180, 10, 42, "وذلك عن", "{about}", 10.5); row(15, 79, 180, 10, 42, "طريقة الدفع", "", 10); p.text(85, 79, 68, 10, "{method}", 11, { bold: true, color: ink }).text(15, 79, 69, 10, "رقم الشيك: {check_no}", 10, { color: ink });
+  ["المستلم", "المحاسب", "المدير"].forEach((who, i) => { const x = 137 - i * 61; p.box(x, 95, 58, 7, { fill: cream, border: 0 }).box(x, 95, 58, 25, { border: 0.2, color: rule }).line(x, 102, 58, 0.2, rule).text(x, 95, 58, 7, who, 9.5, { align: "center", color: soft }); });
   return { ...A4, font: "plex", color: "#4a5d6b", rows: 0, bands: { header: 127, columns: 0, line: 0, footer: 0 }, pieces: p.pieces };
 }
 function stock(): Design {
