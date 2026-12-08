@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, LayoutGrid, Minus, Plus, RotateCcw } from "lucide-react";
+import { LayoutGrid, Minus, Plus, RotateCcw } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/core/ui/popover";
 import { ALL_SETTINGS, readPosSettings, type PosSettings } from "@/shared/lib/posSettings";
 
 /** What a cashier may arrange on this device. The register's own settings stay as they are. */
-const KEYS = ["barcodeLook", "orderSide", "categories", "productView", "highlight", "categoryRows", "columns", "categoryZoom", "productZoom", "lineTools", "uncategorized", "productImages", "categoryImages", "pricePlace", "showPrice", "showStock"] as const;
+const KEYS = ["look", "barcodeLook", "orderSide", "categories", "productView", "highlight", "categoryRows", "columns", "categoryZoom", "productZoom", "lineTools", "uncategorized", "productImages", "categoryImages", "pricePlace", "showPrice", "showStock"] as const;
 type View = Partial<Record<(typeof KEYS)[number], string | number | boolean>>;
 const setting = (key: string) => ALL_SETTINGS.find(s => s.key === key)!;
 
@@ -28,8 +28,9 @@ export function TillViewMenu({ view, scan, onScan, onCategories }: { view: Retur
   const size = (key: "categoryZoom" | "productZoom", label: string) => { const { min, max } = setting(key); const step = (by: number) => arrange({ [key]: s[key] + by, ...(key === "productZoom" ? { columns: "auto" } : {}) }); return <div className="flex items-center gap-2 px-3 py-1 text-sm"><span className="flex-1">{label}</span><Button type="button" size="icon" variant="outline" aria-label={`تصغير ${label}`} disabled={s[key] <= min!} onClick={() => step(-1)}><Minus className="h-4 w-4" /></Button><output dir="ltr" className="w-12 text-center font-semibold">{s[key]}/{max}</output><Button type="button" size="icon" variant="outline" aria-label={`تكبير ${label}`} disabled={s[key] >= max!} onClick={() => step(1)}><Plus className="h-4 w-4" /></Button></div>; };
   return (
     <Popover>
-      <PopoverTrigger asChild><Button type="button" variant="outline" title="طريقة عرض شاشة البيع"><LayoutGrid className="h-4 w-4" /><span className="mr-1 max-[700px]:sr-only">العرض</span><ChevronDown className="mr-1 h-4 w-4" /></Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button type="button" size="icon" variant="outline" aria-label="العرض" title="طريقة عرض شاشة البيع"><LayoutGrid className="h-5 w-5" /></Button></PopoverTrigger>
       <PopoverContent dir="rtl" align="end" aria-label="طريقة عرض شاشة البيع" className="w-80 overflow-y-auto p-0" style={{ maxHeight: "var(--radix-popover-content-available-height)" }}>
+        <Part title="شكل الشاشة">{choose("look")}</Part>
         <Part title="وضع الباركود">{check("إخفاء الأصناف والفئات", scan, onScan)}{choose("barcodeLook", () => onScan(true))}</Part>
         <Part title="شاشة الطلب">{choose("orderSide")}{check("أزرار الملاحظات والخصم تحت الإجمالي", s.lineTools, lineTools => arrange({ lineTools }))}</Part>
         <Part title="أماكن الفئات">{choose("categories", onCategories)}</Part>
