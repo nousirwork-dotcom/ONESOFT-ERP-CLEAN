@@ -980,6 +980,56 @@ async function main() {
     const [kept, brought] = [await servicesOf(viewer.id, 'viewer'), await servicesOf(seller.id, 'cashier')];
     assert(kept.hs_links_add && kept.hs_notes && brought.hs_notes && !brought.hs_tasks && !brought.ai_use, 'old switches are kept');
     await caller.permissions.clear({ kind: 'user', id: viewer.id }); await caller.permissions.clear({ kind: 'user', id: seller.id });
+    // ── Discounts ──
+    const dGroup = Number((await q(client, "INSERT INTO product_groups (org_id, name) VALUES ($1, 'D group') RETURNING id", [orgId])).rows[0].id);
+    const dProduct = async (code: string, groupId: number | null) => Number((await q(client, 'INSERT INTO products (org_id, name, code, sale_price, group_id) VALUES ($1, $2, $2, 100, $3) RETURNING id', [orgId, code, groupId])).rows[0].id);
+    const [dA, dB] = [await dProduct('D-A', dGroup), await dProduct('D-B', null)];
+    const dCustomer = Number((await q(client, "INSERT INTO customers (org_id, name) VALUES ($1, 'D customer') RETURNING id", [orgId])).rows[0].id);
+    const rule = async (kind: string, terms: Record<string, unknown>) => (await caller.discounts.save({ name: kind, kind: kind as any, isActive: true, terms })).id;
+    const off = async (over: Record<string, unknown> = {}, quantity = 1) => (await caller.discounts.calculate({ date: day, warehouseId, customerId: dCustomer, coupon: null, rate: 1, invoiceId: null,
+      lines: [{ productId: dA, quantity, price: 100 }, { productId: dB, quantity: 1, price: 100 }], ...over } as any));
+    const pct = (r: Awaited<ReturnType<typeof off>>) => r.lines.map((l) => Number(l.percent.toFixed(4))).join();
+    assert(pct(await off()) === '0,0', 'no rules, no discount');
+    const byCustomer = await rule('customer', { value: 10, customers: [dCustomer] });
+    const byGroup = await rule('product', { value: 5, groups: [dGroup] });
+    assert(pct(await off()) === '14.5,10', 'one after the other');
+    assert(pct(await off({ customerId: null })) === '5,0', 'only for its customer');
+    await caller.discounts.saveSettings({ policy: 'highest', cap: 100, belowCost: false }); assert(pct(await off()) === '10,10', 'the highest only');
+    await caller.discounts.saveSettings({ policy: 'sequential', cap: 12, belowCost: false }); assert(pct(await off()) === '12,10', 'the cap');
+    await caller.discounts.saveSettings({ policy: 'sequential', cap: 100, belowCost: false });
+    const byOffer = await rule('offer', { products: [dA], buy: 2, free: 1, exclusive: true });
+    assert(pct(await off({}, 2)) === '14.5,10' && pct(await off({}, 3)) === '33.3333,10', 'three for two, alone on its line');
+    for (const id of [byCustomer, byGroup, byOffer]) await caller.discounts.remove({ id });
+    const whole = await rule('invoice', { valueType: 'fixed', value: 50, minAmount: 150 });
+    assert(pct(await off()) === '25,25' && pct(await off({ lines: [{ productId: dA, quantity: 1, price: 100 }] })) === '0', 'an amount off the invoice, from its minimum');
+    assert(pct(await off({ rate: 2, lines: [{ productId: dA, quantity: 1, price: 100 }] })) === '25', 'in the base currency');
+    await caller.discounts.remove({ id: whole });
+    await refused(() => rule('coupon', { valueType: 'percent', value: 120, code: 'BAD' }), '100%', 'a coupon over 100%');
+    await refused(() => rule('product', { value: 5 }), 'اختر صنف', 'a product rule without products');
+    const coupon = await rule('coupon', { valueType: 'percent', value: 20, code: 'Save20', maxUses: 1 });
+    await refused(() => rule('coupon', { valueType: 'percent', value: 5, code: 'SAVE20' }), 'مستخدم', 'the same code twice');
+    assert(pct(await off({ coupon: 'save20' })) === '20,20' && (await off({ coupon: 'nope' })).couponError === 'الكوبون غير موجود', 'a coupon by its code');
+    // The seller may give 10%: the rules' 20% passes, a typed 20% does not, and the coupon is used once.
+    const dSell = (percent: string, couponCode?: string) => seller.call.sales.create({ invoiceNumber: 'DQ', invoiceType: 'sale', invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '100', discountAmount: String(percent), total: String(100 - Number(percent)), paidAmount: String(100 - Number(percent)), status: 'paid', couponCode,
+      items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: percent, discountAmount: percent, total: String(100 - Number(percent)) }] } as any);
+    await q(client, 'INSERT INTO inventory (org_id, product_id, warehouse_id, quantity, avg_cost) VALUES ($1, $2, $3, 10, 30)', [orgId, dB, warehouseId]);
+    await refused(() => dSell('20'), 'أكبر من المسموح', 'a typed discount over the limit');
+    await refused(() => dSell('25', 'SAVE20'), 'أكبر من المسموح', 'more than the coupon gives');
+    await dSell('20', 'SAVE20');
+    const [dUsed] = await caller.discounts.log();
+    assert(Number(dUsed.amount) === 20 && dUsed.name === 'coupon', 'what a rule gave is recorded');
+    await refused(() => dSell('20', 'SAVE20'), 'العدد المسموح', 'a coupon used up');
+    const sold = Number((await q(client, "SELECT sum((total - COALESCE(tax_amount, 0)) * base_rate) AS n FROM sales_invoices WHERE customer_id = $1 AND invoice_type = 'sale'", [dCustomer])).rows[0].n);
+    const byTier = await rule('tier', { period: 'year', tiers: [{ name: 'a', minAmount: sold, value: 3 }, { name: 'b', minAmount: sold + 150, value: 6 }] });
+    assert(pct(await off()) === '3,3', 'the tier reached by past purchases');
+    await caller.discounts.save({ id: byTier, name: 'tier', kind: 'tier', isActive: true, terms: { period: 'year', includeCurrent: true, tiers: [{ name: 'a', minAmount: sold, value: 3 }, { name: 'b', minAmount: sold + 150, value: 6 }] } });
+    assert(pct(await off()) === '6,6', 'with this invoice counted');
+    await caller.discounts.save({ id: byTier, name: 'tier', kind: 'customer', isActive: true, terms: { value: 90 } }).then(() => assert(false, 'a rule keeps its kind'), () => undefined);
+    await rule('customer', { value: 90 });
+    assert(pct(await off()) === '90,70', 'never below cost');
+    await refused(() => seller.call.discounts.list(), 'صلاحية عرض', 'a seller reading the rules'); await refused(() => seller.call.discounts.remove({ id: coupon }), 'ليس لديك', 'a seller removing a rule');
+    await q(client, 'DELETE FROM discount_rules');
+    pass('discounts: rules, stacking, caps, coupons, tiers, seller limits');
     // Accounts
     const boss = await member('superadmin', 'p-boss');
     await refused(() => caller.users.update({ id: boss.id, newPassword: 'x1' }), 'المدير العام', 'a manager changing the general manager');

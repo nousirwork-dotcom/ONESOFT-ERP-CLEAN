@@ -510,7 +510,7 @@ export const salesInvoiceItems = pgTable('sales_invoice_items', {
   unit: varchar('unit', { length: 100 }),
   quantity: decimal('quantity', { precision: 18, scale: 4 }).notNull(),
   unitPrice: decimal('unit_price', { precision: 18, scale: 4 }).notNull(),
-  discountPercent: decimal('discount_percent', { precision: 5, scale: 2 }).default('0'),
+  discountPercent: decimal('discount_percent', { precision: 9, scale: 6 }).default('0'),
   discountAmount: decimal('discount_amount', { precision: 18, scale: 4 }).default('0'),
   taxPercent: decimal('tax_percent', { precision: 5, scale: 2 }).default('0'),
   taxAmount: decimal('tax_amount', { precision: 18, scale: 4 }).default('0'),

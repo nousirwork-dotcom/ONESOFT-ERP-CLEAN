@@ -20,7 +20,7 @@ const order = plain;
 export const SCREENS = {
   sales_invoice: ['المبيعات', 'فاتورة المبيعات ونقطة البيع', document], sales_return: ['المبيعات', 'مردود المبيعات', document],
   sales_note: ['المبيعات', 'الإشعارات الدائنة والمدينة', document], sales_order: ['المبيعات', 'أوامر البيع', order],
-  sales_quote: ['المبيعات', 'عروض الأسعار', order], customers: ['المبيعات', 'العملاء', plain],
+  sales_quote: ['المبيعات', 'عروض الأسعار', order], customers: ['المبيعات', 'العملاء', plain], discounts: ['المبيعات', 'الخصومات والعروض', ['view', 'edit', 'delete']],
   purchase_invoice: ['المشتريات', 'فاتورة المشتريات', document], purchase_return: ['المشتريات', 'مردود المشتريات', document],
   purchase_order: ['المشتريات', 'أوامر الشراء', order], suppliers: ['المشتريات', 'الموردين', plain],
   products: ['المخزون', 'الأصناف والمجموعات والأسعار', plain], stock_receipt: ['المخزون', 'سند توريد أصناف', document],
@@ -94,7 +94,7 @@ export type Rights = z.infer<typeof rightsSchema>;
 const grant = (entries: Array<[ScreenKey[], Right[] | 'all']>): Rights['screens'] => Object.fromEntries(entries.flatMap(([keys, rights]) =>
   keys.map((key) => [key, rights === 'all' ? [...SCREENS[key][2]] : (SCREENS[key][2] as readonly Right[]).filter((right) => rights.includes(right))])));
 const NONE: Rights = { screens: {}, actions: [], approval: [], approvalFrom: 0, maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
-const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers'];
+const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers', 'discounts'];
 const purchases: ScreenKey[] = ['purchase_invoice', 'purchase_return', 'purchase_order', 'suppliers'];
 const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count', 'warehouses'];
 const books: ScreenKey[] = ['journal_entry', 'receipt_voucher', 'payment_voucher', 'accounts', 'posting_center', 'reports', 'stock_reports'];
@@ -307,7 +307,7 @@ const CHANGES: Record<string, Rule> = {
   stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
   inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
   journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
-  customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
+  discounts: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
   products: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
   documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
@@ -331,7 +331,7 @@ const READS: Record<string, readonly ScreenKey[]> = {
   'receiptVouchers.list': ['receipt_voucher', 'reports'], 'paymentVouchers.list': ['payment_voucher', 'reports'], 'vouchers.list': ['receipt_voucher', 'payment_voucher', 'reports'],
   'accounting.trialBalance': ['reports'], 'accounting.accountStatement': ['reports'],
   'partyAccounts.statement': ['reports', 'customers', 'suppliers'], 'partyAccounts.balances': ['reports', 'customers', 'suppliers'],
-  'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
+  'discounts.list': ['discounts'], 'discounts.log': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
   'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
 };
 
@@ -409,15 +409,19 @@ type Sale = {
 };
 const EPS = 0.01;
 
-/** The seller's limits on discount, price, cost and credit. Returns and notes follow their invoice. */
-export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: SaleLine[]) {
+/**
+ * The seller's limits on discount, price, cost and credit. Returns and notes
+ * follow their invoice. `automatic` is what the discount rules give each line,
+ * in percent: that much is not the seller's.
+ */
+export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: SaleLine[], automatic: number[] = []) {
   if (!['sale', 'order', 'quote'].includes(sale.invoiceType) || isAdmin(user)) return;
   const rights = await rightsOf(user);
-  const priced = lines.map((line) => {
+  const priced = lines.map((line, index) => {
     const quantity = Number(line.quantity) || 0;
     const price = Number(line.unitPrice) || 0;
     const gross = quantity * price;
-    return { ...line, quantity, price, gross, discount: Math.max(Number(line.discountAmount) || 0, gross * (Number(line.discountPercent) || 0) / 100) };
+    return { ...line, quantity, price, gross, byRules: gross * (automatic[index] ?? 0) / 100, discount: Math.max(Number(line.discountAmount) || 0, gross * (Number(line.discountPercent) || 0) / 100) };
   });
   const gross = priced.reduce((sum, line) => sum + line.gross, 0);
   const onLines = priced.reduce((sum, line) => sum + line.discount, 0);
@@ -432,9 +436,10 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
     if (Number(customer?.max_discount_pct) > 0) docLimit = Math.min(docLimit, Number(customer.max_discount_pct));
   }
   for (const line of priced) {
-    if (line.gross > 0 && line.discount / line.gross * 100 > lineLimit + EPS) throw forbid(`خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%)`);
+    if (line.gross > 0 && line.discount > line.byRules + EPS && line.discount / line.gross * 100 > lineLimit + EPS) throw forbid(`خصم «${line.productName ?? ''}» أكبر من المسموح لك (${lineLimit}%)`);
   }
-  if (gross > 0 && discount / gross * 100 > docLimit + EPS) throw forbid(`إجمالي الخصم ${(discount / gross * 100).toFixed(1)}% أكبر من المسموح (${docLimit}%)`);
+  const own = discount - priced.reduce((sum, line) => sum + Math.min(line.discount, line.byRules), 0);
+  if (gross > 0 && own / gross * 100 > docLimit + EPS) throw forbid(`إجمالي الخصم ${(discount / gross * 100).toFixed(1)}% أكبر من المسموح (${docLimit}%)`);
 
   if (sale.invoiceType === 'sale' && sale.status !== 'draft' && !rights.actions.includes('credit_sale')
     && (sale.paymentMethod === 'credit' || Number(sale.remainingAmount) > EPS)) throw forbid('ليس لديك صلاحية البيع الآجل؛ الفاتورة لازم تتسدد بالكامل');

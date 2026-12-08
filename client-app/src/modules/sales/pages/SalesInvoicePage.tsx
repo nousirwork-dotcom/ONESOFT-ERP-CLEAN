@@ -59,6 +59,9 @@ interface InvoiceLine {
   productId?: number;
   taxId?: number;
   isStockItem?: boolean;
+  /** The discount was typed, or came with a saved document: the rules leave it alone. */
+  ownDiscount?: boolean;
+  discountNames?: string[];
 }
 
 type PaymentType = "cash" | "credit" | "partial";
@@ -522,6 +525,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         taxAmt:       i.taxAmt,
         total:        i.total,
         productId:    i.productId ?? undefined,
+        ownDiscount:  true,
       })));
     }
     toast.success(`✓ تم استيراد بيانات المستند ${src.number}`);
@@ -585,6 +589,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         taxAmt:       item.taxAmount ?? "0",
         total:        item.total,
         productId:    item.productId ?? undefined,
+        ownDiscount:  true,
       })));
     }
   }, [customersQuery.data]);
@@ -804,6 +809,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     // إنشاء سطر أول فارغ وتفعيله + تركيز حقل كود الصنف
     setTimeout(() => {
       setLines([EMPTY_LINE()]);
+      setCouponCode("");
       setSelectedLineIdx(0);
       // انتظار إعادة الرسم ثم تركيز حقل كود الصنف في السطر الأول
       requestAnimationFrame(() => {
@@ -912,13 +918,19 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setLines(prev => {
       const updated = [...prev];
       const line = { ...updated[idx], [field]: value };
+      // Typed by hand; emptied, it goes back to the automatic discount.
+      if (field === "discountPct" || field === "discountAmt") { line.ownDiscount = value.trim() !== ""; line.discountNames = undefined; }
+      if (field === "discountAmt") {
+        const gross = (parseFloat(line.quantity) || 0) * (parseFloat(line.unitPrice) || 0);
+        line.discountPct = gross > 0 ? String(Number(Math.min(100, (parseFloat(value) || 0) / gross * 100).toFixed(6))) : "0";
+      }
       if (field === "discountPct" || field === "quantity" || field === "unitPrice") {
         const qty = parseFloat(field === "quantity" ? value : line.quantity) || 0;
         const price = parseFloat(field === "unitPrice" ? value : line.unitPrice) || 0;
         const discPct = parseFloat(field === "discountPct" ? value : line.discountPct) || 0;
         line.discountAmt = (qty * price * discPct / 100).toFixed(3);
       }
-      if (["taxPct", "quantity", "unitPrice", "discountPct"].includes(field)) {
+      if (["taxPct", "quantity", "unitPrice", "discountPct", "discountAmt"].includes(field)) {
         const qty = parseFloat(line.quantity) || 0;
         const price = parseFloat(line.unitPrice) || 0;
         const discPct = parseFloat(line.discountPct) || 0;
@@ -932,6 +944,35 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       return updated;
     });
   }, []);
+
+  // ── Automatic discounts ───────────────────────────────────────────────────
+  const [couponCode, setCouponCode] = useState("");
+  const discountInput = useMemo(() => JSON.stringify({
+    date: invoiceDate, warehouseId: warehouseId ?? null, customerId: customerId ?? null, coupon: couponCode.trim() || null,
+    rate: currency === money.base ? 1 : parseFloat(exchangeRate) || 1, invoiceId: savedInvoiceId ?? null,
+    lines: lines.map(l => ({ productId: l.productId ?? null, quantity: parseFloat(l.quantity) || 0, price: parseFloat(l.unitPrice) || 0 })),
+  }), [invoiceDate, warehouseId, customerId, couponCode, currency, money.base, exchangeRate, savedInvoiceId, lines]);
+  const [askedInput, setAskedInput] = useState(discountInput);
+  useEffect(() => { const timer = setTimeout(() => setAskedInput(discountInput), 250); return () => clearTimeout(timer); }, [discountInput]);
+  const discountsOn = erpMode !== "view" && !isPosted && !!invoiceDate && lines.some(l => l.productId);
+  const automaticQuery = trpc.discounts.calculate.useQuery(JSON.parse(askedInput), { enabled: discountsOn, staleTime: 15_000, retry: false });
+  const automatic = askedInput === discountInput ? automaticQuery.data : undefined;
+  const discountsPending = discountsOn && !automatic && !automaticQuery.isError;
+  useEffect(() => {
+    if (!discountsOn || !automatic) return;
+    const changed = (line: InvoiceLine, i: number) => !!line.productId && !line.ownDiscount && !!automatic.lines[i]
+      && (Math.abs((parseFloat(line.discountPct) || 0) - automatic.lines[i].percent) > 1e-7 || (line.discountNames ?? []).join() !== automatic.lines[i].names.join());
+    setLines(prev => !prev.some(changed) ? prev : prev.map((line, i) => {
+      if (!changed(line, i)) return line;
+      const next = { ...line, discountPct: String(automatic.lines[i].percent), discountNames: automatic.lines[i].names };
+      const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
+      const discount = gross * automatic.lines[i].percent / 100;
+      next.discountAmt = discount.toFixed(3);
+      next.taxAmt = ((gross - discount) * (parseFloat(next.taxPct) || 0) / 100).toFixed(3);
+      next.total = calcLineTotal(next);
+      return next;
+    }));
+  }, [automatic, discountsOn]);
 
   const addLine = useCallback(() => {
     setLines(prev => [...prev, EMPTY_LINE()]);
@@ -1248,6 +1289,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       }
     }
 
+    if (discountsPending) { toast.info("بيحسب الخصومات، احفظ تاني بعد ثانية"); throw new Error("validation"); }
+    if (automatic?.couponError) { toast.error(automatic.couponError); throw new Error("validation"); }
+
     // الرقم التسلسلي يُحجَز داخل transaction الحفظ في الخادم؛ المعروض هنا مجرد معاينة
     const finalInvoiceNumber = invoiceNumber;
 
@@ -1280,6 +1324,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       paymentMethod: payMethod as any,
       status: status as any,
       notes: notes || undefined,
+      couponCode: couponCode.trim() || undefined,
       docTypeId: docTypeId ? parseInt(docTypeId) : undefined,
       basedOnType: basedOnType || undefined,
       basedOnNumber: basedOnTrigger || undefined,
@@ -1331,7 +1376,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     warehouseId, currency, exchangeRate, paymentType, paidAmount,
     remainingAmount, notes, lines, subtotal, totalDiscount, totalTax,
     netTotal, createMutation, journalId,
-    docTypeId, docTypesQuery.data, stockQuery.data, basedOnQuery.data,
+    docTypeId, docTypesQuery.data, stockQuery.data, basedOnQuery.data, couponCode, discountsPending, automatic,
   ]);
 
   // ── Save For Payment (حفظ الفاتورة من شاشة الدفع) ────────────────────────
@@ -1430,6 +1475,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         paymentMethod: payMethod as any,
         status: "draft",
         notes: notes || undefined,
+        couponCode: couponCode.trim() || undefined,
         docTypeId: docTypeId ? parseInt(docTypeId) : undefined,
         basedOnType: basedOnType || undefined,
         basedOnNumber: basedOnTrigger || undefined,
@@ -1457,7 +1503,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       throw new Error("draft-save-failed");
     }
   }, [
-    invoiceDate, dueDate, customerId, customerName, sellerUserId,
+    couponCode, invoiceDate, dueDate, customerId, customerName, sellerUserId,
     customerType, customerTaxNumber, warehouseId, currency, exchangeRate,
     paymentType, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
     createMutation, journalId, docTypeId, basedOnType, basedOnTrigger, basedOnQuery.data,
@@ -1499,6 +1545,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   const handleNew = useCallback(() => {
     setLines([EMPTY_LINE()]);
+    setCouponCode("");
     setSelectedLineIdx(0);
     setCustomerId(null);
     setCustomerName("");
@@ -2499,6 +2546,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }}
                     type="number"
                     value={line.discountPct}
+                    title={line.discountNames?.join(" + ") || undefined}
                     onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }}
                     onKeyDown={e => handleCellKeyDown(e, rowIdx, 5)}
@@ -2595,6 +2643,15 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               {totalDiscount > 0 ? `− ${fmt(totalDiscount)}` : fmt(0)}
             </span>
           </div>
+
+          {erpMode !== "view" && (
+            <div data-f="inv_discount" className="py-2 border-b border-[#d4cfc7]">
+              <label className="flex items-center justify-between gap-2 text-[11px] text-[#555]">كوبون
+                <input value={couponCode} onChange={e => setCouponCode(e.target.value)} maxLength={40} dir="ltr" className="w-24 rounded border border-[#d4cfc7] bg-white px-1.5 py-0.5 text-[11px] uppercase" />
+              </label>
+              {automatic?.couponError && <p role="alert" className="mt-1 text-[10px] text-[#C0392B]">{automatic.couponError}</p>}
+            </div>
+          )}
 
           {/* الإجمالي غير شامل الضريبة */}
           <div className="flex items-center justify-between py-2 border-b border-[#d4cfc7]">

@@ -67,7 +67,7 @@ import SettingsModule, {
   CfgFieldDesignTab, CfgBackupTab, CfgAuditLogTab, CfgQrSettingsTab,
   CfgMissingDocsTab, CfgPayrollPeriodsTab, CfgOrgChartTab, CfgWageCalendarTab,
   CfgShiftsTab, CfgReportDesignerTab, CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
-  CfgLoyaltyPointsTab, CfgLoyaltyTiersTab, CfgLoyaltyPromosTab, CfgLoyaltyMessagesTab,
+  CfgLoyaltyPointsTab, CfgLoyaltyTiersTab, CfgLoyaltyMessagesTab,
   CfgMessagingWhatsAppTab, CfgMessagingTelegramTab, CfgMessagingEmailTab,
   CfgMessagingTemplatesTab, CfgMessagingLogTab, CfgAiAssistantTab,
   CfgPrintSettingsTab, CfgLogoStampTab, CfgSignaturesTab, CfgEmailPdfTab,
@@ -81,6 +81,7 @@ import SettingsModule, {
 import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
+import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
 import LoginPage from "@/core/auth/LoginPage";
@@ -173,6 +174,7 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/sales/order":             SalesOrderTab,
   "/sales/delivery":          SalesDeliveryTab,
   "/sales/pos":               SalesPosTab,
+  "/sales/discounts":         DiscountsPage,
   "/sales/customers":         SalesCustomersTab,
   "/sales/customer-groups":   SalesCustomerGroupsTab,
   "/sales/customer-balances": SalesCustomerBalancesTab,
@@ -299,7 +301,6 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/field-specs":       CfgFieldSpecsTab,
   "/cfg/loyalty-points":   CfgLoyaltyPointsTab,
   "/cfg/loyalty-tiers":    CfgLoyaltyTiersTab,
-  "/cfg/loyalty-promos":   CfgLoyaltyPromosTab,
   "/cfg/loyalty-messages":       CfgLoyaltyMessagesTab,
   "/cfg/messaging-whatsapp":     CfgMessagingWhatsAppTab,
   "/cfg/messaging-telegram":     CfgMessagingTelegramTab,

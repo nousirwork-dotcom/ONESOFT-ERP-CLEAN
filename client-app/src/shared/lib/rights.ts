@@ -23,7 +23,7 @@ const ADMIN = "admin";
 const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/sales/invoice", ["sales_invoice"]], ["/sales/pos", ["sales_invoice"]], ["/pos", ["sales_invoice"]], ["/sales/return", ["sales_return"]],
   ["/sales/credit-note", ["sales_note"]], ["/sales/debit-note", ["sales_note"]], ["/sales/order", ["sales_order"]], ["/sales/quotation", ["sales_quote"]],
-  ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],
+  ["/sales/discounts", ["discounts"]], ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],
   ["/sales/customer", ["customers"]], ["/sales/invoices-report", ["stock_reports"]], ["/sales/items-reports", ["stock_reports"]], ["/sales/totals-reports", ["stock_reports"]],
   ["/sales/", ["sales_invoice", "stock_reports"]],
   ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],

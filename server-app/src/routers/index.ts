@@ -57,6 +57,7 @@ import { partyAccountsRouter }      from './partyAccounts.js';
 import { documentToolsRouter }      from './documentTools.js';
 import { permissionsRouter } from './permissions.js';
 import { approvalsRouter } from './approvals.js';
+import { discountsRouter } from './discounts.js';
 import {
   userGroupsRouter, groupMembersRouter,
   qrSettingsRouter, branchesRouter, unitsRouter, freeProductsRouter,
@@ -84,6 +85,7 @@ const baseConfig = {
   userGroups:          userGroupsRouter,
   permissions:         permissionsRouter,
   approvals:           approvalsRouter,
+  discounts:           discountsRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,
   dashboard:           dashboardRouter,

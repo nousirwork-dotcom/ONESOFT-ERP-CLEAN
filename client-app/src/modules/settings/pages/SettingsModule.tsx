@@ -87,7 +87,6 @@ export const menuSections = [
     children: [
       { id: "loyalty-points",   label: "إعدادات النقاط",     status: "partial", path: "/cfg/loyalty-points"   },
       { id: "loyalty-tiers",    label: "مستويات العضوية",    status: "partial", path: "/cfg/loyalty-tiers"    },
-      { id: "loyalty-promos",   label: "العروض الترويجية",   status: "partial", path: "/cfg/loyalty-promos"   },
       { id: "loyalty-messages", label: "رسائل الولاء",       status: "partial", path: "/cfg/loyalty-messages" },
     ],
   },
@@ -3316,120 +3315,6 @@ function LoyaltyTiersPage() {
   );
 }
 
-// ─── Loyalty: العروض الترويجية ─────────────────────────────────────────────────
-
-type LoyaltyPromo = {
-  id: string; name: string; nameEn: string;
-  multiplier: number; startDate: string; endDate: string;
-  scope: "all" | "category" | "branch"; scopeValue: string;
-  enabled: boolean;
-};
-
-function LoyaltyPromosPage() {
-  const [promos, setPromos] = useState<LoyaltyPromo[]>([
-    { id: "1", name: "رمضان الكريم", nameEn: "Ramadan Offer", multiplier: 3, startDate: "2025-03-01", endDate: "2025-03-30", scope: "all", scopeValue: "", enabled: true },
-    { id: "2", name: "العيد الوطني", nameEn: "National Day",  multiplier: 2, startDate: "2025-09-20", endDate: "2025-09-25", scope: "all", scopeValue: "", enabled: false },
-  ]);
-  const [showForm, setShowForm] = useState(false);
-  const [editPromo, setEditPromo] = useState<LoyaltyPromo | null>(null);
-  const blank: LoyaltyPromo = { id: Date.now().toString(), name: "", nameEn: "", multiplier: 2, startDate: "", endDate: "", scope: "all", scopeValue: "", enabled: true };
-  const [form, setForm] = useState<LoyaltyPromo>(blank);
-  const updForm = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }));
-
-  const openNew = () => { setForm({ ...blank, id: Date.now().toString() }); setEditPromo(null); setShowForm(true); };
-  const openEdit = (p: LoyaltyPromo) => { setForm({ ...p }); setEditPromo(p); setShowForm(true); };
-  const savePromo = () => {
-    if (editPromo) setPromos(p => p.map(x => x.id === editPromo.id ? form : x));
-    else setPromos(p => [...p, form]);
-    setShowForm(false);
-    toast.success("تم حفظ العرض الترويجي");
-  };
-  const deletePromo = (id: string) => { setPromos(p => p.filter(x => x.id !== id)); toast.success("تم حذف العرض"); };
-  const toggleEnabled = (id: string) => setPromos(p => p.map(x => x.id === id ? { ...x, enabled: !x.enabled } : x));
-
-  return (
-    <div className="space-y-4 max-w-3xl" dir="rtl">
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-sm">العروض الترويجية</h3>
-        <Button size="sm" className="gap-1.5" onClick={openNew}><Plus className="w-3.5 h-3.5" /> عرض جديد</Button>
-      </div>
-
-      <div className="space-y-2">
-        {promos.length === 0 && (
-          <div className="text-center py-10 text-muted-foreground text-sm">لا توجد عروض. أضف عرضاً جديداً.</div>
-        )}
-        {promos.map(promo => (
-          <Card key={promo.id} className={`border-border/50 ${!promo.enabled ? "opacity-50" : ""}`}>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center shrink-0">
-                  <span className="text-lg">🎁</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-sm">{promo.name}</span>
-                    <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-200 bg-amber-50">×{promo.multiplier} نقاط</Badge>
-                    {promo.enabled ? <Badge className="text-[10px] bg-green-100 text-green-700 border-green-200">نشط</Badge> : <Badge variant="outline" className="text-[10px]">متوقف</Badge>}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">
-                    {promo.startDate} — {promo.endDate}
-                    {promo.scope !== "all" && <span className="mr-2">· {promo.scope === "category" ? "فئة: " : "فرع: "}{promo.scopeValue}</span>}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Switch checked={promo.enabled} onCheckedChange={() => toggleEnabled(promo.id)} />
-                  <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => openEdit(promo)}><Edit2 className="w-3.5 h-3.5" /></Button>
-                  <Button variant="ghost" size="icon" className="w-7 h-7 text-red-500" onClick={() => deletePromo(promo.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-md" dir="rtl">
-          <DialogHeader><DialogTitle className="text-sm">{editPromo ? "تعديل العرض" : "عرض ترويجي جديد"}</DialogTitle></DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label className="text-xs">اسم العرض (عربي)</Label><Input value={form.name} onChange={e => updForm("name", e.target.value)} className="h-8 text-sm mt-1" /></div>
-              <div><Label className="text-xs">اسم العرض (إنجليزي)</Label><Input value={form.nameEn} onChange={e => updForm("nameEn", e.target.value)} className="h-8 text-sm mt-1" /></div>
-              <div><Label className="text-xs">تاريخ البداية</Label><DateSegmentInput value={form.startDate} onChange={v => updForm("startDate", v)} standalone className="h-8 text-sm mt-1" /></div>
-              <div><Label className="text-xs">تاريخ الانتهاء</Label><DateSegmentInput value={form.endDate} onChange={v => updForm("endDate", v)} standalone className="h-8 text-sm mt-1" /></div>
-              <div><Label className="text-xs">مضاعف النقاط</Label><Input type="number" value={form.multiplier} min="1" step="0.5" onChange={e => updForm("multiplier", parseFloat(e.target.value) || 1)} className="h-8 text-sm mt-1" /></div>
-              <div>
-                <Label className="text-xs">نطاق التطبيق</Label>
-                <Select value={form.scope} onValueChange={v => updForm("scope", v)}>
-                  <SelectTrigger className="h-8 text-sm mt-1"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">جميع الأصناف</SelectItem>
-                    <SelectItem value="category">فئة محددة</SelectItem>
-                    <SelectItem value="branch">فرع محدد</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {form.scope !== "all" && (
-                <div className="col-span-2">
-                  <Label className="text-xs">{form.scope === "category" ? "الفئة" : "الفرع"}</Label>
-                  <Input value={form.scopeValue} onChange={e => updForm("scopeValue", e.target.value)} className="h-8 text-sm mt-1" placeholder={form.scope === "category" ? "اسم الفئة..." : "اسم الفرع..."} />
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <Switch checked={form.enabled} onCheckedChange={v => updForm("enabled", v)} />
-              <span className="text-xs">تفعيل العرض فور الحفظ</span>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
-            <Button size="sm" onClick={savePromo}><Save className="w-3.5 h-3.5 ml-1" /> حفظ</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
 // ─── Loyalty: رسائل الولاء ─────────────────────────────────────────────────────
 
 function LoyaltyMessagesPage() {
@@ -5481,7 +5366,6 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     // إدارة الولاء والعروض
     case "loyalty-points":       return <LoyaltyPointsPage />;
     case "loyalty-tiers":        return <LoyaltyTiersPage />;
-    case "loyalty-promos":       return <LoyaltyPromosPage />;
     case "loyalty-messages":     return <LoyaltyMessagesPage />;
     // مركز التكامل مع هيئة الزكاة (جميع الـ 15 قسماً → نفس الصفحة)
     case "zatca-center-dashboard":
@@ -5580,7 +5464,6 @@ export function CfgTestEditTab()         { return <CfgSubPage activeId="test-fil
 export function CfgFieldSpecsTab()       { return <CfgSubPage activeId="field-specs" />; }
 export function CfgLoyaltyPointsTab()   { return <CfgSubPage activeId="loyalty-points" />; }
 export function CfgLoyaltyTiersTab()    { return <CfgSubPage activeId="loyalty-tiers" />; }
-export function CfgLoyaltyPromosTab()   { return <CfgSubPage activeId="loyalty-promos" />; }
 export function CfgLoyaltyMessagesTab() { return <CfgSubPage activeId="loyalty-messages" />; }
 export function CfgMessagingWhatsAppTab()  { return <CfgSubPage activeId="messaging-whatsapp" />; }
 export function CfgMessagingTelegramTab()  { return <CfgSubPage activeId="messaging-telegram" />; }

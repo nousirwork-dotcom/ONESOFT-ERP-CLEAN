@@ -67,6 +67,14 @@ export const menuSections = [
     ],
   },
   {
+    id: "discounts",
+    label: "الخصومات والعروض",
+    icon: Tag,
+    children: [
+      { id: "discount-rules", label: "الخصومات والعروض والكوبونات", icon: Tag, path: "/sales/discounts" },
+    ],
+  },
+  {
     id: "customers",
     label: "العملاء",
     icon: Users,

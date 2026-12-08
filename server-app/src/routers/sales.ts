@@ -15,6 +15,7 @@ import { documentCurrency } from '../services/baseCurrency.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
 import { assertSaleLimits, inBranches, salesScreen, type PermissionUser } from '../lib/permissions.js';
 import { dropApproval, holdForApproval } from '../services/approvals.js';
+import { discountsFor, recordDiscounts } from '../services/discounts.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 function originalDatabaseError(error: unknown): Record<string, unknown> {
@@ -187,6 +188,23 @@ async function correctedInvoice(tx: DbClient, orgId: number, type: string | unde
     where: and(eq(salesInvoices.id, sourceId), eq(salesInvoices.orgId, orgId)),
     columns: { currency: true, exchangeRate: true, baseRate: true },
   });
+}
+
+/** What the discount rules give a sale, an order or a quotation. */
+async function automaticDiscounts(
+  orgId: number,
+  sale: { invoiceType: string; invoiceDate: string | Date; warehouseId?: number | null; customerId?: number | null; currency?: string | null; exchangeRate?: string | null },
+  items: Array<{ productId?: number | null; quantity: string; unitPrice: string; discountPercent?: string | null }>, coupon?: string, invoiceId?: number,
+) {
+  // Without a discount there is nothing to explain.
+  if (!['sale', 'quote', 'order'].includes(sale.invoiceType) || !items.some((item) => Number(item.discountPercent) > 0)) return null;
+  const { baseRate } = await documentCurrency(db, orgId, { currency: sale.currency ?? undefined, exchangeRate: sale.exchangeRate ?? undefined });
+  const result = await discountsFor(orgId, {
+    date: (sale.invoiceDate instanceof Date ? sale.invoiceDate.toLocaleDateString('en-CA') : sale.invoiceDate).slice(0, 10),
+    warehouseId: sale.warehouseId ?? null, customerId: sale.customerId ?? null, coupon, rate: Number(baseRate) || 1, invoiceId,
+  }, items.map((item) => ({ productId: item.productId, quantity: Number(item.quantity) || 0, price: Number(item.unitPrice) || 0 })));
+  if (result.couponError) throw new TRPCError({ code: 'BAD_REQUEST', message: `${result.couponError}. شيله من الفاتورة` });
+  return result;
 }
 
 /**
@@ -443,6 +461,7 @@ export const salesRouter = router({
       sourceDocumentId: z.number().optional(),
       zatcaInvoiceType: z.enum(['standard', 'simplified']).optional(),
       draftNumber: z.string().optional(),
+      couponCode: z.string().max(40).optional(),
       items: z.array(z.object({
         productId: z.number().optional(),
         taxId: z.number().int().positive().optional(),
@@ -460,12 +479,13 @@ export const salesRouter = router({
       })),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { items: rawItems, dueDate, ...invoiceData } = input;
+      const { items: rawItems, dueDate, couponCode, ...invoiceData } = input;
       const orgId = ctx.user.orgId;
       await assertSalesPermission(ctx.user, 'save');
       await assertJournalAccess(ctx.user, invoiceData.journalId);
       await assertWarehouseAccess(ctx.user, invoiceData.warehouseId);
-      await assertSaleLimits(ctx.user, invoiceData, rawItems);
+      const automatic = await automaticDiscounts(orgId, invoiceData, rawItems, couponCode);
+      await assertSaleLimits(ctx.user, invoiceData, rawItems, automatic?.lines.map((line) => line.percent));
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       const isDraft = invoiceData.status === 'draft';
       if (!isDraft) await assertSalesJournalUnitCanBeUsed(orgId, invoiceData.journalId);
@@ -752,6 +772,7 @@ export const salesRouter = router({
         }
 
         await holdSale(tx, ctx.user, invoice.id);
+        if (automatic && !isDraft && invoiceData.invoiceType === 'sale') await recordDiscounts(tx, orgId, invoice.id, Number(invoice.baseRate), automatic, rawItems);
 
         return {
           invoice,
@@ -786,6 +807,7 @@ export const salesRouter = router({
       discountAmount: z.string().optional(),
       taxAmount: z.string().optional(),
       total: z.string().optional(),
+      couponCode: z.string().max(40).optional(),
       paidAmount: z.string().optional(),
       remainingAmount: z.string().optional(),
       paymentBreakdown: z.record(z.string(), z.number()).optional().nullable(),
@@ -813,7 +835,7 @@ export const salesRouter = router({
       })).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { id, items: rawItems, invoiceDate, ...rest } = input;
+      const { id, items: rawItems, invoiceDate, couponCode, ...rest } = input;
       await assertSalesPermission(ctx.user, 'save');
       // القاعدة الخامسة: منع تعديل المستندات المرحّلة
       const existing = await db.query.salesInvoices.findFirst({
@@ -837,7 +859,9 @@ export const salesRouter = router({
       if (!isNowDraft) await assertSalesJournalUnitCanBeUsed(ctx.user.orgId, finalJournalId);
       await assertJournalAccess(ctx.user, finalJournalId);
       await assertWarehouseAccess(ctx.user, finalWarehouseId);
-      if (existing && rawItems) await assertSaleLimits(ctx.user, { ...existing, ...rest, warehouseId: finalWarehouseId, sourceDocumentId: finalSourceDocId }, rawItems);
+      const finalSale = existing && { ...existing, ...rest, invoiceDate: invoiceDate ?? existing.invoiceDate, warehouseId: finalWarehouseId, sourceDocumentId: finalSourceDocId };
+      const automatic = finalSale && rawItems ? await automaticDiscounts(ctx.user.orgId, finalSale, rawItems, couponCode, id) : null;
+      if (finalSale && rawItems) await assertSaleLimits(ctx.user, finalSale, rawItems, automatic?.lines.map((line) => line.percent));
 
       // التحقق من المخزن/الأصناف يُتخطى للمسودة فقط؛ عند تحويلها نهائية يجب التحقق
       if (!isNowDraft && ['credit_note', 'debit_note'].includes(rest.invoiceType ?? '')) {
@@ -1128,6 +1152,7 @@ export const salesRouter = router({
         }
 
         await holdSale(tx, ctx.user, id);
+        if (automatic && rawItems && !isNowDraft && finalSale?.invoiceType === 'sale') await recordDiscounts(tx, ctx.user.orgId, id, Number(finalSale.baseRate), automatic, rawItems);
         return {
           finalInvoiceNumber,
         };
