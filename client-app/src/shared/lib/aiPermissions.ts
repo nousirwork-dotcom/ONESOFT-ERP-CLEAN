@@ -45,19 +45,3 @@ export function hasAiPerm(user: AiUser, perm: AiPerm): boolean {
     user.extraPermissions?.[perm] === true
   );
 }
-
-// تعريفات الصلاحيات لعرضها في شاشة المستخدمين
-export const AI_PERM_DEFS: Array<{ key: string; label: string; isModule?: boolean }> = [
-  { key: AI_MODULE_PERM,           label: "استخدام المساعد الذكي", isModule: true },
-  { key: "ai_ask_customers",       label: "سؤال عن العملاء" },
-  { key: "ai_ask_rentals",         label: "سؤال عن الإيجارات والعقود" },
-  { key: "ai_ask_custody",         label: "سؤال عن العهد والمصروفات" },
-  { key: "ai_ask_projects",        label: "سؤال عن المشروعات" },
-  { key: "ai_ask_tasks",           label: "سؤال عن المهام" },
-  { key: "ai_draft_messages",      label: "إنشاء مسودات رسائل" },
-  { key: "ai_propose_tasks",       label: "اقتراح مهام" },
-  { key: "ai_confirm_tasks",       label: "تأكيد إنشاء المهام" },
-  { key: "ai_view_history",        label: "عرض سجل المحادثات" },
-  { key: "ai_delete_conversations", label: "حذف المحادثات" },
-  { key: "ai_manage_settings",     label: "إدارة إعدادات الذكاء الاصطناعي" },
-];

@@ -9,40 +9,16 @@ import { Switch } from "@/core/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { trpc } from "@/shared/lib/trpc";
 import {
-  Building2, CheckCircle2, Eye, EyeOff, KeyRound, LifeBuoy, Loader2,
-  LogOut, Pencil, Plus, Send, Sparkles, Trash2, Users as UsersIcon, X, XCircle,
+  Building2, CheckCircle2, Eye, EyeOff, KeyRound, Loader2,
+  LogOut, Pencil, Plus, Send, Trash2, Users as UsersIcon, X, XCircle,
 } from "lucide-react";
 import { useState, useRef } from "react";
 import { toast } from "sonner";
-import { HS_MODULE_PERM } from "@/shared/lib/hsPermissions";
-import { AI_MODULE_PERM, AI_PERM_DEFS } from "@/shared/lib/aiPermissions";
 import { UserFormDialog, UserFormValue, UserLoginMethod } from "./UserFormDialog";
 import { useModalAttention } from "./useModalAttention";
 import { DesktopWorkWindow } from "@/components/work-window";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
-
-// ── صلاحيات وحدة «المساعدة والخدمات» (extra_permissions) ─────────────────────
-const HS_PERM_DEFS: Array<{ key: string; label: string; isModule?: boolean }> = [
-  { key: HS_MODULE_PERM,       label: "عرض وحدة المساعدة والخدمات", isModule: true },
-  { key: "hs_rentals",          label: "الإيجارات والعقود" },
-  { key: "hs_custody",          label: "العهد والمصروفات" },
-  { key: "hs_customers",        label: "متابعة العملاء" },
-  { key: "hs_tasks",            label: "المهام والتذكيرات" },
-  { key: "hs_gov_links",        label: "الروابط والخدمات الحكومية" },
-  { key: "hs_notes",            label: "الملاحظات" },
-  { key: "hs_internal_comm",    label: "التواصل الداخلي" },
-  { key: "hs_support",          label: "طلب الدعم الفني" },
-  { key: "hs_real_estate",      label: "المطور العقاري" },
-  { key: "hs_re_purchases",     label: "المطور العقاري — البيان التفصيلي للمشتريات" },
-  { key: "hs_re_documents",     label: "المطور العقاري — أوراق المشروع" },
-  { key: "hs_re_trial_balance", label: "المطور العقاري — ميزان المراجعة المبسط" },
-];
-
-const WORK_PERM_DEFS: Array<{ key: string; label: string; desc: string }> = [
-  { key: "can_work_cashier",    label: "السماح بالعمل ككاشير",  desc: "يستطيع إنشاء فواتير المبيعات ونقاط البيع" },
-  { key: "can_work_accountant", label: "السماح بالعمل كمحاسب", desc: "يستطيع الوصول إلى القيود المحاسبية والتقارير المالية" },
-];
 
 const roleLabels: Record<string, string> = {
   admin: "مدير النظام", accountant: "محاسب", cashier: "كاشير",
@@ -481,13 +457,11 @@ export default function Users() {
   const [passwordUser, setPasswordUser] = useState<any>(null);
   const [verifyDialog, setVerifyDialog] = useState<{ open: boolean; channel: "phone" | "email"; devOtp?: string } | null>(null);
 
-  // ── إعدادات الأمان والعمل والصلاحيات (وضع التعديل فقط) ──────────────────
+  // ── إعدادات الأمان والعمل (وضع التعديل فقط) ──────────────────
   const [recoveryEnabledPhone, setRecoveryEnabledPhone] = useState(false);
   const [recoveryEnabledEmail, setRecoveryEnabledEmail] = useState(false);
   const [forcePasswordChange, setForcePasswordChange] = useState(false);
   const [recoveryDirty, setRecoveryDirty] = useState(false);
-  const [extraPerms, setExtraPerms] = useState<Record<string, boolean>>({});
-  const [permsDirty, setPermsDirty] = useState(false);
 
   const utils = trpc.useUtils();
 
@@ -553,21 +527,12 @@ export default function Users() {
     },
     onError: (e) => toast.error(e.message),
   });
-  const setExtraPermissions = trpc.users.setExtraPermissions.useMutation({
-    onSuccess: () => {
-      utils.users.list.invalidate();
-      utils.auth.me.invalidate();
-      toast.success("تم حفظ الصلاحيات");
-      setPermsDirty(false);
-    },
-    onError: (e) => toast.error(e.message),
-  });
 
   // ── متغيرات المستخدم الحالي للشريط ────────────────────────────────────────
   const users: any[] = usersList ?? [];
   const selectedUserForNavigation = selectedUser?.id === selectedUserId ? selectedUser : users.find((u: any) => u.id === selectedUserId) ?? selectedUser ?? null;
 
-  // Security options and extra permissions are stored apart from the main form.
+  // Security options are stored apart from the main form.
   const saveSideSettings = async (): Promise<boolean> => {
     if (!selectedUser) return false;
     if (recoveryDirty) {
@@ -578,17 +543,6 @@ export default function Users() {
           recoveryEnabledEmail,
           forcePasswordChange,
         });
-      } catch {
-        return false;
-      }
-    }
-    if (permsDirty) {
-      const permissions: Record<string, boolean> = {};
-      for (const d of HS_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-      for (const d of AI_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-      for (const d of WORK_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-      try {
-        await setExtraPermissions.mutateAsync({ userId: selectedUser.id, permissions: permissions as any });
       } catch {
         return false;
       }
@@ -622,12 +576,10 @@ export default function Users() {
       setRecoveryEnabledEmail(user.recoveryEnabledEmail ?? false);
       setForcePasswordChange(user.forcePasswordChange ?? false);
       setRecoveryDirty(false);
-      setExtraPerms({ ...(user.extraPermissions ?? {}) });
-      setPermsDirty(false);
       setIsOpen(true);
     },
     activeTab: "basic",
-    isDirty: isOpen && (recoveryDirty || permsDirty),
+    isDirty: isOpen && recoveryDirty,
     saveCurrentRecord: saveSideSettings,
     discardCurrentRecord: () => {
       if (!selectedUser) return;
@@ -635,8 +587,6 @@ export default function Users() {
       setRecoveryEnabledEmail(selectedUser.recoveryEnabledEmail ?? false);
       setForcePasswordChange(selectedUser.forcePasswordChange ?? false);
       setRecoveryDirty(false);
-      setExtraPerms({ ...(selectedUser.extraPermissions ?? {}) });
-      setPermsDirty(false);
     },
   });
 
@@ -692,22 +642,7 @@ export default function Users() {
     setRecoveryEnabledEmail(u.recoveryEnabledEmail ?? false);
     setForcePasswordChange(u.forcePasswordChange ?? false);
     setRecoveryDirty(false);
-    setExtraPerms({ ...(u.extraPermissions ?? {}) });
-    setPermsDirty(false);
     setIsOpen(true);
-  };
-
-  const togglePerm = (key: string, v: boolean) => {
-    setExtraPerms((p) => ({ ...p, [key]: v }));
-    setPermsDirty(true);
-  };
-
-  const handleSavePerms = () => {
-    const permissions: Record<string, boolean> = {};
-    for (const d of HS_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-    for (const d of AI_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-    for (const d of WORK_PERM_DEFS) permissions[d.key] = extraPerms[d.key] === true;
-    setExtraPermissions.mutate({ userId: selectedUser.id, permissions: permissions as any });
   };
 
   const handleSaveRecovery = () => {
@@ -740,7 +675,7 @@ export default function Users() {
         allowLogin: value.allowLogin,
         loginMethod: value.loginMethod,
       });
-      toast.success("تم إنشاء المستخدم بنجاح — يمكنك الآن تعديل إعدادات العمل والصلاحيات");
+      toast.success("تم إنشاء المستخدم بنجاح — يمكنك الآن تعديل إعدادات العمل، وصلاحياته من شاشة «الصلاحيات»");
       const fullUser = {
         id: newUser.id, code: newUser.code,
         name: value.fullName,
@@ -755,7 +690,7 @@ export default function Users() {
         isActive: true, forcePasswordChange: false,
         phoneVerifiedAt: null, emailVerifiedAt: null,
         recoveryEnabledPhone: false, recoveryEnabledEmail: false,
-        extraPermissions: {}, lastLoginAt: null,
+        lastLoginAt: null,
       };
       setMode("edit");
       setSelectedUser(fullUser);
@@ -774,8 +709,6 @@ export default function Users() {
       setForcePasswordChange(false);
       setRecoveryEnabledPhone(false);
       setRecoveryEnabledEmail(false);
-      setExtraPerms({});
-      setPermsDirty(false);
       setRecoveryDirty(false);
     } else {
       await updateUser.mutateAsync({
@@ -904,36 +837,6 @@ export default function Users() {
         </div>
       </div>
 
-      {/* صلاحيات العمل */}
-      {(selectedUser?.role === "admin" || selectedUser?.role === "superadmin") ? (
-        <p className="text-xs text-muted-foreground bg-muted/40 border rounded-xl px-3 py-2.5">
-          مدير النظام يملك جميع صلاحيات العمل دائماً — لا حاجة لتفعيل صلاحيات إضافية.
-        </p>
-      ) : (
-        <div className="rounded-2xl border bg-muted/20 p-4 space-y-3">
-          <p className="font-semibold">صلاحيات العمل</p>
-          {WORK_PERM_DEFS.map((d, i) => (
-            <div key={d.key} className={`flex items-center justify-between ${i > 0 ? "border-t pt-3" : ""}`}>
-              <div>
-                <p className="text-sm font-medium">{d.label}</p>
-                <p className="text-xs text-muted-foreground">{d.desc}</p>
-              </div>
-              <Switch
-                checked={extraPerms[d.key] === true}
-                onCheckedChange={(v) => togglePerm(d.key, v)}
-              />
-            </div>
-          ))}
-          {permsDirty && (
-            <Button size="sm" variant="outline" onClick={handleSavePerms}
-              disabled={setExtraPermissions.isPending} className="gap-1 mt-2">
-              {setExtraPermissions.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-              حفظ إعدادات العمل
-            </Button>
-          )}
-        </div>
-      )}
-
       {/* إعدادات استعادة كلمة المرور */}
       <div className="rounded-2xl border bg-muted/20 p-4 space-y-3">
         <p className="font-semibold">إعدادات استعادة كلمة المرور</p>
@@ -1004,100 +907,12 @@ export default function Users() {
     </>
   ) : null;
 
-  // ── محتوى تبويب الصلاحيات ────────────────────────────────────────────────
-  const permissionsTabContent = mode === "edit" && selectedUser ? (
-    <>
-      {/* صلاحيات المساعدة والخدمات */}
-      <section className="rounded-2xl border bg-muted/20 p-4 space-y-3">
-        <p className="font-semibold flex items-center gap-1.5">
-          <LifeBuoy className="w-4 h-4 text-muted-foreground" />
-          صلاحيات وحدة المساعدة والخدمات
-        </p>
-        {(selectedUser?.role === "admin" || selectedUser?.role === "superadmin") ? (
-          <p className="text-xs text-muted-foreground bg-background border rounded-lg px-3 py-2.5">
-            مدير النظام يرى وحدة المساعدة والخدمات وجميع شاشاتها دائمًا.
-          </p>
-        ) : (
-          <>
-            {HS_PERM_DEFS.map((d, i) => (
-              <div key={d.key} className={`flex items-center justify-between ${i > 0 ? "border-t pt-3" : ""}`}>
-                <div>
-                  <p className={`text-sm ${d.isModule ? "font-semibold" : "font-medium"}`}>{d.label}</p>
-                  {d.isModule && (
-                    <p className="text-xs text-muted-foreground">بدونها لا تظهر الوحدة إطلاقًا</p>
-                  )}
-                </div>
-                <Switch
-                  checked={extraPerms[d.key] === true}
-                  disabled={!d.isModule && extraPerms[HS_MODULE_PERM] !== true}
-                  onCheckedChange={(v) => togglePerm(d.key, v)}
-                  data-testid={`switch-perm-${d.key}`}
-                />
-              </div>
-            ))}
-            {extraPerms[HS_MODULE_PERM] !== true && (
-              <p className="text-xs text-amber-600 border-t pt-2">
-                ⚠ فعّل صلاحية الوحدة أولًا لتتمكن من تفعيل صلاحيات الشاشات.
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* صلاحيات المساعد الذكي */}
-      <section className="rounded-2xl border bg-muted/20 p-4 space-y-3">
-        <p className="font-semibold flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 text-muted-foreground" />
-          صلاحيات المساعد الذكي
-        </p>
-        {(selectedUser?.role === "admin" || selectedUser?.role === "superadmin") ? (
-          <p className="text-xs text-muted-foreground bg-background border rounded-lg px-3 py-2.5">
-            مدير النظام يملك جميع صلاحيات المساعد الذكي دائمًا.
-          </p>
-        ) : (
-          <>
-            {AI_PERM_DEFS.map((d, i) => (
-              <div key={d.key} className={`flex items-center justify-between ${i > 0 ? "border-t pt-3" : ""}`}>
-                <div>
-                  <p className={`text-sm ${d.isModule ? "font-semibold" : "font-medium"}`}>{d.label}</p>
-                  {d.isModule && (
-                    <p className="text-xs text-muted-foreground">بدونها لا يستطيع المستخدم فتح المساعد الذكي</p>
-                  )}
-                </div>
-                <Switch
-                  checked={extraPerms[d.key] === true}
-                  disabled={!d.isModule && extraPerms[AI_MODULE_PERM] !== true}
-                  onCheckedChange={(v) => togglePerm(d.key, v)}
-                  data-testid={`switch-perm-${d.key}`}
-                />
-              </div>
-            ))}
-            {extraPerms[AI_MODULE_PERM] !== true && (
-              <p className="text-xs text-amber-600 border-t pt-2">
-                ⚠ فعّل صلاحية «استخدام المساعد الذكي» أولًا لتتمكن من تفعيل بقية الصلاحيات.
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
-      {permsDirty && (
-        <Button size="sm" variant="outline" onClick={handleSavePerms}
-          disabled={setExtraPermissions.isPending} className="gap-1"
-          data-testid="button-save-perms">
-          {setExtraPermissions.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-          حفظ الصلاحيات
-        </Button>
-      )}
-    </>
-  ) : null;
-
   return (
     <div className={`${styles.screenContainer} space-y-5`}>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">إدارة المستخدمين</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">إدارة المستخدمين وصلاحياتهم وخيارات الأمان</p>
+          <p className="text-muted-foreground text-sm mt-0.5">إدارة المستخدمين وخيارات الأمان</p>
         </div>
         <Button
           onClick={openCreate}
@@ -1344,11 +1159,10 @@ export default function Users() {
             initialValue={initialValue}
             onOpenChange={setIsOpen}
             onSubmit={handleDialogSubmit}
-            hasSideChanges={mode === "edit" && (recoveryDirty || permsDirty)}
+            hasSideChanges={mode === "edit" && recoveryDirty}
             onSaveSideChanges={saveSideSettings}
             loginTabExtension={loginTabExtension}
             workTabContent={workTabContent}
-            permissionsTabContent={permissionsTabContent}
             onToolbarNew={!canManageUsers || countInfo?.atLimit ? undefined : () => centralNavigation.requestTransition(openCreate)}
             onToolbarCopy={selectedUser ? () => centralNavigation.requestTransition(handleCopy) : undefined}
             onToolbarDelete={selectedUser ? () => centralNavigation.requestTransition(() => setDeleteTargetUser(selectedUser)) : undefined}

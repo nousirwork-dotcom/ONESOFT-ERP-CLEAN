@@ -18,7 +18,7 @@ import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsCo
 import { DEFAULT_USER_TOOLS } from "@/components/unified-toolbar/toolbar.constants";
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 
-export type UserFormTab = "basic" | "contact" | "login" | "work" | "permissions";
+export type UserFormTab = "basic" | "contact" | "login" | "work";
 
 export type UserLoginMethod = 'username' | 'username_or_email' | 'email';
 
@@ -42,7 +42,6 @@ interface UserFormDialogProps {
   onSubmit: (value: UserFormValue) => Promise<void>;
   loginTabExtension?: React.ReactNode;
   workTabContent?: React.ReactNode;
-  permissionsTabContent?: React.ReactNode;
   // ── Toolbar callbacks ───────────────────────────────────────────────────────
   onToolbarNew?: () => void;
   onToolbarCopy?: () => void;
@@ -64,7 +63,7 @@ interface UserFormDialogProps {
    * مما يُمكّن زر × في نافذة العمل من تشغيل فحص dirty-state قبل الإغلاق.
    */
   requestCloseRef?: React.MutableRefObject<(() => void) | null>;
-  /** إعدادات الأمان والصلاحيات تُحفظ خارج النموذج؛ زر الحفظ يشملها. */
+  /** إعدادات الأمان تُحفظ خارج النموذج؛ زر الحفظ يشملها. */
   hasSideChanges?: boolean;
   onSaveSideChanges?: () => Promise<boolean>;
 }
@@ -79,7 +78,6 @@ export function UserFormDialog({
   onSubmit,
   loginTabExtension,
   workTabContent,
-  permissionsTabContent,
   onToolbarNew,
   onToolbarCopy,
   onToolbarDelete,
@@ -394,7 +392,7 @@ export function UserFormDialog({
                         {mode === "create" ? "إضافة مستخدم جديد" : "تعديل بيانات المستخدم"}
                       </DialogTitle>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        بيانات الحساب ونطاق العمل والصلاحيات.
+                        بيانات الحساب ونطاق العمل. صلاحياته من شاشة «الصلاحيات».
                       </p>
                     </div>
                   </div>
@@ -422,7 +420,7 @@ export function UserFormDialog({
                         {mode === "create" ? "إضافة مستخدم جديد" : "تعديل بيانات المستخدم"}
                       </h2>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        بيانات الحساب ونطاق العمل والصلاحيات.
+                        بيانات الحساب ونطاق العمل. صلاحياته من شاشة «الصلاحيات».
                       </p>
                     </div>
                   </div>
@@ -447,17 +445,13 @@ export function UserFormDialog({
               onValueChange={(tab) => setActiveTab(tab as UserFormTab)}
               className="flex min-h-0 flex-1 flex-col"
             >
-              <TabsList className="grid h-12 shrink-0 w-full grid-cols-5 rounded-none border-b bg-muted/30 p-1">
+              <TabsList className="grid h-12 shrink-0 w-full grid-cols-4 rounded-none border-b bg-muted/30 p-1">
                 <TabsTrigger value="basic">البيانات الأساسية</TabsTrigger>
                 <TabsTrigger value="contact">التواصل</TabsTrigger>
                 <TabsTrigger value="login">الدخول والحالة</TabsTrigger>
                 <TabsTrigger value="work" disabled={mode === "create"}>
                   {mode === "create" && <LockKeyhole className="ms-1 h-3.5 w-3.5" />}
                   إعدادات العمل
-                </TabsTrigger>
-                <TabsTrigger value="permissions" disabled={mode === "create"}>
-                  {mode === "create" && <LockKeyhole className="ms-1 h-3.5 w-3.5" />}
-                  الصلاحيات
                 </TabsTrigger>
               </TabsList>
 
@@ -632,10 +626,6 @@ export function UserFormDialog({
                   {workTabContent}
                 </TabsContent>
 
-                {/* ── الصلاحيات ───────────────────────────────────────────────── */}
-                <TabsContent value="permissions" className="m-0 space-y-4">
-                  {permissionsTabContent}
-                </TabsContent>
 
               </div>
             </Tabs>

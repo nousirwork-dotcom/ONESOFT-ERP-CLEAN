@@ -47,7 +47,7 @@ function ensureDir(dir: string) { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { r
 function assertViewPerm(user: { role: string; extraPermissions?: Record<string,boolean>|null }) {
   const isAdmin = ['admin','superadmin'].includes(user.role);
   if (isAdmin) return;
-  if (user.extraPermissions?.['hs_re_documents'] !== true && user.extraPermissions?.['help_services'] !== true) {
+  if (user.extraPermissions?.['hs_re_documents'] !== true) {
     throw new TRPCError({ code:'FORBIDDEN', message:'ليس لديك صلاحية الوصول' });
   }
 }

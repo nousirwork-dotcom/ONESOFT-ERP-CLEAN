@@ -459,49 +459,6 @@ export const usersRouter = router({
       return { success: true };
     }),
 
-  // ── تحديث الصلاحيات الإضافية (extra_permissions JSONB) — للمديرين فقط ──────
-  setExtraPermissions: adminProcedure
-    .input(z.object({
-      userId: z.number(),
-      permissions: z.record(
-        z.enum([
-          'manage_branding',
-          'help_services',
-          'hs_rentals', 'hs_custody', 'hs_customers', 'hs_tasks',
-          'hs_gov_links', 'hs_notes', 'hs_internal_comm',
-          'hs_links_add', 'hs_links_edit', 'hs_links_delete', 'hs_links_manage_sections',
-          'hs_real_estate', 'hs_re_purchases', 'hs_re_documents', 'hs_re_trial_balance',
-          // المساعد الذكي
-          'ai_use',
-          'ai_ask_customers', 'ai_ask_rentals', 'ai_ask_custody',
-          'ai_ask_projects', 'ai_ask_tasks',
-          'ai_draft_messages', 'ai_propose_tasks', 'ai_confirm_tasks',
-          'ai_view_history', 'ai_delete_conversations', 'ai_manage_settings',
-          // إعدادات العمل
-          'can_work_cashier', 'can_work_accountant',
-        ]),
-        z.boolean(),
-      ),
-    }))
-    .mutation(async ({ input, ctx }) => {
-      const user = await db.query.users.findFirst({
-        where: and(eq(users.id, input.userId), eq(users.orgId, ctx.user.orgId)),
-      });
-      if (!user) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستخدم غير موجود' });
-
-      const merged: Record<string, boolean> = {
-        ...((user.extraPermissions ?? {}) as Record<string, boolean>),
-        ...input.permissions,
-      };
-
-      await db.update(users).set({
-        extraPermissions: merged,
-        updatedAt: new Date(),
-      }).where(and(eq(users.id, input.userId), eq(users.orgId, ctx.user.orgId)));
-
-      return { success: true };
-    }),
-
   // تحديث دور المستخدم
   updateRole: adminProcedure
     .input(z.object({

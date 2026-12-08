@@ -32,6 +32,20 @@ export const SCREENS = {
   reports: ['الحسابات', 'التقارير المالية وكشوف الحساب', ['view']], stock_reports: ['التقارير', 'تقارير المبيعات والمشتريات والمخزون', ['view']],
   hr: ['الموارد البشرية', 'الموارد البشرية', ['view']], assets: ['الأصول الثابتة', 'الأصول الثابتة', ['view']], manufacturing: ['التصنيع', 'التصنيع', ['view']],
   settings: ['الإعدادات', 'الإعدادات', plain], warehouses: ['الإعدادات', 'المخازن والفروع', plain],
+  branding: ['الإعدادات', 'تعديل هوية النظام', ['view']],
+  hs_rentals: ['المساعدة والخدمات', 'الإيجارات والعقود', ['view']], hs_custody: ['المساعدة والخدمات', 'العهد والمصروفات', ['view']],
+  hs_customers: ['المساعدة والخدمات', 'متابعة العملاء', ['view']], hs_tasks: ['المساعدة والخدمات', 'المهام والتذكيرات', ['view']],
+  hs_gov_links: ['المساعدة والخدمات', 'الروابط والخدمات الحكومية', ['view', 'add', 'edit', 'delete']], hs_notes: ['المساعدة والخدمات', 'الملاحظات', ['view']],
+  hs_internal_comm: ['المساعدة والخدمات', 'التواصل الداخلي', ['view']], hs_support: ['المساعدة والخدمات', 'طلب الدعم الفني', ['view', 'edit']],
+  hs_real_estate: ['المساعدة والخدمات', 'المطور العقاري', ['view']], hs_re_purchases: ['المساعدة والخدمات', 'العقاري: بيان المشتريات', plain],
+  hs_re_documents: ['المساعدة والخدمات', 'العقاري: أوراق المشروع', plain], hs_re_trial_balance: ['المساعدة والخدمات', 'العقاري: ميزان المراجعة', plain],
+  hs_re_units: ['المساعدة والخدمات', 'العقاري: الوحدات', plain],
+  ai_use: ['المساعد الذكي', 'استخدام المساعد الذكي', ['view']], ai_ask_customers: ['المساعد الذكي', 'سؤال عن العملاء', ['view']],
+  ai_ask_rentals: ['المساعد الذكي', 'سؤال عن الإيجارات والعقود', ['view']], ai_ask_custody: ['المساعد الذكي', 'سؤال عن العهد والمصروفات', ['view']],
+  ai_ask_projects: ['المساعد الذكي', 'سؤال عن المشروعات', ['view']], ai_ask_tasks: ['المساعد الذكي', 'سؤال عن المهام', ['view']],
+  ai_draft_messages: ['المساعد الذكي', 'إنشاء مسودات رسائل', ['view']], ai_propose_tasks: ['المساعد الذكي', 'اقتراح مهام', ['view']],
+  ai_confirm_tasks: ['المساعد الذكي', 'تأكيد إنشاء المهام', ['view']], ai_view_history: ['المساعد الذكي', 'عرض سجل المحادثات', ['view']],
+  ai_delete_conversations: ['المساعد الذكي', 'حذف المحادثات', ['view']], ai_manage_settings: ['المساعد الذكي', 'إدارة إعدادات الذكاء الاصطناعي', ['view']],
 } as const satisfies Record<string, readonly [string, string, readonly Right[]]>;
 export type ScreenKey = keyof typeof SCREENS;
 const SCREEN_KEYS = Object.keys(SCREENS) as ScreenKey[];
@@ -92,7 +106,7 @@ export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehou
     [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10, hidden: ['prod_cost'] } },
   warehouse_manager: { label: 'أمين مخزن', rights: { ...NONE, screens: grant([[['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count'], 'all'],
     [['warehouses', 'purchase_order', 'purchase_invoice', 'suppliers', 'stock_reports'], ['view', 'print']]]), actions: ['backdate'] } },
-  viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings'), ['view', 'print']]]) } },
+  viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings' && key !== 'branding' && !/^(hs|ai)_/.test(key)), ['view', 'print']]]) } },
 };
 
 export type PermissionUser = { id: number; orgId: number; role: string };
@@ -144,6 +158,22 @@ export async function rightsOf(user: PermissionUser, inheritedOnly = false): Pro
   const base = sets.filter((set) => !set.own).map((set) => set.rights);
   const own = inheritedOnly ? [] : sets.filter((set) => set.own).map((set) => set.rights);
   return combine([...(base.length ? base : [role.rights]), ...own], own);
+}
+
+/** The names the help-services, AI and branding code asks for, answered from the same rights. */
+export async function servicePermissions(user: PermissionUser): Promise<Record<string, boolean>> {
+  const { screens } = await rightsOf(user);
+  const names = Object.entries(screens).flatMap(([key, rights]) => {
+    if (key === 'branding') return ['manage_branding'];
+    if (key.startsWith('ai_')) return ['ai_use', key];
+    if (!key.startsWith('hs_')) return [];
+    const name = key === 'hs_gov_links' ? 'hs_links' : key;
+    const more: Partial<Record<Right, string[]>> = {
+      add: ['add', 'import'], edit: ['edit', 'manage', 'manage_sections', 'chart', 'review', 'settlement'], delete: ['delete'], print: ['print', 'export'],
+    };
+    return ['help_services', key, ...(rights ?? []).flatMap((right) => (more[right] ?? []).map((part) => `${name}_${part}`))];
+  });
+  return Object.fromEntries(names.map((name) => [name, true]));
 }
 
 const COST_KEY = /cost(?!center)|purchasePrice/i;

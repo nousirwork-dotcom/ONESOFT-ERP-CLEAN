@@ -289,7 +289,7 @@ function RightsWindow({ target, targets, catalog, onClose }: { target: Target; t
         <div className="shrink-0 space-y-1 px-4 pt-2 text-xs">
           {error && <p className="text-destructive">{error.message}</p>}
           {data?.isAdmin && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">ده مدير نظام: معاه كل الصلاحيات، والقيود هنا مش بتتطبق عليه. عشان تقيّده غيّر دوره من شاشة المستخدمين.</p>}
-          {target.kind === "user" && data && !data.isAdmin && <Hint>اللي تعلّمه هنا <b>بيتضاف</b> على صلاحيات مجموعاته{data.groups.length ? ` (${data.groups.join("، ")})` : ""}. {data.groups.length ? "" : "هو مش في أي مجموعة، فبياخد صلاحيات دوره."}</Hint>}
+          {target.kind === "user" && data && !data.isAdmin && <Hint>اللي تعلّمه هنا <b>بيتضاف</b> على صلاحيات مجموعاته، واللي تشيله من «التطبيقات» يتقفل عليه هو{data.groups.length ? ` (${data.groups.join("، ")})` : ""}. {data.groups.length ? "" : "هو مش في أي مجموعة، فبياخد صلاحيات دوره."}</Hint>}
           {target.kind === "group" && data && !data.rights && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">المجموعة لسه مالهاش صلاحيات، وأعضاؤها ماشيين على دور كل واحد. ابدأ من شكل جاهز فوق وعدّل عليه.</p>}
         </div>
         {!data ? <p className="p-6 text-center text-xs text-muted-foreground">{error ? "" : "جاري التحميل..."}</p> : (

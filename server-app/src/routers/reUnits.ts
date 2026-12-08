@@ -13,7 +13,7 @@ import { reHousingUnits, reProjects } from '../schema.js';
 function assertViewPerm(user: { role: string; extraPermissions?: Record<string, boolean> | null }) {
   const isAdmin = ['admin', 'superadmin'].includes(user.role);
   if (isAdmin) return;
-  if (user.extraPermissions?.['hs_re_units'] !== true && user.extraPermissions?.['help_services'] !== true) {
+  if (user.extraPermissions?.['hs_re_units'] !== true) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'ليس لديك صلاحية الوصول إلى الوحدات السكنية' });
   }
 }

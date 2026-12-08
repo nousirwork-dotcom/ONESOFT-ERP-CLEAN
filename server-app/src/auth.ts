@@ -1,3 +1,4 @@
+import { isAdmin, servicePermissions } from './lib/permissions.js';
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
 import { db } from './db.js';
@@ -91,7 +92,7 @@ export async function getUserFromRequest(req: Request) {
     return null;
   }
 
-  return user;
+  return isAdmin(user) ? user : { ...user, extraPermissions: await servicePermissions(user) };
 }
 
 /** Signs this device in as the user. */
@@ -222,7 +223,6 @@ export async function loginHandler(req: Request, res: Response) {
       organizationId: user.orgId,
       role: user.role,
       groupId: user.userGroupId ?? null,
-      permissionKeys: Object.keys((user.extraPermissions ?? {}) as Record<string, boolean>),
     });
 
     // حفظ كود المؤسسة على الجهاز (إن تم تحديده)

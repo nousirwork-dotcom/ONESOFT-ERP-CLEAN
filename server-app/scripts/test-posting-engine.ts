@@ -918,6 +918,21 @@ async function main() {
     const of = await caller.permissions.get({ kind: 'user', id: viewer.id });
     assert(!of.effective!.screens.reports && of.inherited.reports?.includes('view') && of.effective!.screens.customers, 'only what was taken away is closed');
     await caller.permissions.clear({ kind: 'user', id: viewer.id });
+    // Help services, the assistant and branding read the same rights.
+    const { servicePermissions } = await import('../src/lib/permissions.js');
+    const servicesOf = (id: number, role: string) => servicePermissions({ id, orgId, role });
+    assert(!Object.keys(await servicesOf(viewer.id, 'viewer')).length, 'a role opens no services by itself');
+    await caller.permissions.save({ kind: 'user', id: viewer.id, rights: { screens: { hs_gov_links: ['view', 'add'], ai_view_history: ['view'] }, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [] } });
+    const services = await servicesOf(viewer.id, 'viewer');
+    assert(services.help_services && services.hs_gov_links && services.hs_links_add && !services.hs_links_delete && services.ai_use && services.ai_view_history && !services.manage_branding, 'services follow the permissions screen');
+    // Switches saved by the old user form come over, without losing personal rights.
+    await q(client, `UPDATE users SET extra_permissions = '{"help_services":true,"hs_notes":true,"hs_tasks":false,"ai_ask_tasks":true}' WHERE id = ANY($1)`, [[viewer.id, seller.id]]);
+    await caller.permissions.clear({ kind: 'user', id: seller.id });
+    const oldSwitches = (await import('node:fs')).readFileSync(new URL('../drizzle/0115_service_permissions.sql', import.meta.url), 'utf8');
+    await client.query(oldSwitches); await client.query(oldSwitches);
+    const [kept, brought] = [await servicesOf(viewer.id, 'viewer'), await servicesOf(seller.id, 'cashier')];
+    assert(kept.hs_links_add && kept.hs_notes && brought.hs_notes && !brought.hs_tasks && !brought.ai_use, 'old switches are kept');
+    await caller.permissions.clear({ kind: 'user', id: viewer.id }); await caller.permissions.clear({ kind: 'user', id: seller.id });
     // Accounts
     const boss = await member('superadmin', 'p-boss');
     await refused(() => caller.users.update({ id: boss.id, newPassword: 'x1' }), 'المدير العام', 'a manager changing the general manager');
