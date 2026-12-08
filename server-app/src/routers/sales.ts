@@ -62,8 +62,17 @@ async function validateInvoiceItems(items: { productId?: number; productName: st
   }
 }
 
+/** A till gives money back on the spot, so its return may come before the sale is posted; it is then posted after it (documentPosters.ts). */
+async function isTillReturn(orgId: number, uuid?: string | null): Promise<boolean> {
+  if (!uuid) return false;
+  const { rows } = await db.execute(sql`SELECT 1 FROM pos_orders WHERE org_id = ${orgId} AND uuid::text = ${uuid} AND state = 'paying'`);
+  return rows.length > 0;
+}
+
 async function validateSalesReturnReference(opts: {
   orgId: number;
+  /** The till's order that this return is. */
+  tillOrder?: string | null;
   sourceDocumentId?: number;
   basedOnNumber?: string;
 }) {
@@ -86,7 +95,7 @@ async function validateSalesReturnReference(opts: {
   if (
     !original ||
     original.invoiceType !== 'sale' ||
-    !original.isPosted ||
+    (!original.isPosted && !(await isTillReturn(orgId, opts.tillOrder))) ||
     original.status === 'draft' ||
     original.status === 'cancelled'
   ) {
@@ -621,6 +630,7 @@ export const salesRouter = router({
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'مردود المبيعات يتطلب سبب الإصدار' });
           }
           const original = await validateSalesReturnReference({
+            tillOrder: invoiceData.draftNumber,
             orgId,
             sourceDocumentId: invoiceData.sourceDocumentId,
             basedOnNumber: invoiceData.basedOnNumber,
@@ -643,6 +653,7 @@ export const salesRouter = router({
 
         if (!isDraft && invoiceData.invoiceType === 'return') {
           const original = await validateSalesReturnReference({
+            tillOrder: invoiceData.draftNumber,
             orgId,
             sourceDocumentId: invoiceData.sourceDocumentId,
             basedOnNumber: invoiceData.basedOnNumber,
@@ -880,6 +891,9 @@ export const salesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { id, items: rawItems, invoiceDate, couponCode, redeemPoints, giftCard, ...rest } = input;
       await assertSalesPermission(ctx.user, 'save');
+      // What came back was counted from this invoice as it is.
+      const { rows: [returned] } = await db.execute(sql`SELECT invoice_number FROM sales_invoices WHERE org_id = ${ctx.user.orgId} AND source_document_id = ${input.id} AND invoice_type = 'return' AND status NOT IN ('draft', 'cancelled') LIMIT 1`);
+      if (returned) throw new TRPCError({ code: 'CONFLICT', message: `لا يمكن تعديل الفاتورة: يوجد مردود مرتبط بها (${returned.invoice_number})` });
       // القاعدة الخامسة: منع تعديل المستندات المرحّلة
       const existing = await db.query.salesInvoices.findFirst({
         where: and(eq(salesInvoices.id, id), eq(salesInvoices.orgId, ctx.user.orgId)),

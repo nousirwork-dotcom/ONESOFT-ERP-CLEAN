@@ -97,6 +97,12 @@ export async function postSalesDocument(user: PostingUser, input: { invoiceId: n
 
   await assertJournalAccess(user, invoice.journalId);
   await assertWarehouseAccess(user, invoice.warehouseId);
+  // A till's return may be saved before its sale is posted, but goes back at the sale's cost, so it is posted after it.
+  if (invoice.invoiceType === 'return' && invoice.sourceDocumentId) {
+    const original = await db.query.salesInvoices.findFirst({ where: and(eq(salesInvoices.id, invoice.sourceDocumentId), eq(salesInvoices.orgId, orgId)), columns: { invoiceNumber: true, invoiceType: true, isPosted: true } });
+    if (original?.invoiceType === 'sale' && !original.isPosted) throw new Error(`رحّل الفاتورة الأصلية ${original.invoiceNumber} قبل ترحيل مردودها`);
+  }
+
   const salesIssuance = parseSalesIssuanceConfig(journal?.issuanceConfig);
 
   const docTypeAccs = invoice.docTypeId
