@@ -1,4 +1,5 @@
 import { printOut } from "@/shared/lib/print/directPrint";
+import { footHtml, type PlacedSign } from "@/shared/lib/signatures";
 import * as XLSX from "xlsx";
 
 const fmtDate = (d: Date): string =>
@@ -573,7 +574,7 @@ ${autoPrint ? `<script>window.onload=function(){setTimeout(function(){window.pri
 export function exportStatement(
   to: "print" | "excel",
   lines: { label: string; code?: string; kind: string; depth: number; value?: number; previous?: number }[],
-  title: string, subtitle: string, companyName: string, compare: [string, string] | null,
+  title: string, subtitle: string, companyName: string, compare: [string, string] | null, signs: PlacedSign[] = [],
 ) {
   if (to === "excel") {
     const round = (value?: number) => value === undefined ? null : Math.round(value * 100) / 100;
@@ -604,7 +605,7 @@ button{display:block;margin:18px auto;padding:7px 22px;font:600 11pt Tahoma;}tr{
 </style></head><body><h1>${esc(companyName)}</h1><h2>${esc(title)}</h2><p>${esc(subtitle)}</p><table>
 ${compare ? `<tr><th></th>${compare.map(c => `<th class="n">${esc(c)}</th>`).join("")}</tr>` : ""}
 ${lines.map(l => `<tr class="${l.kind}"><td style="padding-right:${8 + l.depth * 16}px">${esc(l.label)}${l.code ? `<small>${esc(l.code)}</small>` : ""}</td><td class="n">${money(l.value)}</td>${compare ? `<td class="n">${money(l.previous)}</td>` : ""}</tr>`).join("\n")}
-</table><button onclick="window.print()">طباعة / PDF</button></body></html>`;
+</table>${footHtml({ signs })}<button onclick="window.print()">طباعة / PDF</button></body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
   void printOut({ html, kind: "accounts", name: title }, { shown: false, dialog: () => { if (window.open(url, "_blank", "width=900,height=820,scrollbars=yes")) setTimeout(() => URL.revokeObjectURL(url), 30000); } });
 }

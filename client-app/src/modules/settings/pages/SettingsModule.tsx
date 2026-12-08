@@ -55,6 +55,7 @@ import MessagingPage from "./MessagingPage";
 import PortalPage from "./PortalPage";
 import PrintLibraryPage from "./PrintLibraryPage";
 import PrintCenterPage from "./PrintCenterPage";
+import SignaturesPage from "./SignaturesPage";
 import RemindersPage from "./RemindersPage";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { openSections } from "@/shared/lib/rights";
@@ -129,7 +130,7 @@ export const menuSections = [
       { id: "print-center",     label: "مركز الطباعة", status: "done", path: "/cfg/print-center" },
       { id: "print-library",    label: "نماذج الطباعة", status: "done", path: "/cfg/print-library" },
       { id: "logo-stamp",       label: "إعدادات الشعار والختم",          status: "done",    path: "/cfg/logo-stamp"       },
-      { id: "signatures",       label: "إعدادات التوقيع الإلكتروني",     status: "done",    path: "/cfg/signatures"       },
+      { id: "signatures",       label: "التوقيعات",     status: "done",    path: "/cfg/signatures"       },
       { id: "document-templates",  label: "مصمم النماذج", status: "partial", path: "/cfg/document-templates" },
     ],
   },
@@ -2871,131 +2872,6 @@ function LogoStampPage() {
   );
 }
 
-// ─── Signature Settings ─────────────────────────────────────────────────────────
-
-const SIG_KEY = "signature_settings";
-
-type SigItem = { key: string; label: string; role: string };
-const SIG_ITEMS: SigItem[] = [
-  { key: "director",    label: "توقيع المدير",            role: "مدير عام / CEO" },
-  { key: "accountant",  label: "توقيع المحاسب",           role: "محاسب / Accountant" },
-  { key: "warehouse",   label: "توقيع أمين المستودع",     role: "أمين مستودع / Warehouse Keeper" },
-  { key: "sales",       label: "توقيع مسؤول المبيعات",   role: "مسؤول مبيعات / Sales Manager" },
-];
-
-type SigData = {
-  image?: string;
-  name?: string;
-  jobTitle?: string;
-  showOnSales?: boolean;
-  showOnPurchase?: boolean;
-  showOnVouchers?: boolean;
-};
-
-function SignatureSettingsPage() {
-  const utils = trpc.useUtils();
-  const settingQ = trpc.appSettings.get.useQuery({ key: SIG_KEY });
-  const setMut = trpc.appSettings.set.useMutation({
-    onSuccess: () => { toast.success("تم حفظ إعدادات التوقيعات"); utils.appSettings.get.invalidate(); },
-    onError: (e) => toast.error(e.message),
-  });
-
-  const [sigs, setSigs] = useState<Record<string, SigData>>({});
-  const savedForm = useSavedForm<Record<string, SigData>>();
-  useEffect(() => { if (settingQ.data) { setSigs(settingQ.data); savedForm.mark(settingQ.data); } }, [settingQ.data]);
-
-  function updateSig(key: string, field: keyof SigData, val: unknown) {
-    setSigs(prev => ({ ...prev, [key]: { ...prev[key], [field]: val } }));
-  }
-
-  function handleFile(key: string, file: File) {
-    if (file.size > 1 * 1024 * 1024) { toast.error("الحجم الأقصى 1 ميغابايت"); return; }
-    const reader = new FileReader();
-    reader.onload = e => updateSig(key, "image", e.target?.result as string);
-    reader.readAsDataURL(file);
-  }
-
-  function save() { if (!savedForm.nothingToSave(sigs)) setMut.mutate({ key: SIG_KEY, value: sigs }); }
-
-  return (
-    <div className="space-y-4 max-w-2xl" dir="rtl">
-      <h3 className="font-semibold text-sm flex items-center gap-2">
-        <span className="text-lg">✍️</span> إعدادات التوقيع الإلكتروني
-      </h3>
-      <p className="text-xs text-muted-foreground">أضف توقيعات الموظفين لظهورها في المستندات المطبوعة — صور PNG شفافة مستحسنة</p>
-
-      <div className="space-y-3">
-        {SIG_ITEMS.map(item => {
-          const sig = sigs[item.key] ?? {};
-          return (
-            <Card key={item.key} className="border-border/50">
-              <CardHeader className="pb-2 pt-4 px-4">
-                <CardTitle className="text-sm flex items-center justify-between">
-                  <span>{item.label}</span>
-                  <span className="text-xs text-muted-foreground font-normal">{item.role}</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 pb-4 grid grid-cols-2 gap-4">
-                <div className="flex flex-col items-center gap-2">
-                  <div className="w-full h-20 border rounded-md border-dashed border-border flex items-center justify-center bg-muted/20 overflow-hidden">
-                    {sig.image
-                      ? <img src={sig.image} alt={item.label} className="max-h-full max-w-full object-contain" />
-                      : <span className="text-xs text-muted-foreground">لا يوجد توقيع</span>}
-                  </div>
-                  <div className="flex gap-2">
-                    <label className="cursor-pointer">
-                      <input type="file" accept="image/*" className="hidden"
-                        onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(item.key, f); e.target.value = ""; }} />
-                      <span className="inline-flex items-center gap-1 px-2 py-1 text-xs border rounded-md hover:bg-accent cursor-pointer">
-                        <Plus className="w-3 h-3" />رفع توقيع
-                      </span>
-                    </label>
-                    {sig.image && (
-                      <button onClick={() => updateSig(item.key, "image", undefined)}
-                        className="inline-flex items-center gap-1 px-2 py-1 text-xs text-destructive border border-destructive/30 rounded-md hover:bg-destructive/10">
-                        <Trash2 className="w-3 h-3" />حذف
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">الاسم</Label>
-                    <Input value={sig.name ?? ""} onChange={e => updateSig(item.key, "name", e.target.value)}
-                      placeholder="اسم صاحب التوقيع" className="h-8 text-xs" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">المسمى الوظيفي</Label>
-                    <Input value={sig.jobTitle ?? ""} onChange={e => updateSig(item.key, "jobTitle", e.target.value)}
-                      placeholder="المسمى الوظيفي" className="h-8 text-xs" />
-                  </div>
-                  <div className="space-y-2 pt-1">
-                    <Label className="text-xs text-muted-foreground">إظهار في:</Label>
-                    <div className="flex flex-col gap-1.5">
-                      {([["showOnSales","فواتير المبيعات"],["showOnPurchase","فواتير المشتريات"],["showOnVouchers","السندات"]] as const).map(([field, label]) => (
-                        <div key={field} className="flex items-center gap-2">
-                          <Switch checked={!!(sig as any)[field]} onCheckedChange={v => updateSig(item.key, field as keyof SigData, v)} />
-                          <Label className="text-xs">{label}</Label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
-      <div className="flex justify-end">
-        <Button onClick={save} disabled={setMut.isPending} className="h-8 text-xs gap-1.5">
-          <Save className="w-3.5 h-3.5" />{setMut.isPending ? "جاري الحفظ..." : "حفظ الإعدادات"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 // ─── Field Dictionary ──────────────────────────────────────────────────────────
 
 const FIELD_TYPES = [
@@ -3813,7 +3689,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "ai-assistant":         return <AISettingsPage />;
     // التصميم والطباعة
     case "logo-stamp":           return <LogoStampPage />;
-    case "signatures":           return <SignatureSettingsPage />;
+    case "signatures":           return <SignaturesPage />;
     default:                     return <SettingsOverview onSelect={onSelect} />;
   }
 }

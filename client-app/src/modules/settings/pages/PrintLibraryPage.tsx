@@ -125,7 +125,7 @@ function LibraryTab() {
 
 const FONT_NAMES = { "": "خط النموذج", tajawal: "Tajawal", plex: "IBM Plex Sans Arabic", naskh: "Noto Naskh Arabic", dejavu: "DejaVu Sans", arial: "Arial", arial_narrow: "Arial Narrow", times_arabic: "Times New Roman + عربي", arial_arabic: "Arial + عربي", arial_narrow_arabic: "Arial Narrow + عربي", arial_naskh: "Arial + نسخ", arial_black: "شبيه Arial Black", arial_rounded: "شبيه Arial Rounded" };
 const THICKNESS = { "": "زي النموذج", none: "مخفي", "0.3": "رفيع جدًا", "0.6": "رفيع", "1": "متوسط", "1.6": "سميك", "2.4": "سميك جدًا" };
-const ELEMENTS = { name: "اسم الشركة", logo: "الشعار", address: "العنوان والجوال", ids: "السجل والرقم الضريبي", title: "عنوان المستند", qr: "الـQR", stamp: "الختم", signature: "التوقيع" };
+const ELEMENTS = { name: "اسم الشركة", logo: "الشعار", address: "العنوان والجوال", ids: "السجل والرقم الضريبي", title: "عنوان المستند", qr: "الـQR", stamp: "الختم" };
 const ALIGNS = { "": "زي النموذج", right: "يمين", center: "وسط", left: "شمال" };
 const PLACES = { top: "أول المستند", after_name: "تحت اسم الشركة", after_address: "تحت العنوان", after_title: "تحت عنوان المستند", bottom: "آخر المستند" };
 const SCOPES = { all: "كل المستندات", commercial: "الفواتير والعروض", voucher: "السندات", stock: "المخزون", journal: "القيود" };
@@ -162,7 +162,7 @@ function OptionsTab({ part }: { part: "look" | "texts" }) {
           <FormSection title="بيانات المؤسسة على المطبوعات" hint="فاضي = من معلومات الشركة. الشعار والختم والتوقيع من شاشاتهم.">
             {words("nameAr", "الاسم بالعربي")}{words("nameEn", "الاسم بالإنجليزي")}{words("taglineAr", "سطر تحت الاسم العربي")}{words("taglineEn", "سطر تحت الاسم الإنجليزي")}
             <Field wide label="الشروط والحسابات البنكية" hint="بتظهر في مكان الملاحظات أو آخر الصفحة حسب النموذج."><Textarea rows={3} maxLength={2000} value={o.footer} onChange={e => set({ footer: e.target.value })} /></Field>
-            {tick("hideLogo", "إخفاء الشعار")}{tick("showPrintInfo", "اسم اللي طبع ووقت الطباعة")}{tick("stamp", "ختم المؤسسة")}{tick("signature", "توقيع المدير")}
+            {tick("hideLogo", "إخفاء الشعار")}{tick("showPrintInfo", "اسم اللي طبع ووقت الطباعة")}{tick("stamp", "ختم المؤسسة")}
             <Field label="حجم الختم والتوقيع (مم)">{number(o.signSize, signSize => set({ signSize }), { min: 10, max: 80 })}</Field><Field label="حجم الـQR (مم)" hint="0 = زي النموذج">{number(o.qrSize, qrSize => set({ qrSize }), { max: 60 })}</Field>
           </FormSection>
           <FormSection title="الخط والخطوط">

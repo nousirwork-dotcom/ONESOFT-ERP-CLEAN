@@ -1,3 +1,4 @@
+import { readSignatures, type Signature } from '../../../client-app/src/shared/lib/signatures.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
@@ -50,7 +51,7 @@ function uploaded(url: unknown): string {
   const file = path.join(folder, name[1]);
   return fs.existsSync(file) ? `data:image/${name[2].toLowerCase().replace('jpg', 'jpeg')};base64,${fs.readFileSync(file).toString('base64')}` : '';
 }
-export type Company = { values: Values; seller: Values; contact: Values; currency: string; stamp: string; signature: string };
+export type Company = { values: Values; seller: Values; contact: Values; currency: string; stamp: string; signatures: Signature[] };
 export async function companyOf(orgId: number, o: PrintOptions): Promise<Company> {
   const [[org], settings, currency] = await Promise.all([read(sql`SELECT * FROM organizations WHERE id = ${orgId}`), read(sql`SELECT key, value FROM app_settings WHERE org_id = ${orgId} AND key IN ('logo_stamp_settings', 'signature_settings')`), baseCurrencyCode(db, orgId)]);
   const json = (key: string): Row => { try { return JSON.parse(settings.find((row) => row.key === key)?.value ?? '{}') ?? {}; } catch { return {}; } };
@@ -60,7 +61,7 @@ export async function companyOf(orgId: number, o: PrintOptions): Promise<Company
   const seller = { ...NOBODY, name, building: c.building, street: c.street, district: c.district, city: c.city, country: c.country, zip: c.zip, additional: c.additional, vat: c.vat, other_id: c.cr, registry: c.cr };
   const contact = { ...NO_CONTACT, phone: c.phone, mobile: c.phone, is_company: true, class_label: 'Company / شركة', address: join([c.street, c.district, c.city], '، ') };
   return {
-    seller, contact, currency, stamp: image(images.officialStamp), signature: image(json('signature_settings').director?.image),
+    seller, contact, currency, stamp: image(images.officialStamp), signatures: readSignatures(json('signature_settings')),
     values: {
       company_name_ar: name, company_name_en: nameEn, company_logo: (!o.hideLogo && (image(images.companyLogo) || uploaded(org.theme_settings?.logo_url) || image(org.logo))) || false, is_ar: isArabic, is_ar_lang: true, seller_name: name, seller_contact: { phone: c.phone, email: c.email },
       co: {

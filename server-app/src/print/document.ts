@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { signaturesFor } from '../../../client-app/src/shared/lib/signatures.js';
 import { z } from 'zod';
 import { db } from '../db.js';
 import { SHIPPED } from '../routers/documentTemplates.js';
@@ -14,7 +15,7 @@ export const designsSchema = z.partialRecord(z.enum(printTypes), z.string().max(
 });
 export type Designs = z.infer<typeof designsSchema>;
 /** One set that goes together, for who has chosen nothing. */
-const STANDARD: Designs = {
+export const STANDARD: Designs = {
   out_invoice: 'os53', out_refund: 'os53', quotation: 'os53', sale_order: 'os53', in_invoice: 'os53', in_refund: 'os53', purchase_order: 'os53', payment_in: 'voucher1', payment_out: 'voucher1', journal_entry: 'journal1', pos_receipt: 'pos2', picking_in: 'stin1', picking_out: 'stout1', picking_int: 'stint1', confirmation: 'confirm1',
 };
 /** What the template designer draws, by its names. */
@@ -66,6 +67,6 @@ export async function printDocument(orgId: number, user: { name?: string | null 
   if (!code) return null;
   const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
   if (!values) return null;
-  const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signature: company.signature });
+  const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signs: signaturesFor(company.signatures, type) });
   return { ...printed, design: code, type, number: found.number, branch: found.branch };
 }

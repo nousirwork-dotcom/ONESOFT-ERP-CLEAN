@@ -1,3 +1,4 @@
+import { useSignatures } from "@/shared/components/usePrintStamp";
 import { useState } from "react";
 import { Printer } from "lucide-react";
 import { Button } from "@/core/ui/button";
@@ -12,6 +13,7 @@ const money = (value: number) => value ? value.toLocaleString("en-US", { minimum
 export default function ClosingEntryPage() {
   const { data, error } = trpc.fiscalPeriods.list.useQuery(undefined, { staleTime: 0 });
   const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const { signs } = useSignatures("financial");
   const [chosen, setChosen] = useState<string | null>(null);
   const closed = data?.years.filter(row => row.isClosed) ?? [];
   const year = closed.find(row => row.to === chosen) ?? closed[0];
@@ -23,7 +25,7 @@ export default function ClosingEntryPage() {
   const print = () => exportStatement("print", [
     ...lines.map(line => ({ label: line.accountName ?? "", code: line.accountCode ?? "", kind: "account", depth: 0, value: line.debit || undefined, previous: line.credit || undefined })),
     { label: "الإجمالي", kind: "result", depth: 0, value: debit, previous: credit },
-  ], `القيد الختامي لسنة ${year!.label}`, `قيد رقم ${year!.entryNumber} · بتاريخ ${year!.to} · ${entry.data?.description ?? ""}`, org?.name ?? "", ["مدين", "دائن"]);
+  ], `القيد الختامي لسنة ${year!.label}`, `قيد رقم ${year!.entryNumber} · بتاريخ ${year!.to} · ${entry.data?.description ?? ""}`, org?.name ?? "", ["مدين", "دائن"], signs);
 
   if (error) return <p className="text-sm text-destructive">{error.message}</p>;
   if (!data) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;

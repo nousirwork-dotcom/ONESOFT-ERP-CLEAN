@@ -46,7 +46,8 @@ import { fiscalYearOf, useFiscalYears, type FiscalYear } from "@/shared/hooks/us
 import FinancialStatementsPage, { type OpenAccount } from "./FinancialStatementsPage";
 import { PrintEngine } from "@/shared/lib/print";
 import DocumentPrintWindow, { PrintSaved } from "@/shared/components/DocumentPrintWindow";
-import { usePrintStamp, type PrintStamp } from "@/shared/components/usePrintStamp";
+import { usePrintStamp } from "@/shared/components/usePrintStamp";
+import { footHtml, type PrintStamp } from "@/shared/lib/signatures";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -1314,8 +1315,6 @@ export function buildVoucherHtml(v: {
   .amount-label{font-size:11px;color:#666;margin-bottom:4px}
   .amount-val{font-size:28px;font-weight:bold;color:${color}}
   .sigs{display:flex;gap:32px;margin-top:40px;align-items:flex-end}
-  .sig-col{flex:1;text-align:center}
-  .sig-col img{display:block;margin:0 auto 4px;max-height:110px;max-width:200px}
   .sig{flex:1;text-align:center;border-top:1px solid #999;padding-top:6px;font-size:11px;color:#666}
   @media print{body{padding:12px}@page{margin:10mm;size:A4}}
 </style></head><body>
@@ -1339,10 +1338,9 @@ ${v.notes ? `<div class="row"><div class="field" style="flex:2"><label>ملاح�
 </div>
 <div class="sigs">
   <div class="sig">المستلم / Receiver</div>
-  <div class="sig">المحاسب / Accountant</div>
-  ${foot.signature ? `<div class="sig-col"><img src="${escapeHtml(foot.signature)}" alt="" />${escapeHtml(foot.name)}<div class="sig">${escapeHtml(foot.title)} / Manager</div></div>` : `<div class="sig">المدير / Manager</div>`}
-  ${foot.stamp ? `<div class="sig-col"><img src="${escapeHtml(foot.stamp)}" alt="" /><div class="sig">الختم / Stamp</div></div>` : ""}
+  ${foot.signs?.length ? "" : `<div class="sig">المحاسب / Accountant</div><div class="sig">المدير / Manager</div>`}
 </div>
+${footHtml(foot)}
 </body></html>`;
 }
 
@@ -1373,7 +1371,7 @@ function VoucherPrintModal({ data, docType, onClose }: {
     } catch { return null; }
   })();
   const { data: org } = trpc.orgs.currentOrg.useQuery();
-  const stamp = usePrintStamp();
+  const stamp = usePrintStamp(docType === "receipt_voucher" ? "payment_in" : "payment_out");
   const html = buildVoucherHtml(data, org?.name, templateCfg, stamp.chosen);
   usePrintStraight({ html, kind: "accounts", name: data.voucherNumber }, templateQuery.isFetched && !!org && stamp.ready, onClose);
   return (

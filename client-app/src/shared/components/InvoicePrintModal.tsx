@@ -4,6 +4,8 @@
  * يستخدم PrintEngine + QRCodeService من "@/shared/lib/print"
  * ليكون متوافقاً مع نظام الطباعة الموحد.
  */
+import { useSignatures } from "@/shared/components/usePrintStamp";
+import { withFoot } from "@/shared/lib/signatures";
 import { printOut, usePrintStraight, type Job } from "@/shared/lib/print/directPrint";
 import { useEffect, useMemo, useState } from "react";
 import { useBranding } from "@/core/contexts/BrandingContext";
@@ -44,6 +46,7 @@ export default function InvoicePrintModal({
   const { settings: branding } = useBranding();
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [qrReady, setQrReady] = useState("");
+  const { ready: signed, signs } = useSignatures(({ sales_return: "out_refund", credit_note: "out_refund", purchase_invoice: "in_invoice", purchase_order: "purchase_order", purchase_return: "in_refund" } as Record<string, string>)[docType] ?? "out_invoice");
 
   const cfg   = templateConfig ?? DEFAULT_TEMPLATE_CONFIG;
   const color = cfg.primaryColor;
@@ -122,13 +125,13 @@ export default function InvoicePrintModal({
     const qrSize  = QR_CODE_PRINT_PX;
 
     const sellerLogo = branding.logo_url ? new URL(branding.logo_url, window.location.origin).href : undefined;
-    return buildInvoiceHtml({ ...data, sellerLogo }, cfg, showQR ? qrDataUrl : undefined, qrLabel, qrSize, docType);
-  }, [data, branding.logo_url, cfg, qrDataUrl, qrSettings?.countrySystem, qrSettings?.isEnabled, showQrSetting, docType]);
+    return withFoot(buildInvoiceHtml({ ...data, sellerLogo }, cfg, showQR ? qrDataUrl : undefined, qrLabel, qrSize, docType), { signs });
+  }, [data, branding.logo_url, cfg, qrDataUrl, qrSettings?.countrySystem, qrSettings?.isEnabled, showQrSetting, docType, signs]);
 
   /* ── طباعة / تصدير PDF عبر PrintEngine ── */
   const job: Job = { html: invoiceHtml, kind: isPurchaseDoc ? "purchases" : "sales", name: data.invoiceNumber, branchId };
   const handlePrint = () => { void printOut(job); };
-  usePrintStraight(job, open && qrReady === qrRequestKey, onClose);
+  usePrintStraight(job, open && signed && qrReady === qrRequestKey, onClose);
 
   if (!open) return null;
 

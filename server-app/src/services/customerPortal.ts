@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { buildInvoiceHtml, type InvDocTemplateConfig } from '../../../client-app/src/shared/lib/buildInvoiceHtml.js';
+import { footHtml, isPicture, readSignatures, signaturesFor, withFoot } from '../../../client-app/src/shared/lib/signatures.js';
 import { generateQrContent, type QrSystem } from '../../../client-app/src/shared/lib/qrUtils.js';
 import { decrypt, encrypt } from '../config-crypto.js';
 import { db } from '../db.js';
@@ -100,9 +101,8 @@ ${s.lines.map((l) => `<tr><td>${esc(l.day)}</td><td>${esc(TYPES[l.type] ?? '')}<
 async function signedFoot(orgId: number): Promise<string> {
   const { rows } = await db.execute(sql`SELECT key, value FROM app_settings WHERE org_id = ${orgId} AND key IN ('logo_stamp_settings', 'signature_settings')`);
   const read = (key: string) => { try { return JSON.parse(String(rows.find((row) => row.key === key)?.value ?? '{}')) ?? {}; } catch { return {}; } };
-  const manager = read('signature_settings').director ?? {};
-  const box = (image: unknown, ...text: unknown[]) => (typeof image === 'string' && image.startsWith('data:image/') ? `<div><img src="${esc(image)}" alt="">${text.filter(Boolean).map((one) => `<div>${esc(one)}</div>`).join('')}</div>` : '');
-  return `<div class="foot">${box(manager.image, manager.name, manager.jobTitle || 'المدير')}${box(read('logo_stamp_settings').officialStamp, 'ختم المؤسسة')}</div>`;
+  const stamp = read('logo_stamp_settings').officialStamp;
+  return footHtml({ stamp: isPicture(stamp) ? stamp : '', signs: signaturesFor(readSignatures(read('signature_settings')), 'customer') });
 }
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(value)));
@@ -157,14 +157,16 @@ async function invoicePage(v: Visitor, id: number): Promise<{ html: string; numb
   }
   let config: InvDocTemplateConfig | null = null;
   try { const parsed = JSON.parse(String(template?.layout_json)); if (parsed?.type === 'config_v1') config = parsed; } catch { /* the plain layout */ }
-  return { number, html: buildInvoiceHtml({
+  const { rows: [signatures] } = await db.execute(sql`SELECT value FROM app_settings WHERE org_id = ${v.orgId} AND key = 'signature_settings'`);
+  let signs: ReturnType<typeof signaturesFor> = []; try { signs = signaturesFor(readSignatures(JSON.parse(String(signatures?.value ?? 'null'))), 'out_invoice'); } catch { /* none */ }
+  return { number, html: withFoot(buildInvoiceHtml({
     invoiceNumber: number, invoiceDate: String(d.day), invoiceTime: String(d.time), deliveryDate: String(d.day), warehouseName: text(d.warehouse), salesperson: text(d.seller),
     customerName: String(d.customer_name || v.customer), customerCode: text(d.code), customerTaxNumber: text(d.customer_tax_number), customerBuildingNo: text(d.building_number), customerStreet: text(d.street), customerCity: text(d.city), customerPostalCode: text(d.postal_code), customerAdditionalNo: text(d.short_address),
     paymentType: d.payment_method === 'credit' ? 'credit' : 'cash', currency: String(d.currency), notes: text(d.notes),
     lines: items.map((i) => ({ productCode: String(i.product_code ?? ''), productName: String(i.product_name), quantity: String(i.quantity), unit: String(i.unit ?? ''), unitPrice: String(i.unit_price), discountPct: String(i.discount_percent ?? 0), taxPct: String(i.tax_percent ?? 0), taxAmt: String(i.tax_amount ?? 0), total: String(i.total) })),
     subtotal: Number(d.subtotal), discountTotal: Number(d.discount_amount), taxTotal: Number(d.tax_amount), grandTotal: Number(d.total), qrRate: rate, paidAmount: Number(d.paid_amount), remainingAmount: Number(d.remaining_amount),
     sellerName: String(d.seller_legal_name), sellerTaxNumber: String(d.seller_tax_number), sellerCommercialReg: text(d.commercial_reg), sellerAddress: text(d.org_address), sellerPhone: text(d.org_phone),
-  }, config, content ? await QRCode.toDataURL(content, { width: 600, margin: 4, errorCorrectionLevel: 'M' }) : undefined, 'QR', 151) };
+  }, config, content ? await QRCode.toDataURL(content, { width: 600, margin: 4, errorCorrectionLevel: 'M' }) : undefined, 'QR', 151), { signs }) };
 }
 
 // ── Who is asking ─────────────────────────────────────────────────────────────

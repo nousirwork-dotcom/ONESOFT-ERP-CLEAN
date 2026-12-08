@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
-import { usePrintStamp } from "@/shared/components/usePrintStamp";
+import { usePrintStamp, useSignatures } from "@/shared/components/usePrintStamp";
 import ReminderWindow, { newReminder } from "@/shared/components/ReminderWindow";
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import CustomerLinkWindow from "@/shared/components/CustomerLinkWindow";
@@ -34,11 +34,12 @@ function Balances({ kind, onOpen }: { kind: Kind; onOpen: (id: number) => void }
   const rows = (data ?? []).filter((r) => (!hideZero || Math.abs(r.balance) > 0.005 || Math.abs(r.unposted) > 0.005)
     && (!text || [r.name, r.code, r.phone].some((value) => value.toLowerCase().includes(text))));
   const total = rows.reduce((sum, r) => sum + r.balance, 0);
+  const { signs } = useSignatures("balances");
   const print = () => printTable(
     `أرصدة ${kind === "customer" ? "العملاء" : "الموردين"}`,
     `${toDate ? `حتى ${toDate}` : "حتى الآن"} — ${postedOnly ? "المرحّل فقط" : "الرصيد الآني"}`,
     ["الكود", "الاسم", "الجوال", "مدين", "دائن", "الرصيد"],
-    [...rows.map((r) => [r.code, r.name, r.phone, money(r.debit), money(r.credit), amountWithSide(kind, r.balance)]), ["", "الإجمالي", "", "", "", amountWithSide(kind, total)]],
+    [...rows.map((r) => [r.code, r.name, r.phone, money(r.debit), money(r.credit), amountWithSide(kind, r.balance)]), ["", "الإجمالي", "", "", "", amountWithSide(kind, total)]], { signs },
   );
 
   return (
@@ -118,7 +119,7 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
   const [showLink, setShowLink] = useState(false);
   const [promise, setPromise] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const stamp = usePrintStamp();
+  const stamp = usePrintStamp(kind);
   const { data: parties = [] } = trpc.partyAccounts.balances.useQuery({ kind });
   const { data: me } = trpc.auth.me.useQuery();
   const { data: org } = trpc.orgs.currentOrg.useQuery();

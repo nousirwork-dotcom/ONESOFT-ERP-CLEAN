@@ -1,3 +1,4 @@
+import { footCells, pictureStyle, type FootPicture, type PlacedSign } from '../../../client-app/src/shared/lib/signatures.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,9 +50,9 @@ export const printOptions = z.object({
   outerWidth: thickness, outerColor: color, innerWidth: thickness, innerColor: color, innerMode: z.enum(['', 'grid', 'rows', 'none']).default(''), tableFrame: z.boolean().default(false), pageFrame: z.boolean().default(false),
   noFill: z.boolean().default(false), blackText: z.boolean().default(false), qrSize: z.union([z.literal(0), z.number().min(15, 'الـQR من 15 لـ 60 مم').max(60, 'الـQR من 15 لـ 60 مم')]).default(0),
   margins: z.object({ top: margin, right: margin, bottom: margin, left: margin }).default({ top: 0, right: 0, bottom: 0, left: 0 }),
-  draftWord: z.boolean().default(true), watermark: z.string().trim().max(40).default(''), stamp: z.boolean().default(false), signature: z.boolean().default(false), signSize: z.number().min(10).max(80).default(35),
+  draftWord: z.boolean().default(true), watermark: z.string().trim().max(40).default(''), stamp: z.boolean().default(false), signSize: z.number().min(10).max(80).default(35),
   background: picture, backgroundDesign: design, backgroundArea: z.enum(['page', 'custom']).default('page'), backgroundTop: size(400), backgroundRight: size(400), backgroundWidth: z.number().min(1).max(200).default(100), backgroundHeight: size(400), backgroundLevel: z.number().int().min(1).max(20).default(3),
-  positions: z.array(z.object({ design: z.string().min(1).max(20), element: z.enum(['name', 'logo', 'address', 'ids', 'title', 'qr', 'stamp', 'signature']), left: move, down: move, width: size(200), align, size: letters })).max(100).default([]),
+  positions: z.array(z.object({ design: z.string().min(1).max(20), element: z.enum(['name', 'logo', 'address', 'ids', 'title', 'qr', 'stamp']), left: move, down: move, width: size(200), align, size: letters })).max(100).default([]),
   texts: z.array(z.object({ source: z.string().trim().min(1, 'اكتب الكلمة المطلوب تغييرها').max(200), replacement: z.string().trim().max(200), match: z.enum(['exact', 'contains']).default('exact'), scope: z.enum(['all', 'commercial', 'voucher', 'stock', 'journal']).default('all') })).max(100).default([]),
   extras: z.array(z.object({
     design, text: z.string().trim().min(1, 'اكتب النص').max(1000), place: z.enum(['top', 'after_name', 'after_address', 'after_title', 'bottom']).default('bottom'), size: z.number().min(5).max(40).default(10), bold: z.boolean().default(false), align: z.enum(['right', 'center', 'left']).default('center'),
@@ -139,16 +140,16 @@ function reword(node: Html, changes: PrintOptions['texts'], digits: PrintOptions
   });
 }
 
-type Extra = { draft?: boolean; stamp?: string; signature?: string };
+type Extra = { draft?: boolean; stamp?: string; /** Those linked to this document, each with its place. */ signs?: PlacedSign[] };
 function customize(root: Html, o: PrintOptions, one: Design, extra: Extra) {
   if (o.font) {
     const [regular, bold, spare] = FONTS[o.font]; const change = (css: string) => refont(css, `${regular}, ${spare}`, `${bold}, ${spare}`);
     for (const node of elements(root)) { if (node.tag === 'style') node.children = [node.children.join('').replace(/\{([^{}]*)\}/g, (_all, css) => `{${change(css)}}`)]; if (node.attrs.style) node.attrs.style = change(node.attrs.style); }
   }
-  const stamp = o.stamp && extra.stamp; const signature = o.signature && extra.signature;
-  if (stamp || signature) {
-    const cell = (image: string | false | undefined, name: string, side: string): Html => ({ tag: 'td', attrs: { style: `width:50%;text-align:${side};vertical-align:bottom;border:0 none` }, children: image ? [{ tag: 'img', attrs: { src: image, alt: name, 'data-os': name, style: `width:${o.signSize}mm;max-height:${o.signSize}mm;object-fit:contain` }, children: [] }] : [] });
-    root.children.push({ tag: 'table', attrs: { style: 'width:100%;direction:rtl;border:0 none;margin-top:6mm;page-break-inside:avoid' }, children: [{ tag: 'tr', attrs: {}, children: [cell(stamp, 'stamp', 'right'), cell(signature, 'signature', 'left')] }] });
+  const cells = footCells({ stamp: o.stamp ? extra.stamp : '', stampSize: o.signSize, signs: extra.signs });
+  if (cells) {
+    const box = (p: FootPicture): Html => ({ tag: 'div', attrs: { ...(p.kind === 'stamp' ? { 'data-os': 'stamp' } : {}), style: `display:inline-block;margin:0 2mm;text-align:center;${p.style}` }, children: [{ tag: 'img', attrs: { src: p.image, alt: '', style: pictureStyle(p) }, children: [] }, ...p.lines.map((line): Html => ({ tag: 'div', attrs: { style: 'font-size:9pt' }, children: [line] }))] });
+    root.children.push({ tag: 'table', attrs: { style: 'width:100%;direction:rtl;border:0 none;margin-top:6mm;page-break-inside:avoid' }, children: [{ tag: 'tr', attrs: {}, children: cells.map(({ side, pictures }): Html => ({ tag: 'td', attrs: { style: `width:33.3%;text-align:${side};vertical-align:bottom;border:0 none` }, children: pictures.map(box) })) }] });
   }
   const word = o.draftWord && extra.draft ? 'مسودة / DRAFT' : o.watermark;
   if (word) root.children.unshift({ tag: 'div', attrs: { class: 'os-watermark', style: 'position:absolute;left:0;right:0;top:95mm;z-index:-1;text-align:center;font-size:64pt;font-weight:bold;color:#e6e6e6;white-space:nowrap' }, children: [word] });

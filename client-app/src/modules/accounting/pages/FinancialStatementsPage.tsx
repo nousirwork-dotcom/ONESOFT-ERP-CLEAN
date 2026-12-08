@@ -1,3 +1,4 @@
+import { useSignatures } from "@/shared/components/usePrintStamp";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import { Button } from "@/core/ui/button";
@@ -80,6 +81,7 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const { data: branches = [] } = trpc.warehouses.list.useQuery();
   const { data: currencies = [] } = trpc.currencies.list.useQuery();
   const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const { signs } = useSignatures("financial");
 
   const rows = current.data as BalanceRow[] | undefined;
   const previous = (comparing && older.data as BalanceRow[] | undefined) || [];
@@ -124,7 +126,7 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
           <option value="">{currencies.find(c => c.isBase)?.nameAr ?? "العملة الأساسية"}</option>
           {currencies.filter(c => !c.isBase && c.isActive).map(c => <option key={c.id} value={c.code}>{c.nameAr}</option>)}
         </select>
-        <Button variant="outline" className="mr-auto h-8 gap-1 text-xs" disabled={!rows} onClick={() => exportStatement("print", all, heading, subtitle, org?.name ?? "", compare)}><Printer className="h-3.5 w-3.5" />طباعة / PDF</Button>
+        <Button variant="outline" className="mr-auto h-8 gap-1 text-xs" disabled={!rows} onClick={() => exportStatement("print", all, heading, subtitle, org?.name ?? "", compare, signs)}><Printer className="h-3.5 w-3.5" />طباعة / PDF</Button>
         <Button variant="outline" className="h-8 gap-1 text-xs" disabled={!rows} onClick={() => exportStatement("excel", all, heading, subtitle, org?.name ?? "", compare)}><FileSpreadsheet className="h-3.5 w-3.5" />Excel</Button>
       </div>
       <div className="flex flex-wrap items-center gap-4 text-xs">
