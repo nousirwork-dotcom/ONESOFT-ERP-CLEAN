@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { sql, type SQL } from 'drizzle-orm';
 import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
-import { can, rightsOf, type ScreenKey } from '../lib/permissions.js';
+import { can, rightsOf, type PermissionUser, type ScreenKey } from '../lib/permissions.js';
 import { movements } from './partyAccounts.js';
 
 const days = z.number().int().min(0).max(365);
@@ -68,56 +68,58 @@ async function dueInvoices(orgId: number, kind: 'customer' | 'supplier', dueDays
   });
 }
 
+/** What needs attention now, of what the user may see: in their branches, or only in the given ones of them. */
+export async function alertsFor(user: PermissionUser, branches: number[] = []): Promise<Alert[]> {
+  const { orgId } = user;
+  const [settings, all] = await Promise.all([settingsOf(orgId), rightsOf(user)]);
+  const rights = branches.length ? { ...all, branches } : all;
+  const sees = (...screens: ScreenKey[]) => screens.some((screen) => can(rights, screen, 'view'));
+  const inBranch = (column: SQL) => (rights.branches.length ? sql`${column} = ANY(${`{${rights.branches.join(',')}}`}::int[])` : sql`true`);
+
+  const stock = async (): Promise<Alert[]> => (await read(sql`
+    SELECT p.id, p.code, p.name, p.min_stock, COALESCE(sum(i.quantity), 0) AS quantity
+    FROM products p LEFT JOIN inventory i ON i.product_id = p.id AND i.org_id = p.org_id AND ${inBranch(sql`i.warehouse_id`)}
+    WHERE p.org_id = ${orgId} AND p.is_active AND p.min_stock > 0 AND COALESCE(p.item_type, '') <> 'service'
+    GROUP BY p.id HAVING COALESCE(sum(i.quantity), 0) <= p.min_stock ORDER BY COALESCE(sum(i.quantity), 0) / p.min_stock, p.name LIMIT ${LIMIT}`)).map((row) => {
+    const out = Number(row.quantity) <= 0;
+    return { id: `stock:${row.id}:${out ? 'out' : 'low'}`, kind: 'stock', urgent: out, title: [row.code, row.name].filter(Boolean).join(' - '), detail: `${out ? 'خلص' : `باقي ${Number(row.quantity)}`}، والحد الأدنى ${Number(row.min_stock)}` };
+  });
+  const credit = async (): Promise<Alert[]> => (await read(sql`
+    SELECT * FROM (${balances(orgId, 'customer')}) b WHERE b.credit_limit > 0 AND b.balance >= b.credit_limit * ${settings.creditFrom}::numeric / 100 ORDER BY b.balance / b.credit_limit DESC LIMIT ${LIMIT}`)).map((row) => {
+    const over = Number(row.balance) > Number(row.credit_limit);
+    return { id: `credit:${row.id}:${over ? 'over' : 'near'}`, kind: 'credit', urgent: over, title: String(row.name), detail: `عليه ${money(row.balance)} من حد ${money(row.credit_limit)}` };
+  });
+  const expiry = async (): Promise<Alert[]> => (await read(sql`
+    SELECT p.id, p.name, x.batch, x.expiry, x.expiry::date - current_date AS days FROM (
+      SELECT i.product_id, d.warehouse_id, i.batch_number AS batch, i.expiry_date AS expiry FROM purchase_invoice_items i JOIN purchase_invoices d ON d.id = i.invoice_id
+      WHERE d.org_id = ${orgId} AND d.invoice_type = 'invoice' AND d.status NOT IN ('draft', 'cancelled')
+      UNION SELECT i.product_id, d.warehouse_id, i.batch_number, i.expiry_date FROM stock_voucher_items i JOIN stock_vouchers d ON d.id = i.voucher_id
+      WHERE d.org_id = ${orgId} AND d.type = 'receipt' AND d.status <> 'cancelled'
+    ) x JOIN products p ON p.id = x.product_id
+    WHERE x.expiry ~ '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$' AND ${inBranch(sql`x.warehouse_id`)}
+      AND x.expiry BETWEEN to_char(current_date - ${EXPIRED_DAYS}::int, 'YYYY-MM-DD') AND to_char(current_date + ${settings.expiryDays}::int, 'YYYY-MM-DD')
+      AND EXISTS (SELECT 1 FROM inventory s WHERE s.product_id = p.id AND s.warehouse_id IS NOT DISTINCT FROM x.warehouse_id AND s.quantity > 0)
+    GROUP BY p.id, x.batch, x.expiry ORDER BY x.expiry LIMIT ${LIMIT}`)).map((row) => {
+    const left = Number(row.days);
+    return { id: `expiry:${row.id}:${row.batch ?? ''}:${row.expiry}:${left < 0 ? 'past' : 'near'}`, kind: 'expiry', urgent: left < 0, title: `${row.name}${row.batch ? ` (تشغيلة ${row.batch})` : ''}`, detail: left < 0 ? `انتهت في ${row.expiry}` : `تنتهي ${row.expiry}، بعد ${left} يوم` };
+  });
+
+  // A customer's whole balance crosses branches, so it is not for a branch's users.
+  const found = await Promise.all([
+    settings.receivable && sees('reports', 'customers') ? dueInvoices(orgId, 'customer', settings.receivableDays, inBranch(sql`d.warehouse_id`)) : [],
+    settings.payable && sees('reports', 'suppliers') ? dueInvoices(orgId, 'supplier', settings.payableDays, inBranch(sql`d.warehouse_id`)) : [],
+    settings.credit && sees('reports', 'customers') && !rights.branches.length ? credit() : [],
+    settings.stock && sees('products', 'stock_reports') ? stock() : [],
+    settings.expiry && sees('products', 'stock_reports') ? expiry() : [],
+  ]);
+  return found.flat();
+}
+
 export const alertsRouter = router({
   settings: protectedProcedure.query(({ ctx }) => settingsOf(ctx.user.orgId)),
   save: protectedProcedure.input(settingsSchema).mutation(async ({ ctx, input }) => {
     await db.execute(sql`INSERT INTO alert_settings (org_id, settings) VALUES (${ctx.user.orgId}, ${JSON.stringify(input)}::jsonb) ON CONFLICT (org_id) DO UPDATE SET settings = EXCLUDED.settings`);
     return { success: true };
   }),
-
-  /** What needs attention now, of what the user may see in their branches. */
-  list: protectedProcedure.query(async ({ ctx }): Promise<Alert[]> => {
-    const { orgId } = ctx.user;
-    const [settings, rights] = await Promise.all([settingsOf(orgId), rightsOf(ctx.user)]);
-    const sees = (...screens: ScreenKey[]) => screens.some((screen) => can(rights, screen, 'view'));
-    const inBranch = (column: SQL) => (rights.branches.length ? sql`${column} = ANY(${`{${rights.branches.join(',')}}`}::int[])` : sql`true`);
-
-    const stock = async (): Promise<Alert[]> => (await read(sql`
-      SELECT p.id, p.code, p.name, p.min_stock, COALESCE(sum(i.quantity), 0) AS quantity
-      FROM products p LEFT JOIN inventory i ON i.product_id = p.id AND i.org_id = p.org_id AND ${inBranch(sql`i.warehouse_id`)}
-      WHERE p.org_id = ${orgId} AND p.is_active AND p.min_stock > 0 AND COALESCE(p.item_type, '') <> 'service'
-      GROUP BY p.id HAVING COALESCE(sum(i.quantity), 0) <= p.min_stock ORDER BY COALESCE(sum(i.quantity), 0) / p.min_stock, p.name LIMIT ${LIMIT}`)).map((row) => {
-      const out = Number(row.quantity) <= 0;
-      return { id: `stock:${row.id}:${out ? 'out' : 'low'}`, kind: 'stock', urgent: out, title: [row.code, row.name].filter(Boolean).join(' - '), detail: `${out ? 'خلص' : `باقي ${Number(row.quantity)}`}، والحد الأدنى ${Number(row.min_stock)}` };
-    });
-    const credit = async (): Promise<Alert[]> => (await read(sql`
-      SELECT * FROM (${balances(orgId, 'customer')}) b WHERE b.credit_limit > 0 AND b.balance >= b.credit_limit * ${settings.creditFrom}::numeric / 100 ORDER BY b.balance / b.credit_limit DESC LIMIT ${LIMIT}`)).map((row) => {
-      const over = Number(row.balance) > Number(row.credit_limit);
-      return { id: `credit:${row.id}:${over ? 'over' : 'near'}`, kind: 'credit', urgent: over, title: String(row.name), detail: `عليه ${money(row.balance)} من حد ${money(row.credit_limit)}` };
-    });
-    const expiry = async (): Promise<Alert[]> => (await read(sql`
-      SELECT p.id, p.name, x.batch, x.expiry, x.expiry::date - current_date AS days FROM (
-        SELECT i.product_id, d.warehouse_id, i.batch_number AS batch, i.expiry_date AS expiry FROM purchase_invoice_items i JOIN purchase_invoices d ON d.id = i.invoice_id
-        WHERE d.org_id = ${orgId} AND d.invoice_type = 'invoice' AND d.status NOT IN ('draft', 'cancelled')
-        UNION SELECT i.product_id, d.warehouse_id, i.batch_number, i.expiry_date FROM stock_voucher_items i JOIN stock_vouchers d ON d.id = i.voucher_id
-        WHERE d.org_id = ${orgId} AND d.type = 'receipt' AND d.status <> 'cancelled'
-      ) x JOIN products p ON p.id = x.product_id
-      WHERE x.expiry ~ '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$' AND ${inBranch(sql`x.warehouse_id`)}
-        AND x.expiry BETWEEN to_char(current_date - ${EXPIRED_DAYS}::int, 'YYYY-MM-DD') AND to_char(current_date + ${settings.expiryDays}::int, 'YYYY-MM-DD')
-        AND EXISTS (SELECT 1 FROM inventory s WHERE s.product_id = p.id AND s.warehouse_id IS NOT DISTINCT FROM x.warehouse_id AND s.quantity > 0)
-      GROUP BY p.id, x.batch, x.expiry ORDER BY x.expiry LIMIT ${LIMIT}`)).map((row) => {
-      const left = Number(row.days);
-      return { id: `expiry:${row.id}:${row.batch ?? ''}:${row.expiry}:${left < 0 ? 'past' : 'near'}`, kind: 'expiry', urgent: left < 0, title: `${row.name}${row.batch ? ` (تشغيلة ${row.batch})` : ''}`, detail: left < 0 ? `انتهت في ${row.expiry}` : `تنتهي ${row.expiry}، بعد ${left} يوم` };
-    });
-
-    // A customer's whole balance crosses branches, so it is not for a branch's users.
-    const found = await Promise.all([
-      settings.receivable && sees('reports', 'customers') ? dueInvoices(orgId, 'customer', settings.receivableDays, inBranch(sql`d.warehouse_id`)) : [],
-      settings.payable && sees('reports', 'suppliers') ? dueInvoices(orgId, 'supplier', settings.payableDays, inBranch(sql`d.warehouse_id`)) : [],
-      settings.credit && sees('reports', 'customers') && !rights.branches.length ? credit() : [],
-      settings.stock && sees('products', 'stock_reports') ? stock() : [],
-      settings.expiry && sees('products', 'stock_reports') ? expiry() : [],
-    ]);
-    return found.flat();
-  }),
+  list: protectedProcedure.query(({ ctx }) => alertsFor(ctx.user)),
 });

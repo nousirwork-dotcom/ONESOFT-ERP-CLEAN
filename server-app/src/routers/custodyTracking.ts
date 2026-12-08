@@ -3,7 +3,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { hsCustodyRecords, hsCustodyEntries, sendSettings, organizations } from '../schema.js';
+import { channelOf, deliver } from '../services/messageChannels.js';
+import { hsCustodyRecords, hsCustodyEntries, organizations } from '../schema.js';
 
 // ─── التحقق من صلاحية العهدة ──────────────────────────────────────────────────
 function assertCustodyPerm(user: { role: string; extraPermissions?: Record<string, boolean> | null }) {
@@ -221,11 +222,10 @@ export const custodyTrackingRouter = router({
       if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: 'السجل غير موجود' });
       if (!record.email) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يوجد بريد إلكتروني مرتبط بهذه العهدة' });
 
-      const [entries, cfg, org] = await Promise.all([
+      const [entries, org] = await Promise.all([
         db.select().from(hsCustodyEntries)
           .where(eq(hsCustodyEntries.custodyId, input.custodyId))
           .orderBy(hsCustodyEntries.sortOrder, hsCustodyEntries.entryDate),
-        db.select().from(sendSettings).where(eq(sendSettings.orgId, ctx.user.orgId)).then(r => r[0] ?? null),
         db.select().from(organizations).where(eq(organizations.id, ctx.user.orgId)).then(r => r[0] ?? null),
       ]);
 
@@ -342,36 +342,10 @@ export const custodyTrackingRouter = router({
           </p>
         </div>`;
 
-      const apiKey    = cfg?.emailApiKey;
-      const fromEmail = cfg?.emailFromEmail || 'noreply@onesoft.sa';
-      const fromName  = cfg?.emailFromName  || org?.name || 'OneSoft ERP';
-      let   status    = 'pending';
-      let   errorMsg: string | undefined;
-
-      if (apiKey && cfg?.emailEnabled) {
-        try {
-          const res = await fetch('https://api.resend.com/emails', {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-            body: JSON.stringify({
-              from:    `${fromName} <${fromEmail}>`,
-              to:      record.email,
-              subject,
-              html:    bodyHtml,
-            }),
-          });
-          const json = await res.json() as { id?: string; message?: string };
-          status   = res.ok ? 'sent' : 'failed';
-          errorMsg = res.ok ? undefined : (json.message || `HTTP ${res.status}`);
-        } catch (e: any) {
-          status = 'failed'; errorMsg = e.message;
-        }
-      } else {
-        status   = 'not_configured';
-        errorMsg = 'لم يتم تهيئة خدمة البريد الإلكتروني';
-      }
-
-      return { status, emailEnabled: !!(apiKey && cfg?.emailEnabled), errorMsg };
+      const { enabled } = await channelOf(ctx.user.orgId, 'email');
+      const errorMsg = !enabled ? 'قناة الإيميل مقفولة. شغّلها من مركز الرسائل.'
+        : await deliver(ctx.user.orgId, 'email', { to: record.email, subject, body: '', html: bodyHtml }).then(() => undefined, (e: Error) => e.message);
+      return { status: !enabled ? 'not_configured' : errorMsg ? 'failed' : 'sent', emailEnabled: enabled, errorMsg };
     }),
 
   // ── إجراءات مُهملة — استخدم listRecords / saveEntries / deleteRecord بدلاً منها ──

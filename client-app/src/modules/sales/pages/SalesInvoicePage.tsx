@@ -1611,17 +1611,23 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     isLoading: navIsLoading,
   } = navigation;
 
+  // Loaded by itself, not through the list: the list may not be here yet, and
+  // it holds the latest invoices only. The customer's code needs the customers.
+  const customersReady = customersQuery.isFetched;
   useEffect(() => {
-    if (!initialInvoiceId) return;
-    void navigation.requestRecordNavigation(initialInvoiceId);
-  }, [initialInvoiceId]);
+    if (!initialInvoiceId || !customersReady) return;
+    let current = true;
+    setErpMode("view" as ERPMode);
+    loadSalesInvoice(initialInvoiceId).then(invoice => { if (current) applyLoadedSalesInvoice(invoice); }, () => toast.error("تعذر تحميل الفاتورة المطلوبة."));
+    return () => { current = false; };
+  }, [initialInvoiceId, customersReady]);
 
-  /* ── تحميل PDF الفاتورة (تُستخدم في SendDocumentPanel) ── */
-  const handleDownloadPdf = useCallback(async () => {
+  /* ── الفاتورة كما تُطبع: للإرسال وللحفظ PDF ── */
+  const invoiceHtml = useCallback(async (): Promise<string | null> => {
     try {
       if (!canUseSellerIdentityForPrint) {
         toast.error(sellerSnapshotWarning);
-        return;
+        return null;
       }
       const qrResult = await QRCodeService.resolveForInvoice(
         qrSettingsQuery.data ? {
@@ -1646,7 +1652,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         zatcaQrCodeSnapshot,
         zatcaPhase2,
       );
-      const ok = PrintEngine.buildAndPrint({
+      return PrintEngine.buildHtml({
         documentType: "sales_invoice",
         data: {
           invoiceNumber: invoiceNumber || "—",
@@ -1695,14 +1701,19 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           : qrSettingsQuery.data?.countrySystem === "eta" ? "ETA QR" : "QR Code",
           qrSize: QR_CODE_PRINT_PX,
       });
-      if (!ok) toast.error("تعذّر فتح نافذة PDF — تحقق من إعدادات المتصفح (السماح بالنوافذ المنبثقة)");
-    } catch (e: any) {
+    } catch {
       toast.error("تعذّر توليد PDF");
+      return null;
     }
   }, [invoiceNumber, invoiceDate, customerName, customerCode, customerTaxNumber, sellerUserId, salespersonsQuery.data,
       paymentType, currency, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
       paidAmount, remainingAmount, effectiveSellerLegalName, effectiveSellerTaxNumber,
        canUseSellerIdentityForPrint, sellerSnapshotWarning, orgQuery.data, qrSettingsQuery.data, templateConfig, zatcaQrCodeSnapshot, zatcaPhase2]);
+
+  const handleDownloadPdf = async () => {
+    const html = await invoiceHtml();
+    if (html && !PrintEngine.print(html)) toast.error("تعذّر فتح نافذة PDF — تحقق من إعدادات المتصفح (السماح بالنوافذ المنبثقة)");
+  };
 
   // ── Unified Toolbar ──────────────────────────────────────────────────────────
   const _sipRef = useRef<any>({});
@@ -2909,26 +2920,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
       {/* ── نافذة الطباعة مع QR Code ──────────────────────────────────── */}
       {/* ── لوحة الإرسال الإلكتروني ──────────────────────────────────────── */}
-      {showSendPanel && (
-        <SendDocumentPanel
-          open={showSendPanel}
-          onClose={() => setShowSendPanel(false)}
-          docType="sales_invoice"
-          docId={savedInvoiceId ?? undefined}
-          docNumber={invoiceNumber || "—"}
-          docTypeName="فاتورة مبيعات"
-          amount={(() => {
-            try {
-              const n = Number(lines.reduce((s, l) => s + (parseFloat(l.total) || 0), 0) - totalDiscount);
-              return new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2 }).format(n);
-            } catch { return "0.00"; }
-          })()}
-          currency={currency || "SAR"}
-          customerId={customerId ?? undefined}
-          customerName={customerName || "العميل"}
-          onDownloadPdf={handleDownloadPdf}
-        />
-      )}
+      {showSendPanel && savedInvoiceId && <SendDocumentPanel invoiceId={savedInvoiceId} getHtml={invoiceHtml} onPrint={() => void handleDownloadPdf()} onClose={() => setShowSendPanel(false)} />}
 
       {showPrintModal && canUseSellerIdentityForPrint && (
         <InvoicePrintModal

@@ -67,9 +67,9 @@ import SettingsModule, {
      
     CfgTestSetupTab, CfgTestEditTab, CfgFieldSpecsTab,
   
-  CfgMessagingWhatsAppTab, CfgMessagingTelegramTab, CfgMessagingEmailTab,
-  CfgMessagingTemplatesTab, CfgMessagingLogTab, CfgAiAssistantTab,
-  CfgPrintSettingsTab, CfgLogoStampTab, CfgSignaturesTab, CfgEmailPdfTab,
+ 
+  CfgAiAssistantTab,
+  CfgPrintSettingsTab, CfgLogoStampTab, CfgSignaturesTab,
   CfgFieldDictionaryTab, CfgPaymentMethodsTab,
   CfgElectronicInvoicingCenterTab, CfgElectronicInvoicingQrTab, CfgElectronicInvoicingZatcaTab,
   CfgZatcaCenterTab,
@@ -82,6 +82,7 @@ import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/
 import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
 import LoyaltyPage from "@/modules/sales/pages/LoyaltyPage";
+import MessagingPage from "@/modules/settings/pages/MessagingPage";
 import { AlertSettingsTab } from "@/modules/settings/pages/AlertSettingsPage";
 import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
@@ -290,16 +291,11 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/test-edit":         CfgTestEditTab,
   "/cfg/field-specs":       CfgFieldSpecsTab,
   "/cfg/loyalty":           LoyaltyPage,
-  "/cfg/messaging-whatsapp":     CfgMessagingWhatsAppTab,
-  "/cfg/messaging-telegram":     CfgMessagingTelegramTab,
-  "/cfg/messaging-email":        CfgMessagingEmailTab,
-  "/cfg/messaging-templates":    CfgMessagingTemplatesTab,
+  "/cfg/messaging":         MessagingPage,
   "/cfg/ai-assistant":           CfgAiAssistantTab,
-  "/cfg/messaging-log":          CfgMessagingLogTab,
   "/cfg/print-settings":         CfgPrintSettingsTab,
   "/cfg/logo-stamp":             CfgLogoStampTab,
   "/cfg/signatures":             CfgSignaturesTab,
-  "/cfg/email-pdf":              CfgEmailPdfTab,
   "/cfg/zatca-center":           CfgZatcaCenterTab,
   "/cfg/system-info":            CfgSystemInfoTab,
   "/cfg/service-management":     CfgServiceManagementTab,

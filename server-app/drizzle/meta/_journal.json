@@ -841,6 +841,13 @@
       "when": 1787206200000,
       "tag": "0120_alert_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1787206300000,
+      "tag": "0121_messaging_center",
+      "breakpoints": true
     }
   ]
 }

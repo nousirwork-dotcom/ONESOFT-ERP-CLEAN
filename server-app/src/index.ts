@@ -578,6 +578,13 @@ try {
   console.error('[zatca-queue] worker could not start:', err);
 }
 
+try {
+  const { startMessaging } = await import('./services/messaging.js');
+  await startMessaging();
+} catch (err) {
+  console.error('[messaging] worker could not start:', err);
+}
+
 export type { AppRouter } from './routers/index.js';
 
 function safeStartupMessage(value: string): string {

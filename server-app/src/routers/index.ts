@@ -11,7 +11,6 @@ import { documentJournalsRouter }   from './documentJournals.js';
 import { documentTemplatesRouter }  from './documentTemplates.js';
 import { postingDefinitionsRouter } from './postingDefinitions.js';
 import { documentTypesRouter }      from './documentTypes.js';
-import { documentSendRouter }       from './documentSend.js';
 import { postingRouter }            from './posting.js';
 import { dailyPostingRouter }       from './dailyPosting.js';
 import { syncRouter }               from './sync.js';
@@ -60,6 +59,7 @@ import { approvalsRouter } from './approvals.js';
 import { discountsRouter } from './discounts.js';
 import { loyaltyRouter } from './loyalty.js';
 import { alertsRouter } from './alerts.js';
+import { messagingRouter } from './messaging.js';
 import { customerGroupsRouter } from './customerGroups.js';
 import {
   userGroupsRouter, groupMembersRouter,
@@ -91,6 +91,7 @@ const baseConfig = {
   discounts:           discountsRouter,
   loyalty:             loyaltyRouter,
   alerts:              alertsRouter,
+  messaging:           messagingRouter,
   customerGroups:      customerGroupsRouter,
   groupMembers:        groupMembersRouter,
   qrSettings:          qrSettingsRouter,
@@ -123,7 +124,6 @@ const baseConfig = {
   documentTemplates:   documentTemplatesRouter,
   documentTypes:       documentTypesRouter,
   postingDefinitions:  postingDefinitionsRouter,
-  documentSend:        documentSendRouter,
   posting:             postingRouter,
   dailyPosting:        dailyPostingRouter,
   postingEngine:       postingEngineRouter,

@@ -27,7 +27,7 @@ param(
 
   [string]$OldVersion = '1.0.0',
   [string]$NewVersion = '1.0.43',
-  [string]$ExpectedSchemaVersion = '0120_alert_settings',
+  [string]$ExpectedSchemaVersion = '0121_messaging_center',
   [string]$BaselineVersion = '',
   [string]$BaselineSchemaVersion = '0093_schema_compatibility_repair',
   [string]$InstallDir = 'C:\Program Files\OneSoft ERP',

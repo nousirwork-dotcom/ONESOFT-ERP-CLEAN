@@ -2,7 +2,7 @@
   "version": "1.0.43",
   "build": "20261206.001",
   "releaseDate": "2026-12-06",
-  "schemaVersion": "0120_alert_settings",
+  "schemaVersion": "0121_messaging_center",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

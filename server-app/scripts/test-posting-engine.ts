@@ -1137,6 +1137,70 @@ async function main() {
     assert(!(await alertsOf(viewer.call, 'receivable')).length && !(await alertsOf(viewer.call, 'expiry')).length, 'another branch is not told'); await caller.permissions.clear({ kind: 'user', id: viewer.id });
     await caller.alerts.save({ ...(await caller.alerts.settings()), stock: false }); assert(!(await alertsOf(caller, 'stock')).length, 'an alert switched off');
     pass('alerts');
+
+    // ── Messages: nothing leaves, every provider is played here ──
+    const msg = await import('../src/services/messaging.js'); const { dueTurn, reportSettings } = await import('../src/services/messageReports.js');
+    const realFetch = globalThis.fetch; const calls: Array<{ url: string; body: any }> = []; let answer: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true, result: { message_id: 7, username: 'shop_bot' } } });
+    globalThis.fetch = (async (url: any, init: any) => { calls.push({ url: String(url), body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body }); const a = answer(String(url)); return new Response(JSON.stringify(a.body), { status: a.status ?? 200 }); }) as typeof fetch;
+    try {
+      await refused(() => caller.messaging.saveChannel({ channel: 'telegram', enabled: true, settings: {} }), 'التوكن', 'a channel on without a key');
+      await caller.messaging.saveChannel({ channel: 'telegram', enabled: true, settings: { welcome: 'hello' }, secret: '123:SECRET' });
+      const kept = (await q(client, "SELECT secret FROM message_channels WHERE org_id = $1 AND channel = 'telegram'", [orgId])).rows[0].secret;
+      assert(kept.startsWith('ENC:') && !JSON.stringify(await caller.messaging.channels()).includes('SECRET'), 'the key is encrypted and never answered');
+      assert((await caller.messaging.checkChannel({ channel: 'telegram' })).message.includes('@shop_bot'), 'a working bot says its name');
+      await refused(() => seller.call.messaging.channels(), 'صلاحية', 'a seller reading the channels'); await refused(() => seller.call.messaging.launchCampaign({ id: 1, test: false }), 'صلاحية', 'a seller sending a campaign');
+      // People who pressed Start
+      const chat = (id: number, first_name: string) => ({ id, type: 'private', first_name });
+      answer = (url) => ({ body: { ok: true, result: url.endsWith('getUpdates') ? [{ update_id: 5, message: { text: '/start', chat: chat(1001, 'Boss') } }, { update_id: 6, message: { text: '/start', chat: chat(1002, 'Buyer') } }, { update_id: 7, message: { text: '/start', chat: chat(1003, 'Gone') } }, { update_id: 8, message: { text: '/stop', chat: chat(1003, 'Gone') } }] : { message_id: 1 } } });
+      assert((await caller.messaging.refreshSubscribers()).added === 3 && calls.filter((c) => c.body?.text === 'hello').length === 3, 'subscribers are added and welcomed');
+      answer = () => ({ body: { ok: true, result: [] } }); await caller.messaging.refreshSubscribers(); assert(calls.at(-1)!.body.offset === 9, 'each update is read once');
+      answer = () => ({ body: { ok: true, result: { message_id: 9 } } });
+      const people = await caller.messaging.recipients(); const mBoss = people.find((p) => p.name === 'Boss')!; const mBuyer = people.find((p) => p.name === 'Buyer')!; assert(!people.find((p) => p.name === 'Gone')!.isActive, '/stop stops');
+      await caller.messaging.saveRecipient({ ...mBoss, isInternal: true }); await caller.messaging.saveRecipient({ ...mBuyer, customerId: aCustomer });
+      assert((await q(client, 'SELECT telegram_id FROM customers WHERE id = $1', [aCustomer])).rows[0].telegram_id === '1002', 'the customer card gets the chat');
+      const phone = await caller.messaging.saveRecipient({ channel: 'whatsapp', address: '٠٥٠ 123 4567', name: 'W', customerId: null, isInternal: false, isActive: false });
+      assert((await caller.messaging.recipients()).find((p) => p.id === phone.id)!.address === '966501234567', 'a local mobile becomes international');
+      // Campaigns
+      const campaign = await caller.messaging.saveCampaign({ name: 'Sale', settings: { channel: 'telegram', body: 'Hi {name}' } });
+      assert((await caller.messaging.audience({ id: campaign.id })).names.join() === 'A customer', 'neither the company nor who stopped');
+      await caller.messaging.launchCampaign({ id: campaign.id, test: false }); await refused(() => caller.messaging.launchCampaign({ id: campaign.id, test: false }), 'اتبعتت', 'the same campaign twice');
+      answer = () => ({ status: 429, body: { ok: false, parameters: { retry_after: 30 } } }); assert((await msg.sendNext())!.status === 'queued', 'a busy provider is tried again later');
+      assert(await msg.sendNext() === null, 'and not before its time'); await q(client, "UPDATE document_send_logs SET next_at = now() WHERE status = 'queued'");
+      answer = () => ({ body: { ok: true, result: { message_id: 9 } } }); assert((await msg.sendNext())!.status === 'sent' && calls.at(-1)!.body.text === 'Hi A customer', 'then it goes');
+      const [done] = await caller.messaging.campaigns(); assert(done.sent === 1 && !done.waiting && !done.failed, 'the campaign counts what happened');
+      // Reports
+      const at = (time: string) => new Date(`2026-12-08T${time}`); const daily = reportSettings.parse({ kind: 'sales', channel: 'telegram', recipients: [mBoss.id], hour: 8, minute: 30 });
+      assert(dueTurn(daily, at('08:29:00')) === null && dueTurn(daily, at('12:00:00')) === 'D2026-12-08' && dueTurn({ ...daily, every: 'week', weekday: 3 }, at('12:00:00')) === null, 'daily and weekly turns');
+      assert(dueTurn({ ...daily, every: 'minutes', minutes: 30, fromHour: 8 }, at('08:45:00')) === 'T2026-12-08/1' && dueTurn({ ...daily, every: 'minutes', fromHour: 9 }, at('08:45:00')) === null && dueTurn({ ...daily, every: 'month', monthDay: 9 }, at('12:00:00')) === null, 'within the hours, and monthly');
+      const report = await caller.messaging.saveReport({ name: 'Daily', isActive: true, settings: { ...daily, period: 'today', profit: true, excel: true, hour: 0, minute: 0 } });
+      await msg.runDueReports(); assert(await msg.sendNext() === null, 'a time already passed waits for tomorrow');
+      await q(client, 'UPDATE message_reports SET last_turn = NULL WHERE id = $1', [report.id]); await msg.runDueReports(); await msg.runDueReports();
+      assert((await msg.sendNext())!.status === 'sent' && await msg.sendNext() === null && calls.at(-1)!.url.endsWith('sendDocument') && calls.at(-1)!.body.get('caption').includes('الربح'), 'the report goes once, with its sheet');
+      const net = (await q(client, "SELECT sum((CASE WHEN invoice_type IN ('return','credit_note') THEN -1 ELSE 1 END) * (total - tax_amount) * base_rate) n FROM sales_invoices WHERE org_id = $1 AND status NOT IN ('draft','cancelled') AND invoice_type IN ('sale','return','credit_note','debit_note') AND invoice_date::date = current_date", [orgId])).rows[0].n;
+      const text = (kind: 'sales' | 'products' | 'alerts') => caller.messaging.previewReport({ name: 'x', settings: { ...daily, kind, period: 'today' } }).then((r) => r.body);
+      const shownNet = Number(net).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); assert((await text('sales')).includes(shownNet) && (await text('products')).includes(shownNet), 'sales and products add up to the invoices'); assert((await text('alerts')).includes('A customer'), 'what needs attention');
+      const clerkRights = (screens: object, hidden: string[] = []) => caller.permissions.save({ kind: 'user', id: clerk.id, rights: { screens, actions: [], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [otherBranch], books: [], hidden } as any });
+      await clerkRights({ messaging: ['view', 'edit'], stock_reports: ['view'] }, ['prod_cost']);
+      await refused(() => clerk.call.messaging.previewReport({ name: 'x', settings: { ...daily, profit: true } }), 'التكلفة', 'profit for who may not see cost'); await refused(() => clerk.call.messaging.previewReport({ name: 'x', settings: { ...daily, branches: [warehouseId] } }), 'بره صلاحيات', 'another branch');
+      await refused(() => clerk.call.messaging.saveChannel({ channel: 'telegram', enabled: false, settings: {} }), 'الإعدادات', 'channels are for the settings'); await caller.permissions.clear({ kind: 'user', id: clerk.id });
+      // Each new invoice
+      await caller.messaging.saveReport({ name: 'New', isActive: true, settings: { ...daily, kind: 'invoice' } }); await msg.runDueReports(); assert(await msg.sendNext() === null, 'older invoices are not news');
+      const fresh = await lSell(); await msg.runDueReports(); await msg.runDueReports(); assert((await msg.sendNext())!.status === 'sent' && await msg.sendNext() === null && calls.at(-1)!.body.text.includes('فاتورة جديدة'), 'a new invoice is told once');
+      // A document
+      const ready = await caller.messaging.forDocument({ invoiceId: fresh.id }); assert(ready.body.includes('فاتورة مبيعات رقم') && !ready.body.includes('{') && ready.ready.telegram && !ready.ready.whatsapp, 'the message is filled in');
+      const viaLink = await caller.messaging.sendDocument({ invoiceId: fresh.id, channel: 'whatsapp', to: '0501234567', body: 'x' }); assert(viaLink.url?.startsWith('https://wa.me/966501234567') && (await caller.messaging.forDocument({ invoiceId: fresh.id })).log[0].status === 'opened', 'without the API it is opened, not sent');
+      answer = () => ({ status: 403, body: { ok: false } }); assert((await caller.messaging.sendDocument({ invoiceId: fresh.id, channel: 'telegram', to: '1002', body: 'x' })).status === 'failed' && !(await caller.messaging.recipients()).find((p) => p.id === mBuyer.id)!.isActive, 'who blocked the bot is stopped');
+      await refused(() => viewer.call.messaging.sendDocument({ invoiceId: 99999999, channel: 'telegram', to: '1002', body: 'x' }), 'غير موجود', 'a document that is not there');
+      // WhatsApp templates, and Resend with a file
+      await caller.messaging.saveChannel({ channel: 'whatsapp', enabled: true, settings: { phoneNumberId: '55', template: 'news' }, secret: 'WKEY' }); answer = () => ({ body: { messages: [{ id: 'wamid' }] } });
+      const wa = await caller.messaging.sendDocument({ invoiceId: fresh.id, channel: 'whatsapp', to: '0501234567', body: 'a\nb' }); const sentWa = calls.at(-1)!.body; assert(wa.status === 'sent' && sentWa.template.name === 'news' && sentWa.template.components[0].parameters[0].text === 'a | b', 'an approved template, on one line');
+      await caller.messaging.saveChannel({ channel: 'email', enabled: true, settings: { provider: 'resend', fromEmail: 'a@b.co' }, secret: 'RKEY' }); await refused(() => caller.messaging.saveChannel({ channel: 'email', enabled: true, settings: { provider: 'smtp', host: 'evil.test' } }), 'كلمة المرور', 'the password does not follow to another server');
+      answer = () => ({ body: { id: 'r1' } }); const mail = await caller.messaging.sendDocument({ invoiceId: fresh.id, channel: 'email', to: 'c@d.co', body: '<b>', html: '<html><body>فاتورة<script>document.body.innerHTML=""</script></body></html>' });
+      assert(mail.status === 'sent' && Buffer.from(calls.at(-1)!.body.attachments[0].content, 'base64').subarray(0, 4).toString() === '%PDF' && calls.at(-1)!.body.html.includes('&lt;b&gt;'), 'the invoice goes as a PDF');
+      assert((await q(client, "SELECT count(*)::int n FROM document_send_logs WHERE file IS NOT NULL AND status <> 'queued'")).rows[0].n === 0, 'files are not kept after sending');
+      await q(client, 'UPDATE message_reports SET is_active = false');
+    } finally { globalThis.fetch = realFetch; }
+    pass('messages: channels, subscribers, campaigns, reports, documents');
     pass('discounts: rules, stacking, caps, coupons, tiers, seller limits');
     // Accounts
     const boss = await member('superadmin', 'p-boss');

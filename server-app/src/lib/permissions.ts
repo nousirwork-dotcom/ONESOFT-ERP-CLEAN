@@ -34,6 +34,7 @@ export const SCREENS = {
   settings: ['الإعدادات', 'الإعدادات', plain], warehouses: ['الإعدادات', 'المخازن والفروع', plain],
   discounts: ['الإعدادات', 'الخصومات والعروض والكوبونات', ['view', 'edit', 'delete']],
   loyalty: ['الإعدادات', 'نقاط الولاء وكروت الهدايا', ['view', 'add', 'edit']],
+  messaging: ['الإعدادات', 'مركز الرسائل: التقارير المجدولة والحملات والسجل', ['view', 'edit', 'delete']],
   branding: ['الإعدادات', 'تعديل هوية النظام', ['view']],
   hs_rentals: ['المساعدة والخدمات', 'الإيجارات والعقود', ['view']], hs_custody: ['المساعدة والخدمات', 'العهد والمصروفات', ['view']],
   hs_customers: ['المساعدة والخدمات', 'متابعة العملاء', ['view']], hs_tasks: ['المساعدة والخدمات', 'المهام والتذكيرات', ['view']],
@@ -110,7 +111,7 @@ export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehou
     [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10, hidden: ['prod_cost'] } },
   warehouse_manager: { label: 'أمين مخزن', rights: { ...NONE, screens: grant([[['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count'], 'all'],
     [['warehouses', 'purchase_order', 'purchase_invoice', 'suppliers', 'stock_reports'], ['view', 'print']]]), actions: ['backdate'] } },
-  viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings' && key !== 'branding' && !/^(hs|ai)_/.test(key)), ['view', 'print']]]) } },
+  viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings' && key !== 'messaging' && key !== 'branding' && !/^(hs|ai)_/.test(key)), ['view', 'print']]]) } },
 };
 
 export type PermissionUser = { id: number; orgId: number; role: string };
@@ -314,7 +315,7 @@ const CHANGES: Record<string, Rule> = {
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
   alerts: 'settings', documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
   paymentMethods: 'settings', taxDefinitions: 'settings', currencies: 'settings', qrSettings: 'settings', postingDefinitions: 'settings', zatca: 'settings',
-  documentSend: 'settings', 'documentSend.sendWhatsApp': 'anyone', 'documentSend.sendTelegram': 'anyone', 'documentSend.sendEmail': 'anyone',
+  messaging: 'messaging', 'messaging.saveChannel': 'settings', 'messaging.checkChannel': 'settings', 'messaging.sendDocument': salesDocument,
   'orgs.updateCurrent': 'settings', 'setup.updateCompanyInfo': 'settings',
   auth: 'anyone', recovery: 'anyone', 'users.changeMyPassword': 'anyone', 'users.setAdminPassword': 'anyone', 'uiPrefs.save': 'anyone', license: 'anyone', branding: 'anyone',
   approvals: 'anyone', chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone',
@@ -334,6 +335,8 @@ const READS: Record<string, readonly ScreenKey[]> = {
   'accounting.trialBalance': ['reports'], 'accounting.accountStatement': ['reports'],
   'partyAccounts.statement': ['reports', 'customers', 'suppliers'], 'partyAccounts.balances': ['reports', 'customers', 'suppliers'],
   'discounts.list': ['discounts'], 'loyalty.points': ['loyalty'], 'loyalty.cards': ['loyalty'], 'loyalty.moves': ['loyalty'], 'discounts.log': ['discounts'], 'discounts.tiers': ['discounts'], 'dailyPosting.preview': ['posting_center'], 'stockVouchers.get': ['stock_receipt', 'stock_issue', 'stock_transfer', 'stock_reports'],
+  'messaging.channels': ['messaging', 'settings'], 'messaging.recipients': ['messaging'], 'messaging.reports': ['messaging'], 'messaging.campaigns': ['messaging'], 'messaging.audience': ['messaging'],
+  'messaging.templates': ['messaging'], 'messaging.log': ['messaging'], 'messaging.forDocument': anySales,
   'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
 };
 
@@ -342,6 +345,7 @@ function rightFor(procedure: string): Right {
   if (/^(post|run|stop|repost|confirm)/.test(procedure)) return 'post';
   if (/^(delete|remove)/.test(procedure)) return 'delete';
   if (/^(create|add|import|bulkImport|clone)/.test(procedure)) return 'add';
+  if (procedure === 'sendDocument') return 'print';
   return 'edit';
 }
 
