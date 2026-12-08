@@ -58,7 +58,7 @@ export const printDesignsRouter = router({
     const { rows: own } = await db.execute(sql`SELECT code, name_ar AS "nameAr", name_en AS "nameEn", field_type AS "fieldType", category FROM field_dictionary WHERE org_id = ${orgId} AND NOT is_system AND is_active`);
     const designs = rows.flatMap((row) => {
       const code = row.base ? `std-${row.base}` : `my-${row.id}`; const design = freeDesign.safeParse(row.design); if (!design.success || (input.code && input.code !== code)) return [];
-      const texts = design.data.pieces.map((p) => p.text ?? '').join(' ');
+      const texts = design.data.pieces.map((p) => `${p.text ?? ''} {${p.when?.field ?? ''}}`).join(' ');
       return [{ base: String(row.base), group: row.kind as DesignFile['designs'][number]['group'], name: STARTERS.find((one) => one.id === row.base)?.name ?? String(row.name), design: design.data, uses: Object.keys(used).filter((type) => used[type as PrintType] === code), fields: own.filter((one) => texts.includes(`{${one.code}}`)) as DesignFile['designs'][number]['fields'] }];
     });
     if (!designs.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'لا توجد تصميمات محفوظة أو نماذج معدّلة لتصديرها' });

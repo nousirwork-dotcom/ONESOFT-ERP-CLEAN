@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { PaperFrame } from "@/shared/components/DocumentPrintWindow";
-import { BANDS, designCss, designPage, drawBand, fieldsOf, fontFaces, FONTS, groupOf, KINDS, PAPERS, sizeOf, type Band, type Design, type DesignData, type Group, type Kind, type Piece } from "@/shared/lib/freeDesign";
+import { BANDS, CONDITIONS, designCss, designPage, drawBand, fieldsOf, fontFaces, FONTS, groupOf, KINDS, PAID_STATES, PAPERS, sizeOf, type Band, type Design, type DesignData, type Group, type Kind, type Piece, type When } from "@/shared/lib/freeDesign";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { smallerPicture } from "@/shared/lib/smallerPicture";
 import { trpc } from "@/shared/lib/trpc";
@@ -111,6 +111,16 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
   const insert = (field: string) => { if (!field) return; if (one?.kind === "text") set({ text: one.text === "نص جديد" || !one.text ? `{${field}}` : `${one.text} {${field}}` }); else add("text", { text: `{${field}}` }); };
   const unknown = known && one?.text ? [...one.text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).filter(code => !Object.hasOwn(labels, code)) : [];
   const css = designCss(design);
+  const lineOnly = picked.length > 0 && picked.every(p => p.band === "line"); const when = picked[0]?.when; const mixed = picked.some(p => JSON.stringify(p.when) !== JSON.stringify(when)); const paid = when?.field === "PAYMENT_STATUS"; const compared = !!when && when.is !== "filled" && when.is !== "empty";
+  const setWhen = (values: Partial<When>) => when && set({ when: { ...when, ...values } });
+  const condition = known && <fieldset className="space-y-2 rounded-lg border p-2 text-xs"><legend className="px-1 font-semibold">شرط الظهور</legend>
+    <select aria-label="حقل الشرط" className={SELECT} value={mixed ? "mixed" : when?.field ?? ""} onChange={e => { const field = e.target.value; const state = field === "PAYMENT_STATUS"; set({ when: field ? { field, is: state ? "equals" : "filled", ...(state ? { value: PAID_STATES[0] } : {}), ...(when?.close ? { close: true } : {}) } : undefined }); }}>
+      {mixed && <option value="mixed" disabled>شروط مختلفة</option>}<option value="">يظهر دائمًا</option>{lineOnly && options("يظهر حسب بيانات السطر", known.line)}{options("يظهر حسب حقولي", known.page.filter(f => f.mine))}{options("يظهر حسب بيانات المستند", known.page.filter(f => !f.mine))}{when && !mixed && !Object.hasOwn(labels, when.field) && <option value={when.field}>{when.field}</option>}</select>
+    {when && !mixed && <><select aria-label="نوع الشرط" className={SELECT} value={when.is} onChange={e => setWhen({ is: e.target.value as When["is"] })}>{(Object.keys(CONDITIONS) as Array<When["is"]>).filter(key => !paid || key === "equals" || key === "not").map(key => <option key={key} value={key}>إذا كان {CONDITIONS[key]}</option>)}</select>
+      {compared && (paid ? <select aria-label="قيمة الشرط" className={SELECT} value={when.value ?? ""} onChange={e => setWhen({ value: e.target.value })}>{PAID_STATES.map(state => <option key={state}>{state}</option>)}</select> : <Input aria-label="قيمة الشرط" placeholder="القيمة" className="h-8 text-xs" maxLength={200} value={when.value ?? ""} onChange={e => setWhen({ value: e.target.value })} />)}
+      {paid && <p className="text-[11px] leading-5 text-muted-foreground">الحالة وقت إصدار الفاتورة. لا تتغير بسندات القبض أو الصرف اللاحقة.</p>}
+      {picked.every(p => p.band === "header" || p.band === "footer") && <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={!!when.close} onChange={e => setWhen({ close: e.target.checked || undefined })} />رفع ما أسفله عند الإخفاء</label>}</>}
+  </fieldset>;
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="مصمم النماذج" dir="rtl" className="fixed inset-x-0 bottom-0 top-[var(--titlebar-h)] z-[10050] flex flex-col bg-neutral-200 text-sm">
@@ -139,6 +149,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
               <div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs"><span>المحاذاة</span><select className={SELECT} value={picked[0].align ?? "right"} onChange={e => set({ align: e.target.value as Piece["align"] })}><option value="right">يمين</option><option value="center">وسط</option><option value="left">يسار</option></select></label><label className="space-y-1 text-xs"><span>المحاذاة الرأسية</span><select className={SELECT} value={picked[0].top ? "top" : "middle"} onChange={e => set({ top: e.target.value === "top" })}><option value="middle">وسط</option><option value="top">أعلى</option></select></label></div></>}
             {one && <div className="grid grid-cols-2 gap-2">{number("x", "من اليسار (مم)")}{number("y", "من الأعلى (مم)")}{number("w", "العرض (مم)")}{number("h", "الارتفاع (مم)")}</div>}
             {picked.some(p => p.kind === "text" || p.kind === "line" || p.kind === "box") && colour("color", "اللون")}{picked.every(p => p.kind !== "line" && p.kind !== "barcode") && <>{colour("fill", "الخلفية", true)}<label className="block space-y-1 text-xs"><span>سمك الإطار (مم)</span><Input type="number" min={0} max={5} step={0.1} dir="ltr" className="h-8 text-xs" value={picked[0].border ?? 0} onChange={e => { const border = e.target.valueAsNumber; if (border >= 0 && border <= 5) set({ border }); }} /></label></>}
+            {condition}
             {one && <label className="block space-y-1 text-xs"><span>القسم</span><select className={SELECT} value={one.band} onChange={e => set({ band: e.target.value as Band, y: 1 })}>{bandNames.map(band => <option key={band} value={band}>{BANDS[band]}</option>)}</select></label>}
             <div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => layer(true)}>إلى الأمام</Button><Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => layer(false)}>إلى الخلف</Button>{one && (one.band === "line" || one.band === "columns") && <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => column(one)}>تحديد العمود</Button>}</div>
           </> : <>
@@ -159,7 +170,7 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
                 <div className="relative bg-white" style={{ height: design.bands[band] * scale }}>
                   <Drawn css={css} zoom={zoom} html={drawBand(design, band, data, data.lines[0] ?? null, names ? labels : undefined, true)} />
                   {design.pieces.filter(p => p.band === band).map(p => { const on = chosen.includes(p.id); return (
-                    <div key={p.id} title={KINDS[p.kind]} className={`absolute cursor-move ${on ? "z-10 outline outline-2 outline-blue-500" : "hover:outline hover:outline-1 hover:outline-blue-400"}`} style={{ left: p.x * scale, top: p.y * scale - (p.h * scale < 5 ? 2 : 0), width: Math.max(5, p.w * scale), height: Math.max(5, p.h * scale) }} onMouseDown={e => grab(e, p)} onDoubleClick={() => { if (p.band === "line" || p.band === "columns") column(p); }}>
+                    <div key={p.id} title={p.when ? `${KINDS[p.kind]} (يظهر بشرط)` : KINDS[p.kind]} className={`absolute cursor-move ${p.when ? "border border-dashed border-amber-500" : ""} ${on ? "z-10 outline outline-2 outline-blue-500" : "hover:outline hover:outline-1 hover:outline-blue-400"}`} style={{ left: p.x * scale, top: p.y * scale - (p.h * scale < 5 ? 2 : 0), width: Math.max(5, p.w * scale), height: Math.max(5, p.h * scale) }} onMouseDown={e => grab(e, p)} onDoubleClick={() => { if (p.band === "line" || p.band === "columns") column(p); }}>
                       {on && <span className="absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-se-resize border border-white bg-blue-600" onMouseDown={e => grab(e, p, true)} />}
                     </div>); })}
                 </div>
@@ -174,10 +185,12 @@ export default function FreeDesigner({ id: opened, base, group, name: openedName
 }
 
 export function DesignPreview({ design, data, name, onClose }: { design: Design; data: DesignData; name: string; onClose: () => void }) {
-  const { html, paper } = designPage(design, data, { title: name });
+  const [without, setWithout] = useState(false); const some = design.pieces.some(p => p.when);
+  // A field that is never there, so no condition is met.
+  const { html, paper } = designPage(without ? { ...design, pieces: design.pieces.map(p => (p.when ? { ...p, when: { field: "", is: "filled" as const, close: p.when.close } } : p)) } : design, data, { title: name });
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`معاينة ${name}`} dir="rtl" className="fixed inset-x-0 bottom-0 top-[var(--titlebar-h)] z-[10060] flex flex-col bg-neutral-600">
-      <div className="flex shrink-0 items-center gap-3 border-b bg-card px-5 py-3"><h2 className="ml-auto text-base font-semibold">معاينة {name} ببيانات تجريبية</h2><Button type="button" onClick={() => PdfExporter.print(html)}>طباعة تجربة / PDF</Button><Button type="button" autoFocus variant="outline" onClick={onClose}>رجوع</Button></div>
+      <div className="flex shrink-0 items-center gap-3 border-b bg-card px-5 py-3"><h2 className="ml-auto text-base font-semibold">معاينة {name} ببيانات تجريبية</h2>{some && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={without} onChange={e => setWithout(e.target.checked)} />إخفاء العناصر المشروطة</label>}<Button type="button" onClick={() => PdfExporter.print(html)}>طباعة تجربة / PDF</Button><Button type="button" autoFocus variant="outline" onClick={onClose}>رجوع</Button></div>
       <div className="flex flex-1 items-start justify-center overflow-auto p-6"><PaperFrame html={html} width={paper.width} title={name} /></div>
     </div>, document.body);
 }

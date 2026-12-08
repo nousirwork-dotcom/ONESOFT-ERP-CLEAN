@@ -13,10 +13,15 @@ export const BANDS = { header: "رأس المستند", columns: "عناوين �
 export type Band = keyof typeof BANDS;
 export const KINDS = { text: "نص أو حقل", line: "خط", box: "مربع", logo: "شعار الشركة", qr: "رمز QR", stamp: "ختم الشركة", image: "صورة", barcode: "باركود رقم المستند" };
 export type Kind = keyof typeof KINDS;
+export const CONDITIONS = { filled: "له قيمة", empty: "فارغ أو صفر", equals: "يساوي", not: "لا يساوي", more: "أكبر من", less: "أقل من" };
+/** Printed only when the field is so. `close`: what is under it moves up into its place. */
+export type When = { field: string; is: keyof typeof CONDITIONS; value?: string; close?: boolean };
+/** As it was when the document was issued: later collections are not tied to one invoice. */
+export const PAID_STATES = ["مدفوعة", "مدفوعة جزئيًا", "آجلة"] as const;
 export type Piece = {
   id: string; band: Band; kind: Kind; x: number; y: number; w: number; h: number;
   /** Words, with fields as {name}. */ text?: string; size?: number; bold?: boolean; align?: "right" | "center" | "left"; top?: boolean;
-  /** #hex, or "main" for the design's colour. */ color?: string; fill?: string; border?: number; src?: string;
+  /** #hex, or "main" for the design's colour. */ color?: string; fill?: string; border?: number; src?: string; when?: When;
 };
 export const PAPERS = { A4: [210, 297], A5: [148, 210], Letter: [216, 279], R80: [80, 0], R58: [58, 0] } as const;
 export type Design = { paper: keyof typeof PAPERS; landscape: boolean; font: keyof typeof FONTS; color: string; /** Empty lines fill the table up to this many. */ rows: number; arabicDigits?: boolean; bands: Record<Band, number>; pieces: Piece[] };
@@ -37,7 +42,7 @@ const PARTY = { party_label: "تسمية الطرف (العميل / المورد
 export const GROUPS = {
   commercial: {
     label: "الفواتير والعروض والأوامر", types: ["out_invoice", "out_refund", "quotation", "sale_order", "in_invoice", "in_refund", "purchase_order"],
-    fields: { ...DOCUMENT, datetime: "التاريخ والوقت", due: "تاريخ الاستحقاق", payment: "نوع الدفع", warehouse: "الفرع أو المخزن", salesman: "البائع", order_ref: "رقم الأمر أو المرجع", origin: "الفاتورة الأصلية", number_label: "تسمية رقم المستند", date_label: "تسمية تاريخ المستند", supply: "تاريخ التوريد أو الاستلام", supply_label: "تسمية تاريخ التوريد", reference_label: "تسمية المرجع", reference: "رقم الطلب أو الفاتورة الأصلية", ...PARTY, seller: "اسم البائع", seller_vat: "الرقم الضريبي للبائع", seller_cr: "السجل التجاري للبائع", seller_address: "عنوان البائع", seller_phone: "جوال البائع", buyer: "اسم المشتري", buyer_vat: "الرقم الضريبي للمشتري", buyer_code: "رمز المشتري", buyer_address: "عنوان المشتري", buyer_phone: "جوال المشتري", subtotal: "الإجمالي قبل الخصم", discount: "الخصم", untaxed: "الإجمالي قبل الضريبة", tax: "الضريبة", total: "الإجمالي النهائي", paid: "المدفوع", remaining: "المتبقي", words: "المبلغ كتابة", words_en: "المبلغ كتابة إنجليزي", currency: "العملة", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY },
+    fields: { ...DOCUMENT, datetime: "التاريخ والوقت", due: "تاريخ الاستحقاق", payment: "نوع الدفع", warehouse: "الفرع أو المخزن", salesman: "البائع", order_ref: "رقم الأمر أو المرجع", origin: "الفاتورة الأصلية", number_label: "تسمية رقم المستند", date_label: "تسمية تاريخ المستند", supply: "تاريخ التوريد أو الاستلام", supply_label: "تسمية تاريخ التوريد", reference_label: "تسمية المرجع", reference: "رقم الطلب أو الفاتورة الأصلية", ...PARTY, seller: "اسم البائع", seller_vat: "الرقم الضريبي للبائع", seller_cr: "السجل التجاري للبائع", seller_address: "عنوان البائع", seller_phone: "جوال البائع", buyer: "اسم المشتري", buyer_vat: "الرقم الضريبي للمشتري", buyer_code: "رمز المشتري", buyer_address: "عنوان المشتري", buyer_phone: "جوال المشتري", subtotal: "الإجمالي قبل الخصم", discount: "الخصم", untaxed: "الإجمالي قبل الضريبة", tax: "الضريبة", total: "الإجمالي النهائي", status: "حالة السداد عند الإصدار", paid: "المدفوع", remaining: "المتبقي", words: "المبلغ كتابة", words_en: "المبلغ كتابة إنجليزي", currency: "العملة", items: "عدد الأصناف", quantity: "إجمالي الكميات", ...COMPANY },
     line: { no: "م", code: "كود الصنف", name: "اسم الصنف", full: "الصنف بالرمز والاسم", barcode: "باركود الصنف", unit: "الوحدة", qty: "الكمية", price: "السعر", discount: "الخصم", discount_pct: "نسبة الخصم", taxable: "قبل الضريبة", tax_pct: "نسبة الضريبة", tax: "الضريبة", total: "الإجمالي" },
   },
   voucher: { label: "سندات القبض والصرف", types: ["payment_in", "payment_out"], fields: { ...DOCUMENT, ...PARTY, amount: "المبلغ", words: "المبلغ كتابة", currency: "العملة", method: "طريقة الدفع", check_no: "رقم الشيك", about: "وذلك عن", ...COMPANY }, line: {} },
@@ -61,12 +66,55 @@ const within = (value: number, most: number) => Math.max(0, Math.min(most, value
 export const designCss = (d: Design) => `.fd{direction:ltr;width:${sizeOf(d).width}mm;color:#111;font-family:'${FONTS[d.font].regular}',Tahoma,sans-serif;font-size:10pt;line-height:1.3;background:#fff}.fd *{box-sizing:border-box;margin:0;padding:0}.fd b{font-weight:${FONTS[d.font].files.length ? "normal" : "bold"};font-family:'${FONTS[d.font].bold}',Tahoma,sans-serif}.fd img{display:block;width:100%;height:100%;object-fit:contain}.fd table{width:100%;border-collapse:collapse;table-layout:fixed}.fd thead{display:table-header-group}.fd tr{break-inside:avoid}.fd td{border:0}.fd .b{position:relative;overflow:visible}.fd .r{display:grid;grid-template-columns:minmax(0,1fr)}`;
 export const sizeOf = (d: Pick<Design, "paper" | "landscape">) => { const [w, h] = PAPERS[d.paper]; return h && d.landscape ? { width: h, height: w } : { width: w, height: h }; };
 
+/** "1,250.00" as a number. A date or a number with a unit is none. */
+const figure = (text: string) => { const plain = text.replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c))).replace(/[,٬\s]/g, "").replace("٫", "."); return /^-?\d+(\.\d+)?%?$/.test(plain) ? parseFloat(plain) : NaN; };
+export function isShown(when: When | undefined, values: Record<string, string>): boolean {
+  if (!when) return true;
+  const has = (values[when.field] ?? "").trim(); const wanted = (when.value ?? "").trim(); const a = figure(has); const b = figure(wanted);
+  const same = Number.isNaN(a) || Number.isNaN(b) ? has === wanted : a === b;
+  switch (when.is) {
+    case "filled": return has !== "" && a !== 0;
+    case "empty": return has === "" || a === 0;
+    case "equals": return same;
+    case "not": return !same;
+    case "more": return a > b;
+    default: return a < b;
+  }
+}
+
+/** A band's pieces that print, and its height. A hidden row across the page shortens the band; one in a column, such as a line of the totals, pulls up only what is stacked under it there. */
+export function arrange(d: Design, band: Band, values: Record<string, string>): { pieces: Piece[]; height: number } {
+  const all = d.pieces.filter(p => p.band === band); const hidden = all.filter(p => !isShown(p.when, values)); let height = d.bands[band];
+  const pieces = all.filter(p => !hidden.includes(p)).map(p => ({ ...p })); if (band === "line" || band === "columns") return { pieces, height };
+  type Gap = { left: number; right: number; top: number; bottom: number }; let gaps: Gap[] = [];
+  // Pieces side by side are one row.
+  for (const p of hidden.filter(one => one.when?.close)) {
+    let gap: Gap = { left: p.x, right: p.x + p.w, top: p.y, bottom: p.y + p.h };
+    for (let i = 0; i < gaps.length; i++) { const g = gaps[i]; const thin = Math.min(0.3, (g.bottom - g.top) / 2, (gap.bottom - gap.top) / 2); if (Math.min(g.bottom, gap.bottom) - Math.max(g.top, gap.top) < thin || Math.max(g.left, gap.left) - Math.min(g.right, gap.right) > 15) continue; gap = { left: Math.min(g.left, gap.left), right: Math.max(g.right, gap.right), top: Math.min(g.top, gap.top), bottom: Math.max(g.bottom, gap.bottom) }; gaps = gaps.filter(one => one !== g); i = -1; }
+    gaps.push(gap);
+  }
+  for (const { left, right, top, bottom } of gaps.sort((a, b) => b.bottom - a.bottom)) {
+    const size = bottom - top; const wide = right - left >= sizeOf(d).width * 0.8; const middle = (p: Piece) => p.x + p.w / 2;
+    const near = pieces.filter(p => wide || (middle(p) >= left - 0.5 && middle(p) <= right + 0.5 && p.w <= (right - left) * 1.2 + 1));
+    const across = near.filter(p => p.y < bottom - 0.3 && p.y + p.h > top + 0.3); const frame = (p: Piece) => (p.kind === "box" || p.kind === "line") && p.y <= top + 0.3 && p.y + p.h >= bottom - 0.3;
+    // Something else still prints there.
+    if (!across.every(frame)) continue;
+    for (const p of across) p.h = Math.max(0, p.h - size);
+    let end = bottom;
+    for (const p of near.filter(one => !across.includes(one) && one.y >= bottom - 0.3).sort((a, b) => a.y - b.y)) { if (!wide && p.y - end > 2) break; end = Math.max(end, p.y + p.h); p.y -= size; }
+    if (wide) height -= size;
+  }
+  return { pieces: pieces.filter(p => p.h > 0.05), height: Math.max(0, height) };
+}
+
 /** One band. The line's pieces share a cell of a grid, so a long name makes the whole line taller. `names` shows the fields' names instead of their values; the canvas also shows where a missing picture goes. */
 export function drawBand(d: Design, band: Band, data: DesignData, line: Record<string, string> | null = null, names?: Record<string, string>, canvas = false): string {
-  const height = d.bands[band]; const row = band === "line"; const colour = (value?: string) => (value === "main" ? d.color : value && /^#[\da-f]{3,8}$/i.test(value) ? value : "");
+  const row = band === "line"; const colour = (value?: string) => (value === "main" ? d.color : value && /^#[\da-f]{3,8}$/i.test(value) ? value : "");
   // The line's own values come before the document's of the same name.
   const values = row ? line && { ...data.fields, ...line } : data.fields;
-  const pieces = d.pieces.filter(p => p.band === band).map(p => {
+  // On the canvas everything is there to be changed.
+  const { pieces: printed, height } = canvas ? { pieces: d.pieces.filter(p => p.band === band), height: d.bands[band] } : arrange(d, band, values ?? data.fields);
+  const pieces = printed.map(p => {
     const whole = row && (p.kind === "line" || p.kind === "box") && p.y <= 0.6 && p.y + p.h >= height - 0.6;
     // A rule under the line stays under it when the line grows.
     const under = row && !whole && p.kind === "line" && p.w > p.h && p.y + p.h >= height - 0.6;
@@ -98,7 +146,7 @@ export function designPage(d: Design, data: DesignData, extra: { title: string; 
   const { width, height } = sizeOf(d); const roll = !height; const edge = roll ? 2 : 5; const table = d.bands.line > 0 && d.pieces.some(p => p.band === "line");
   // A roll is cut where the receipt ends; a driver that asks first is told a length that surely holds it.
   const tall = (line: Record<string, string>) => Math.max(d.bands.line, ...d.pieces.filter(p => p.band === "line" && p.kind === "text").map(p => { const size = p.size ?? 10; const letters = (p.text ?? "").replace(FIELD, (_all, name) => line[name] ?? "").length; return p.y + Math.ceil((letters * size * 0.21) / Math.max(2, p.w - 2)) * size * 0.47; }));
-  const long = roll ? Math.ceil(d.bands.header + d.bands.columns + data.lines.reduce((sum, line) => sum + tall(line), 0) + Math.max(0, d.rows - data.lines.length) * d.bands.line + d.bands.footer + (extra.foot ? 45 : 0) + 2 * edge + 4) : height;
+  const long = roll ? Math.ceil(arrange(d, "header", data.fields).height + d.bands.columns + data.lines.reduce((sum, line) => sum + tall(line), 0) + Math.max(0, d.rows - data.lines.length) * d.bands.line + arrange(d, "footer", data.fields).height + (extra.foot ? 45 : 0) + 2 * edge + 4) : height;
   const rows = table ? [...data.lines, ...Array.from({ length: Math.max(0, d.rows - data.lines.length) }, () => null)] : [];
   const body = `<div class="fd">${drawBand(d, "header", data)}${table ? `<table>${d.bands.columns ? `<thead><tr><td>${drawBand(d, "columns", data)}</td></tr></thead>` : ""}<tbody>${rows.map(line => `<tr><td>${drawBand(d, "line", data, line)}</td></tr>`).join("")}</tbody></table>` : drawBand(d, "columns", data)}<div style="break-inside:avoid">${drawBand(d, "footer", data)}${extra.foot ? `<div style="padding:0 8mm">${extra.foot}</div>` : ""}</div></div>`;
   const draft = extra.draft ? '<div style="position:fixed;left:0;right:0;top:90mm;z-index:-1;text-align:center;font:bold 64pt Tahoma;color:#e6e6e6">مسودة</div>' : "";

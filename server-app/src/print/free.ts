@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { BANDS, FONTS, groupFor, GROUPS, KINDS, PAPERS, type Design, type DesignData, type Group } from '../../../client-app/src/shared/lib/freeDesign.js';
+import { BANDS, CONDITIONS, FONTS, groupFor, GROUPS, KINDS, PAID_STATES, PAPERS, type Design, type DesignData, type Group } from '../../../client-app/src/shared/lib/freeDesign.js';
 import { STARTERS } from '../../../client-app/src/shared/lib/freeDesignStarters.js';
 import { asCodes, codesOf, DOC_CODES, NEVER_PRINTED } from '../../../client-app/src/shared/lib/fieldCodes.js';
 import { db } from '../db.js';
@@ -18,6 +18,7 @@ export const freeDesign = z.object({
   pieces: z.array(z.object({
     id: z.string().max(40), band: z.enum(keys(BANDS)), kind: z.enum(keys(KINDS)), x: mm(-50, 400), y: mm(-50, 400), w: mm(0.1, 400), h: mm(0.1, 400), text: z.string().max(3000).optional(), size: mm(4, 80).optional(), bold: z.boolean().optional(), align: z.enum(['right', 'center', 'left']).optional(), top: z.boolean().optional(),
     color: colour, fill: colour, border: mm(0, 5).optional(), src: z.string().max(3_000_000, 'الصورة كبيرة').regex(/^data:image\/(png|jpe?g|webp|svg\+xml);base64,[A-Za-z\d+/=]+$/, 'الصورة غير صالحة').optional(),
+    when: z.object({ field: z.string().max(60), is: z.enum(keys(CONDITIONS)), value: z.string().max(200).optional(), close: z.boolean().optional() }).optional(),
   })).max(500, 'يتجاوز التصميم 500 عنصر'),
 }) satisfies z.ZodType<Design>;
 
@@ -32,6 +33,8 @@ export async function freeDesignOf(orgId: number, code: string | undefined): Pro
 
 type Values = Record<string, any>;
 const s = (value: unknown) => (value === null || value === undefined || value === false ? '' : String(value));
+const amount = (value: unknown) => Number(s(value).replace(/,/g, ''));
+const ISSUED: PrintType[] = ['out_invoice', 'out_refund', 'in_invoice', 'in_refund', 'pos_receipt'];
 const addressOf = (p: Values | undefined) => [[p?.building, p?.street].filter(Boolean).join(' '), p?.district, p?.city, p?.zip].filter(Boolean).join(' - ');
 const CODE = /\{([A-Z][A-Z0-9_]*)\}/g;
 /** The dictionary's fields that print. Those of the user hold a value of their own. */
@@ -50,7 +53,7 @@ export async function freeData(orgId: number, type: PrintType, v: Values, compan
     title: v.title_ar, title_en: v.title_en, number: v.invoice_no, date: v.date, notes: v.remark ?? v.narration, printed_by: v.printed_by, printed_at: v.print_dt,
     company: own?.name || company.values.company_name_ar, company_en: company.values.company_name_en === own?.name ? '' : company.values.company_name_en, company_vat: own?.vat, company_cr: company.seller.registry, company_phone: co.phone, company_email: co.email, company_address: company.contact.address,
     party_label: v.party_label_ar, party: v.party_name ?? party.name, party_vat: v.party_vat ?? party.vat, party_code: v.party_ref ?? contact.ref, party_phone: contact.mobile || contact.phone, party_address: contact.address,
-    datetime: v.invoice_dt, due: v.due_date, payment: v.payment_type, warehouse: v.warehouse, salesman: v.salesman, order_ref: v.order_ref ?? v.ref, origin: v.origin_invoice, subtotal: v.before_discount, discount: v.discount, untaxed: v.untaxed, tax: v.tax, total: v.total, paid: v.amount_paid, remaining: v.amount_residual, words: v.words, words_en: v.words_en, currency: v.currency_symbol, items: v.items_count, quantity: v.qty_total,
+    datetime: v.invoice_dt, due: v.due_date, payment: v.payment_type, warehouse: v.warehouse, salesman: v.salesman, order_ref: v.order_ref ?? v.ref, origin: v.origin_invoice, subtotal: v.before_discount, discount: v.discount, untaxed: v.untaxed, tax: v.tax, total: v.total, status: ISSUED.includes(type) && v.is_posted !== false ? PAID_STATES[!(amount(v.amount_residual) > 0) ? 0 : amount(v.amount_paid) > 0 ? 1 : 2] : '', paid: v.amount_paid, remaining: v.amount_residual, words: v.words, words_en: v.words_en, currency: v.currency_symbol, items: v.items_count, quantity: v.qty_total,
     number_label: v.no_label_ar && `${v.no_label_ar}  ${v.no_label_en}`, date_label: v.date_label_ar && `${v.date_label_ar}  ${v.date_label_en}`, supply: v.delivery_date, supply_label: v.supply_label_ar && `${v.supply_label_ar}  ${v.supply_label_en}`, reference_label: v.origin_invoice ? 'الفاتورة الأصلية  Original Invoice' : 'رقم الطلب  Order Ref', reference: v.origin_invoice || v.order_ref,
     seller: v.seller?.name, seller_vat: v.seller?.vat, seller_cr: v.seller?.registry, seller_address: addressOf(v.seller), seller_phone: v.seller_contact?.phone, buyer: v.customer?.name, buyer_vat: v.customer?.vat, buyer_code: v.cu_x?.ref, buyer_address: addressOf(v.customer), buyer_phone: v.cu_x?.mobile || v.cu_x?.phone,
     amount: v.amount, method: v.method, check_no: v.check_no, about: v.about, from: v.stock?.src, to: v.stock?.dest, kind: v.kind_ar, book: v.journal, debit: v.total_debit, credit: v.total_credit,
