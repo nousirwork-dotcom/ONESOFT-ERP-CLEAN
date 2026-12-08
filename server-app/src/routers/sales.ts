@@ -10,6 +10,7 @@ import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
 import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../services/salesPostingEffects.js';
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
+import { assertFiscalDay } from '../services/fiscalYears.js';
 import { documentCurrency } from '../services/baseCurrency.js';
 import type { DbClient } from '../services/PostingEngine.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess } from '../lib/salesPermissions.js';
@@ -558,6 +559,7 @@ export const salesRouter = router({
       }
       const { invoice, finalInvoiceNumber } = await db.transaction(async (tx) => {
         await assertOpenDays(tx, orgId, invoiceData.invoiceDate);
+        await assertFiscalDay(tx, orgId, invoiceData.invoiceDate);
         // حلّ warehouseId من الدفتر إذا لم يُرسل، أو رفض الحفظ إذا تعذّر
         const resolvedWarehouseId = await resolveInvoiceWarehouseId(
           tx,
@@ -924,6 +926,7 @@ export const salesRouter = router({
       // تنفيذ التحديث داخل transaction؛ حجز القفل الاستشاري عند تحويل مسودة لمنع تضارب الأرقام
       const { finalInvoiceNumber } = await db.transaction(async (tx) => {
         await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate, invoiceDate);
+        await assertFiscalDay(tx, ctx.user.orgId, invoiceDate);
         // حلّ warehouseId إذا كان فارغاً/غير مُرسل من الدفتر (السجلات القديمة)
         const resolvedWarehouseId = await resolveInvoiceWarehouseId(
           tx,

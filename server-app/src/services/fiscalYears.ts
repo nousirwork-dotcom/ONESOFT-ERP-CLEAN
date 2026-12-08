@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { DbClient } from './PostingEngine.js';
 import { assertPostableAccounts } from './financialPosting.js';
+import { postingSettings } from './postingPipeline.js';
 
 /** Account types a year ends with: closing takes them to zero. */
 export const PROFIT_TYPES = ['revenue', 'income', 'expenses', 'expense', 'cogs'] as const;
@@ -10,6 +11,9 @@ export function moveDay(day: string, years: number, days: number): string {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(Date.UTC(y + years, m - 1, d + days)).toISOString().slice(0, 10);
 }
+
+export const dayAfter = (value: string) => moveDay(value, 0, 1);
+export const today = () => new Date().toLocaleDateString('en-CA');
 
 /** The name people know a fiscal year by. */
 export function yearLabel(from: string, to: string): string {
@@ -51,4 +55,50 @@ export async function closedYears(client: DbClient, orgId: number): Promise<Clos
     retainedAccountId: Number(row.retained_account_id),
     netProfit: Number(row.net_profit),
   }));
+}
+
+/** The day of the oldest recorded movement. */
+export async function firstMovement(client: DbClient, orgId: number): Promise<string | null> {
+  const { rows: [row] } = await client.execute(sql`
+    SELECT to_char(LEAST(
+      (SELECT min(entry_date) FROM journal_entries WHERE org_id = ${orgId}),
+      (SELECT min(invoice_date) FROM sales_invoices WHERE org_id = ${orgId}),
+      (SELECT min(invoice_date) FROM purchase_invoices WHERE org_id = ${orgId}),
+      (SELECT min(voucher_date) FROM receipt_vouchers WHERE org_id = ${orgId}),
+      (SELECT min(voucher_date) FROM payment_vouchers WHERE org_id = ${orgId}),
+      (SELECT min(voucher_date) FROM stock_vouchers WHERE org_id = ${orgId})), 'YYYY-MM-DD') AS first
+  `);
+  return row.first ? String(row.first) : null;
+}
+
+type Year = { from: string; to: string; label: string };
+const yearBetween = (from: string, to: string): Year => ({ from, to, label: yearLabel(from, to) });
+
+/** The closed years, then the chosen ones, then 12-month ones up to today; each starts the day after the last. */
+export async function fiscalYears(client: DbClient, orgId: number, first = firstMovement) {
+  const closed = await closedYears(client, orgId);
+  const { fiscalFrom, fiscalEnds } = await postingSettings(orgId, client);
+  const from = closed.length ? dayAfter(closed[closed.length - 1].end)
+    : fiscalFrom ?? `${(await first(client, orgId) ?? today()).slice(0, 4)}-01-01`;
+  const opened: Year[] = [];
+  const chosen = fiscalEnds.filter((end) => end > from);
+  for (let start = from; chosen.length || !opened.length || start <= today(); start = dayAfter(opened[opened.length - 1].to)) {
+    opened.push(yearBetween(start, chosen.shift() ?? moveDay(start, 1, -1)));
+  }
+  return { closed, opened, open: opened[0], fiscalFrom, chosenCount: fiscalEnds.filter((end) => end > from).length,
+    all: [...closed.map((row): Year => ({ from: row.from, to: row.end, label: row.label })), ...opened] };
+}
+
+/**
+ * A document is saved only inside the fiscal years. The current year is always
+ * one of them. Checked for the date being saved, so a wrong old one can be fixed.
+ */
+export async function assertFiscalDay(client: DbClient, orgId: number, date: string | Date | null | undefined) {
+  if (!date) return;
+  const day = (typeof date === 'string' ? date : date.toISOString()).slice(0, 10);
+  // The last year does not depend on the oldest movement, so it is not looked up.
+  const { closed, opened, fiscalFrom } = await fiscalYears(client, orgId, async () => null);
+  const last = opened[opened.length - 1].to;
+  if (day > last) throw new Error(`تاريخ المستند ${day} بعد آخر سنة مالية (${last}). راجع التاريخ، أو ضيف السنة من شاشة الفترات المحاسبية وإقفال السنة المالية`);
+  if (!closed.length && fiscalFrom && day < fiscalFrom) throw new Error(`تاريخ المستند ${day} قبل بداية أول سنة مالية (${fiscalFrom})`);
 }

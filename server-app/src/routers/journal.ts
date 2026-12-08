@@ -7,6 +7,7 @@ import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
 import { assertOpenDays, KIND_BOOK_TYPES, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { lockManualEntry, removeLiveEffect, saveEntryEffect } from '../services/financialPosting.js';
+import { assertFiscalDay } from '../services/fiscalYears.js';
 
 export const journalRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -89,6 +90,7 @@ export const journalRouter = router({
       const entry = await db.transaction(async (tx) => {
         const replaced = replacedId ? await lockManualEntry(tx, orgId, replacedId) : null;
         await assertOpenDays(tx, orgId, replaced?.entryDate, entryDate);
+        await assertFiscalDay(tx, orgId, entryDate);
         if (replaced && replaced.status !== 'draft' && replaced.status !== 'unposted') {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن تعديل قيد مرحَّل أو ملغي — يجب فك الترحيل أولاً' });
         }

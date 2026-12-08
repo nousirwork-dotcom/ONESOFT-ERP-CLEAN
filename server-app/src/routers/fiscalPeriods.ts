@@ -7,7 +7,7 @@ import { chartOfAccounts, documentJournals, journalEntries } from '../schema.js'
 import { insertJournalEntry, type DbClient } from '../services/PostingEngine.js';
 import { assertCenter, POSTING_KINDS, postingSettings, rowsOf } from '../services/postingPipeline.js';
 import { enterPostingMode } from '../services/postingMode.js';
-import { closedYears, moveDay, PROFIT_TYPES, setRetainedAccount, yearLabel, YEAR_CLOSING } from '../services/fiscalYears.js';
+import { closedYears, dayAfter, firstMovement, fiscalYears, moveDay, PROFIT_TYPES, setRetainedAccount, today, YEAR_CLOSING } from '../services/fiscalYears.js';
 import { periodDocuments } from './dailyPosting.js';
 
 /**
@@ -19,13 +19,11 @@ import { periodDocuments } from './dailyPosting.js';
 const refuse = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
 const day = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine((value) => moveDay(value, 0, 0) === value, 'تاريخ غير صحيح');
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
-const today = () => new Date().toLocaleDateString('en-CA');
 const lastDay = (value: string) => {
   const [y, m] = value.split('-').map(Number);
   return `${value}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 const dayBefore = (value: string) => moveDay(value, 0, -1);
-const dayAfter = (value: string) => moveDay(value, 0, 1);
 
 const setClosedUntil = (tx: DbClient, orgId: number, userId: number, closedUntil: string | null) => tx.execute(sql`
   INSERT INTO posting_settings (org_id, closed_until, updated_by) VALUES (${orgId}, ${closedUntil}::date, ${userId})
@@ -37,38 +35,6 @@ const setFiscalDates = (tx: DbClient, orgId: number, userId: number, from: strin
   INSERT INTO posting_settings (org_id, fiscal_from, fiscal_ends, updated_by) VALUES (${orgId}, ${from}::date, ${`{${ends.join(',')}}`}::date[], ${userId})
   ON CONFLICT (org_id) DO UPDATE SET fiscal_from = EXCLUDED.fiscal_from, fiscal_ends = EXCLUDED.fiscal_ends, updated_by = EXCLUDED.updated_by, updated_at = now()
 `);
-
-/** The day of the oldest recorded movement. */
-async function firstMovement(client: DbClient, orgId: number): Promise<string | null> {
-  const [row] = rowsOf(await client.execute(sql`
-    SELECT to_char(LEAST(
-      (SELECT min(entry_date) FROM journal_entries WHERE org_id = ${orgId}),
-      (SELECT min(invoice_date) FROM sales_invoices WHERE org_id = ${orgId}),
-      (SELECT min(invoice_date) FROM purchase_invoices WHERE org_id = ${orgId}),
-      (SELECT min(voucher_date) FROM receipt_vouchers WHERE org_id = ${orgId}),
-      (SELECT min(voucher_date) FROM payment_vouchers WHERE org_id = ${orgId}),
-      (SELECT min(voucher_date) FROM stock_vouchers WHERE org_id = ${orgId})), 'YYYY-MM-DD') AS first
-  `));
-  return row.first ? String(row.first) : null;
-}
-
-type Year = { from: string; to: string; label: string };
-const yearBetween = (from: string, to: string): Year => ({ from, to, label: yearLabel(from, to) });
-
-/** The closed years, then the chosen ones, then 12-month ones up to today; each starts the day after the last. */
-async function fiscalYears(client: DbClient, orgId: number) {
-  const closed = await closedYears(client, orgId);
-  const { fiscalFrom, fiscalEnds } = await postingSettings(orgId, client);
-  const from = closed.length ? dayAfter(closed[closed.length - 1].end)
-    : fiscalFrom ?? `${(await firstMovement(client, orgId) ?? today()).slice(0, 4)}-01-01`;
-  const opened: Year[] = [];
-  const chosen = fiscalEnds.filter((end) => end > from);
-  for (let start = from; chosen.length || !opened.length || start <= today(); start = dayAfter(opened[opened.length - 1].to)) {
-    opened.push(yearBetween(start, chosen.shift() ?? moveDay(start, 1, -1)));
-  }
-  return { closed, opened, open: opened[0], chosenCount: fiscalEnds.filter((end) => end > from).length,
-    all: [...closed.map((row): Year => ({ from: row.from, to: row.end, label: row.label })), ...opened] };
-}
 
 /** The equity accounts a year's profit can go to, and the one chosen (or recognised by name). */
 async function retainedChoices(orgId: number) {

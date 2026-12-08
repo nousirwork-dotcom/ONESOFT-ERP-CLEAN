@@ -5,6 +5,7 @@ import { vouchers, receiptVouchers, paymentVouchers, documentJournals, customers
 import { eq, and, desc } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertFiscalDay } from '../services/fiscalYears.js';
 import {
   assertPostableAccounts, lockVoucher, nextSeriesNumber, removeLiveEffect, saveVoucherEffect, type VoucherSource,
 } from '../services/financialPosting.js';
@@ -149,6 +150,7 @@ export const receiptVouchersRouter = router({
       const { id: userId, orgId } = ctx.user;
       const saved = await db.transaction(async (tx) => {
         await assertOpenDays(tx, orgId, input.voucherDate);
+        await assertFiscalDay(tx, orgId, input.voucherDate);
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(receiptVouchers).values({
           ...input, ...(await voucherCurrency(tx, orgId, input)), orgId, userId, isPosted: false, status: 'unposted',
@@ -178,6 +180,7 @@ export const paymentVouchersRouter = router({
       const { id: userId, orgId } = ctx.user;
       const saved = await db.transaction(async (tx) => {
         await assertOpenDays(tx, orgId, input.voucherDate);
+        await assertFiscalDay(tx, orgId, input.voucherDate);
         await checkAccounts(tx, orgId, input);
         const [voucher] = await tx.insert(paymentVouchers).values({
           ...input, ...(await voucherCurrency(tx, orgId, input)), orgId, userId, isPosted: false, status: 'unposted',

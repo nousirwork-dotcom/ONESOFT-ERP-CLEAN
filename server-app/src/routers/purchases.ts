@@ -4,6 +4,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
+import { assertFiscalDay } from '../services/fiscalYears.js';
 import {
   purchaseInvoices, purchaseInvoiceItems, documentJournals, warehouses,
   pendingAccountMovements, pendingStockMovements, inventory, products,
@@ -383,6 +384,7 @@ export const purchasesRouter = router({
       );
       const saved = await db.transaction(async (tx) => {
         await assertOpenDays(tx, orgId, invoiceData.invoiceDate);
+        await assertFiscalDay(tx, orgId, invoiceData.invoiceDate);
         const [invoice] = await tx.insert(purchaseInvoices).values({
           ...invoiceData,
           ...(await documentCurrency(tx, orgId, invoiceData)),
@@ -473,6 +475,7 @@ export const purchasesRouter = router({
       );
       await db.transaction(async (tx) => {
         await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate, invoiceDate);
+        await assertFiscalDay(tx, ctx.user.orgId, invoiceDate);
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
         await tx.update(purchaseInvoices).set({
           ...rest,

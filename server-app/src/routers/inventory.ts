@@ -6,6 +6,7 @@ import { TRPCError } from '@trpc/server';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
+import { assertFiscalDay } from '../services/fiscalYears.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
@@ -111,6 +112,7 @@ export const stockVouchersRouter = router({
 
       const saved = await db.transaction(async (tx) => {
         await assertOpenDays(tx, ctx.user.orgId, rest.voucherDate ?? new Date());
+        await assertFiscalDay(tx, ctx.user.orgId, rest.voucherDate);
         const warehouseIds = [rest.warehouseId, ...(rest.type === 'transfer' ? [rest.toWarehouseId!] : [])];
         const warehouseRows = await tx.query.warehouses.findMany({
           where: and(eq(warehouses.orgId, ctx.user.orgId), inArray(warehouses.id, warehouseIds)),
