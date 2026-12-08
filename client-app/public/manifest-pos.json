@@ -1,0 +1,27 @@
+{
+  "id": "/pos-app",
+  "name": "كاشير OneSoft",
+  "short_name": "الكاشير",
+  "description": "نقطة البيع",
+  "start_url": "/pos-app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#EBE6DB",
+  "theme_color": "#1C4576",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/icons/pos-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pos-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

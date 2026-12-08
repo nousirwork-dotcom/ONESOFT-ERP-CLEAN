@@ -38,7 +38,7 @@ const SERVER_DIST = IS_DEV
 //   • النافذة تفتح الواجهة المحلية مباشرة — أي تعديل يظهر فورًا (HMR) بدون بناء.
 //   • لا يتم تشغيل server-app/dist — الخادم يعمل بواسطة سكربت التطوير (tsx watch).
 //   • الإعدادات والسجلات في مجلد منفصل OneSoftERP-Dev حتى لا تختلط بأي نسخة مثبّتة.
-const DEV_UI_URL = (!app.isPackaged && process.env.ONESOFT_DEV_URL) || '';
+const DEV_UI_URL = (!app.isPackaged && (process.env.ONESOFT_DEV_URL || (process.argv.find((arg) => arg.startsWith('--dev-url=')) || '').slice(10))) || '';
 const APPDATA_DIR_NAME = DEV_UI_URL ? 'OneSoftERP-Dev' : 'OneSoftERP';
 
 const CONFIG_PATH = path.join(
@@ -130,6 +130,8 @@ const SERVER_URL      = `http://localhost:${cfg.port}`;
 
 const WINDOW_STATE_PATH = path.join(DATA_DIR, 'window-state.json');
 
+const { registerDesk, startAsPos, isPos } = require('./desk');
+startAsPos(() => mainWin);
 // ── قفل النسخة الواحدة ────────────────────────────────────────────────────────
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -332,6 +334,7 @@ function createMainWindow() {
     minHeight:       640,
     show:            false,   // يظهر فقط بعد ready-to-show
     backgroundColor: '#F7F5F0',
+    ...(isPos ? { icon: path.join(__dirname, 'assets', 'pos.ico') } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload:          path.join(__dirname, 'preload.js'),
@@ -382,7 +385,7 @@ function createMainWindow() {
     });
   }
 
-  const windowUrl = DEV_UI_URL || SERVER_URL;
+  const windowUrl = (DEV_UI_URL || SERVER_URL) + (isPos ? '/pos-app' : '');
   mainWin.loadURL(windowUrl).catch(err => {
     writeLog('ERROR', `main window failed to load ${windowUrl}: ${err.message}`);
   });
@@ -476,7 +479,7 @@ ipcMain.on('get-launch-id-sync', (event) => { event.returnValue = LAUNCH_ID; });
 
 ipcMain.handle('get-config',       ()  => cfg);
 
-require('./desk').registerDesk({ getWindow: () => mainWin, log: writeLog });
+registerDesk({ getWindow: () => mainWin, log: writeLog, posIcon: path.join(__dirname, 'assets', 'pos.ico'), posArgs: app.isPackaged ? [] : [`"${__dirname}"`, ...(DEV_UI_URL ? [`--dev-url=${DEV_UI_URL}`] : [])] });
 ipcMain.handle('open-browser',     ()  => shell.openExternal(SERVER_URL));
 ipcMain.handle('get-server-status',()  => ({ running: !!serverProc, ready: serverReady, url: SERVER_URL }));
 ipcMain.handle('window:minimize',  ()  => {

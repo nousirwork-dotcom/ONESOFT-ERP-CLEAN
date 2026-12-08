@@ -4,21 +4,33 @@
  * drawer, the customer's screen and full screen. Both desktop programs use it:
  * this folder's, for development, and the installed one (installer/electron).
  */
-const { app, BrowserWindow, ipcMain, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
 const { sendRaw } = require('./rawPrint');
 
-/** `getWindow` answers the program's window; only its page is listened to. */
-function registerDesk({ getWindow, log }) {
+/** The cashier's own program: this one started from its desktop icon, in a window and a sign-in of its own. */
+const isPos = process.argv.includes('--pos');
+// Its print key is the computer's, from the main program's folder.
+const home = app.getPath('userData');
+/** Called before anything else. One cashier window; opening it again shows it. */
+function startAsPos(getWindow) {
+  if (!isPos) return;
+  app.setPath('userData', `${home}-pos`); app.setAppUserModelId('com.onesoft.erp.pos');
+  if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
+  app.on('second-instance', () => { const win = getWindow(); if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+}
+
+/** `posIcon` is a file on the disk, and `posArgs` what the icon starts this program with. `getWindow` answers the program's window; only its page is listened to. */
+function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   // ── الطباعة المباشرة على طابعات ويندوز (مركز الطباعة) ──
   const fromMainWindow = (event) => { const win = getWindow(); return !!win && !win.isDestroyed() && event.sender === win.webContents; };
   // هوية الجهاز في مركز الطباعة: ملف ثابت، لأن توجيهات الطابعات مربوطة بها
   let printKey = '';
   ipcMain.on('print:key', (event) => {
-    const file = path.join(app.getPath('userData'), 'print-device.txt');
+    const file = path.join(home, 'print-device.txt');
     try { printKey = printKey || fs.readFileSync(file, 'utf8').trim(); } catch { /* أول مرة */ }
     if (!/^[0-9a-f-]{36}$/.test(printKey)) {
       printKey = require('crypto').randomUUID();
@@ -92,6 +104,14 @@ function registerDesk({ getWindow, log }) {
     }
     return { second: !!other };
   });
+  // ── أيقونة الكاشير على سطح المكتب ──
+  ipcMain.handle('pos:install', (event) => {
+    if (!fromMainWindow(event)) return { ok: false };
+    const file = path.join(app.getPath('desktop'), 'كاشير OneSoft.lnk');
+    const ok = shell.writeShortcutLink(file, fs.existsSync(file) ? 'replace' : 'create', { target: process.execPath, args: [...posArgs, '--pos'].join(' '), cwd: path.dirname(process.execPath), icon: posIcon, iconIndex: 0, description: 'نقطة البيع', appUserModelId: 'com.onesoft.erp.pos' });
+    if (!ok) log('ERROR', 'pos shortcut was not written');
+    return { ok };
+  });
   ipcMain.handle('pos:setFullScreen', (_e, v) => {
     if (fromMainWindow(_e)) getWindow().setFullScreen(Boolean(v));
     return { ok: true };
@@ -103,4 +123,4 @@ function watchFullScreen(win) {
   for (const [event, on] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(event, () => { if (!win.isDestroyed()) win.webContents.send('pos:fullscreenChanged', on); });
 }
 
-module.exports = { registerDesk, watchFullScreen };
+module.exports = { registerDesk, watchFullScreen, startAsPos, isPos };

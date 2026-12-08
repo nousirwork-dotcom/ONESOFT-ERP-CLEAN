@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { Home, Maximize, ShoppingCart } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Home, Maximize, MonitorDown, ShoppingCart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { iconForPath } from "@/shared/lib/navRegistry";
+import { installPosApp, isPosApp } from "@/shared/lib/posApp";
 import { askProduct } from "@/shared/lib/askProduct";
 import { mayOpen } from "@/shared/lib/rights";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
@@ -28,6 +29,9 @@ export default function PosApp() {
   const { openTab, showDashboard } = useTabManager(); const [section, setSection] = useState<Section>("board"); const [session, setSession] = useState<number | null>(kept.get); const sell = (id: number | null) => { kept.set(id); setSession(id); };
   const { data: registers } = trpc.pos.registers.useQuery(); const cooks = registers?.some(r => r.active && r.settings.kitchen);
   const [view, setView] = useState<ConfigView>("registers"); const [goods, setGoods] = useState<GoodsShown>("till"); const [report, setReport] = useState<ReportTab>("sales"); const go = (to: Section) => { if (!mayLeave()) return false; setSection(to); return true; };
+  // The cashier's own program goes on with the one till that is open.
+  const went = useRef(false); useEffect(() => { if (!registers || went.current) return; went.current = true; const till = registers.filter(r => r.active && r.last?.open); if (isPosApp() && !session && till.length === 1) sell(till[0].last!.id); }, [registers]);
+  const install = async () => { const { done, text } = await installPosApp(); (done ? toast.success : toast.info)(text, { duration: 8_000 }); };
   const open = (path: string, label: string) => openTab(path, label, iconForPath(path));
   const settings = mayOpen("/cfg/payment-methods"); const menus: Partial<Record<Section, MenuItem[]>> = {
     reports: (Object.keys(REPORTS) as ReportTab[]).map(key => ({ label: REPORTS[key], on: section === "reports" && report === key, run: () => { if (go("reports")) setReport(key); } })),
@@ -37,7 +41,7 @@ export default function PosApp() {
   return (
     <div dir="rtl" className="absolute inset-0 flex flex-col bg-background">
       <header className="flex shrink-0 flex-wrap items-center gap-1 bg-primary px-4 py-2 text-primary-foreground"><Button type="button" size="icon" variant="ghost" aria-label="العودة إلى البرنامج" title="العودة إلى البرنامج" className="!text-white hover:bg-white/15" onClick={() => { if (mayLeave()) showDashboard(); }}><Home className="h-5 w-5" /></Button><h1 className="mx-3 flex items-center gap-2 text-base font-semibold !text-white"><ShoppingCart className="h-5 w-5" />نقطة البيع</h1>
-        <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => (key === "config" ? settings : key !== "kitchen" || cooks || section === "kitchen")).map(key => menus[key]?.length ? <NavMenu key={key} label={SECTIONS[key]} on={key === section} items={menus[key]!} /> : <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => go(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
+        <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => (key === "config" ? settings : key !== "kitchen" || cooks || section === "kitchen")).map(key => menus[key]?.length ? <NavMenu key={key} label={SECTIONS[key]} on={key === section} items={menus[key]!} /> : <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => go(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" variant="ghost" title="أيقونة تفتح نقطة البيع مباشرة" className="!text-white hover:bg-white/15" onClick={() => void install()}><MonitorDown className="ml-1 h-5 w-5" />تثبيت الكاشير</Button><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
       <main className="flex-1 overflow-auto p-5">{section === "board" ? <Board sell={sell} configure={() => setSection("config")} /> : section === "orders" ? <PosOrders /> : section === "kitchen" ? <PosKitchen /> : section === "reports" ? <PosReports tab={report} onTab={setReport} /> : section === "config" ? <PosConfig view={view} onView={setView} /> : <PosProducts shown={goods} onShown={setGoods} others={GOODS.filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))} openProduct={id => { askProduct(id); open("/inv/products", "دليل الأصناف"); }} />}</main>
     </div>);
 }

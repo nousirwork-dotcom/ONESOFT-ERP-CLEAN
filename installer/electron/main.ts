@@ -8,7 +8,11 @@ import { spawnSync } from 'child_process';
 require('obuf');
 // Printing, the cash drawer and the customer's screen, shared with the development window.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { registerDesk, watchFullScreen } = require('../../electron/desk.js') as { registerDesk: (options: { getWindow: () => BrowserWindow | null; log: (level: string, message: string) => void }) => void; watchFullScreen: (window: BrowserWindow) => void };
+const { registerDesk, watchFullScreen, startAsPos, isPos } = require('../../electron/desk.js') as { registerDesk: (options: { getWindow: () => BrowserWindow | null; log: (level: string, message: string) => void; posIcon: string }) => void; watchFullScreen: (window: BrowserWindow) => void; startAsPos: (getWindow: () => BrowserWindow | null) => void; isPos: boolean };
+// Before the log and the windows: the cashier's program keeps its own folder.
+startAsPos(() => mainWindow);
+/** The cashier's icon opens the point of sale. */
+const START = isPos ? '/pos-app' : '';
 
 // ─── GPU switches — must be set BEFORE app.whenReady / BrowserWindow ─────────
 //
@@ -313,7 +317,7 @@ function createWindow() {
     frame: false,
     titleBarStyle: 'hidden',
     show: false,   // show only on ready-to-show
-    icon: path.join(__dirname, '..', '..', 'resources', 'icon.ico'),
+    icon: isPos ? path.join(process.resourcesPath, 'pos.ico') : path.join(__dirname, '..', '..', 'resources', 'icon.ico'),
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -366,12 +370,12 @@ function createWindow() {
             ? scanForLivePort(primaryPort)
             : Promise.resolve(primaryPort);
           portPromise.then((port) => {
-            const retryUrl = `http://localhost:${port}`;
+            const retryUrl = `http://localhost:${port}${START}`;
             writeLog('INFO', `retry ${retryNum}: loadURL ${retryUrl}`);
             mainWindow?.loadURL(retryUrl)
               .catch((e: unknown) => writeLog('ERROR', `retry ${retryNum}: loadURL rejected`, e));
           }).catch(() => {
-            const retryUrl = `http://localhost:${primaryPort}`;
+            const retryUrl = `http://localhost:${primaryPort}${START}`;
             mainWindow?.loadURL(retryUrl).catch(() => { /* ignore */ });
           });
         }, delay);
@@ -509,7 +513,7 @@ h2{margin:0 0 12px;font-size:20px;}p{font-size:13px;color:#6B7280;margin:4px 0;w
   } else if (isAlreadyInstalled()) {
     // البرنامج مثبَّت مسبقاً — حمِّل تطبيق العمل مباشرةً (يعمل كـ Windows service)
     const port      = readServerPort();
-    const serverUrl = `http://localhost:${port}`;
+    const serverUrl = `http://localhost:${port}${START}`;
     writeLog('INFO', `already installed — loadURL ${serverUrl} — start`);
     mainWindow.loadURL(serverUrl)
       .then(() => writeLog('INFO', `loadURL ${serverUrl} — resolved`))
@@ -528,6 +532,7 @@ h2{margin:0 0 12px;font-size:20px;}p{font-size:13px;color:#6B7280;margin:4px 0;w
 // ─── Auto-Updater — يعمل فقط بعد اكتمال التثبيت ──────────────────────────────
 function setupAutoUpdater(): void {
   if (process.argv.includes('--run-upgrade-wizard')) return;
+  if (isPos) return;                   // البرنامج الرئيسي هو الذي يحدّث
   if (!isAlreadyInstalled()) return;   // لا نُشغّل المحدِّث خلال معالج التثبيت
   if (!mainWindow) return;
 
@@ -572,7 +577,7 @@ app.whenReady()
 
     refreshWindowsIconCache();          // تحديث icon cache عند أول فتح بعد تحديث
     // Before the page loads: its preload asks for the print key at once.
-    registerDesk({ getWindow: () => mainWindow, log: (level, message) => writeLog(level, message) });
+    registerDesk({ getWindow: () => mainWindow, log: (level, message) => writeLog(level, message), posIcon: path.join(process.resourcesPath, 'pos.ico') });
     writeLog('INFO', 'calling createWindow()');
     createWindow();
     writeLog('INFO', 'createWindow() returned — registering IPC handlers');

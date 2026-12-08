@@ -52,6 +52,8 @@ extraResources:
     to: icon.ico
   - from: resources/icon.png
     to: icon.png
+  - from: resources/pos.ico
+    to: pos.ico
 
 win:
   target:

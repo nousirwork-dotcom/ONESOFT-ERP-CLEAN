@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('erpAPI', {
   printKey:       ()    => ipcRenderer.sendSync('print:key'),
   printers:       ()    => ipcRenderer.invoke('print:printers'),
   printHtml:      (job) => ipcRenderer.invoke('print:html', job),
+  installPos:     ()    => ipcRenderer.invoke('pos:install'),
   openDisplay:    ()    => ipcRenderer.invoke('display:open'),
   closeDisplay:   ()    => ipcRenderer.invoke('display:close'),
   setFullScreen:       (v)  => ipcRenderer.invoke('pos:setFullScreen', v),

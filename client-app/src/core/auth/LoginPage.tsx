@@ -1,3 +1,4 @@
+import { isPosApp } from '@/shared/lib/posApp';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trpc } from '@/shared/lib/trpc';
 import { useLocation } from 'wouter';
@@ -583,7 +584,7 @@ export default function LoginPage() {
     const transition = settings.opening_transition ?? 'none';
     const enter = () => {
       reloadBranding(); // this user's organization may have its own
-      const startup = getStartupPath(settings.startup_page);
+      const startup = isPosApp() ? '/pos' : getStartupPath(settings.startup_page);
       if (startup) openTab(startup, labelForPath(startup, 'ar') ?? '', iconForPath(startup));
       doNavigate('/');
     };
