@@ -1,6 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useTabManagerSafe } from "@/core/contexts/TabManagerContext";
+import { useUiPrefsSafe } from "@/core/contexts/UiPrefsContext";
+
+/** Two falling notes, a warning: the program is about to close. */
+function playExitTone() {
+  try {
+    const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [[740, 0], [494, 0.18]].forEach(([frequency, at]) => {
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.type = "triangle"; osc.frequency.value = frequency; osc.connect(gain); gain.connect(ctx.destination);
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + at); gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + at + 0.02); gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.22);
+      osc.start(ctx.currentTime + at); osc.stop(ctx.currentTime + at + 0.24);
+    });
+    setTimeout(() => void ctx.close(), 700);
+  } catch {
+    /* No audio: the window still shows. */
+  }
+}
 
 type ExitApi = {
   onExitRequest?: (callback: () => void) => () => void;
@@ -20,6 +39,7 @@ export default function ApplicationExitGuard() {
   const tabManager = useTabManagerSafe();
   const dirtyTabIds = tabManager?.dirtyTabIds ?? [];
   const [open, setOpen] = useState(false);
+  const prefs = useUiPrefsSafe(); const soundRef = useRef(true); soundRef.current = prefs?.modalAlertSound ?? true;
   const returnButtonRef = useRef<HTMLButtonElement>(null);
   const dirty = dirtyTabIds.length > 0;
 
@@ -30,6 +50,7 @@ export default function ApplicationExitGuard() {
     // answered, and the close button would stay dead: answer it now.
     api.respondToExitRequest?.("cancel");
     return api.onExitRequest(() => {
+      if (soundRef.current) playExitTone();
       setOpen(true);
       api.ackExitRequest?.();
     });

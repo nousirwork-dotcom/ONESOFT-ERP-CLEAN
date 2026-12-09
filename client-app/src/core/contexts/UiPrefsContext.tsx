@@ -53,6 +53,11 @@ type UiPrefsContextType = {
 
 const UiPrefsContext = createContext<UiPrefsContextType | null>(null);
 
+/** The preferences, or null outside their provider. */
+export function useUiPrefsSafe() {
+  return useContext(UiPrefsContext);
+}
+
 export function useUiPrefs() {
   const ctx = useContext(UiPrefsContext);
   if (!ctx) throw new Error("useUiPrefs must be used inside UiPrefsProvider");
