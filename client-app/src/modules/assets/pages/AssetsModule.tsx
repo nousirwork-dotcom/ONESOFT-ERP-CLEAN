@@ -7,9 +7,12 @@ import { AssetGroups, AssetList } from "./AssetFiles";
 import { AssetReports } from "./AssetReports";
 import { Card, endOfLastMonth, money } from "./parts";
 
-/** Fixed assets, in the order of the owner's accounting program: files, documents, depreciation, balances, browsing, reports last. */
+/** Fixed assets: the data board first, then the transactions (files), documents, depreciation, balances, reports last. */
 export const menuSections = [
-  { id: "files", label: "الأصول الثابتة", icon: Building2, children: [
+  { id: "browse-group", label: "لوحة البيانات", icon: Eye, children: [
+    { id: "browse", label: "استعراض ملفات الأصول الثابتة", icon: Eye, path: "/assets/browse" },
+  ] },
+  { id: "files", label: "المعاملات", icon: Building2, children: [
     { id: "asset-files", label: "ملف الأصول الثابتة", icon: Building2, path: "/assets/list" },
     { id: "asset-groups", label: "مجموعات الأصول الثابتة", icon: FolderTree, path: "/assets/categories" },
   ] },
@@ -23,9 +26,6 @@ export const menuSections = [
   ] },
   { id: "balances", label: "الأرصدة", icon: Landmark, children: [
     { id: "opening", label: "الأرصدة الافتتاحية", icon: Landmark, path: "/assets/opening" },
-  ] },
-  { id: "browse-group", label: "الاستعراض", icon: Eye, children: [
-    { id: "browse", label: "استعراض ملفات الأصول الثابتة", icon: Eye, path: "/assets/browse" },
   ] },
   { id: "reports", label: "التقارير", icon: BarChart3, children: [
     { id: "asset-reports", label: "تقارير الأصول الثابتة", icon: BarChart3, path: "/assets/reports" },
