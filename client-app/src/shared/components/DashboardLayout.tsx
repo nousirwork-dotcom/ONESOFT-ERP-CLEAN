@@ -683,8 +683,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <>
       <div className="flex flex-col h-screen overflow-hidden bg-background" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
-        {!isPosWorkspaceActive && moduleBar}
-        <header className="sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive || topBarModule ? 'none' : undefined }}>
+        <header className="sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive ? "none" : undefined }}>
           {/* Row 1: Logo + User */}
           <div className="flex items-center gap-3 px-4 h-10 border-b border-[#C8C1B8] dark:border-slate-700" dir={dir}>
             <div className="flex items-center gap-2">
