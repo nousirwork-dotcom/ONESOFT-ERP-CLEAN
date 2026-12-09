@@ -204,6 +204,27 @@ const natBadge = (n: string | null) =>
 const normalizeAr = (s: string) =>
   s.replace(/[أإآا]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase();
 
+/** A code as typed: 1103-0001, 11030001 and 1103 0001 are the same. */
+const codeKey = (s: string) => normalizeAr(s).replace(/[-\s]/g, "");
+type Owner = { accountId: number; kind: "customer" | "supplier" | "employee"; label: string; code: string; name: string; phone: string; tax: string };
+/** Who owns each account: a customer, a supplier or an employee, by the account's id. */
+function useOwners() {
+  const { data } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 });
+  return useMemo(() => new Map((data ?? []).map(o => [o.accountId, o as Owner])), [data]);
+}
+/** The accounts that match what was typed: codes first, then names and owners. */
+function matchAccounts(list: TJAcc[], q: string, owners: Map<number, Owner>, limit: number) {
+  const sq = normalizeAr(q.trim()); const ck = codeKey(q);
+  const byCode = ck ? list.filter(a => codeKey(a.code).startsWith(ck)) : [];
+  const rest = list.filter(a => !byCode.includes(a)).filter(a => {
+    const o = owners.get(Number(a.id));
+    return (ck && codeKey(a.code).includes(ck)) || normalizeAr(a.name).includes(sq) || (!!o && [o.name, o.code, o.phone, o.tax].some(v => v && normalizeAr(v).includes(sq)));
+  });
+  return [...byCode, ...rest].slice(0, limit);
+}
+const OWNER_TONE: Record<Owner["kind"], string> = { customer: "bg-sky-50 text-sky-700", supplier: "bg-amber-50 text-amber-800", employee: "bg-emerald-50 text-emerald-700" };
+const OwnerBadge = ({ owner }: { owner?: Owner }) => owner ? <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${OWNER_TONE[owner.kind]}`}>{owner.label}</span> : null;
+
 const typeLabel = (t: string | null) =>
   ({ assets:"أصول", liabilities:"خصوم", equity:"حقوق ملكية", revenue:"إيرادات", expenses:"مصروفات" }[t ?? ""] ?? "");
 
@@ -218,24 +239,24 @@ function AccountPickerDialog({
 }) {
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
+  const [scope, setScope] = useState<"all" | "accounts" | Owner["kind"]>("all");
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef  = useRef<HTMLDivElement>(null);
+  const owners = useOwners();
 
-  const postable = useMemo(() => accounts.filter(a => a.allowPosting === true && !a.isParent), [accounts]);
+  const postable = useMemo(() => accounts.filter(a => a.allowPosting === true && !a.isParent)
+    .filter(a => { const o = owners.get(Number(a.id)); return scope === "all" || (scope === "accounts" ? !o : o?.kind === scope); }), [accounts, owners, scope]);
 
   const filtered = useMemo(() => {
-    const sq = normalizeAr(q.trim());
-    if (!sq) {
+    if (!q.trim()) {
       const recent = recentIds.map(id => postable.find(a => a.id.toString() === id)).filter(Boolean) as TJAcc[];
-      const rest   = postable.filter(a => !recentIds.includes(a.id.toString())).slice(0, 40);
+      const rest   = postable.filter(a => !recentIds.includes(a.id.toString())).slice(0, scope === "all" ? 40 : 300);
       return [...recent, ...rest];
     }
-    const codeMatches = postable.filter(a => normalizeAr(a.code).startsWith(sq));
-    const nameMatches = postable.filter(a => !normalizeAr(a.code).startsWith(sq) && (normalizeAr(a.code).includes(sq) || normalizeAr(a.name).includes(sq)));
-    return [...codeMatches, ...nameMatches].slice(0, 60);
-  }, [q, postable, recentIds]);
+    return matchAccounts(postable, q, owners, 100);
+  }, [q, postable, recentIds, owners, scope]);
 
-  useEffect(() => { if (open) { setQ(""); setHi(0); setTimeout(() => inputRef.current?.focus(), 50); } }, [open]);
+  useEffect(() => { if (open) { setQ(""); setHi(0); setScope("all"); setTimeout(() => inputRef.current?.focus(), 50); } }, [open]);
   useEffect(() => { setHi(0); }, [filtered]);
   useEffect(() => {
     const el = listRef.current?.children[hi] as HTMLElement;
@@ -265,9 +286,12 @@ function AccountPickerDialog({
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
           <input
             ref={inputRef} value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey}
-            placeholder="ابحث بكود الحساب أو اسمه..." dir="rtl"
+            placeholder="ابحث بالكود أو الاسم أو الجوال أو الرقم الضريبي..." dir="rtl"
             className="flex-1 text-sm bg-transparent border-none outline-none placeholder:text-muted-foreground"
           />
+          <select aria-label="بحث في" value={scope} onChange={e => { setScope(e.target.value as typeof scope); inputRef.current?.focus(); }} className="h-7 rounded-md border border-input bg-background px-2 text-xs">
+            <option value="all">بحث في: كل الحسابات</option><option value="customer">ملف العملاء</option><option value="supplier">ملف الموردين</option><option value="employee">ملف الموظفين</option><option value="accounts">دليل الحسابات فقط</option>
+          </select>
           <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-muted border border-border text-muted-foreground">Esc</kbd>
         </div>
         {/* section label */}
@@ -286,8 +310,9 @@ function AccountPickerDialog({
               className={`w-full flex items-center gap-3 px-4 py-2.5 text-xs transition-colors border-b border-border/30
                 ${idx === hi ? "bg-primary/10 text-primary" : "hover:bg-accent/50"}`}
             >
-              <span className="font-mono w-20 shrink-0 text-right text-[11px] text-muted-foreground">{a.code}</span>
-              <span className="flex-1 text-right truncate font-medium">{a.name}</span>
+              <span dir="ltr" className="font-mono w-24 shrink-0 text-right text-[11px] text-muted-foreground">{a.code}</span>
+              <span className="flex-1 text-right truncate font-medium">{a.name}{owners.get(Number(a.id))?.phone ? <span className="mr-2 text-[10px] text-muted-foreground" dir="ltr">{owners.get(Number(a.id))!.phone}</span> : null}</span>
+              <OwnerBadge owner={owners.get(Number(a.id))} />
               {recentIds.includes(a.id.toString()) && !q && <RefreshCw className="w-2.5 h-2.5 text-muted-foreground/50 shrink-0" />}
             </button>
           ))}
@@ -327,18 +352,16 @@ function SmartAccountInput({
   useEffect(() => { setQ(selected?.code ?? ""); }, [selected?.code]);
 
   const postable = useMemo(() => accounts.filter(a => a.allowPosting === true && !a.isParent), [accounts]);
+  const owners = useOwners();
 
   const filtered = useMemo(() => {
-    const sq = normalizeAr(q.trim());
-    if (!sq) {
+    if (!q.trim()) {
       const recent = recentIds.map(id => postable.find(a => a.id.toString() === id)).filter(Boolean) as TJAcc[];
       const rest   = postable.filter(a => !recentIds.includes(a.id.toString())).slice(0, 20);
       return [...recent, ...rest];
     }
-    const codeMatches = postable.filter(a => normalizeAr(a.code).startsWith(sq));
-    const nameMatches = postable.filter(a => !normalizeAr(a.code).startsWith(sq) && (normalizeAr(a.code).includes(sq) || normalizeAr(a.name).includes(sq)));
-    return [...codeMatches, ...nameMatches].slice(0, 30);
-  }, [q, postable, recentIds]);
+    return matchAccounts(postable, q, owners, 30);
+  }, [q, postable, recentIds, owners]);
 
   useEffect(() => { setHi(0); }, [filtered]);
 
@@ -362,6 +385,8 @@ function SmartAccountInput({
     if (e.key === "ArrowUp")   { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); return; }
     if (e.key === "Escape")    { setOpen(false); setQ(selected?.code ?? ""); return; }
     if (e.key === "F2")        { e.preventDefault(); onOpenPicker?.(); return; }
+    const exact = q.trim() && postable.find(a => codeKey(a.code) === codeKey(q));
+    if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && exact && (hi === 0 || !open)) { e.preventDefault(); pick(exact); return; }
     if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && open && filtered[hi]) {
       e.preventDefault();
       pick(filtered[hi]);
@@ -370,7 +395,8 @@ function SmartAccountInput({
     externalKeyDown?.(e);
   };
 
-  const displayText = open || !selected ? q : `${selected.code} — ${selected.name}`;
+  const owner = selected ? owners.get(Number(selected.id)) : undefined;
+  const displayText = open || !selected ? q : `${selected.code} — ${selected.name}${owner ? ` (${owner.label})` : ""}`;
 
   return (
     <div ref={wrapRef} className="relative w-full">
@@ -403,8 +429,9 @@ function SmartAccountInput({
                 className={`w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors
                   ${idx === hi ? "bg-primary/10" : "hover:bg-accent/50"}`}
               >
-                <span className="font-mono text-[11px] text-muted-foreground w-16 text-right shrink-0">{a.code}</span>
+                <span dir="ltr" className="font-mono text-[11px] text-muted-foreground w-20 text-right shrink-0">{a.code}</span>
                 <span className="flex-1 text-right truncate">{a.name}</span>
+                <OwnerBadge owner={owners.get(Number(a.id))} />
               </button>
             ))}
           </div>
