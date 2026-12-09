@@ -1438,9 +1438,12 @@ async function main() {
       await refused(() => fa.saveGroup({ code: 'MCH', name: 'Machines', id: group.id, parentId: sub.id, lifeMonths: 12, salvagePercent: 0, assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, isActive: true }), 'نفسها', 'a group under its own');
       // Its own expense account and center, over the group ones.
       const ownWear = await account('5701', 'Press wear', 'expense');
+      assert((await fa.nextCode({ groupId: sub.id })).code === '5000', 'the group shows its next number');
       const small = await fa.saveAsset({ ...base, groupId: sub.id, name: 'Small press', expenseAccountId: ownWear, expenseCostCenter: 'CC-7', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 1200, salvage: 0, lifeMonths: 12 });
       assert(small.code === '5000', 'the range of the sub-group: ' + small.code);
-      await fa.saveAsset({ ...base, groupId: sub.id, name: 'Second', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 1, salvage: 0, lifeMonths: 12 });
+      // The number shown, saved as typed, still moves the group on.
+      const shown = (await fa.nextCode({ groupId: sub.id })).code; assert(shown === '5001', 'the next one after it: ' + shown);
+      await fa.saveAsset({ ...base, code: shown, groupId: sub.id, name: 'Second', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 1, salvage: 0, lifeMonths: 12 });
       await refused(() => fa.saveAsset({ ...base, groupId: sub.id, name: 'Third', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 1, salvage: 0, lifeMonths: 12 }), 'انتهت أرقام', 'past the last number');
       await refused(() => fa.saveAsset({ ...base, name: 'Bad', purchaseDate: '2030-02-01', startDate: '2030-01-01', cost: 10, salvage: 0, lifeMonths: 12 }), 'تاريخ بدء', 'depreciating before buying');
       const january = await fa.issueDepreciation({ to: '2030-01-31', post: true, fromCode: '', toCode: '', description: '' });

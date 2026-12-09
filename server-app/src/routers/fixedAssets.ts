@@ -120,6 +120,17 @@ export const fixedAssetsRouter = router({
       locked: await postedOn(db, input.id) > 0, standing: now, history,
     };
   }),
+  /** The number a new asset of the group would take, to show when the group is chosen. Saving takes it for good. */
+  nextCode: protectedProcedure.input(z.object({ groupId: id })).query(async ({ ctx, input }) => {
+    const orgId = ctx.user.orgId;
+    const [g] = await rowsOf(db, sql`SELECT auto_serial, first_number, last_number, increment, digits, current_seq FROM asset_groups WHERE id = ${input.groupId} AND org_id = ${orgId}`);
+    if (!g) throw refuse('المجموعة غير موجودة', 'NOT_FOUND');
+    if (!g.auto_serial) { const [row] = await rowsOf(db, sql`SELECT COALESCE(max(substring(code FROM '^FA-([0-9]{1,9})$')::bigint), 0) + 1 AS next FROM fixed_assets WHERE org_id = ${orgId}`); return { code: `FA-${String(n(row.next)).padStart(5, '0')}`, auto: false }; }
+    for (let next = Math.max(n(g.current_seq) + n(g.increment), n(g.first_number)); next <= n(g.last_number); next += n(g.increment)) {
+      const code = String(next).padStart(n(g.digits), '0'); const [taken] = await rowsOf(db, sql`SELECT 1 FROM fixed_assets WHERE org_id = ${orgId} AND code = ${code}`); if (!taken) return { code, auto: true };
+    }
+    return { code: '', auto: true };
+  }),
   saveAsset: protectedProcedure.input(assetInput).mutation(({ ctx, input }) => db.transaction(async (tx) => {
     const client = tx as unknown as DbClient; const { orgId } = ctx.user;
     await own(client, orgId, 'asset_groups', [input.groupId]); await own(client, orgId, 'warehouses', [input.warehouseId]); await own(client, orgId, 'chart_of_accounts', [input.assetAccountId, input.accumulatedAccountId, input.expenseAccountId, input.resultAccountId]);
@@ -139,6 +150,7 @@ export const fixedAssetsRouter = router({
       }
     }
     const [same] = await rowsOf(client, sql`SELECT id FROM fixed_assets WHERE org_id = ${orgId} AND code = ${code} AND id <> ${input.id ?? 0}`); if (same) throw refuse('رقم الأصل مستخدم', 'CONFLICT');
+    if (input.code && /^\d{1,15}$/.test(code)) await client.execute(sql`UPDATE asset_groups SET current_seq = ${Number(code)} WHERE id = ${input.groupId} AND auto_serial AND ${Number(code)} BETWEEN first_number AND last_number AND ${Number(code)} > current_seq AND (${Number(code)} - first_number) % GREATEST(increment, 1) = 0`);
     const info = sql`${code}, ${input.name}, ${input.name2}, ${input.warehouseId}, ${input.costCenter}, ${input.expenseCostCenter}, ${input.serialNo}, ${input.location}, ${input.custodian}, ${input.supplier}, ${input.purchaseRef}, ${input.notes}, ${input.assetAccountId}, ${input.accumulatedAccountId}, ${input.expenseAccountId}, ${input.resultAccountId}, ${input.manufacturerNo}, ${input.warrantyDate}::date, ${input.warrantyTerms}, ${input.insurancePolicy}, ${input.insuranceExpiry}::date, ${input.marketValue}`;
     const infoColumns = sql`code, name, name2, warehouse_id, cost_center, expense_cost_center, serial_no, location, custodian, supplier, purchase_ref, notes, asset_account_id, accumulated_account_id, expense_account_id, result_account_id, manufacturer_no, warranty_date, warranty_terms, insurance_policy, insurance_expiry, market_value`;
     if (input.id) {

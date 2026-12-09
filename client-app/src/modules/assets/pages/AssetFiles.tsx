@@ -84,7 +84,7 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
   const [typed, setForm] = useState<AssetForm | null>(id ? null : NEW_ASSET());
   const form = typed ?? (stored ? { ...stored } : null); const set = (values: Partial<AssetForm>) => setForm({ ...form!, ...values });
   const save = trpc.fixedAssets.saveAsset.useMutation({ onSuccess: async r => { toast.success(`تم حفظ الأصل ${r.code}`); await utils.fixedAssets.invalidate(); onClose(); }, onError: failed });
-  const locked = !!stored?.locked;
+  const locked = !!stored?.locked; const [autoCode, setAutoCode] = useState("");
   /** A group's defaults, each from the nearest group up the tree that has it. */
   const pickGroup = (groupId: number | null) => {
     const chain: Group[] = []; for (let g = groups?.find(x => x.id === groupId); g && chain.length < 20; g = groups?.find(x => x.id === g!.parentId)) chain.push(g);
@@ -92,14 +92,19 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
     set({ groupId, ...(g && !locked ? { lifeMonths: g.lifeMonths, salvage: Math.round(form!.cost * g.salvagePercent) / 100 } : {}),
       ...(form!.id ? {} : { assetAccountId: first("assetAccountId") as number | null, accumulatedAccountId: first("accumulatedAccountId") as number | null, expenseAccountId: first("expenseAccountId") as number | null, resultAccountId: first("resultAccountId") as number | null }) });
   };
+  /** A new asset takes its group's next number when chosen, unless the user typed one of their own. */
+  const pickGroupAndCode = (groupId: number | null) => {
+    pickGroup(groupId); if (form!.id || !groupId || (form!.code && form!.code !== autoCode)) return;
+    void utils.fixedAssets.nextCode.fetch({ groupId }, { staleTime: 0 }).then(r => { setAutoCode(r.code); setForm(now => (now && (!now.code || now.code === autoCode) ? { ...now, code: r.code } : now)); }).catch(() => undefined);
+  };
   if (!form) return null;
   const group = groups?.find(g => g.id === form.groupId);
   return (
     <FormWindow wide records={records} onNew={onNew} icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
       onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الأصل"); save.mutate({ ...form, groupId: form.groupId }); }}>
       <FormSection title="البيانات الرئيسية">
-        <Field label="رقم المجموعة"><GroupSelect value={form.groupId} onChange={pickGroup} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
-        <Field label="رقم الأصل" hint={group?.autoSerial && !form.id ? "يُترك فارغًا ليأخذ رقمه من تسلسل المجموعة" : "يُترك فارغًا ليُرقَّم تلقائيًا"}><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
+        <Field label="رقم المجموعة"><GroupSelect value={form.groupId} onChange={pickGroupAndCode} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
+        <Field label="رقم الأصل" hint={!form.id && form.code && form.code === autoCode ? "الرقم التالي في تسلسل المجموعة، ويمكن تغييره" : "يُترك فارغًا ليُرقَّم تلقائيًا"}><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
         <Field label="اسم 1"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
         <Field label="اسم 2"><Input maxLength={200} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
         <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
