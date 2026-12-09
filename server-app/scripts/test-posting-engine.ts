@@ -1425,6 +1425,8 @@ async function main() {
     // Fixed assets: a year's machine, worn down by the day, made dearer, sold.
     {
       const fa = caller.fixedAssets; const near = (x: number, y: number) => Math.abs(x - y) < 0.011;
+      // Here the assets post to their group accounts; their own accounts are tested with the others below.
+      await q(client, 'INSERT INTO own_account_settings (org_id, open_on_save) VALUES ($1, false) ON CONFLICT (org_id) DO UPDATE SET open_on_save = false', [orgId]);
       const account = async (code: string, name: string, type: string) => Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active) VALUES ($1, $2, $3, $4, true, false, true) RETURNING id", [orgId, code, name, type])).rows[0].id);
       const [machines, wear, wearCost, result] = [await account('1700', 'Machines', 'asset'), await account('1790', 'Accumulated', 'asset'), await account('5700', 'Depreciation', 'expense'), await account('4700', 'Disposal', 'income')];
       const cash = acc.get('1100')!; const fyClosed = await q(client, 'SELECT closed_until FROM posting_settings WHERE org_id = $1', [orgId]); void fyClosed;
@@ -1580,6 +1582,22 @@ async function main() {
         { accountId: acc.get('1100')!, accountCode: '', accountName: '', debit: '0.0000', credit: '250.0000', description: '' }] });
       const statement = await caller.partyAccounts.statement({ kind: 'customer', id: nour.id } as any);
       assert(statement.lines.some((l: { type: string; debit: number }) => l.type === 'journal_entry' && l.debit === 250) && Math.abs(statement.closing - 250) < 0.01, 'an entry on the account reaches the statement: ' + JSON.stringify(statement.lines));
+      // Assets: the group's cost account gathers once an asset opens its own; the other assets of the group open theirs with it.
+      const vans = await heading('1250', 'Vans', 'asset');
+      const vanGroup = Number((await q(client, "INSERT INTO asset_groups (org_id, code, name, asset_account_id) VALUES ($1, 'VAN', 'Vans', $2) RETURNING id", [orgId, vans])).rows[0].id);
+      const van = async (code: string, name: string) => Number((await q(client, "INSERT INTO fixed_assets (org_id, code, name, group_id, purchase_date, start_date, cost, life_months, asset_account_id) VALUES ($1, $2, $3, $4, '2030-01-01', '2030-01-01', 1000, 60, $5) RETURNING id", [orgId, code, name, vanGroup, vans])).rows[0].id);
+      const van1 = await van('V1', 'Van one'); const van2 = await van('V2', 'Van two');
+      const opened = await own.open({ kind: 'asset', id: van1 });
+      const vanCodes = (await q(client, 'SELECT a.code FROM fixed_assets f JOIN chart_of_accounts a ON a.id = f.asset_account_id WHERE f.id = ANY($1) ORDER BY f.code', [[van1, van2]])).rows.map((r) => r.code);
+      assert(opened.created && vanCodes.join() === '1250-0001,1250-0002', 'each asset its cost account under the group: ' + vanCodes.join());
+      await refused(() => validateAccounts([vans]), 'تجميعي', 'nothing posts to the group account once it gathers');
+      assert((await own.owners()).some((o) => o.kind === 'asset' && o.partyId === van2 && o.label === 'أصل ثابت'), 'the search knows the asset account');
+      // A group account that already has entries stays as it is: its assets keep posting to it.
+      const trucks = await heading('1260', 'Trucks', 'asset'); await q(client, "INSERT INTO journal_entry_lines (entry_id, org_id, account_id, debit, credit, sort_order) SELECT id, $1, $2, 1, 0, 0 FROM journal_entries WHERE org_id = $1 LIMIT 1", [orgId, trucks]);
+      const truckGroup = Number((await q(client, "INSERT INTO asset_groups (org_id, code, name, asset_account_id) VALUES ($1, 'TRK', 'Trucks', $2) RETURNING id", [orgId, trucks])).rows[0].id);
+      const truck = Number((await q(client, "INSERT INTO fixed_assets (org_id, code, name, group_id, purchase_date, start_date, cost, life_months) VALUES ($1, 'T1', 'Truck', $2, '2030-01-01', '2030-01-01', 1000, 60) RETURNING id", [orgId, truckGroup])).rows[0].id);
+      await refused(() => own.open({ kind: 'asset', id: truck }), 'عليه قيود', 'a group account with entries does not gather');
+      assert((await own.openAll({ kind: 'asset' })).opened === 0, 'opening all skips what cannot open');
       await refused(() => own.open({ kind: 'customer', id: nour.id }).then((r) => { if (r.created) throw new Error('opened twice'); throw new Error('ok-once'); }), 'ok-once', 'an account opens once');
     }
     pass('own accounts: opened with the file under a gathering account, posted to by invoices');

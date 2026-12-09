@@ -310,7 +310,7 @@ const CHANGES: Record<string, Rule> = {
   stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
   fixedAssets: 'assets', hr: 'hr',
   // Opening a party's account is part of keeping its file; the gathering accounts are the chart's.
-  ownAccounts: 'accounts', 'ownAccounts.open': async (_user, input) => [{ screen: input.kind === 'customer' ? 'customers' : input.kind === 'supplier' ? 'suppliers' : 'hr' }],
+  ownAccounts: 'accounts', 'ownAccounts.open': async (_user, input) => [{ screen: input.kind === 'customer' ? 'customers' : input.kind === 'supplier' ? 'suppliers' : input.kind === 'asset' ? 'assets' : 'hr' }],
   inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
   journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
   discounts: 'discounts', loyalty: 'loyalty', 'sales.requestDiscount': 'anyone', 'salesInvoices.requestDiscount': 'anyone', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',

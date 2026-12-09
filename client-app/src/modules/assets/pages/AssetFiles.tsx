@@ -109,7 +109,7 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
         <Field label="اسم 2"><Input maxLength={200} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
         <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
       </FormSection>
-      <FormSection title="الحسابات ومراكز التكلفة" hint="الحساب الفارغ يؤخذ من المجموعة.">
+      <FormSection title="الحسابات ومراكز التكلفة" hint="الحساب الفارغ يؤخذ من المجموعة. وللأصل الجديد يُفتح عند الحفظ حسابه تحت حساب أصول مجموعته، فيصير حساب المجموعة تجميعيًا.">
         <Field label="حساب الأصول"><AccountSelect label="حساب الأصول" value={form.assetAccountId} onChange={assetAccountId => set({ assetAccountId })} empty="من المجموعة" /></Field>
         <Field label="م.ت الأصول"><CostCenterSelect value={form.costCenter} onChange={costCenter => set({ costCenter })} /></Field>
         <Field label="حساب الاستهلاك"><AccountSelect label="حساب الاستهلاك" value={form.expenseAccountId} onChange={expenseAccountId => set({ expenseAccountId })} empty="من المجموعة" /></Field>

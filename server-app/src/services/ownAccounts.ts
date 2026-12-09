@@ -6,9 +6,11 @@ import type { DbClient } from './PostingEngine.js';
  * parent set for its kind, its code the parent's code, a dash and a serial (1103 → 1103-0001), so that
  * typing the code in any entry names the party, and its statement is the account's own.
  */
-export type OwnKind = 'customer' | 'supplier' | 'employee';
-const TABLE: Record<OwnKind, string> = { customer: 'customers', supplier: 'suppliers', employee: 'employees' };
-export const KIND_LABEL: Record<OwnKind, string> = { customer: 'عميل', supplier: 'مورد', employee: 'موظف' };
+export type OwnKind = 'customer' | 'supplier' | 'employee' | 'asset';
+const TABLE: Record<OwnKind, string> = { customer: 'customers', supplier: 'suppliers', employee: 'employees', asset: 'fixed_assets' };
+/** A fixed asset's own account is its cost account. */
+const COLUMN: Record<OwnKind, string> = { customer: 'account_id', supplier: 'account_id', employee: 'account_id', asset: 'asset_account_id' };
+export const KIND_LABEL: Record<OwnKind, string> = { customer: 'عميل', supplier: 'مورد', employee: 'موظف', asset: 'أصل ثابت' };
 
 const n = (v: unknown) => Number(v ?? 0);
 const refuse = (message: string) => Object.assign(new Error(message), { code: 'BAD_REQUEST' });
@@ -48,19 +50,47 @@ export async function saveOwnSettings(client: DbClient, orgId: number, s: OwnSet
  * Returns null, leaving the party on the general account, when no parent is set and `required` is false.
  */
 export async function openOwnAccount(client: DbClient, orgId: number, kind: OwnKind, partyId: number, required = false): Promise<{ accountId: number; created: boolean } | null> {
-  const table = sql.raw(TABLE[kind]);
-  const [p] = await rows(client, sql`SELECT id, name, account_id FROM ${table} WHERE id = ${partyId} AND org_id = ${orgId} FOR UPDATE`);
+  const table = sql.raw(TABLE[kind]); const column = sql.raw(COLUMN[kind]);
+  const [p] = await rows(client, sql`SELECT id, name, ${column} AS account_id${kind === 'asset' ? sql`, group_id` : sql``} FROM ${table} WHERE id = ${partyId} AND org_id = ${orgId} FOR UPDATE`);
   if (!p) throw refuse('الملف غير موجود');
+  const s = await ownSettings(client, orgId);
+  if (kind === 'asset') {
+    const groupAccount = await assetGroupAccount(client, n(p.group_id));
+    // An asset given its group's account (the default) still opens one of its own.
+    if (p.account_id && n(p.account_id) !== groupAccount) return { accountId: n(p.account_id), created: false };
+    if (!groupAccount) { if (required) throw refuse('حدد حساب الأصول لمجموعة الأصل أولًا'); return null; }
+    const [g] = await rows(client, sql`SELECT code, name, is_parent, (SELECT count(*) FROM journal_entry_lines l WHERE l.account_id = c.id) AS used FROM chart_of_accounts c WHERE id = ${groupAccount}`);
+    if (n(g.used) > 0 && g.is_parent !== true) { if (required) throw refuse(`حساب المجموعة ${String(g.code)} - ${String(g.name)} عليه قيود، فلا يصير تجميعيًا. الأصل يبقى على حساب مجموعته`); return null; }
+    const opened = await openUnder(client, orgId, kind, n(p.id), String(p.name), groupAccount, s.digits);
+    // The group's account now gathers: every other asset that posted to it opens its own too.
+    if (g.is_parent !== true) {
+      const others = await rows(client, sql`SELECT a.id FROM fixed_assets a WHERE a.org_id = ${orgId} AND a.id <> ${p.id} AND (a.asset_account_id = ${groupAccount} OR a.asset_account_id IS NULL) ORDER BY a.code, a.id`);
+      for (const o of others) if (await assetGroupAccount(client, n((await rows(client, sql`SELECT group_id FROM fixed_assets WHERE id = ${o.id}`))[0].group_id)) === groupAccount) await openOwnAccount(client, orgId, 'asset', n(o.id), true);
+    }
+    return opened;
+  }
   if (p.account_id) return { accountId: n(p.account_id), created: false };
-  const s = await ownSettings(client, orgId); const parentId = kind === 'customer' ? s.customerParent : kind === 'supplier' ? s.supplierParent : s.employeeParent;
+  const parentId = kind === 'customer' ? s.customerParent : kind === 'supplier' ? s.supplierParent : s.employeeParent;
   if (!parentId) { if (required) throw refuse(`حدد الحساب الأب لحسابات ${kind === 'customer' ? 'العملاء' : kind === 'supplier' ? 'الموردين' : 'الموظفين'} في إعدادات حسابات الملفات`); return null; }
+  return openUnder(client, orgId, kind, n(p.id), String(p.name), parentId, s.digits);
+}
+
+/** The cost account an asset's group gives it: the group's own, or the nearest up the tree. */
+export async function assetGroupAccount(client: DbClient, groupId: number) {
+  const [r] = await rows(client, sql`WITH RECURSIVE up AS (SELECT id, parent_id, asset_account_id, 0 AS depth FROM asset_groups WHERE id = ${groupId} UNION ALL SELECT g.id, g.parent_id, g.asset_account_id, up.depth + 1 FROM asset_groups g JOIN up ON g.id = up.parent_id WHERE up.depth < 20) SELECT asset_account_id FROM up WHERE asset_account_id IS NOT NULL ORDER BY depth LIMIT 1`);
+  return r ? n(r.asset_account_id) : null;
+}
+
+/** Opens the party's account under the parent, which becomes a gathering account. */
+async function openUnder(client: DbClient, orgId: number, kind: OwnKind, partyId: number, name: string, parentId: number, digits: number) {
+  const table = sql.raw(TABLE[kind]); const column = sql.raw(COLUMN[kind]);
   const [parent] = await rows(client, sql`SELECT id, code, account_type, nature, level FROM chart_of_accounts WHERE id = ${parentId} AND org_id = ${orgId} FOR UPDATE`);
   if (!parent) throw refuse('الحساب الأب غير موجود');
-  const code = await nextCode(client, orgId, String(parent.code), s.digits);
+  const code = await nextCode(client, orgId, String(parent.code), digits);
   const [made] = await rows(client, sql`INSERT INTO chart_of_accounts (org_id, code, name, parent_id, level, account_type, nature, is_parent, allow_posting, is_active, record_type)
-    VALUES (${orgId}, ${code}, ${String(p.name)}, ${parent.id}, ${n(parent.level) + 1}, ${parent.account_type}, ${parent.nature ?? 'debit'}, false, true, true, 'user') RETURNING id`);
+    VALUES (${orgId}, ${code}, ${name}, ${parent.id}, ${n(parent.level) + 1}, ${parent.account_type}, ${parent.nature ?? 'debit'}, false, true, true, 'user') RETURNING id`);
   await client.execute(sql`UPDATE chart_of_accounts SET is_parent = true, allow_posting = false WHERE id = ${parent.id}`);
-  await client.execute(sql`UPDATE ${table} SET account_id = ${made.id} WHERE id = ${p.id}`);
+  await client.execute(sql`UPDATE ${table} SET ${column} = ${made.id} WHERE id = ${partyId}`);
   return { accountId: n(made.id), created: true };
 }
 
@@ -79,7 +109,7 @@ async function nextCode(client: DbClient, orgId: number, parentCode: string, dig
 export async function renameOwnAccount(client: DbClient, orgId: number, kind: OwnKind, partyId: number, oldName: string, newName: string) {
   if (!newName || oldName === newName) return;
   const table = sql.raw(TABLE[kind]);
-  await client.execute(sql`UPDATE chart_of_accounts c SET name = ${newName} FROM ${table} p WHERE p.id = ${partyId} AND p.org_id = ${orgId} AND c.id = p.account_id AND c.name = ${oldName}`);
+  await client.execute(sql`UPDATE chart_of_accounts c SET name = ${newName} FROM ${table} p WHERE p.id = ${partyId} AND p.org_id = ${orgId} AND c.id = p.${sql.raw(COLUMN[kind])} AND c.name = ${oldName} AND NOT c.is_parent`);
 }
 
 /** Who owns each account: what the account search shows beside a code, and searches by. */
@@ -87,13 +117,14 @@ export async function accountOwners(client: DbClient, orgId: number) {
   const list = await rows(client, sql`SELECT o.*, a.code AS account_code, a.name AS account_name FROM (
     SELECT 'customer' AS kind, id, code, name, phone, tax_number AS tax, account_id FROM customers WHERE org_id = ${orgId} AND account_id IS NOT NULL
     UNION ALL SELECT 'supplier', id, code, name, phone, tax_number, account_id FROM suppliers WHERE org_id = ${orgId} AND account_id IS NOT NULL
-    UNION ALL SELECT 'employee', id, code, name, phone, id_number, account_id FROM employees WHERE org_id = ${orgId} AND account_id IS NOT NULL) o JOIN chart_of_accounts a ON a.id = o.account_id`);
+    UNION ALL SELECT 'employee', id, code, name, phone, id_number, account_id FROM employees WHERE org_id = ${orgId} AND account_id IS NOT NULL
+    UNION ALL SELECT 'asset', id, code, name, '', serial_no, asset_account_id FROM fixed_assets WHERE org_id = ${orgId} AND asset_account_id IS NOT NULL) o JOIN chart_of_accounts a ON a.id = o.account_id AND NOT a.is_parent`);
   return list.map((r) => ({ accountId: n(r.account_id), kind: r.kind as OwnKind, label: KIND_LABEL[r.kind as OwnKind], partyId: n(r.id), accountCode: String(r.account_code), accountName: String(r.account_name), code: String(r.code ?? ''), name: String(r.name ?? ''), phone: String(r.phone ?? ''), tax: String(r.tax ?? '') }));
 }
 
 /** The account a party posts to: its own, or null for the general one. */
 export async function ownAccountOf(client: DbClient, orgId: number, kind: OwnKind, partyId: number | null | undefined) {
   if (!partyId) return null;
-  const [p] = await rows(client, sql`SELECT account_id FROM ${sql.raw(TABLE[kind])} WHERE id = ${partyId} AND org_id = ${orgId}`);
+  const [p] = await rows(client, sql`SELECT ${sql.raw(COLUMN[kind])} AS account_id FROM ${sql.raw(TABLE[kind])} WHERE id = ${partyId} AND org_id = ${orgId}`);
   return p?.account_id ? n(p.account_id) : null;
 }

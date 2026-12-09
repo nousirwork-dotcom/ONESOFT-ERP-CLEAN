@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -158,10 +159,13 @@ export const fixedAssetsRouter = router({
       if (!was) throw refuse('الأصل غير موجود', 'NOT_FOUND');
       const valueChanged = n(was.group_id) !== input.groupId || n(was.cost) !== input.cost || n(was.salvage) !== input.salvage || n(was.life_months) !== input.lifeMonths || String(was.purchase_day) !== input.purchaseDate || String(was.start_day) !== input.startDate;
       if (valueChanged && await postedOn(client, input.id)) throw refuse('للأصل مستندات مرحّلة: غيّر التكلفة أو العمر أو الخردة بمستند خصائص أصل ثابت', 'CONFLICT');
+      const [old] = await rowsOf(client, sql`SELECT name FROM fixed_assets WHERE id = ${input.id}`);
       await client.execute(sql`UPDATE fixed_assets SET (${infoColumns}, group_id, purchase_date, start_date, cost, salvage, life_months) = (${info}, ${input.groupId}, ${input.purchaseDate}::date, ${input.startDate}::date, ${input.cost}, ${input.salvage}, ${input.lifeMonths}) WHERE id = ${input.id}`);
+      await renameOwnAccount(client, orgId, 'asset', input.id, String(old.name), input.name);
       return { id: input.id, code };
     }
     const [made] = await rowsOf(client, sql`INSERT INTO fixed_assets (${infoColumns}, org_id, group_id, purchase_date, start_date, cost, salvage, life_months) VALUES (${info}, ${orgId}, ${input.groupId}, ${input.purchaseDate}::date, ${input.startDate}::date, ${input.cost}, ${input.salvage}, ${input.lifeMonths}) RETURNING id`);
+    if ((await ownSettings(client, orgId)).openOnSave) await openOwnAccount(client, orgId, 'asset', n(made.id));
     return { id: n(made.id), code };
   })),
   removeAsset: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
