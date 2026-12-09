@@ -31,7 +31,7 @@ export default function HoverMenu({ id, menus, trigger, children, className, dir
 }) {
   const open = menus.openId === id;
   return (
-    <DropdownMenu open={open} modal={false} onOpenChange={(next) => (next ? menus.show(id) : menus.hide(id))}>
+    <DropdownMenu dir={dir} open={open} modal={false} onOpenChange={(next) => (next ? menus.show(id) : menus.hide(id))}>
       <DropdownMenuTrigger asChild
         onPointerEnter={(e) => { if (e.pointerType === "mouse") menus.show(id); }}
         onPointerLeave={(e) => { if (e.pointerType === "mouse") menus.hideSoon(id); }}

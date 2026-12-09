@@ -70,7 +70,9 @@ import {
   WifiOff,
   Wrench,
 } from "lucide-react";
-import { CSSProperties, useEffect, useRef, useState } from "react";
+import { CSSProperties, Fragment, useEffect, useRef, useState } from "react";
+import HoverMenu, { useHoverMenus } from "@/shared/components/HoverMenu";
+import { moduleSections } from "@/shared/lib/navRegistry";
 import { DashboardLayoutSkeleton } from "./DashboardLayoutSkeleton";
 import ChatWidget from "./ChatWidget";
 import WindowTaskbar from "./WindowTaskbar";
@@ -438,7 +440,7 @@ function SidebarNav({ user }: { user: any }) {
    HORIZONTAL LAYOUT — الشريط الأفقي العلوي
 ============================================= */
 function HorizontalNav({ user }: { user: any }) {
-  const { tabs, activeTabId, openTab, dashboardVisible, toggleDashboard } = useTabManager();
+  const { tabs, activeTabId, openTab, dashboardVisible, toggleDashboard } = useTabManager(); const menus = useHoverMenus();
   const { lang } = useLang();
   const activeTab = tabs.find(tab => tab.id === activeTabId);
   const allItems = getNavGroups(lang).flatMap((g) =>
@@ -487,8 +489,10 @@ function HorizontalNav({ user }: { user: any }) {
           );
         }
         const isDashboardItem = item.path === "/";
-        const isActive = isDashboardItem ? dashboardVisible : activeTab?.path === item.path;
-        return (
+        // A module's screens drop down as the mouse reaches it, one list with a line between its groups.
+        const sections = isDashboardItem ? [] : moduleSections(item.path, user);
+        const isActive = isDashboardItem ? dashboardVisible : activeTab?.path === item.path || sections.some(section => (section.children ?? [section]).some(one => one.path === activeTab?.path));
+        const button = (
           <button
             key={item.path}
             onClick={() => isDashboardItem ? toggleDashboard() : openTab(item.path, item.label, item.icon)}
@@ -505,6 +509,19 @@ function HorizontalNav({ user }: { user: any }) {
             <item.icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-white" : "text-foreground/50"}`} />
             <span>{item.label}</span>
           </button>
+        );
+        if (!sections.length) return button;
+        return (
+          <HoverMenu key={item.path} id={item.path} menus={menus} dir={lang === "ar" ? "rtl" : "ltr"} sideOffset={2} className="hnav-list min-w-[210px] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-md py-1" trigger={button}>
+            {sections.map((section, i) => (
+              <Fragment key={section.label}>
+                {i > 0 && <DropdownMenuSeparator className="my-1" />}
+                {(section.children ?? [section]).filter(one => one.path).map(one => (
+                  <DropdownMenuItem key={one.path} onClick={() => openTab(one.path!, one.label ?? "", one.icon ?? item.icon)} className={`py-1.5 text-[13px] ${activeTab?.path === one.path ? "bg-accent font-semibold" : ""}`}>{one.label}</DropdownMenuItem>
+                ))}
+              </Fragment>
+            ))}
+          </HoverMenu>
         );
       })}
     </div>
