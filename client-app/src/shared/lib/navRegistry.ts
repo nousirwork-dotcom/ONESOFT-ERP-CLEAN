@@ -1,4 +1,5 @@
 import { mayOpen, openSections } from "@/shared/lib/rights";
+import { AccountingIcon, AssetsIcon, DashboardIcon, HelpIcon, HrIcon, InventoryIcon, ManufacturingIcon, PurchasesIcon, SalesIcon, SettingsIcon } from "@/shared/components/ModuleIcons";
 import {
   Boxes, Calculator, Factory, LayoutDashboard, LifeBuoy, Settings,
   ShoppingBag, TrendingUp, UserCheck, Wrench,
@@ -34,16 +35,16 @@ export type AppScreen = {
 
 // ─── الوحدات الرئيسية ────────────────────────────────────────────────────────
 export const APP_MODULES: AppModule[] = [
-  { path: "/sales-module",         labelKey: "salesMgmt",         icon: TrendingUp },
+  { path: "/sales-module",         labelKey: "salesMgmt",         icon: SalesIcon },
   { path: "/pos",                  labelKey: "pos",               icon: PosIcon },
-  { path: "/purchases-module",     labelKey: "purchasesMgmt",     icon: ShoppingBag },
-  { path: "/inventory-module",     labelKey: "inventoryMgmt",     icon: Boxes },
-  { path: "/manufacturing-module", labelKey: "manufacturingMgmt", icon: Factory },
-  { path: "/accounting-module",    labelKey: "accounting",        icon: Calculator },
-  { path: "/hr-module",            labelKey: "hr",                icon: UserCheck },
-  { path: "/assets-module",        labelKey: "fixedAssets",       icon: Wrench },
-  { path: "/help-services-module", labelKey: "helpServices",      icon: LifeBuoy },
-  { path: "/settings",             labelKey: "settings",          icon: Settings },
+  { path: "/purchases-module",     labelKey: "purchasesMgmt",     icon: PurchasesIcon },
+  { path: "/inventory-module",     labelKey: "inventoryMgmt",     icon: InventoryIcon },
+  { path: "/manufacturing-module", labelKey: "manufacturingMgmt", icon: ManufacturingIcon },
+  { path: "/accounting-module",    labelKey: "accounting",        icon: AccountingIcon },
+  { path: "/hr-module",            labelKey: "hr",                icon: HrIcon },
+  { path: "/assets-module",        labelKey: "fixedAssets",       icon: AssetsIcon },
+  { path: "/help-services-module", labelKey: "helpServices",      icon: HelpIcon },
+  { path: "/settings",             labelKey: "settings",          icon: SettingsIcon },
 ];
 
 export function moduleLabel(lang: "ar" | "en", m: AppModule): string {

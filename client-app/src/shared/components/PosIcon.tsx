@@ -4,3 +4,6 @@ import type { CSSProperties } from "react";
 export default function PosIcon({ className = "", style }: { className?: string; style?: CSSProperties }) {
   return <img src="/icons/pos.svg" alt="" draggable={false} className={`object-contain ${className}`} style={style} />;
 }
+
+/** Drawn in colour, like the other module icons. */
+(PosIcon as unknown as { isImage: boolean }).isImage = true;

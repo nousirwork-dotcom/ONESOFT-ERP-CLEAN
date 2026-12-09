@@ -1,4 +1,5 @@
 import PosIcon from "@/shared/components/PosIcon";
+import { AccountingIcon, AssetsIcon, DashboardIcon, HelpIcon, HrIcon, InventoryIcon, isImageIcon, ManufacturingIcon, PurchasesIcon, SalesIcon, SettingsIcon } from "@/shared/components/ModuleIcons";
 import { mayOpen } from "@/shared/lib/rights";
 import { ApprovalsButton } from "@/shared/components/ApprovalState";
 import { AlertsButton } from "@/shared/components/AlertsButton";
@@ -120,17 +121,17 @@ function allNavGroups(lang: "ar" | "en"): NavGroup[] {
     {
       label: t(lang, "mainMenu"),
       items: [
-        { icon: LayoutDashboard, label: t(lang, "dashboard"),        path: "/" },
-        { icon: TrendingUp,      label: t(lang, "salesMgmt"),        path: "/sales-module" },
+        { icon: DashboardIcon,   label: t(lang, "dashboard"),        path: "/" },
+        { icon: SalesIcon,       label: t(lang, "salesMgmt"),        path: "/sales-module" },
         { icon: PosIcon,         label: t(lang, "pos"),              path: "/pos" },
-        { icon: ShoppingBag,     label: t(lang, "purchasesMgmt"),    path: "/purchases-module" },
-        { icon: Boxes,           label: t(lang, "inventoryMgmt"),    path: "/inventory-module" },
-        { icon: Factory,         label: t(lang, "manufacturingMgmt"),path: "/manufacturing-module" },
-        { icon: Calculator,      label: t(lang, "accounting"),       path: "/accounting-module" },
-        { icon: UserCheck,       label: t(lang, "hr"),               path: "/hr-module" },
-        { icon: Wrench,          label: t(lang, "fixedAssets"),      path: "/assets-module" },
-        { icon: LifeBuoy,        label: t(lang, "helpServices"),     path: "/help-services-module" },
-        { icon: Settings,        label: t(lang, "settings"),         path: "/settings" },
+        { icon: PurchasesIcon,   label: t(lang, "purchasesMgmt"),    path: "/purchases-module" },
+        { icon: InventoryIcon,   label: t(lang, "inventoryMgmt"),    path: "/inventory-module" },
+        { icon: ManufacturingIcon, label: t(lang, "manufacturingMgmt"), path: "/manufacturing-module" },
+        { icon: AccountingIcon,  label: t(lang, "accounting"),       path: "/accounting-module" },
+        { icon: HrIcon,          label: t(lang, "hr"),               path: "/hr-module" },
+        { icon: AssetsIcon,      label: t(lang, "fixedAssets"),      path: "/assets-module" },
+        { icon: HelpIcon,        label: t(lang, "helpServices"),     path: "/help-services-module" },
+        { icon: SettingsIcon,    label: t(lang, "settings"),         path: "/settings" },
       ],
     },
   ];
@@ -394,7 +395,7 @@ function SidebarNav({ user }: { user: any }) {
                             : "rounded-[4px] text-[var(--sidebar-foreground)] hover:text-white hover:bg-[var(--sidebar-accent)]"
                         }`}
                       >
-                        <item.icon className="w-4 h-4 shrink-0 text-[var(--sidebar-foreground)]" />
+                        <item.icon className={`${isImageIcon(item.icon) ? "w-5 h-5" : "w-4 h-4"} shrink-0 text-[var(--sidebar-foreground)]`} />
                         <span className="flex-1 text-right">{item.label}</span>
                         {!collapsed && (
                           expanded
@@ -440,7 +441,7 @@ function SidebarNav({ user }: { user: any }) {
                           : "rounded-[4px] text-[var(--sidebar-foreground)] hover:text-white hover:bg-[var(--sidebar-accent)]"
                       }`}
                     >
-                      <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-white" : "text-[var(--sidebar-foreground)]"}`} />
+                      <item.icon className={`${isImageIcon(item.icon) ? "w-5 h-5" : "w-4 h-4"} shrink-0 ${isActive ? "text-white" : "text-[var(--sidebar-foreground)]"}`} />
                       <span>{item.label}</span>
                       {item.badge && (
                         <Badge variant="destructive" className="mr-auto text-[10px] h-4 px-1">
@@ -494,7 +495,7 @@ function HorizontalNav({ user }: { user: any }) {
                     : "rounded-md text-foreground/60 hover:text-foreground hover:bg-black/[0.06] dark:hover:bg-white/[0.06]"
                   }
                 `}>
-                  <item.icon className={`w-3.5 h-3.5 shrink-0 ${hasActiveChild ? "text-white" : "text-foreground/50"}`} />
+                  <item.icon className={`${isImageIcon(item.icon) ? "w-5 h-5" : "w-3.5 h-3.5"} shrink-0 ${hasActiveChild ? "text-white" : "text-foreground/50"}`} />
                   <span>{item.label}</span>
                   <ChevronDown className="w-3 h-3 shrink-0 opacity-50" />
                 </button>
@@ -533,7 +534,7 @@ function HorizontalNav({ user }: { user: any }) {
               }
             `}
           >
-            <item.icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-white" : "text-foreground/50"}`} />
+            <item.icon className={`${isImageIcon(item.icon) ? "w-5 h-5" : "w-3.5 h-3.5"} shrink-0 ${isActive ? "text-white" : "text-foreground/50"}`} />
             <span>{item.label}</span>
           </button>
         );
