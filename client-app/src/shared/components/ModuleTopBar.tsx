@@ -43,8 +43,9 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
   const sections = moduleSections(module.path, user);
   const shown = sections.length > MAX_SECTIONS + 1 ? sections.slice(0, MAX_SECTIONS) : sections;
   const more = sections.slice(shown.length);
-  const entry = (item: { path?: string; label: string; icon?: ElementType }) => (
-    <DropdownMenuItem key={item.path} onClick={() => open(item)} className={`py-1.5 text-[13px] ${item.path === path ? "bg-accent font-semibold" : ""}`}>{item.label}</DropdownMenuItem>
+  const entry = (item: { path?: string; label: string; icon?: ElementType; startsGroup?: boolean }) => (<Fragment key={item.path}>
+    {item.startsGroup && <DropdownMenuSeparator className="my-1" />}
+    <DropdownMenuItem onClick={() => open(item)} className={`py-1.5 text-[13px] ${item.path === path ? "bg-accent font-semibold" : ""}`}>{item.label}</DropdownMenuItem></Fragment>
   );
   const open = (item: { path?: string; label: string; icon?: ElementType }) => { if (item.path) openTab(item.path, item.label, item.icon ?? module.icon); };
 

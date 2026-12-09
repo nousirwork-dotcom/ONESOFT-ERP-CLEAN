@@ -9,15 +9,13 @@ import { Card, endOfLastMonth, money } from "./parts";
 
 /** Fixed assets: the data board first, then the transactions (files), documents, depreciation, balances, reports last. */
 export const menuSections = [
-  { id: "browse-group", label: "لوحة البيانات", icon: Eye, children: [
-    { id: "browse", label: "استعراض ملفات الأصول الثابتة", icon: Eye, path: "/assets/browse" },
-  ] },
+  { id: "browse", label: "لوحة البيانات", icon: Eye, path: "/assets/browse" },
   { id: "files", label: "المعاملات", icon: Building2, children: [
     { id: "asset-files", label: "ملف الأصول الثابتة", icon: Building2, path: "/assets/list" },
     { id: "asset-groups", label: "مجموعات الأصول الثابتة", icon: FolderTree, path: "/assets/categories" },
-    { id: "properties", label: "مستند خصائص أصل ثابت", icon: FilePen, path: "/assets/properties" },
+    { id: "properties", startsGroup: true, label: "مستند خصائص أصل ثابت", icon: FilePen, path: "/assets/properties" },
     { id: "disposal", label: "مستند تخلص من أصل ثابت", icon: FileMinus, path: "/assets/disposal" },
-    { id: "issue-depreciation", label: "إصدار مستندات الإهلاك", icon: TrendingDown, path: "/assets/depreciation" },
+    { id: "issue-depreciation", startsGroup: true, label: "إصدار مستندات الإهلاك", icon: TrendingDown, path: "/assets/depreciation" },
     { id: "depreciation-doc", label: "مستند إهلاك أصول ثابتة", icon: FileText, path: "/assets/depreciation-doc" },
   ] },
   { id: "balances", label: "الأرصدة", icon: Landmark, children: [

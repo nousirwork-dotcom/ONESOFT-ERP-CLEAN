@@ -70,7 +70,7 @@ type RawSection = {
   label?: string;
   path?: string;
   icon?: React.ElementType;
-  children?: Array<{ label: string; path?: string; icon?: React.ElementType }>;
+  children?: Array<{ label: string; path?: string; icon?: React.ElementType; /** A line above it in the lists. */ startsGroup?: boolean }>;
 };
 
 function flatten(

@@ -544,8 +544,9 @@ function HorizontalNav({ user }: { user: any }) {
             {sections.map((section, i) => (
               <Fragment key={section.label}>
                 {i > 0 && <DropdownMenuSeparator className="my-1" />}
-                {(section.children ?? [section]).filter(one => one.path).map(one => (
-                  <DropdownMenuItem key={one.path} onClick={() => openTab(one.path!, one.label ?? "", one.icon ?? item.icon)} className={`py-1.5 text-[13px] ${activeTab?.path === one.path ? "bg-accent font-semibold" : ""}`}>{one.label}</DropdownMenuItem>
+                {(section.children ?? [section]).filter(one => one.path).map(one => (<Fragment key={one.path}>
+                  {"startsGroup" in one && one.startsGroup && <DropdownMenuSeparator className="my-1" />}
+                  <DropdownMenuItem onClick={() => openTab(one.path!, one.label ?? "", one.icon ?? item.icon)} className={`py-1.5 text-[13px] ${activeTab?.path === one.path ? "bg-accent font-semibold" : ""}`}>{one.label}</DropdownMenuItem></Fragment>
                 ))}
               </Fragment>
             ))}
