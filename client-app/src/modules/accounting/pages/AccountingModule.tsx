@@ -206,7 +206,7 @@ const normalizeAr = (s: string) =>
 
 /** A code as typed: 1103-0001, 11030001 and 1103 0001 are the same. */
 const codeKey = (s: string) => normalizeAr(s).replace(/[-\s]/g, "");
-type Owner = { accountId: number; partyId: number; kind: "customer" | "supplier" | "employee"; label: string; code: string; name: string; phone: string; tax: string };
+type Owner = { accountId: number; partyId: number; kind: "customer" | "supplier" | "employee" | "asset"; label: string; code: string; name: string; phone: string; tax: string };
 /** Who owns each account: a customer, a supplier or an employee, by the account's id. */
 function useOwners() {
   const { data } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 });
@@ -222,7 +222,7 @@ function matchAccounts(list: TJAcc[], q: string, owners: Map<number, Owner>, lim
   });
   return [...byCode, ...rest].slice(0, limit);
 }
-const OWNER_TONE: Record<Owner["kind"], string> = { customer: "bg-sky-50 text-sky-700", supplier: "bg-amber-50 text-amber-800", employee: "bg-emerald-50 text-emerald-700" };
+const OWNER_TONE: Record<Owner["kind"], string> = { customer: "bg-sky-50 text-sky-700", supplier: "bg-amber-50 text-amber-800", employee: "bg-emerald-50 text-emerald-700", asset: "bg-violet-50 text-violet-700" };
 const OwnerBadge = ({ owner }: { owner?: Owner }) => owner ? <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${OWNER_TONE[owner.kind]}`}>{owner.label}</span> : null;
 
 const typeLabel = (t: string | null) =>
@@ -290,7 +290,7 @@ function AccountPickerDialog({
             className="flex-1 text-sm bg-transparent border-none outline-none placeholder:text-muted-foreground"
           />
           <select aria-label="بحث في" value={scope} onChange={e => { setScope(e.target.value as typeof scope); inputRef.current?.focus(); }} className="h-7 rounded-md border border-input bg-background px-2 text-xs">
-            <option value="all">بحث في: كل الحسابات</option><option value="customer">ملف العملاء</option><option value="supplier">ملف الموردين</option><option value="employee">ملف الموظفين</option><option value="accounts">دليل الحسابات فقط</option>
+            <option value="all">بحث في: كل الحسابات</option><option value="customer">ملف العملاء</option><option value="supplier">ملف الموردين</option><option value="employee">ملف الموظفين</option><option value="asset">ملف الأصول الثابتة</option><option value="accounts">دليل الحسابات فقط</option>
           </select>
           <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-muted border border-border text-muted-foreground">Esc</kbd>
         </div>
