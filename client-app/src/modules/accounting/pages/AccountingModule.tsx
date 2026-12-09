@@ -206,7 +206,7 @@ const normalizeAr = (s: string) =>
 
 /** A code as typed: 1103-0001, 11030001 and 1103 0001 are the same. */
 const codeKey = (s: string) => normalizeAr(s).replace(/[-\s]/g, "");
-type Owner = { accountId: number; kind: "customer" | "supplier" | "employee"; label: string; code: string; name: string; phone: string; tax: string };
+type Owner = { accountId: number; partyId: number; kind: "customer" | "supplier" | "employee"; label: string; code: string; name: string; phone: string; tax: string };
 /** Who owns each account: a customer, a supplier or an employee, by the account's id. */
 function useOwners() {
   const { data } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 });
@@ -1478,20 +1478,67 @@ const voucherParty = (party: string) => {
   return kind === "customer" ? { customerId: Number(id) } : kind === "supplier" ? { supplierId: Number(id) } : {};
 };
 
-/** A customer or supplier (so the voucher reaches their statement), or any typed name. */
-function VoucherPartyInput({ name, party, placeholder, onChange }: { name: string; party: string; placeholder: string; onChange: (party: string, name: string) => void }) {
+type PartyKind = "" | "customer" | "supplier" | "employee" | "asset";
+const PARTY_KINDS: Array<[PartyKind, string]> = [["customer", "عميل"], ["supplier", "مورد"], ["employee", "موظف"], ["asset", "أصل ثابت"], ["", "جهة أخرى"]];
+
+/**
+ * Paid to or received from: a customer, a supplier, an employee or a fixed asset, chosen from its
+ * file, whose own account becomes the voucher's other side; or any other party, typed by name.
+ */
+function VoucherPartyInput({ name, party, placeholder, accountId, onChange }: { name: string; party: string; placeholder: string; accountId?: string; onChange: (party: string, name: string, accountId?: string) => void }) {
+  const owners = useOwners();
+  // A saved voucher to an employee names its account only: the account tells whose it is.
+  const known = party || (() => { const o = accountId ? owners.get(Number(accountId)) : undefined; return o?.kind === "employee" ? "employee:" + o.partyId : ""; })();
+  const [kindTyped, setKind] = useState<PartyKind | null>(null);
+  const kind = kindTyped ?? ((known.split(":")[0] || (name ? "" : "customer")) as PartyKind);
   const { data: customers = [] } = trpc.customers.list.useQuery();
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
+  const { data: staff = [] } = trpc.hr.employees.useQuery({}, { enabled: kind === "employee" });
+  const { data: assets = [] } = trpc.fixedAssets.list.useQuery({}, { enabled: kind === "asset" });
+  const { data: groups = [] } = trpc.fixedAssets.groups.useQuery(undefined, { enabled: kind === "asset" });
+  const utils = trpc.useUtils();
+  const files: Array<{ id: number; label: string }> = kind === "customer" ? customers.map(c => ({ id: c.id, label: `${c.code ? c.code + " - " : ""}${c.name}` }))
+    : kind === "supplier" ? (suppliers as Array<{ id: number; code: string | null; name: string }>).map(x => ({ id: x.id, label: `${x.code ? x.code + " - " : ""}${x.name}` }))
+    : kind === "employee" ? staff.filter(e => e.status === "active").map(e => ({ id: e.id, label: `${e.code} - ${e.name}` }))
+    : kind === "asset" ? assets.filter(x => !x.disposedOn).map(x => ({ id: x.id, label: `${x.code} - ${x.name}` })) : [];
+  const ownerOf = (k: PartyKind, id: number) => [...owners.values()].find(o => o.kind === k && o.partyId === id);
+  const choose = async (value: string) => {
+    if (!value) return onChange("", "", undefined);
+    const id = Number(value); const label = files.find(x => x.id === id)?.label.replace(/^.*? - /, "") ?? "";
+    if (kind === "asset") {
+      // The asset's cost account: its own, or the nearest group's up the tree.
+      const asset = await utils.fixedAssets.get.fetch({ id }); let account = asset.assetAccountId;
+      for (let g = groups.find(x => x.id === asset.groupId); !account && g; g = groups.find(x => x.id === g!.parentId)) account = g.assetAccountId;
+      return onChange(`asset:${id}`, label, account ? String(account) : undefined);
+    }
+    const own = ownerOf(kind, id);
+    if (!own) toast.warning(`ليس لـ${label} حساب في الدليل: افتحه من ملفه أو من «حسابات الملفات»، أو اختر الحساب يدويًا`);
+    onChange(`${kind}:${id}`, label, own ? String(own.accountId) : undefined);
+  };
+  const current = known.split(":")[0] === kind ? known.split(":")[1] ?? "" : "";
   return (
-    <div className="space-y-1">
-      <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs" aria-label="العميل أو المورد" value={party}
-        onChange={e => onChange(e.target.value, e.target.value ? e.target.selectedOptions[0].text : "")}>
-        <option value="">جهة أخرى (اكتب الاسم)</option>
-        <optgroup label="العملاء">{customers.map(c => <option key={c.id} value={`customer:${c.id}`}>{c.name}</option>)}</optgroup>
-        <optgroup label="الموردين">{(suppliers as { id: number; name: string }[]).map(s => <option key={s.id} value={`supplier:${s.id}`}>{s.name}</option>)}</optgroup>
+    <div className="flex gap-1.5">
+      <select className="h-8 w-24 shrink-0 rounded-md border border-input bg-background px-1.5 text-xs" aria-label="نوع الجهة" value={kind} onChange={e => { setKind(e.target.value as PartyKind); onChange("", "", undefined); }}>
+        {PARTY_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
       </select>
-      {!party && <Input value={name} onChange={e => onChange("", e.target.value)} className="h-8 text-xs" placeholder={placeholder} />}
+      {kind ? (
+        <select className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs" aria-label="الجهة" value={current} onChange={e => void choose(e.target.value)}>
+          <option value="">اختر...</option>
+          {files.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      ) : <Input value={name} onChange={e => onChange("", e.target.value)} className="h-8 min-w-0 flex-1 text-xs" placeholder={placeholder} />}
     </div>
+  );
+}
+
+/** The voucher's account: typed by code (with or without its dash) or name, F2 for the full search. */
+function VoucherAccountInput({ accounts, value, onChange }: { accounts: TJAcc[]; value: string; onChange: (id: string) => void }) {
+  const [picker, setPicker] = useState(false);
+  return (
+    <>
+      <SmartAccountInput accounts={accounts} selectedId={value} onSelect={id => onChange(id)} recentIds={getRecentIds()} onOpenPicker={() => setPicker(true)} />
+      <AccountPickerDialog open={picker} onClose={() => setPicker(false)} accounts={accounts} recentIds={getRecentIds()} onSelect={id => onChange(id)} />
+    </>
   );
 }
 
@@ -1716,21 +1763,21 @@ function ReceiptVoucherPage() {
 
       {/* Form Dialog */}
       <Dialog open={showForm} onOpenChange={v => { if (!v) setDirty(false); setShowForm(v); }}>
-        <DialogContent className="max-w-2xl" dir="rtl">
+        <DialogContent className="w-[880px] max-w-[calc(100vw-32px)] sm:max-w-[880px] grid gap-4 rounded-2xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> {editing ? `تعديل سند قبض ${editing.number}` : "إضافة سند قبض"}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-[1fr_2fr_1fr] gap-3">
               <div>
                 <Label className="text-xs">التاريخ</Label>
                 <DateSegmentInput value={form.voucherDate} onChange={v => setF("voucherDate", v)} standalone className="h-8 text-xs" />
               </div>
               <div>
                 <Label className="text-xs">المستلم من</Label>
-                <VoucherPartyInput name={form.receivedFrom} party={form.party} placeholder="اسم الجهة..." onChange={(party, name) => setForm(p => ({ ...p, party, receivedFrom: name }))} />
+                <VoucherPartyInput name={form.receivedFrom} party={form.party} accountId={form.contraAccountId} placeholder="اسم الجهة..." onChange={(party, name, account) => setForm(p => ({ ...p, party, receivedFrom: name, contraAccountId: account ?? (party ? "" : p.contraAccountId) }))} />
               </div>
               <div>
                 <Label className="text-xs">المبلغ</Label>
@@ -1752,25 +1799,11 @@ function ReceiptVoucherPage() {
               </div>
               <div className="min-w-0">
                 <Label className="text-xs">الحساب المدين</Label>
-                <Select value={form.accountId} onValueChange={v => setF("accountId", v)}>
-                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
-                  <SelectContent>
-                    {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
-                      <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.accountId} onChange={v => setF("accountId", v)} />
               </div>
               <div className="min-w-0">
                 <Label className="text-xs">الحساب الدائن (المقابل)</Label>
-                <Select value={form.contraAccountId} onValueChange={v => setF("contraAccountId", v)}>
-                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
-                  <SelectContent>
-                    {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
-                      <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.contraAccountId} onChange={v => setF("contraAccountId", v)} />
               </div>
             </div>
             {(form.paymentMethod as string) === "check" && (
@@ -1968,21 +2001,21 @@ function PaymentVoucherPage() {
       )}
 
       <Dialog open={showForm} onOpenChange={v => { if (!v) setDirty(false); setShowForm(v); }}>
-        <DialogContent className="max-w-2xl" dir="rtl">
+        <DialogContent className="w-[880px] max-w-[calc(100vw-32px)] sm:max-w-[880px] grid gap-4 rounded-2xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               <ArrowUpCircle className="w-4 h-4 text-destructive" /> {editing ? `تعديل سند صرف ${editing.number}` : "إضافة سند صرف"}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-[1fr_2fr_1fr] gap-3">
               <div>
                 <Label className="text-xs">التاريخ</Label>
                 <DateSegmentInput value={form.voucherDate} onChange={v => setF("voucherDate", v)} standalone className="h-8 text-xs" />
               </div>
               <div>
                 <Label className="text-xs">المدفوع لـ</Label>
-                <VoucherPartyInput name={form.paidTo} party={form.party} placeholder="اسم الجهة..." onChange={(party, name) => setForm(p => ({ ...p, party, paidTo: name }))} />
+                <VoucherPartyInput name={form.paidTo} party={form.party} accountId={form.contraAccountId} placeholder="اسم الجهة..." onChange={(party, name, account) => setForm(p => ({ ...p, party, paidTo: name, contraAccountId: account ?? (party ? "" : p.contraAccountId) }))} />
               </div>
               <div>
                 <Label className="text-xs">المبلغ</Label>
@@ -2004,25 +2037,11 @@ function PaymentVoucherPage() {
               </div>
               <div className="min-w-0">
                 <Label className="text-xs">الحساب الدائن (الخزينة)</Label>
-                <Select value={form.accountId} onValueChange={v => setF("accountId", v)}>
-                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
-                  <SelectContent>
-                    {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
-                      <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.accountId} onChange={v => setF("accountId", v)} />
               </div>
               <div className="min-w-0">
                 <Label className="text-xs">الحساب المدين (المقابل)</Label>
-                <Select value={form.contraAccountId} onValueChange={v => setF("contraAccountId", v)}>
-                  <SelectTrigger className="h-8 text-xs w-full min-w-0 overflow-hidden [&>span]:truncate"><SelectValue placeholder="اختر حساب..." /></SelectTrigger>
-                  <SelectContent>
-                    {accountsQuery.data?.filter(a => a.allowPosting).map(a => (
-                      <SelectItem key={a.id} value={a.id.toString()}>{a.code} - {a.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.contraAccountId} onChange={v => setF("contraAccountId", v)} />
               </div>
             </div>
             <div>
