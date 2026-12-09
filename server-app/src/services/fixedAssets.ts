@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto';
+import { TRPCError } from '@trpc/server';
+import { sql, type SQL } from 'drizzle-orm';
+import { db } from '../db.js';
+import { insertJournalEntry, validateAccounts, type DbClient, type PostingLine } from './PostingEngine.js';
+import { assertCenter, assertOpenDays } from './postingPipeline.js';
+
+/**
+ * Fixed assets.
+ *
+ * An asset's file holds what it was bought for. Its value then moves only by
+ * documents: a properties document changes its cost, life or salvage; a
+ * depreciation document wears it down; a disposal takes it out of the books.
+ * A document is a draft until it is posted, and posting writes its entry.
+ *
+ * Depreciation is straight-line by the day: what is left to depreciate (cost
+ * less salvage less what was depreciated) is spread evenly over the days left
+ * in the asset's life, so a change of cost or life carries on from where the
+ * asset stands. The last period of an asset's life takes all that is left.
+ */
+
+export const SOURCE = 'fixed_asset';
+export type Kind = 'properties' | 'depreciation' | 'disposal';
+export const KIND_NAMES: Record<Kind, string> = { properties: 'مستند خصائص أصل ثابت', depreciation: 'مستند إهلاك أصول ثابتة', disposal: 'مستند تخلص من أصل ثابت' };
+const PREFIX: Record<Kind, string> = { properties: 'FAP-', depreciation: 'FAD-', disposal: 'FAX-' };
+
+export const refuse = (message: string, code: 'BAD_REQUEST' | 'NOT_FOUND' | 'CONFLICT' = 'BAD_REQUEST') => new TRPCError({ code, message });
+const n = (value: unknown) => Number(value ?? 0);
+export const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+export const rowsOf = async (client: DbClient, query: SQL) => (await client.execute(query)).rows as Array<Record<string, unknown>>;
+
+// ── Days, as YYYY-MM-DD ──
+const DAY = 86_400_000;
+const time = (day: string) => Date.parse(`${day}T00:00:00Z`);
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+export const addDays = (day: string, days: number) => dayOf(time(day) + days * DAY);
+export const daysBetween = (from: string, to: string) => Math.round((time(to) - time(from)) / DAY) + 1;
+/** The last day of an asset's life: the day before the same date, life months later. */
+export function lifeEnd(start: string, months: number) {
+  const [y, m, d] = start.split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  return addDays(dayOf(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(d, last))), -1);
+}
+
+export type Standing = {
+  id: number; code: string; name: string; groupId: number; warehouseId: number | null; status: string; startDate: string; purchaseDate: string;
+  cost: number; salvage: number; lifeMonths: number; accumulated: number; bookValue: number;
+  /** The last day depreciated, by any document (draft or posted), or before the program. */
+  depreciatedTo: string | null; endOfLife: string; disposedOn: string | null;
+};
+
+/**
+ * Where each asset stands: posted documents count; `withDrafts` also counts
+ * the drafts, which is what a new depreciation must not overlap.
+ */
+export async function standing(client: DbClient, orgId: number, opts: { ids?: number[]; asOf?: string; withDrafts?: boolean; except?: number } = {}): Promise<Standing[]> {
+  const asOf = opts.asOf ?? '9999-12-31';
+  const counted = opts.withDrafts ? sql`d.id <> ${opts.except ?? 0}` : sql`d.status = 'posted'`;
+  const only = opts.ids ? sql`AND a.id = ANY(${`{${opts.ids.join(',') || 0}}`}::int[])` : sql``;
+  const rows = await rowsOf(client, sql`
+    SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, to_char(a.start_date, 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
+      a.cost + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date), 0) AS cost,
+      COALESCE((SELECT l.new_salvage FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_salvage IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.salvage) AS salvage,
+      COALESCE((SELECT l.new_life_months FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_life_months IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.life_months) AS life_months,
+      CASE WHEN a.opening_date IS NULL OR a.opening_date <= ${asOf}::date THEN a.opening_accumulated ELSE 0 END
+        + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date), 0) AS accumulated,
+      to_char(GREATEST(a.opening_date, (SELECT max(l.to_date) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date)), 'YYYY-MM-DD') AS depreciated_to,
+      (SELECT to_char(d.doc_date, 'YYYY-MM-DD') FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'disposal' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date LIMIT 1) AS disposed_on
+    FROM fixed_assets a WHERE a.org_id = ${orgId} ${only} ORDER BY a.code, a.id`);
+  return rows.map((r) => {
+    const cost = n(r.cost); const accumulated = n(r.accumulated); const disposed = r.disposed_on ? String(r.disposed_on) : null;
+    return {
+      id: n(r.id), code: String(r.code), name: String(r.name), groupId: n(r.group_id), warehouseId: r.warehouse_id ? n(r.warehouse_id) : null, status: String(r.status),
+      startDate: String(r.start_date), purchaseDate: String(r.purchase_date), cost: cents(cost), salvage: cents(n(r.salvage)), lifeMonths: n(r.life_months),
+      accumulated: cents(accumulated), bookValue: disposed ? 0 : cents(cost - accumulated), depreciatedTo: r.depreciated_to ? String(r.depreciated_to) : null,
+      endOfLife: lifeEnd(String(r.start_date), n(r.life_months)), disposedOn: disposed,
+    };
+  });
+}
+
+/** One asset's depreciation from the day after it was last depreciated up to `to`; null when there is none. */
+export function depreciationOf(asset: Standing, to: string): { from: string; to: string; amount: number } | null {
+  if (asset.status === 'disposed' || asset.disposedOn) return null;
+  const from = asset.depreciatedTo && asset.depreciatedTo >= asset.startDate ? addDays(asset.depreciatedTo, 1) : asset.startDate;
+  const until = to < asset.endOfLife ? to : asset.endOfLife;
+  const left = cents(asset.cost - asset.salvage - asset.accumulated);
+  if (until < from || left <= 0) return null;
+  const amount = until === asset.endOfLife ? left : cents((left * daysBetween(from, until)) / daysBetween(from, asset.endOfLife));
+  return amount > 0 ? { from, to: until, amount } : null;
+}
+
+export async function nextNumber(client: DbClient, orgId: number, kind: Kind) {
+  await client.execute(sql`SELECT pg_advisory_xact_lock(7140, ${orgId})`);
+  const [row] = await rowsOf(client, sql`SELECT COALESCE(max(substring(number FROM ${`^${PREFIX[kind]}([0-9]{1,9})$`})::bigint), 0) + 1 AS next FROM asset_documents WHERE org_id = ${orgId} AND kind = ${kind}`);
+  return `${PREFIX[kind]}${String(n(row.next)).padStart(5, '0')}`;
+}
+
+type Group = { id: number; name: string; asset: number | null; accumulated: number | null; expense: number | null; result: number | null };
+async function groupsOf(client: DbClient, orgId: number) {
+  const rows = await rowsOf(client, sql`SELECT id, name, asset_account_id, accumulated_account_id, expense_account_id, result_account_id FROM asset_groups WHERE org_id = ${orgId}`);
+  return new Map<number, Group>(rows.map((g) => [n(g.id), { id: n(g.id), name: String(g.name), asset: g.asset_account_id ? n(g.asset_account_id) : null, accumulated: g.accumulated_account_id ? n(g.accumulated_account_id) : null, expense: g.expense_account_id ? n(g.expense_account_id) : null, result: g.result_account_id ? n(g.result_account_id) : null }]));
+}
+const need = (group: Group, account: keyof Omit<Group, 'id' | 'name'>, label: string) => { const id = group[account]; if (!id) throw refuse(`حدد ${label} في مجموعة الأصول «${group.name}»`); return id; };
+
+type Doc = { id: number; orgId: number; number: string; kind: Kind; date: string; status: string; counter: number | null; proceeds: number; description: string; entry: number | null };
+export async function lockDocument(client: DbClient, orgId: number, id: number): Promise<Doc> {
+  const [d] = await rowsOf(client, sql`SELECT id, org_id, number, kind, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, status, counter_account_id, proceeds, description, journal_entry_id FROM asset_documents WHERE id = ${id} AND org_id = ${orgId} FOR UPDATE`);
+  if (!d) throw refuse('المستند غير موجود', 'NOT_FOUND');
+  return { id: n(d.id), orgId: n(d.org_id), number: String(d.number), kind: d.kind as Kind, date: String(d.doc_date), status: String(d.status), counter: d.counter_account_id ? n(d.counter_account_id) : null, proceeds: n(d.proceeds), description: String(d.description), entry: d.journal_entry_id ? n(d.journal_entry_id) : null };
+}
+const linesOf = async (client: DbClient, documentId: number) => (await rowsOf(client, sql`SELECT l.id, l.asset_id, l.amount, to_char(l.from_date, 'YYYY-MM-DD') AS from_date, to_char(l.to_date, 'YYYY-MM-DD') AS to_date, l.new_life_months, l.new_salvage, a.group_id, a.code, a.name FROM asset_document_lines l JOIN fixed_assets a ON a.id = l.asset_id WHERE l.document_id = ${documentId} ORDER BY a.id`)).map((l) => ({ id: n(l.id), assetId: n(l.asset_id), amount: n(l.amount), from: l.from_date ? String(l.from_date) : null, to: l.to_date ? String(l.to_date) : null, groupId: n(l.group_id), code: String(l.code), name: String(l.name) }));
+
+/** A later posted document on the same assets: undoing this one would leave it standing on nothing. */
+async function assertLast(client: DbClient, doc: Doc, assetIds: number[]) {
+  const [later] = await rowsOf(client, sql`SELECT d.number FROM asset_documents d JOIN asset_document_lines l ON l.document_id = d.id WHERE d.org_id = ${doc.orgId} AND d.status = 'posted' AND d.id <> ${doc.id} AND l.asset_id = ANY(${`{${assetIds.join(',') || 0}}`}::int[]) AND (d.doc_date > ${doc.date}::date OR (d.doc_date = ${doc.date}::date AND d.id > ${doc.id})) LIMIT 1`);
+  if (later) throw refuse(`فك ترحيل المستند ${String(later.number)} أولًا، فهو بعده على نفس الأصول`, 'CONFLICT');
+}
+
+const line = (accountId: number, debit: number, credit: number, description: string): PostingLine => ({ accountId, accountCode: '', accountName: '', debit: debit.toFixed(4), credit: credit.toFixed(4), description });
+
+/** The entry a document writes; checks first that its assets allow it. */
+async function entryLines(client: DbClient, doc: Doc): Promise<PostingLine[]> {
+  const lines = await linesOf(client, doc.id); if (!lines.length) throw refuse('المستند بدون أصول');
+  const groups = await groupsOf(client, doc.orgId); const out: PostingLine[] = []; const text = `${KIND_NAMES[doc.kind]} ${doc.number}`;
+  const stand = new Map((await standing(client, doc.orgId, { ids: lines.map((l) => l.assetId) })).map((a) => [a.id, a]));
+  for (const l of lines) { const a = stand.get(l.assetId)!; if (a.disposedOn) throw refuse(`الأصل ${a.code} تم التخلص منه في ${a.disposedOn}`); if (doc.date < a.purchaseDate) throw refuse(`تاريخ المستند قبل تاريخ شراء الأصل ${a.code}`); }
+  if (doc.kind === 'depreciation') {
+    const byGroup = new Map<number, number>();
+    for (const l of lines) byGroup.set(l.groupId, (byGroup.get(l.groupId) ?? 0) + l.amount);
+    for (const [id, amount] of byGroup) { const g = groups.get(id)!; if (amount <= 0) continue; out.push(line(need(g, 'expense', 'حساب مصروف الإهلاك'), amount, 0, `${text} - ${g.name}`), line(need(g, 'accumulated', 'حساب مجمع الإهلاك'), 0, amount, `${text} - ${g.name}`)); }
+  } else if (doc.kind === 'properties') {
+    for (const l of lines) { if (!l.amount) continue; const g = groups.get(l.groupId)!; if (!doc.counter) throw refuse('حدد الحساب المقابل لتغيير قيمة الأصل'); const asset = need(g, 'asset', 'حساب الأصل'); const about = `${text} - ${l.code} ${l.name}`; out.push(l.amount > 0 ? line(asset, l.amount, 0, about) : line(doc.counter, -l.amount, 0, about), l.amount > 0 ? line(doc.counter, 0, l.amount, about) : line(asset, 0, -l.amount, about)); }
+  } else {
+    if (doc.proceeds > 0 && !doc.counter) throw refuse('حدد الحساب الذي يستلم ثمن البيع');
+    // A disposal's price is shared among its assets by their book value.
+    const parts = lines.map((l) => stand.get(l.assetId)!); const book = parts.reduce((sum, a) => sum + (a.cost - a.accumulated), 0);
+    for (const a of parts) {
+      if (depreciationOf(a, doc.date)) throw refuse(`رحّل إهلاك الأصل ${a.code} حتى ${doc.date} قبل التخلص منه`);
+      const g = groups.get(a.groupId)!; const about = `${text} - ${a.code} ${a.name}`; const price = book > 0 ? cents(doc.proceeds * ((a.cost - a.accumulated) / book)) : cents(doc.proceeds / parts.length);
+      const result = cents(price - (a.cost - a.accumulated));
+      if (a.accumulated > 0) out.push(line(need(g, 'accumulated', 'حساب مجمع الإهلاك'), a.accumulated, 0, about));
+      if (price > 0) out.push(line(doc.counter!, price, 0, about));
+      if (result < 0) out.push(line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), -result, 0, about));
+      out.push(line(need(g, 'asset', 'حساب الأصل'), 0, a.cost, about));
+      if (result > 0) out.push(line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), 0, result, about));
+      await client.execute(sql`UPDATE asset_document_lines SET amount = ${cents(a.cost - a.accumulated)} WHERE document_id = ${doc.id} AND asset_id = ${a.id}`);
+    }
+    // What rounding the shares leaves, on the last result line.
+    const off = cents(out.reduce((sum, l) => sum + Number(l.debit) - Number(l.credit), 0));
+    if (off) { const g = groups.get(parts.at(-1)!.groupId)!; out.push(off > 0 ? line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), 0, off, text) : line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), -off, 0, text)); }
+  }
+  return out.filter((l) => Number(l.debit) > 0 || Number(l.credit) > 0);
+}
+
+export async function postDocument(user: { id: number; orgId: number }, id: number) {
+  return db.transaction(async (tx) => {
+    const client = tx as unknown as DbClient; await assertCenter(client);
+    const doc = await lockDocument(client, user.orgId, id);
+    if (doc.status === 'posted') throw refuse('المستند مرحّل بالفعل', 'CONFLICT');
+    await assertOpenDays(client, user.orgId, doc.date);
+    const lines = await entryLines(client, doc);
+    let entry: { id: number; entryNumber: string } | null = null;
+    if (lines.length) {
+      await validateAccounts(lines.map((l) => l.accountId), client);
+      entry = await insertJournalEntry({ orgId: user.orgId, userId: user.id, date: new Date(`${doc.date}T12:00:00`), description: doc.description || `${KIND_NAMES[doc.kind]} ${doc.number}`, reference: doc.number, sourceDocType: SOURCE, sourceDocId: doc.id, sourceDocNumber: doc.number, lines, tx: client });
+    }
+    await client.execute(sql`UPDATE asset_documents SET status = 'posted', posted_at = now(), journal_entry_id = ${entry?.id ?? null} WHERE id = ${doc.id}`);
+    if (doc.kind === 'disposal') await client.execute(sql`UPDATE fixed_assets SET status = 'disposed' WHERE id IN (SELECT asset_id FROM asset_document_lines WHERE document_id = ${doc.id})`);
+    return { entryNumber: entry?.entryNumber ?? null };
+  });
+}
+
+export async function unpostDocument(user: { id: number; orgId: number }, id: number, reason = '') {
+  return db.transaction(async (tx) => {
+    const client = tx as unknown as DbClient; await assertCenter(client);
+    const doc = await lockDocument(client, user.orgId, id);
+    if (doc.status !== 'posted') throw refuse('المستند غير مرحّل', 'CONFLICT');
+    await assertOpenDays(client, user.orgId, doc.date);
+    await assertLast(client, doc, (await linesOf(client, doc.id)).map((l) => l.assetId));
+    const deleted = doc.entry ? await rowsOf(client, sql`DELETE FROM journal_entries WHERE id = ${doc.entry} AND org_id = ${user.orgId} RETURNING id, entry_number, journal_id`) : [];
+    await client.execute(sql`UPDATE asset_documents SET status = 'draft', posted_at = NULL, journal_entry_id = NULL WHERE id = ${doc.id}`);
+    if (doc.kind === 'disposal') await client.execute(sql`UPDATE fixed_assets SET status = 'active' WHERE id IN (SELECT asset_id FROM asset_document_lines WHERE document_id = ${doc.id})`);
+    await client.execute(sql`INSERT INTO unpost_audit (org_id, posting_batch_id, source_document_type, source_document_id, source_document_number, user_id, reason, deleted_documents)
+      VALUES (${user.orgId}, ${randomUUID()}, ${SOURCE}, ${doc.id}, ${doc.number}, ${user.id}, ${reason || null}, ${JSON.stringify(deleted.map((e) => ({ documentType: 'journal_entry', documentId: n(e.id), documentNumber: String(e.entry_number), journalId: e.journal_id ?? null })))}::jsonb)`);
+    return { success: true };
+  });
+}

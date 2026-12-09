@@ -46,6 +46,7 @@ import { journalRouter }            from './journal.js';
 import { warehousesRouter }         from './warehouses.js';
 import { stockVouchersRouter }      from './inventory.js';
 import { inventoryCountRouter }     from './inventoryCount.js';
+import { fixedAssetsRouter }        from './fixedAssets.js';
 import { dashboardRouter }          from './dashboard.js';
 import { reportsRouter }            from './reports.js';
 import { vouchersRouter, receiptVouchersRouter, paymentVouchersRouter } from './vouchers.js';
@@ -128,6 +129,7 @@ const baseConfig = {
   units:               unitsRouter,
   stockVouchers:       stockVouchersRouter,
   inventoryCount:      inventoryCountRouter,
+  fixedAssets:         fixedAssetsRouter,
   reports:             reportsRouter,
   freeProducts:        freeProductsRouter,
   accounting:          accountingRouter,

@@ -1422,6 +1422,52 @@ async function main() {
     await refused(() => alone.users.updateRole({ userId: only.id, role: 'viewer' }), 'آخر مدير', 'demoting the last manager');
     pass('permissions: screens, groups, selling limits, approval, accounts');
 
+    // Fixed assets: a year's machine, worn down by the day, made dearer, sold.
+    {
+      const fa = caller.fixedAssets; const near = (x: number, y: number) => Math.abs(x - y) < 0.011;
+      const account = async (code: string, name: string, type: string) => Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active) VALUES ($1, $2, $3, $4, true, false, true) RETURNING id", [orgId, code, name, type])).rows[0].id);
+      const [machines, wear, wearCost, result] = [await account('1700', 'Machines', 'asset'), await account('1790', 'Accumulated', 'asset'), await account('5700', 'Depreciation', 'expense'), await account('4700', 'Disposal', 'income')];
+      const cash = acc.get('1100')!; const fyClosed = await q(client, 'SELECT closed_until FROM posting_settings WHERE org_id = $1', [orgId]); void fyClosed;
+      const group = await fa.saveGroup({ code: 'MCH', name: 'Machines', lifeMonths: 12, salvagePercent: 0, assetAccountId: machines, accumulatedAccountId: wear, expenseAccountId: wearCost, resultAccountId: result, isActive: true });
+      await refused(() => fa.saveGroup({ code: 'MCH', name: 'Again', lifeMonths: 12, salvagePercent: 0, assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, isActive: true }), 'مستخدم', 'a group code twice');
+      const base = { code: '', groupId: group.id, warehouseId, costCenter: '', serialNo: '', location: '', custodian: '', supplier: '', purchaseRef: '', notes: '' };
+      const press = await fa.saveAsset({ ...base, name: 'Press', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 12000, salvage: 0, lifeMonths: 12 });
+      assert(/^FA-\d{5}$/.test(press.code), 'an asset is numbered');
+      await refused(() => fa.saveAsset({ ...base, name: 'Bad', purchaseDate: '2030-02-01', startDate: '2030-01-01', cost: 10, salvage: 0, lifeMonths: 12 }), 'تاريخ بدء', 'depreciating before buying');
+      const january = await fa.issueDepreciation({ to: '2030-01-31', post: true });
+      assert(january.assets === 1 && near(january.total, 12000 * 31 / 365) && !!january.entryNumber, 'a month by the day: ' + january.total);
+      await refused(() => fa.issueDepreciation({ to: '2030-01-31', post: false }), 'لا يوجد إهلاك', 'the same month twice');
+      await refused(() => fa.saveAsset({ ...base, id: press.id, code: press.code, name: 'Press', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 15000, salvage: 0, lifeMonths: 12 }), 'مستند خصائص', 'a posted asset changes cost only by a document');
+      const dearer = await fa.saveDocument({ kind: 'properties', date: '2030-02-01', warehouseId, description: '', counterAccountId: cash, proceeds: 0, lines: [{ assetId: press.id, amount: 1000, newLifeMonths: null, newSalvage: null, note: '' }] });
+      await fa.post({ id: dearer.id });
+      const rest = await fa.issueDepreciation({ to: '2031-06-30', post: true });
+      const [after] = (await fa.list({})).filter((a) => a.id === press.id);
+      assert(near(rest.total, 13000 - january.total) && near(after.accumulated, 13000) && near(after.bookValue, 0), 'the life ends at the cost, no more: ' + JSON.stringify(after));
+      await refused(() => fa.unpost({ id: dearer.id, reason: '' }), 'فك ترحيل', 'a change under a later depreciation');
+      const sold = await fa.saveDocument({ kind: 'disposal', date: '2031-07-15', warehouseId, description: '', counterAccountId: cash, proceeds: 500, lines: [{ assetId: press.id, amount: 0, newLifeMonths: null, newSalvage: null, note: '' }] });
+      await fa.post({ id: sold.id });
+      const lines = async (docId: number) => (await q(client, "SELECT a.code, l.debit::float AS debit, l.credit::float AS credit FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN chart_of_accounts a ON a.id = l.account_id WHERE e.source_doc_type = 'fixed_asset' AND e.source_doc_id = $1 ORDER BY a.code", [docId])).rows as Array<{ code: string; debit: number; credit: number }>;
+      const sale = await lines(sold.id); const side = (code: string) => sale.filter((l) => l.code === code).reduce((sum, l) => sum + l.debit - l.credit, 0);
+      assert(near(side('1790'), 13000) && near(side('1100'), 500) && near(side('1700'), -13000) && near(side('4700'), -500), 'a sale: the asset out, the price in, the gain: ' + JSON.stringify(sale));
+      assert((await fa.list({})).find((a) => a.id === press.id)!.status === 'disposed', 'sold is gone');
+      await refused(() => fa.issueDepreciation({ to: '2031-12-31', post: false }), 'لا يوجد إهلاك', 'nothing to depreciate once sold');
+      const all = (await q(client, "SELECT sum(l.debit)::float AS d, sum(l.credit)::float AS c FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE e.org_id = $1 AND e.source_doc_type = 'fixed_asset'", [orgId])).rows[0];
+      assert(near(all.d, all.c), 'every asset entry balances');
+      await fa.unpost({ id: sold.id, reason: 'test' }); assert((await fa.list({})).find((a) => a.id === press.id)!.status === 'active' && (await lines(sold.id)).length === 0, 'unposted, the sale and its entry are gone');
+      await fa.removeDocument({ id: sold.id });
+      // An asset bought before the program, half worn down.
+      const van = await fa.saveAsset({ ...base, name: 'Van', purchaseDate: '2028-01-01', startDate: '2028-01-01', cost: 24000, salvage: 0, lifeMonths: 48 });
+      await fa.saveOpening({ date: '2029-12-31', rows: [{ assetId: van.id, accumulated: 12000 }] });
+      const due = await fa.dueDepreciation({ to: '2030-12-31', assetIds: [van.id] });
+      assert(due.length === 1 && due[0].from === '2030-01-01' && near(due[0].amount, 6000), 'opening balances: the rest goes on from there: ' + JSON.stringify(due));
+      const vanYear = await fa.saveDocument({ kind: 'depreciation', date: '2030-12-31', warehouseId, description: '', counterAccountId: null, proceeds: 0, lines: [{ assetId: van.id, amount: 0, newLifeMonths: null, newSalvage: null, note: '' }] });
+      await refused(() => fa.saveOpening({ date: '2029-12-31', rows: [{ assetId: van.id, accumulated: 1000 }] }), 'مستند إهلاك', 'opening balances once depreciated');
+      await refused(() => fa.removeAsset({ id: van.id }), 'المستند', 'an asset in a document stays');
+      await refused(() => fa.removeGroup({ id: group.id }), 'أصول', 'a group with assets stays');
+      await fa.removeDocument({ id: vanYear.id });
+    }
+    pass('fixed assets: groups, file, opening balances, depreciation, changes, disposal');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);
