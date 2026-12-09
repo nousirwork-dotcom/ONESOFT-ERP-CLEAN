@@ -15,12 +15,8 @@ export const menuSections = [
   { id: "files", label: "المعاملات", icon: Building2, children: [
     { id: "asset-files", label: "ملف الأصول الثابتة", icon: Building2, path: "/assets/list" },
     { id: "asset-groups", label: "مجموعات الأصول الثابتة", icon: FolderTree, path: "/assets/categories" },
-  ] },
-  { id: "documents", label: "المستندات", icon: FileText, children: [
     { id: "properties", label: "مستند خصائص أصل ثابت", icon: FilePen, path: "/assets/properties" },
     { id: "disposal", label: "مستند تخلص من أصل ثابت", icon: FileMinus, path: "/assets/disposal" },
-  ] },
-  { id: "depreciation", label: "الإهلاك", icon: TrendingDown, children: [
     { id: "issue-depreciation", label: "إصدار مستندات الإهلاك", icon: TrendingDown, path: "/assets/depreciation" },
     { id: "depreciation-doc", label: "مستند إهلاك أصول ثابتة", icon: FileText, path: "/assets/depreciation-doc" },
   ] },
