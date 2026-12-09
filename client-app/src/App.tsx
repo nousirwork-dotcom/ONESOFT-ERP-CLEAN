@@ -510,11 +510,14 @@ function TabContent() {
   const { tabs, dashboardVisible } = useTabManager();
   const { layoutMode } = useUiPrefs();
   const showDashboard = dashboardVisible || tabs.length === 0;
+  // The home page, once shown, stays built and is only hidden behind the screens: going back to it is instant.
+  const [homeBuilt, setHomeBuilt] = useState(showDashboard);
+  useEffect(() => { if (showDashboard) setHomeBuilt(true); }, [showDashboard]);
 
   return (
     <>
-      {showDashboard && (
-        <div className="absolute inset-0 overflow-auto" dir="rtl">
+      {(showDashboard || homeBuilt) && (
+        <div className="absolute inset-0 overflow-auto" dir="rtl" hidden={!showDashboard}>
           {/* تنبيه النسخة التجريبية — يظهر مرة واحدة أعلى الشاشة الرئيسية فقط،
               ويختفي تلقائياً عند فتح أي شاشة أخرى لأن هذه الطبقة تُخفى */}
           <TrialBanner />

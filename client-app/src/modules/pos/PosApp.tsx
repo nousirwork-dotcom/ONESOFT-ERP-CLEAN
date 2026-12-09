@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Home, Maximize, MonitorDown, ShoppingCart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
@@ -28,7 +28,7 @@ export const toggleFull = () => { if (desk?.setFullScreen) desk.setFullScreen(!f
 
 /** The point of sale, on a screen of its own: its board and menus, and the till. */
 export default function PosApp() {
-  useConnection(); const { openTab, showDashboard } = useTabManager(); const [section, setSection] = useState<Section>("board"); const [session, setSession] = useState<number | null>(kept.get); const sell = (id: number | null) => { kept.set(id); setSession(id); };
+  useConnection(); const { openTab, showDashboard } = useTabManager(); const [section, setSection] = useState<Section>("board"); const [visited, setVisited] = useState(() => new Set<Section>(["board"])); useEffect(() => setVisited(was => (was.has(section) ? was : new Set(was).add(section))), [section]); const [session, setSession] = useState<number | null>(kept.get); const sell = (id: number | null) => { kept.set(id); setSession(id); };
   const { data: registers } = trpc.pos.registers.useQuery(); const cooks = registers?.some(r => r.active && r.settings.kitchen);
   const [view, setView] = useState<ConfigView>("registers"); const [goods, setGoods] = useState<GoodsShown>("till"); const [report, setReport] = useState<ReportTab>("sales"); const go = (to: Section) => { if (!mayLeave()) return false; setSection(to); return true; };
   // The cashier's own program goes on with the one till that is open.
@@ -44,7 +44,14 @@ export default function PosApp() {
     <div dir="rtl" className="pos-pages absolute inset-0 flex flex-col bg-background">
       <header className="flex shrink-0 flex-wrap items-center gap-1 bg-primary px-4 py-2 text-primary-foreground"><Button type="button" size="icon" variant="ghost" aria-label="العودة إلى البرنامج" title="العودة إلى البرنامج" className="!text-white hover:bg-white/15" onClick={() => { if (mayLeave()) showDashboard(); }}><Home className="h-5 w-5" /></Button><h1 className="mx-3 flex items-center gap-2 text-base font-semibold !text-white"><PosIcon className="h-7 w-7" />نقطة البيع</h1>
         <nav className="flex flex-1 flex-wrap gap-1">{(Object.keys(SECTIONS) as Section[]).filter(key => (key === "config" ? settings : key !== "kitchen" || cooks || section === "kitchen")).map(key => menus[key]?.length ? <NavMenu key={key} label={SECTIONS[key]} on={key === section} items={menus[key]!} /> : <Button key={key} type="button" variant="ghost" aria-current={key === section ? "page" : undefined} className={`!text-white hover:bg-white/15 ${key === section ? "bg-white/20" : ""}`} onClick={() => go(key)}>{SECTIONS[key]}</Button>)}</nav><Button type="button" variant="ghost" title="أيقونة تفتح نقطة البيع مباشرة" className="!text-white hover:bg-white/15" onClick={() => void install()}><MonitorDown className="ml-1 h-5 w-5" />تثبيت الكاشير</Button><Button type="button" size="icon" variant="ghost" aria-label="ملء الشاشة" title="ملء الشاشة" className="!text-white hover:bg-white/15" onClick={toggleFull}><Maximize className="h-5 w-5" /></Button></header>
-      <main className="flex-1 overflow-auto p-5">{section === "board" ? <Board sell={sell} configure={() => setSection("config")} /> : section === "orders" ? <PosOrders /> : section === "kitchen" ? <PosKitchen /> : section === "reports" ? <PosReports tab={report} onTab={setReport} /> : section === "config" ? <PosConfig view={view} onView={setView} /> : <PosProducts shown={goods} onShown={setGoods} others={GOODS.filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))} openProduct={id => { askProduct(id); open("/inv/products", "دليل الأصناف"); }} />}</main>
+      <main className="flex-1 overflow-auto p-5">{/* A section once opened stays built, hidden while another shows: going back to it is instant. */}{([
+          ["board", () => <Board sell={sell} configure={() => setSection("config")} />],
+          ["orders", () => <PosOrders />],
+          ["kitchen", () => <PosKitchen />],
+          ["reports", () => <PosReports tab={report} onTab={setReport} />],
+          ["config", () => <PosConfig view={view} onView={setView} />],
+          ["products", () => <PosProducts shown={goods} onShown={setGoods} others={GOODS.filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))} openProduct={id => { askProduct(id); open("/inv/products", "دليل الأصناف"); }} />],
+        ] as Array<[Section, () => ReactElement]>).filter(([key]) => visited.has(key)).map(([key, page]) => <div key={key} hidden={section !== key} className="h-full">{page()}</div>)}</main>
     </div>);
 }
 
