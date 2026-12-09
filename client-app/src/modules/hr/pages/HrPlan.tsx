@@ -67,8 +67,8 @@ export function PlanWindow({ start, records, onNew, onClose }: { start: PlanDraf
       </>}>
       {locked && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">السند مرحّل وتُخصم أقساطه من الرواتب. لتغيير الجدول أنشئ سندًا جديدًا يعيد جدولته، أو فك الترحيل إن لم يُخصم منه شيء.</p>}
       <FormSection title="بيانات السند">
-        <Field label="الدفتر" hint={books && !books.length ? "أنشئ دفترًا من نوع «سند خصائص سلفة» في إعدادات النظام ← دفاتر المستندات، أو يُرقَّم تلقائيًا" : undefined}>
-          <select aria-label="الدفتر" className={FIELD} disabled={locked || !!doc.id} value={book ?? ""} onChange={e => set({ journalId: Number(e.target.value) || null })}><option value="">ترقيم تلقائي</option>{books?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
+        <Field label="الدفتر" hint={books && !books.length ? "أنشئ دفترًا من نوع «سند خصائص سلفة» في إعدادات النظام ← دفاتر المستندات" : undefined}>
+          <select aria-label="الدفتر" className={FIELD} disabled={locked || !!doc.id} value={book ?? ""} onChange={e => set({ journalId: Number(e.target.value) || null })}><option value="">الدفتر الافتراضي{books?.[0] ? ` (${books[0].name})` : ""}</option>{books?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
         <DateBox label="التاريخ" value={doc.date} onChange={date => set({ date })} disabled={locked} />
         <Field label="الموظف"><EmployeeSelect value={doc.employeeId} onChange={employeeId => set({ employeeId, accountId: null, replacesId: null })} disabled={locked} /></Field>
         <Field label="حساب الموظف" hint="الحساب الذي صُرفت عليه السلفة أو العهدة، وتُرد إليه الأقساط"><AccountSelect label="حساب الموظف" value={doc.accountId ?? account?.accountId ?? null} onChange={accountId => set({ accountId })} empty="اختر الحساب" /></Field>

@@ -1002,6 +1002,13 @@
       "when": 1787208500000,
       "tag": "0143_asset_method_books",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1787208600000,
+      "tag": "0144_default_books",
+      "breakpoints": true
     }
   ]
 }

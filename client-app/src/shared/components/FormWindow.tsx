@@ -7,6 +7,16 @@ import { Button } from "@/core/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Input } from "@/core/ui/input";
 
+/**
+ * Stepping to another record swaps the window for the next one's: while it does, windows neither
+ * fade nor zoom, so the swap is not seen as a close and an open.
+ */
+let steppingTimer: ReturnType<typeof setTimeout> | undefined;
+function stepping() {
+  document.body.classList.add("form-stepping"); clearTimeout(steppingTimer);
+  steppingTimer = setTimeout(() => document.body.classList.remove("form-stepping"), 800);
+}
+
 /** The records a window can step through, in the order of the list it was opened from. */
 export type FormRecords = { ids: number[]; current?: number | null; onOpen: (id: number) => void };
 
@@ -26,7 +36,7 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
   useEffect(() => setDirty(false), [records?.current]);
   const away = (go: () => void) => (dirty ? setLeaving(() => go) : go());
   const ids = records?.ids ?? []; const at = records?.current != null ? ids.indexOf(records.current) : -1;
-  const step = (index: number) => { const id = ids[index]; if (id != null && records) away(() => records.onOpen(id)); };
+  const step = (index: number) => { const id = ids[index]; if (id != null && records) away(() => { stepping(); records.onOpen(id); }); };
   const noRecords = "لا توجد سجلات للتنقل بينها";
   const nav = (enabled: boolean, onClick: () => void, reason: string) => ({ supported: !!records, stateEnabled: enabled && !saving, disabledReason: records ? reason : noRecords, onClick });
   const actions: ToolbarActionMap = {

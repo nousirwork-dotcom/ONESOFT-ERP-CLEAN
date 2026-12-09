@@ -140,8 +140,12 @@ export function endOfService(wage: number, hire: string, end: string, reason: Re
   return { years: Math.round(years * 1000) / 1000, wage: cents(wage), full: cents(full), part, amount: cents(full * part) };
 }
 
+/** Each kind's book type; the old advance documents have none. */
+export const BOOK_TYPE: Partial<Record<Kind, string>> = { plan: 'hr_advance_plan', leave: 'hr_leave', reward: 'hr_reward', penalty: 'hr_penalty', termination: 'hr_termination', payroll: 'hr_payroll' };
 export async function nextNumber(client: DbClient, orgId: number, kind: Kind, journalId?: number | null) {
-  if (journalId) return (await reserveDocumentNumber(journalId, orgId, client)).number;
+  const type = BOOK_TYPE[kind]; const [b] = !journalId && type ? await rowsOf(client, sql`SELECT id FROM document_journals WHERE org_id = ${orgId} AND doc_type = ${type} AND is_active ORDER BY sort_order, id LIMIT 1`) : [];
+  const book = journalId ?? (b ? n(b.id) : null);
+  if (book) return (await reserveDocumentNumber(book, orgId, client)).number;
   await client.execute(sql`SELECT pg_advisory_xact_lock(7150, ${orgId})`);
   const [row] = await rowsOf(client, sql`SELECT COALESCE(max(substring(number FROM ${`^${PREFIX[kind]}([0-9]{1,9})$`})::bigint), 0) + 1 AS next FROM hr_documents WHERE org_id = ${orgId} AND kind = ${kind}`);
   return `${PREFIX[kind]}${String(n(row.next)).padStart(5, '0')}`;

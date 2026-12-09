@@ -164,7 +164,7 @@ export function AssetList({ browse }: { browse?: boolean }) {
   const print = () => printReport({ title: browse ? "لوحة البيانات" : "ملف الأصول الثابتة", period: `حتى ${asOf}`, company: String(org?.name ?? ""), heads: ["الرمز", "الأصل", "المجموعة", "الفرع", "تاريخ الشراء", "التكلفة", "مجمع الإهلاك", "القيمة الدفترية"], rows: list.map(a => [a.code, a.name, a.groupName, a.warehouse, a.purchaseDate, a.cost, a.accumulated, a.bookValue]), totals: ["", `${list.length} أصل`, "", "", "", sum(a => a.cost), sum(a => a.accumulated), sum(a => a.bookValue)] });
   return (
     <Page>
-      {open && <AssetWindow key={open} id={open === "new" ? undefined : open} records={{ ids: list.map(a => a.id), current: open === "new" ? null : open, onOpen: setOpen }} onNew={browse ? undefined : () => setOpen("new")} onClose={() => setOpen(null)} />}
+      {open && <AssetWindow key={open} id={open === "new" ? undefined : open} records={{ ids: list.map(a => a.id), current: open === "new" ? null : open, onOpen: id => void utils.fixedAssets.get.fetch({ id }).then(() => setOpen(id)) }} onNew={browse ? undefined : () => setOpen("new")} onClose={() => setOpen(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="!text-xl font-bold">{browse ? "لوحة البيانات" : "ملف الأصول الثابتة"}</h1>
         <div className="flex gap-2"><Button variant="outline" disabled={!list.length} onClick={print}><Printer className="ml-1 h-4 w-4" />طباعة</Button>{!browse && <Button onClick={() => setOpen("new")}><Plus className="ml-1 h-4 w-4" />أصل جديد</Button>}</div></div>
       <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">

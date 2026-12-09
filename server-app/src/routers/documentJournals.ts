@@ -44,6 +44,10 @@ export const DOC_TYPES = [
   { id: 'asset_properties',     label: 'مستند خصائص أصل ثابت' },
   { id: 'asset_depreciation',   label: 'مستند إهلاك أصول ثابتة' },
   { id: 'asset_disposal',       label: 'مستند تخلص من أصل ثابت' },
+  { id: 'hr_leave',             label: 'سند إجازة' },
+  { id: 'hr_reward',            label: 'سند مكافأة' },
+  { id: 'hr_penalty',           label: 'سند جزاء' },
+  { id: 'hr_termination',       label: 'سند إنهاء خدمة' },
   { id: 'hr_payroll',           label: 'سند راتب' },
 ];
 

@@ -105,8 +105,15 @@ export function depreciationOf(asset: Standing, to: string): { from: string; to:
   return amount > 0 ? { from, to: until, amount } : null;
 }
 
+/** The book a document takes its number from when none is chosen: the first active one of its type. */
+export async function defaultBook(client: DbClient, orgId: number, docType: string) {
+  const [b] = (await client.execute(sql`SELECT id FROM document_journals WHERE org_id = ${orgId} AND doc_type = ${docType} AND is_active ORDER BY sort_order, id LIMIT 1`)).rows as Array<{ id: number }>;
+  return b ? Number(b.id) : null;
+}
+
 export async function nextNumber(client: DbClient, orgId: number, kind: Kind, journalId?: number | null) {
-  if (journalId) return (await reserveDocumentNumber(journalId, orgId, client)).number;
+  const book = journalId ?? await defaultBook(client, orgId, `asset_${kind}`);
+  if (book) return (await reserveDocumentNumber(book, orgId, client)).number;
   await client.execute(sql`SELECT pg_advisory_xact_lock(7140, ${orgId})`);
   const [row] = await rowsOf(client, sql`SELECT COALESCE(max(substring(number FROM ${`^${PREFIX[kind]}([0-9]{1,9})$`})::bigint), 0) + 1 AS next FROM asset_documents WHERE org_id = ${orgId} AND kind = ${kind}`);
   return `${PREFIX[kind]}${String(n(row.next)).padStart(5, '0')}`;

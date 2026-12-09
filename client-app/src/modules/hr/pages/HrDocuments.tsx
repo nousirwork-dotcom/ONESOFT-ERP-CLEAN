@@ -15,7 +15,7 @@ type DocKind = "advance" | "plan" | "reward" | "penalty" | "leave" | "terminatio
 type Leave = keyof typeof LEAVES;
 type Reason = "employer" | "contract_end" | "resignation" | "article80";
 const REASONS: Record<Reason, string> = { employer: "إنهاء من صاحب العمل", contract_end: "انتهاء العقد", resignation: "استقالة", article80: "فصل وفق المادة 80" };
-type Draft = { id?: number; kind: DocKind; date: string; employeeId: number | null; month: string | null; amount: number; installment: number; leaveType: Leave | null; fromDate: string | null; toDate: string | null; counterAccountId: number | null; reason: Reason | null; description: string; opening: boolean; posted?: boolean; number?: string; entryNumber?: string | null };
+type Draft = { id?: number; journalId?: number | null; kind: DocKind; date: string; employeeId: number | null; month: string | null; amount: number; installment: number; leaveType: Leave | null; fromDate: string | null; toDate: string | null; counterAccountId: number | null; reason: Reason | null; description: string; opening: boolean; posted?: boolean; number?: string; entryNumber?: string | null };
 const HINTS: Record<DocKind, string> = {
   plan: "السلفة أو العهدة تُصرف بسند صرف أو قيد على حساب الموظف، وهذا السند يجدول خصمها من الرواتب: أشهر متساوية أو مبلغ لكل شهر، ويمكن إعادة جدولته.",
   advance: "تُصرف السلفة من الحساب الذي تختاره، وتُخصم أقساطها من الرواتب بدءًا من شهرها حتى تنتهي.",
@@ -33,6 +33,7 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
   const { data: eos } = trpc.hr.endOfService.useQuery({ employeeId: doc.employeeId!, date: doc.date, reason: doc.reason ?? "employer" }, { enabled: doc.kind === "termination" && !!doc.employeeId && /^\d{4}-\d{2}-\d{2}$/.test(doc.date) });
   const store = async () => { if (!doc.employeeId) throw toast.error("اختر الموظف"); const { posted: _p, number: _n, entryNumber: _e, ...input } = doc; const r = await save.mutateAsync({ ...input, employeeId: doc.employeeId }); set({ id: r.id }); await utils.hr.invalidate(); return r.id; };
   const busy = save.isPending || post.isPending || unpost.isPending;
+  const { data: books } = trpc.documentJournals.list.useQuery({ docTypes: [`hr_${doc.kind}`] }, { enabled: doc.kind !== "advance" });
   const days = doc.fromDate && doc.toDate && doc.toDate >= doc.fromDate ? Math.round((Date.parse(doc.toDate) - Date.parse(doc.fromDate)) / 86_400_000) + 1 : 0;
   return (
     <FormWindow records={records ? { ...records, current: doc.id ?? null } : undefined} onNew={onNew} icon={FileText} title={`${KIND_NAMES[doc.kind]}${doc.number ? ` ${doc.number}` : ""}`} hint={HINTS[doc.kind]} saving={busy} disabled={locked} submitLabel="حفظ مسودة" onClose={onClose} onSubmit={() => void store().then(() => toast.success("تم حفظ السند")).catch(() => undefined)}
@@ -43,6 +44,7 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
       </>}>
       {locked && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">السند مرحّل. لتعديله فك الترحيل أولًا.</p>}
       <FormSection title="بيانات السند">
+        {doc.kind !== "advance" && <Field label="الدفتر"><select aria-label="الدفتر" className={FIELD} disabled={locked || !!doc.id} value={doc.journalId ?? ""} onChange={e => set({ journalId: Number(e.target.value) || null })}><option value="">الدفتر الافتراضي{books?.[0] ? ` (${books[0].name})` : ""}</option>{books?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
         <Field label="الموظف"><EmployeeSelect value={doc.employeeId} onChange={employeeId => set({ employeeId })} disabled={locked} /></Field>
         <DateBox label={doc.kind === "termination" ? "تاريخ إنهاء الخدمة" : "التاريخ"} value={doc.date} onChange={date => set({ date })} disabled={locked} />
         {(doc.kind === "advance" || doc.kind === "reward" || doc.kind === "penalty") && <>

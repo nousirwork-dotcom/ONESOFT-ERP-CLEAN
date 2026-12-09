@@ -5,7 +5,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import type { DbClient } from '../services/PostingEngine.js';
 import { cents, refuse, rowsOf } from '../services/fixedAssets.js';
-import {
+import { BOOK_TYPE,
   accountStanding, advancesOf, daysBetween, dueOf, employeesOf, endOfService, KIND_NAMES, leaveBalance, lockDocument, monthlyWage, nextNumber, payrollLines,
   postDocument, REASONS, settingsOf, unpostDocument, type Kind, type Reason,
 } from '../services/hr.js';
@@ -164,12 +164,12 @@ export const hrRouter = router({
     await own(client, orgId, 'employees', [input.employeeId]); await own(client, orgId, 'chart_of_accounts', [input.counterAccountId]);
     const [e] = await employeesOf(client, orgId, [input.employeeId]); let days = 0; let amount = input.amount; let details: Record<string, unknown> = {}; let mon = input.month;
     if (input.kind === 'advance') { if (amount <= 0) throw refuse('أدخل مبلغ السلفة'); if (input.installment > amount) throw refuse('القسط أكبر من السلفة'); if (!input.opening && !input.counterAccountId) throw refuse('حدد الحساب الذي صُرفت منه السلفة'); mon = mon ?? input.date.slice(0, 7); details = { opening: input.opening }; }
-    let journalId: number | null = null; let accountId: number | null = null; let replacesId: number | null = null; let installment = input.installment;
+    let journalId: number | null = input.journalId; let accountId: number | null = null;
+    if (journalId) { const [book] = await rowsOf(client, sql`SELECT doc_type FROM document_journals WHERE id = ${journalId} AND org_id = ${orgId} AND is_active`); if (!book || String(book.doc_type) !== BOOK_TYPE[input.kind]) throw refuse('الدفتر لا يخص هذا النوع من السندات'); } let replacesId: number | null = null; let installment = input.installment;
     if (input.kind === 'plan') {
       if (amount <= 0) throw refuse('أدخل المبلغ المجدول'); mon = mon ?? input.date.slice(0, 7);
-      journalId = input.journalId; accountId = input.accountId ?? (n((await rowsOf(client, sql`SELECT account_id FROM employees WHERE id = ${e.id}`))[0].account_id) || null);
+      accountId = input.accountId ?? (n((await rowsOf(client, sql`SELECT account_id FROM employees WHERE id = ${e.id}`))[0].account_id) || null);
       if (!accountId) throw refuse('للموظف حساب ليُخصم منه: أنشئه من ملف الموظف أو اختر حسابًا');
-      if (journalId) { const [book] = await rowsOf(client, sql`SELECT 1 FROM document_journals WHERE id = ${journalId} AND org_id = ${orgId} AND doc_type = 'hr_advance_plan'`); if (!book) throw refuse('الدفتر ليس دفتر سندات خصائص سلفة'); }
       if (input.schedule.length) {
         const months = input.schedule.map((x) => x.month); if (new Set(months).size !== months.length) throw refuse('الشهر مكرر في الجدول');
         if (months.some((m) => m < mon!)) throw refuse('شهر في الجدول قبل بداية الخصم');
