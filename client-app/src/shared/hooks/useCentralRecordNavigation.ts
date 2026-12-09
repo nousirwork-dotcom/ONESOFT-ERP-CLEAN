@@ -288,10 +288,9 @@ export function useCentralRecordNavigation<
   };
 }
 /**
- * Documents in the order of their numbers (inv.01.000009 before inv.01.000011), whatever order a list
- * came in: the arrows then step from one number to the next. Without a number, by id.
+ * Records in the order they were made, whatever order a list came in (newest first, by date): the arrows
+ * then go 9, 10, 11 in a book, and documents of other books in their turn.
  */
-export function navOrder<T extends { id: number; invoiceNumber?: string | null; number?: string | null }>(records: T[]): T[] {
-  const key = (r: T) => String(r.invoiceNumber ?? r.number ?? "");
-  return [...records].sort((a, b) => key(a).localeCompare(key(b), "en", { numeric: true }) || a.id - b.id);
+export function navOrder<T extends { id: number }>(records: T[]): T[] {
+  return [...records].sort((a, b) => a.id - b.id);
 }

@@ -1617,11 +1617,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // Loaded by itself, not through the list: the list may not be here yet, and
   // it holds the latest invoices only. The customer's code needs the customers.
   const customersReady = customersQuery.isFetched;
+  const [opening, setOpening] = useState(!!initialInvoiceId);
   useEffect(() => {
     if (!initialInvoiceId || !customersReady) return;
     let current = true;
     setErpMode("view" as ERPMode);
-    loadSalesInvoice(initialInvoiceId).then(invoice => { if (current) applyLoadedSalesInvoice(invoice); }, () => toast.error("تعذر تحميل الفاتورة المطلوبة."));
+    loadSalesInvoice(initialInvoiceId).then(invoice => { if (current) { applyLoadedSalesInvoice(invoice); setOpening(false); } }, () => { setOpening(false); toast.error("تعذر تحميل الفاتورة المطلوبة."); });
     return () => { current = false; };
   }, [initialInvoiceId, customersReady]);
 
@@ -1723,6 +1724,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── Unified Toolbar ──────────────────────────────────────────────────────────
   const _sipRef = useRef<any>({});
   _sipRef.current = {
+    navHandlers,
     erpMode, isDirty, savedInvoiceId, isPosted, handleNew, handleSave, handleSaveDraft,
     handleDelete, handleDuplicate, handleRepost, createMutation, unpostMutation,
     allInvoicesQuery, navInvoiceId, setNavInvoiceId, setErpMode, requestWorkClose,
@@ -1742,10 +1744,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     duplicate: () => { _sipRef.current.handleDuplicate(); },
     edit:      () => { _sipRef.current.setErpMode("edit" as ERPMode); toast.info("وضع التعديل"); },
     delete:    () => { _sipRef.current.handleDelete(); },
-    first:     navHandlers.first,
-    previous:  navHandlers.previous,
-    next:      navHandlers.next,
-    last:      navHandlers.last,
+    first:     () => _sipRef.current.navHandlers.first(),
+    previous:  () => _sipRef.current.navHandlers.previous(),
+    next:      () => _sipRef.current.navHandlers.next(),
+    last:      () => _sipRef.current.navHandlers.last(),
     approve:   () => { toast.success("تم الاعتماد"); },
     cancel: () => { const s = _sipRef.current; if (!s.savedInvoiceId) return; if (window.confirm("هل أنت متأكد من إلغاء ترحيل هذه الفاتورة؟")) s.unpostMutation.mutate({ invoiceId: s.savedInvoiceId }); },
     preview:   () => { const s = _sipRef.current; if (!s.savedInvoiceId) { toast.warning("يجب حفظ الفاتورة أولاً"); return; } s.setShowPostingPreview(true); },
@@ -1826,10 +1828,11 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     <div
       ref={workRootRef}
       onKeyDownCapture={handleWorkKeyDown}
-       className={`${styles.screenContainer} erp-standard-ui flex flex-col h-full text-[#1a1a1a] select-none`}
+       className={`${styles.screenContainer} erp-standard-ui relative flex flex-col h-full text-[#1a1a1a] select-none`}
        style={{ fontFamily: "var(--app-font-family)", fontSize: "var(--app-font-size-field-value)", background: "var(--background)" }}
       dir="rtl"
     >
+      {opening && <div role="status" className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--background)] text-sm text-muted-foreground">جاري فتح الفاتورة...</div>}
       {/* ── Main Content: outer flex row (left-col + summary) ──────────── */}
       <div className="flex-1 flex overflow-hidden" dir="rtl">
       <div className="flex-1 flex flex-col overflow-hidden" style={{ maxWidth: 1400, marginInline: "auto", width: "100%" }}>

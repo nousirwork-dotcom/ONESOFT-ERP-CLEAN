@@ -2217,6 +2217,7 @@ function SalesTransactionsView() {
 // ─── Sales Invoice List View ───────────────────────────────────────────────────
 
 function SalesInvoiceListView() {
+  const utils = trpc.useUtils();
   const today = new Date().toISOString().split("T")[0];
   const [datePeriod, setDatePeriod] = useState("today");
   const [dateFrom, setDateFrom]     = useState(today);
@@ -2491,7 +2492,7 @@ function SalesInvoiceListView() {
                   >
                     <td style={{ padding: "7px 12px" }}>
                       <span
-                        onClick={() => { setSelectedInvoiceId(inv.id); setMode("view"); }}
+                        onClick={() => { void Promise.all([utils.salesInvoices.get.fetch({ id: inv.id }), utils.customers.list.fetch()]).catch(() => undefined).then(() => { setSelectedInvoiceId(inv.id); setMode("view"); }); }}
                         style={{
                           color: "#2563EB", fontWeight: 600, cursor: "pointer",
                           textDecoration: "underline", textUnderlineOffset: 3,
