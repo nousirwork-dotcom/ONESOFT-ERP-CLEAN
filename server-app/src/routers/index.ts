@@ -55,6 +55,7 @@ import { accountingRouter }         from './accounting.js';
 import { postingEngineRouter }      from './postingEngine.js';
 import { fiscalPeriodsRouter }      from './fiscalPeriods.js';
 import { partyAccountsRouter }      from './partyAccounts.js';
+import { ownAccountsRouter }        from './ownAccounts.js';
 import { documentToolsRouter }      from './documentTools.js';
 import { permissionsRouter } from './permissions.js';
 import { approvalsRouter } from './approvals.js';
@@ -149,6 +150,7 @@ const baseConfig = {
   postingEngine:       postingEngineRouter,
   fiscalPeriods:       fiscalPeriodsRouter,
   partyAccounts:       partyAccountsRouter,
+  ownAccounts:         ownAccountsRouter,
   sync:                syncRouter,
   currencies:          currenciesRouter,
   fieldDictionary:     fieldDictionaryRouter,

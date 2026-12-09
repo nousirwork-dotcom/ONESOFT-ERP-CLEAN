@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { suppliers } from '../schema.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
+import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
+import type { DbClient } from '../services/PostingEngine.js';
 
 export const suppliersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -32,7 +34,8 @@ export const suppliersRouter = router({
         columns: { code: true },
       });
       const nextNumber = (Number(latest?.code?.match(/(\d+)$/)?.[1] ?? 0) || 0) + 1;
-      const [supplier] = await db.insert(suppliers).values({
+      return db.transaction(async (tx) => {
+      const [supplier] = await tx.insert(suppliers).values({
         orgId: ctx.user.orgId,
         code: input.code?.trim() || `SU-${String(nextNumber).padStart(3, '0')}`,
         name: input.name.trim(),
@@ -47,7 +50,10 @@ export const suppliersRouter = router({
          includeInFoundation: input.includeInFoundation,
         isActive: true,
       }).returning();
-      return supplier;
+      const client = tx as unknown as DbClient;
+      const opened = (await ownSettings(client, ctx.user.orgId)).openOnSave ? await openOwnAccount(client, ctx.user.orgId, 'supplier', supplier.id) : null;
+      return { ...supplier, accountId: opened?.accountId ?? null };
+      });
     }),
   update: protectedProcedure
     .input(z.object({
@@ -64,8 +70,9 @@ export const suppliersRouter = router({
       foundationKey: z.string().optional(),
       includeInFoundation: z.boolean().optional(),
     }))
-    .mutation(async ({ ctx, input }) => {
-      const [supplier] = await db.update(suppliers)
+    .mutation(async ({ ctx, input }) => db.transaction(async (tx) => {
+      const [was] = (await tx.execute(sql`SELECT name FROM suppliers WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} FOR UPDATE`)).rows as Array<{ name: string }>;
+      const [supplier] = await tx.update(suppliers)
         .set({
           code: input.code?.trim() || undefined,
           name: input.name.trim(),
@@ -82,8 +89,9 @@ export const suppliersRouter = router({
         .where(and(eq(suppliers.id, input.id), eq(suppliers.orgId, ctx.user.orgId)))
         .returning();
       if (!supplier) throw new Error("المورد غير موجود");
+      await renameOwnAccount(tx as unknown as DbClient, ctx.user.orgId, 'supplier', supplier.id, was?.name ?? '', supplier.name);
       return supplier;
-    }),
+    })),
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {

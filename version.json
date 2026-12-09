@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0141_hr_plans",
+  "schemaVersion": "0142_own_accounts",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

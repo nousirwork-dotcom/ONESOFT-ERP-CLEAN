@@ -20,6 +20,10 @@ import {
 } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { inBaseCurrency } from './baseCurrency.js';
+import { ownAccountOf } from './ownAccounts.js';
+
+/** The payment names on a sales book's links that mean the customer's account. */
+const ON_ACCOUNT = ['ACCOUNT', 'ACCOUNT_AMOUNT', 'CUSTOMER_RECEIVABLE', 'CUSTOMER_CODE'];
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Types
@@ -366,12 +370,14 @@ export async function buildSalesInvoiceLines(
       paidAmount: '0',
     };
   }
+  const ownCustomer = await ownAccountOf(db as unknown as DbClient, orgId, 'customer', invoice.customerId);
+  if (ownCustomer && journal) journal = { ...journal, creditAccountId: ownCustomer };
   const ptCfg = journal?.paymentTypesConfig as PaymentTypesConfig | null | undefined;
   const gift = Number((invoice.paymentBreakdown as Record<string, number> | null | undefined)?.GIFT ?? 0);
   const giftAccountId = gift > 0.001
     ? Number((await db.execute(sql`SELECT card_account_id FROM loyalty_settings WHERE org_id = ${orgId}`)).rows[0]?.card_account_id) || null : null;
   if (gift > 0.001 && !giftAccountId) throw new Error('حدد حساب كروت الهدايا من إعدادات الولاء');
-  const configLinks = [...getConfiguredAccountLinks(ptCfg, invoice.paymentMethod)];
+  const configLinks = getConfiguredAccountLinks(ptCfg, invoice.paymentMethod).map((link) => (ownCustomer && link.accountId && ON_ACCOUNT.includes(String(link.postingName ?? '').toUpperCase()) ? { ...link, accountId: ownCustomer } : link));
   const hasConfiguredLinks = configLinks.some(l => l.accountId && l.postingName && l.postingSide);
 
   if (hasConfiguredLinks) {
@@ -615,6 +621,8 @@ export async function buildPurchaseInvoiceLines(
   orgId: number,
 ) {
   invoice = inBaseCurrency(invoice);
+  const ownSupplier = await ownAccountOf(db as unknown as DbClient, orgId, 'supplier', invoice.supplierId);
+  if (ownSupplier) journal = { ...(journal ?? {}), supplierAccountId: ownSupplier };
   const accIds = [
     journal?.purchaseAccountId,
     journal?.supplierAccountId,

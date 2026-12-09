@@ -313,6 +313,8 @@ export const products = pgTable('products', {
 export const customers = pgTable('customers', {
   id: serial('id').primaryKey(),
   orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  /** Its own account in the chart, opened under the customers' parent. */
+  accountId: integer('account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
   code: varchar('code', { length: 50 }),
   name: varchar('name', { length: 500 }).notNull(),
   phone: varchar('phone', { length: 50 }),
@@ -353,6 +355,8 @@ export const customers = pgTable('customers', {
 export const suppliers = pgTable('suppliers', {
   id: serial('id').primaryKey(),
   orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  /** Its own account in the chart, opened under the suppliers' parent. */
+  accountId: integer('account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
   code: varchar('code', { length: 50 }),
   name: varchar('name', { length: 500 }).notNull(),
   supplierType: varchar('supplier_type', { length: 20 }).notNull().default('individual'),

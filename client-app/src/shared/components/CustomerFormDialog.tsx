@@ -471,6 +471,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
                 set(mapped as keyof CustomerData, value);
               }}
               nameRef={nameRef}
+              partyId={recordId}
             />
           )}
 

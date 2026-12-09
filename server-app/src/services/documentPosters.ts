@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, and, inArray, sql, isNull } from 'drizzle-orm';
 import { db } from '../db.js';
 import { enterPostingMode } from './postingMode.js';
+import { ownAccountOf } from './ownAccounts.js';
 import {
   applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine, averageCostForPosting,
   purchaseLineNetCost, purchaseStockDirection,
@@ -129,7 +130,7 @@ export async function postSalesDocument(user: PostingUser, input: { invoiceId: n
     const isCredit = invoice.paymentMethod === 'credit';
     const missingAccounts: string[] = [];
     if (!effectiveJournal.salesAccountId) missingAccounts.push('حساب المبيعات/الإيرادات');
-    if (isCredit  && !effectiveJournal.creditAccountId) missingAccounts.push('حساب ذمم العملاء (آجل)');
+    if (isCredit  && !effectiveJournal.creditAccountId && !(await ownAccountOf(db as never, orgId, 'customer', invoice.customerId))) missingAccounts.push('حساب ذمم العملاء (آجل)');
     if (!isCredit && !effectiveJournal.cashAccountId)   missingAccounts.push('حساب الصندوق/النقد');
     if (missingAccounts.length > 0)
       throw new Error(
@@ -504,7 +505,7 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
   const isCredit = invoice.paymentMethod === 'credit';
   const missingAccounts: string[] = [];
   if (!effectiveJournal.purchaseAccountId) missingAccounts.push('حساب المشتريات');
-  if (isCredit  && !effectiveJournal.supplierAccountId) missingAccounts.push('حساب ذمم الموردين (آجل)');
+  if (isCredit  && !effectiveJournal.supplierAccountId && !(await ownAccountOf(db as never, orgId, 'supplier', invoice.supplierId))) missingAccounts.push('حساب ذمم الموردين (آجل)');
   if (!isCredit && !effectiveJournal.cashAccountId)     missingAccounts.push('حساب الصندوق/النقد');
   if (missingAccounts.length > 0)
     throw new Error(

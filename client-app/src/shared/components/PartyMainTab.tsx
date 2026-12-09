@@ -1,4 +1,6 @@
 import React from "react";
+import { toast } from "sonner";
+import { trpc } from "@/shared/lib/trpc";
 
 export type PartyEntityType = "customer" | "supplier";
 export type PartyType = "individual" | "organization";
@@ -18,6 +20,8 @@ interface Props {
   form: PartyMainForm;
   onChange: (key: keyof PartyMainForm, value: string) => void;
   nameRef?: React.RefObject<HTMLInputElement | null>;
+  /** The saved file: its account shows, or opens. */
+  partyId?: number;
 }
 
 const copy = {
@@ -43,7 +47,7 @@ const copy = {
   },
 } as const;
 
-export function PartyMainTab({ entityType, form, onChange, nameRef }: Props) {
+export function PartyMainTab({ entityType, form, onChange, nameRef, partyId }: Props) {
   const labels = copy[entityType];
   const isOrganization = form.partyType === "organization";
   const set = (key: keyof PartyMainForm, value: string) => onChange(key, value);
@@ -126,7 +130,24 @@ export function PartyMainTab({ entityType, form, onChange, nameRef }: Props) {
           </EField>
         </div>
       </ESection>
+      <OwnAccount kind={entityType} partyId={partyId} />
     </div>
+  );
+}
+
+/** The file's own account in the chart: entries name it by its code. */
+function OwnAccount({ kind, partyId }: { kind: PartyEntityType; partyId?: number }) {
+  const utils = trpc.useUtils(); const { data: owners } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 }); const { data: settings } = trpc.ownAccounts.settings.useQuery(undefined, { staleTime: 60_000 });
+  const open = trpc.ownAccounts.open.useMutation({ onSuccess: async () => { toast.success("فُتح الحساب"); await Promise.all([utils.ownAccounts.invalidate(), utils.accounts.invalidate()]); }, onError: e => toast.error(e.message) });
+  const mine = owners?.find(o => o.kind === kind && o.partyId === partyId);
+  const parent = kind === "customer" ? settings?.customerParent : settings?.supplierParent;
+  return (
+    <ESection title="الحساب في الدليل">
+      {mine ? <p style={{ fontSize: 13 }}>الحساب: <b dir="ltr" style={{ fontFamily: "monospace" }}>{mine.accountCode}</b> - {mine.accountName}</p>
+        : !parent ? <p style={{ fontSize: 12, color: "#777" }}>لم يُحدَّد الحساب التجميعي في «حسابات الملفات»، فيُقيَّد على الحساب العام في الدفتر.</p>
+        : partyId ? <button type="button" className="customer-field-input" disabled={open.isPending} onClick={() => open.mutate({ kind, id: partyId })} style={{ height: 30, padding: "0 12px", cursor: "pointer", fontSize: 13 }}>فتح حساب في الدليل</button>
+        : <p style={{ fontSize: 12, color: "#777" }}>{settings?.openOnSave ? "يُفتح حسابه في الدليل عند الحفظ." : "بعد الحفظ يمكن فتح حسابه في الدليل."}</p>}
+    </ESection>
   );
 }
 

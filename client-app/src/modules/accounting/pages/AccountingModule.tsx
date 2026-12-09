@@ -1,4 +1,5 @@
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
+import { OwnAccountsSettings } from "./OwnAccountsSettings";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useMemo, useRef, useCallback, useEffect, createContext, useContext } from "react";
@@ -79,6 +80,7 @@ export const menuSections = [
     children: [
       { id: "accounts-tree",  label: "شجرة الحسابات",    icon: BookOpen,  path: "/accounting/accounts" },
       { id: "account-ledger", label: "كشف حساب أستاذ",   icon: FileText,  path: "/accounting/ledger" },
+      { id: "own-accounts",   label: "حسابات الملفات",   icon: BookOpen,  path: "/accounting/own-accounts" },
     ],
   },
   {
@@ -4592,6 +4594,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     case "opening-entry":      return <JournalEntryPage voucherType="opening" onNavigateTo={onSelect} />;
     case "closing-entry":      return <ClosingEntryPage />;
     case "accounts-tree":      return <ChartOfAccountsPage />;
+    case "own-accounts":       return <OwnAccountsSettings />;
     case "account-ledger":     return (
       <AccountLedgerPage
         initialAccountId={ledgerCtx?.accountId}
@@ -4703,6 +4706,7 @@ export function AccOpeningTab()         { return <AccSubPage activeId="opening-e
 export function AccClosingTab()         { return <AccSubPage activeId="closing-entry" />; }
 export function AccAccountsTab()        { return <AccSubPage activeId="accounts-tree" />; }
 export function AccLedgerTab()          { return <AccSubPage activeId="account-ledger" />; }
+export function AccOwnAccountsTab()     { return <AccSubPage activeId="own-accounts" />; }
 export function AccCostCentersTab()     { return <AccSubPage activeId="cost-centers-list" />; }
 export function AccCostAllocationTab()  { return <AccSubPage activeId="cost-allocation" />; }
 export function AccTrialBalanceTab()    { return <AccSubPage activeId="trial-balance" />; }

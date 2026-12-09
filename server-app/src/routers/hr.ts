@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -104,26 +105,15 @@ export const hrRouter = router({
     if (input.id) {
       const [was] = await rowsOf(client, sql`SELECT to_char(hire_date, 'YYYY-MM-DD') AS hire FROM employees WHERE id = ${input.id} AND org_id = ${orgId} FOR UPDATE`); if (!was) throw refuse('الموظف غير موجود', 'NOT_FOUND');
       if (String(was.hire) !== input.hireDate) { const [paid] = await rowsOf(client, sql`SELECT 1 FROM hr_payroll_lines WHERE employee_id = ${input.id} LIMIT 1`); if (paid) throw refuse('للموظف رواتب صادرة: تاريخ التعيين ثابت', 'CONFLICT'); }
-      await client.execute(sql`UPDATE employees SET (${columns}) = (${values}) WHERE id = ${input.id}`); return { id: input.id, code };
+      const [old] = await rowsOf(client, sql`SELECT name FROM employees WHERE id = ${input.id}`);
+      await client.execute(sql`UPDATE employees SET (${columns}) = (${values}) WHERE id = ${input.id}`); await renameOwnAccount(client, orgId, 'employee', input.id, String(old.name), input.name); return { id: input.id, code };
     }
-    const [made] = await rowsOf(client, sql`INSERT INTO employees (org_id, ${columns}) VALUES (${orgId}, ${values}) RETURNING id`); return { id: n(made.id), code };
+    const [made] = await rowsOf(client, sql`INSERT INTO employees (org_id, ${columns}) VALUES (${orgId}, ${values}) RETURNING id`);
+    if (!input.accountId && (await ownSettings(client, orgId)).openOnSave) await openOwnAccount(client, orgId, 'employee', n(made.id));
+    return { id: n(made.id), code };
   })),
   /** An account of the employee's own, under the parent the settings name. */
-  createEmployeeAccount: protectedProcedure.input(z.object({ employeeId: id })).mutation(({ ctx, input }) => db.transaction(async (tx) => {
-    const client = tx as unknown as DbClient; const { orgId } = ctx.user; const s = await settingsOf(client, orgId);
-    if (!s.employeeParent) throw refuse('حدد في إعدادات الموارد البشرية الحساب الأب لحسابات الموظفين');
-    const [e] = await rowsOf(client, sql`SELECT id, code, name, account_id FROM employees WHERE id = ${input.employeeId} AND org_id = ${orgId} FOR UPDATE`); if (!e) throw refuse('الموظف غير موجود', 'NOT_FOUND');
-    if (e.account_id) return { accountId: n(e.account_id), created: false };
-    const [parent] = await rowsOf(client, sql`SELECT id, code, account_type, nature, level FROM chart_of_accounts WHERE id = ${s.employeeParent} AND org_id = ${orgId} FOR UPDATE`);
-    // The next code under the parent: its code and three digits.
-    const [last] = await rowsOf(client, sql`SELECT max(substring(code FROM ${`^${String(parent.code)}([0-9]{3})$`})::int) AS seq FROM chart_of_accounts WHERE org_id = ${orgId} AND parent_id = ${parent.id}`);
-    const code = `${String(parent.code)}${String(n(last.seq) + 1).padStart(3, '0')}`;
-    const [made] = await rowsOf(client, sql`INSERT INTO chart_of_accounts (org_id, code, name, parent_id, level, account_type, nature, is_parent, allow_posting, is_active, record_type) VALUES (${orgId}, ${code}, ${`ذمة الموظف ${String(e.name)}`}, ${parent.id}, ${n(parent.level) + 1}, ${parent.account_type}, ${parent.nature ?? 'debit'}, false, true, true, 'user') RETURNING id`);
-    await client.execute(sql`UPDATE chart_of_accounts SET is_parent = true WHERE id = ${parent.id}`);
-    await client.execute(sql`UPDATE employees SET account_id = ${made.id} WHERE id = ${e.id}`);
-    return { accountId: n(made.id), created: true };
-  })),
-  /** What the employee's account holds, and the plans that take it back from pay. */
+  createEmployeeAccount: protectedProcedure.input(z.object({ employeeId: id })).mutation(({ ctx, input }) => db.transaction(async (tx) => (await openOwnAccount(tx as unknown as DbClient, ctx.user.orgId, 'employee', input.employeeId, true))!)),
   employeeAccount: protectedProcedure.input(z.object({ employeeId: id, accountId: id.nullable().optional(), except: id.optional() })).query(async ({ ctx, input }) => {
     const [e] = await rowsOf(db, sql`SELECT account_id FROM employees WHERE id = ${input.employeeId} AND org_id = ${ctx.user.orgId}`); if (!e) throw refuse('الموظف غير موجود', 'NOT_FOUND');
     const accountId = input.accountId ?? (e.account_id ? n(e.account_id) : null);

@@ -1488,6 +1488,7 @@ async function main() {
       const account = async (code: string, name: string, type: string) => Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active) VALUES ($1, $2, $3, $4, true, false, true) RETURNING id", [orgId, code, name, type])).rows[0].id);
       const ids = { salaryExpense: await account('5810', 'Salaries', 'expense'), salaryPayable: await account('2810', 'Salaries due', 'liability'), advance: await account('1810', 'Advances', 'asset'), gosiExpense: await account('5820', 'GOSI cost', 'expense'), gosiPayable: await account('2820', 'GOSI due', 'liability'), eosExpense: await account('5830', 'EOS cost', 'expense'), eosPayable: await account('2830', 'EOS due', 'liability'), deduction: await account('4810', 'Penalties', 'income') };
       const staffParent = Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active) VALUES ($1, '1820', 'Staff', 'asset', false, true, true) RETURNING id", [orgId])).rows[0].id);
+      await q(client, 'INSERT INTO own_account_settings (org_id, open_on_save) VALUES ($1, false) ON CONFLICT (org_id) DO UPDATE SET open_on_save = false', [orgId]);
       await hr.saveSettings({ ...ids, employeeParent: staffParent, gosiSaudiEmployee: 9.75, gosiSaudiEmployer: 11.75, gosiForeignEmployer: 2, gosiCeiling: 45000, monthDays: 30 });
       const team = await hr.saveGroup({ code: 'ADM', name: 'Admin', expenseAccountId: null, isActive: true });
       const base = { code: '', nameEn: '', groupId: team.id, jobId: null, warehouseId, nationality: '', idNumber: '', idExpiry: null, passport: '', passportExpiry: null, phone: '', email: '', birthDate: null, contractEnd: null, gosi: true, bank: '', iban: '', annualLeaveDays: 30, notes: '' };
@@ -1499,7 +1500,7 @@ async function main() {
       // An advance is paid by an ordinary entry on the employee's own account; its plan only schedules what pay takes back.
       await refused(() => doc({ kind: 'plan', date: '2030-03-05', employeeId: sami.id, amount: 3000, installment: 1000 }), 'للموظف حساب', 'a plan without the employee account');
       const own = await hr.createEmployeeAccount({ employeeId: sami.id }); const ownCode = String((await q(client, 'SELECT code FROM chart_of_accounts WHERE id = $1', [own.accountId])).rows[0].code);
-      assert(own.created && ownCode === '1820001', 'an account of his own under the parent: ' + ownCode);
+      assert(own.created && ownCode === '1820-0001', 'an account of his own under the parent: ' + ownCode);
       const { insertJournalEntry } = await import('../src/services/PostingEngine.js');
       await insertJournalEntry({ orgId, userId, date: new Date('2030-03-05T12:00:00'), description: 'Advance and custody', reference: 'T', sourceDocType: 'manual', sourceDocId: 0, sourceDocNumber: 'T', lines: [
         { accountId: own.accountId, accountCode: '', accountName: '', debit: '5000.0000', credit: '0.0000', description: 'advance 3000 + custody 2000' },
@@ -1546,6 +1547,35 @@ async function main() {
       assert(near((await hr.advances()).find((a) => a.id === loan.id)!.remaining, 3000), 'a removed payroll gives the instalment back');
     }
     pass('human resources: employees, advances, leave, rewards, penalties, payroll, insurance, end of service');
+
+    // Own accounts: each customer and supplier opens its account under a gathering account no entry may name.
+    {
+      const own = caller.ownAccounts; const { validateAccounts, buildSalesPostingLines, buildPurchaseInvoiceLines } = await import('../src/services/PostingEngine.js');
+      const heading = async (code: string, name: string, type: string) => Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active, level) VALUES ($1, $2, $3, $4, true, false, true, 2) RETURNING id", [orgId, code, name, type])).rows[0].id);
+      const clients = await heading('1130', 'Customers', 'asset'); const vendors = await heading('2130', 'Suppliers', 'liability'); const staff = (await own.settings()).employeeParent;
+      // A heading that already has entries of its own cannot gather; nor can one account gather two kinds.
+      const used = await heading('1140', 'Used', 'asset');
+      await q(client, "INSERT INTO journal_entry_lines (entry_id, org_id, account_id, debit, credit, sort_order) SELECT id, $1, $2, 1, 0, 0 FROM journal_entries WHERE org_id = $1 LIMIT 1", [orgId, used]);
+      await refused(() => own.saveSettings({ customerParent: used, supplierParent: vendors, employeeParent: staff, digits: 4, openOnSave: true }), 'عليه قيود', 'a gathering account with entries');
+      await refused(() => own.saveSettings({ customerParent: clients, supplierParent: clients, employeeParent: staff, digits: 4, openOnSave: true }), 'نوعين', 'one account gathering two kinds');
+      await own.saveSettings({ customerParent: clients, supplierParent: vendors, employeeParent: staff, digits: 4, openOnSave: true });
+      await refused(() => validateAccounts([clients]), 'تجميعي', 'nothing posts to the gathering account');
+      // Saving the file opens its account: the parent's code and a serial, named as the party.
+      const nour = await caller.customers.create({ name: 'Al Nour' } as any); const second = await caller.customers.create({ name: 'Second' } as any);
+      const codeOf = async (id: number | null) => (await q(client, 'SELECT code, name FROM chart_of_accounts WHERE id = $1', [id])).rows[0];
+      assert((await codeOf(nour.accountId)).code === '1130-0001' && (await codeOf(second.accountId)).code === '1130-0002', 'customer accounts in turn under the parent');
+      const vendor = await caller.suppliers.create({ name: 'Al Waha' } as any); assert((await codeOf(vendor.accountId)).code === '2130-0001', 'a supplier account under its parent');
+      await caller.customers.update({ id: nour.id, name: 'Al Nour Trading' } as any); assert((await codeOf(nour.accountId)).name === 'Al Nour Trading', 'the account follows a new name');
+      const owners = await own.owners(); assert(owners.some((o) => o.accountId === nour.accountId && o.label === 'عميل') && owners.some((o) => o.accountId === vendor.accountId && o.label === 'مورد'), 'the search knows who owns each account');
+      // A credit sale and a credit purchase name the party's own account, not the book's.
+      const book = { creditAccountId: clients, cashAccountId: null, salesAccountId: clients, taxAccountId: null, discountAccountId: null, paymentTypesConfig: null } as any;
+      const sale = await buildSalesPostingLines({ id: 0, invoiceNumber: 'OWN-1', invoiceType: 'sale', customerId: nour.id, paymentMethod: 'credit', paymentBreakdown: null, total: '500', subtotal: '500', taxAmount: '0', discountAmount: '0', currency: 'SAR', exchangeRate: '1' } as any, book, orgId);
+      assert(sale.lines.some((l) => l.accountId === nour.accountId && Number(l.debit) === 500), 'a credit sale owes on the customer account: ' + JSON.stringify(sale.lines.map((l) => [l.accountId, l.debit])));
+      const buy = await buildPurchaseInvoiceLines({ id: 0, invoiceNumber: 'OWN-P', invoiceType: 'purchase', supplierId: vendor.id, supplierName: 'Al Waha', paymentMethod: 'credit', total: '300', subtotal: '300', taxAmount: '0', discountAmount: '0', currency: 'SAR', exchangeRate: '1' } as any, { purchaseAccountId: vendors, supplierAccountId: vendors } as any, orgId);
+      assert(buy.lines.some((l) => l.accountId === vendor.accountId && Number(l.credit) === 300), 'a credit purchase is owed on the supplier account');
+      await refused(() => own.open({ kind: 'customer', id: nour.id }).then((r) => { if (r.created) throw new Error('opened twice'); throw new Error('ok-once'); }), 'ok-once', 'an account opens once');
+    }
+    pass('own accounts: opened with the file under a gathering account, posted to by invoices');
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });

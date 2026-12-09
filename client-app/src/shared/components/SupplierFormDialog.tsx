@@ -235,6 +235,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
                 setField(mapped as keyof SupplierRecord, value);
               }}
               nameRef={nameRef}
+              partyId={recordId}
             />
           )}
           {tab === "address" && (
