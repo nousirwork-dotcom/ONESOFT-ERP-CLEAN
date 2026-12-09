@@ -20,7 +20,7 @@ export const APPS: AppInfo[] = [
   { id: "accounting", name: "الحسابات", help: "القيود والسندات والقوائم المالية", group: "core", paths: ["/accounting-module", "/accounting/"], routers: ["journal", "receiptVouchers", "paymentVouchers", "vouchers"] },
   { id: "pos", name: "نقطة البيع", help: "الكاشير والطاولات والمطبخ", group: "extra", paths: ["/pos", "/sales/pos"], routers: ["pos"], needs: ["sales"] },
   { id: "manufacturing", name: "التصنيع", help: "أوامر الإنتاج والتكلفة", group: "extra", paths: ["/manufacturing-module", "/mfg/"], routers: [] },
-  { id: "hr", name: "الموارد البشرية", help: "الموظفون والحضور والرواتب", group: "extra", paths: ["/hr-module", "/hr/"], routers: [] },
+  { id: "hr", name: "الموارد البشرية", help: "الموظفون والحضور والرواتب", group: "extra", paths: ["/hr-module", "/hr/"], routers: ["hr"] },
   { id: "assets", name: "الأصول الثابتة", help: "الأصول والإهلاك", group: "extra", paths: ["/assets-module", "/assets/"], routers: ["fixedAssets"] },
   { id: "help_services", name: "المساعدة والخدمات", help: "المهام والعهد والملاحظات والعقار والدعم الفني", group: "extra", paths: ["/help-services-module", "/hs/"], routers: [], free: true },
   { id: "tailoring", name: "الخياطة", help: "المقاسات وأوامر التفصيل ومراحل العمل والعربون", group: "special", paths: ["/tailoring"], routers: ["tailoring"], needs: ["sales"], soon: true },

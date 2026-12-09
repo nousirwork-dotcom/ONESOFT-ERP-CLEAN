@@ -1468,6 +1468,52 @@ async function main() {
     }
     pass('fixed assets: groups, file, opening balances, depreciation, changes, disposal');
 
+    // Human resources: a month's pay with leave, a reward, a penalty and an advance; insurance; end of service.
+    {
+      const hr = caller.hr; const near = (x: number, y: number) => Math.abs(x - y) < 0.011;
+      const account = async (code: string, name: string, type: string) => Number((await q(client, "INSERT INTO chart_of_accounts (org_id, code, name, account_type, allow_posting, is_parent, is_active) VALUES ($1, $2, $3, $4, true, false, true) RETURNING id", [orgId, code, name, type])).rows[0].id);
+      const ids = { salaryExpense: await account('5810', 'Salaries', 'expense'), salaryPayable: await account('2810', 'Salaries due', 'liability'), advance: await account('1810', 'Advances', 'asset'), gosiExpense: await account('5820', 'GOSI cost', 'expense'), gosiPayable: await account('2820', 'GOSI due', 'liability'), eosExpense: await account('5830', 'EOS cost', 'expense'), eosPayable: await account('2830', 'EOS due', 'liability'), deduction: await account('4810', 'Penalties', 'income') };
+      await hr.saveSettings({ ...ids, gosiSaudiEmployee: 9.75, gosiSaudiEmployer: 11.75, gosiForeignEmployer: 2, gosiCeiling: 45000, monthDays: 30 });
+      const team = await hr.saveGroup({ code: 'ADM', name: 'Admin', expenseAccountId: null, isActive: true });
+      const base = { code: '', nameEn: '', groupId: team.id, jobId: null, warehouseId, nationality: '', idNumber: '', idExpiry: null, passport: '', passportExpiry: null, phone: '', email: '', birthDate: null, contractEnd: null, gosi: true, bank: '', iban: '', annualLeaveDays: 30, notes: '' };
+      const sami = await hr.saveEmployee({ ...base, name: 'Sami', isSaudi: true, hireDate: '2030-01-01', basic: 6000, housing: 1500, transport: 500, otherAllowance: 0 });
+      const ravi = await hr.saveEmployee({ ...base, name: 'Ravi', isSaudi: false, hireDate: '2030-03-16', basic: 3000, housing: 0, transport: 0, otherAllowance: 0 });
+      assert(/^EMP-\d{5}$/.test(sami.code), 'an employee is numbered');
+      await refused(() => hr.saveEmployee({ ...base, name: 'Bad', isSaudi: false, hireDate: '2030-01-01', basic: 1, housing: 0, transport: 0, otherAllowance: 0, iban: 'XX12' }), 'الآيبان', 'a wrong IBAN');
+      const doc = (input: Record<string, unknown>) => hr.saveDocument({ month: null, amount: 0, installment: 0, leaveType: null, fromDate: null, toDate: null, counterAccountId: null, reason: null, description: '', opening: false, ...input } as Parameters<typeof hr.saveDocument>[0]);
+      const loan = await doc({ kind: 'advance', date: '2030-03-05', employeeId: sami.id, amount: 3000, installment: 1000, counterAccountId: acc.get('1100')! }); await hr.post({ id: loan.id });
+      const off = await doc({ kind: 'leave', date: '2030-03-01', employeeId: sami.id, leaveType: 'unpaid', fromDate: '2030-03-10', toDate: '2030-03-12' }); await hr.post({ id: off.id });
+      await refused(() => doc({ kind: 'leave', date: '2030-03-01', employeeId: sami.id, leaveType: 'sick', fromDate: '2030-03-12', toDate: '2030-03-13' }), 'تتداخل', 'two leaves on a day');
+      const prize = await doc({ kind: 'reward', date: '2030-03-20', employeeId: sami.id, month: '2030-03', amount: 500 }); await hr.post({ id: prize.id });
+      const fine = await doc({ kind: 'penalty', date: '2030-03-20', employeeId: ravi.id, month: '2030-03', amount: 100 }); await hr.post({ id: fine.id });
+      const due = await hr.duePayroll({ month: '2030-03' }); const s1 = due.find((l) => l.employeeId === sami.id)!; const r1 = due.find((l) => l.employeeId === ravi.id)!;
+      // Sami: 8000 a month, 3 unpaid days = 800, 500 reward, insurance 9.75% of 7500, an instalment of 1000.
+      assert(s1.days === 30 && near(s1.absence, 800) && near(s1.rewards, 500) && near(s1.gosiEmployee, 731.25) && near(s1.gosiEmployer, 881.25) && near(s1.advance, 1000) && near(s1.net, 8000 + 500 - 800 - 731.25 - 1000), 'a month of pay: ' + JSON.stringify(s1));
+      // Ravi joined on the 16th: 16 days of 30; no insurance share, 2% on the employer.
+      assert(r1.days === 16 && near(r1.basic, 1600) && r1.gosiEmployee === 0 && near(r1.gosiEmployer, 32) && near(r1.net, 1500), 'joined mid-month: ' + JSON.stringify(r1));
+      const pay = await hr.issuePayroll({ month: '2030-03', post: true, description: '' });
+      assert(pay.employees === 2 && !!pay.entryNumber, 'the payroll posts');
+      await refused(() => hr.issuePayroll({ month: '2030-03', post: false, description: '' }), 'لا يوجد موظفون', 'a month paid once');
+      const lines = (await q(client, "SELECT a.code, sum(l.debit)::float AS d, sum(l.credit)::float AS c FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN chart_of_accounts a ON a.id = l.account_id WHERE e.source_doc_type = 'hr' AND e.source_doc_id = $1 GROUP BY a.code", [pay.id])).rows as Array<{ code: string; d: number; c: number }>;
+      const side = (code: string) => { const one = lines.find((l) => l.code === code); return one ? one.d - one.c : 0; };
+      assert(near(side('5810'), 7700 + 1600) && near(side('5820'), 913.25) && near(side('2820'), -(731.25 + 913.25)) && near(side('1810'), -1000) && near(side('4810'), -100) && near(side('2810'), -(s1.net + r1.net)), 'the payroll entry: ' + JSON.stringify(lines));
+      assert(near(lines.reduce((sum, l) => sum + l.d - l.c, 0), 0), 'it balances');
+      await refused(() => hr.unpost({ id: prize.id, reason: '' }), 'راتب الشهر مرحّل', 'a reward under a posted payroll');
+      const left = (await hr.advances()).find((a) => a.id === loan.id)!; assert(near(left.remaining, 2000), 'the advance went down by its instalment');
+      // End of service: seven years and a half, let go by the employer: 5 x half a month + 2.5 months.
+      const quote = await hr.endOfService({ employeeId: sami.id, date: '2037-06-30', reason: 'employer' });
+      assert(near(quote.years, 7.5) || Math.abs(quote.years - 7.5) < 0.01, 'service years: ' + quote.years);
+      assert(Math.abs(quote.amount - (5 * 4000 + (quote.years - 5) * 8000)) < 10 && quote.part === 1, 'end of service by the law: ' + JSON.stringify(quote));
+      const quit = await hr.endOfService({ employeeId: sami.id, date: '2033-06-30', reason: 'resignation' }); assert(Math.abs(quit.amount - quit.full / 3) < 0.02, 'a resignation after three years gets a third');
+      const leaving = await doc({ kind: 'termination', date: '2033-06-30', employeeId: sami.id, reason: 'resignation' }); await hr.post({ id: leaving.id });
+      assert((await hr.employees({})).find((e) => e.id === sami.id)!.status === 'terminated', 'the end of service ends the employment');
+      await hr.unpost({ id: leaving.id, reason: 'test' }); assert((await hr.employees({})).find((e) => e.id === sami.id)!.status === 'active', 'unposting it gives the job back');
+      await refused(() => hr.removeEmployee({ id: sami.id }), 'سندات', 'an employee with documents stays');
+      await hr.unpost({ id: pay.id, reason: 'test' }); await hr.removeDocument({ id: pay.id });
+      assert(near((await hr.advances()).find((a) => a.id === loan.id)!.remaining, 3000), 'a removed payroll gives the instalment back');
+    }
+    pass('human resources: employees, advances, leave, rewards, penalties, payroll, insurance, end of service');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);
