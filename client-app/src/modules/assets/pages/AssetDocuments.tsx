@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { CheckCircle2, FileText, Pencil, Plus, Printer, Trash2, Undo2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/core/ui/button";
+import { Input } from "@/core/ui/input";
+import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
+import { trpc } from "@/shared/lib/trpc";
+import { AccountSelect, Badge, BranchSelect, Card, DateField, endOfLastMonth, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type DocKind } from "./parts";
+
+const failed = (e: { message: string }) => toast.error(e.message);
+type Line = { assetId: number; code: string; name: string; amount: number; newLifeMonths: number | null; newSalvage: number | null; note: string; from?: string | null; to?: string | null };
+type Draft = { id?: number; kind: DocKind; date: string; warehouseId: number | null; description: string; counterAccountId: number | null; proceeds: number; lines: Line[]; posted?: boolean; number?: string; entryNumber?: string | null };
+
+const HINTS: Record<DocKind, string> = {
+  properties: "يغيّر تكلفة الأصل (إضافة أو تخفيض) أو عمره أو قيمة خردته من تاريخه. تغيير التكلفة يُقيَّد على حساب الأصل مقابل الحساب الذي تختاره.",
+  depreciation: "يحسب إهلاك الأصول المختارة حتى تاريخ المستند، من اليوم التالي لآخر إهلاك لكل أصل، ويُقيَّد على مصروف الإهلاك ومجمعه.",
+  disposal: "يُخرج الأصل من الدفاتر ببيعه أو إتلافه: يُقفل تكلفته ومجمع إهلاكه، ويُثبت الثمن والربح أو الخسارة. رحّل إهلاكه حتى تاريخ التخلص أولًا.",
+};
+
+/** One document: its head, its assets, and what it does once posted. */
+function DocumentWindow({ start, onClose }: { start: Draft; onClose: () => void }) {
+  const utils = trpc.useUtils(); const [doc, setDoc] = useState(start); const set = (values: Partial<Draft>) => setDoc(now => ({ ...now, ...values }));
+  const { data: assets } = trpc.fixedAssets.list.useQuery({});
+  const { data: due } = trpc.fixedAssets.dueDepreciation.useQuery({ to: doc.date, assetIds: doc.lines.map(l => l.assetId), except: doc.id }, { enabled: doc.kind === "depreciation" && !doc.posted && doc.lines.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(doc.date) });
+  const refresh = async () => { await utils.fixedAssets.invalidate(); };
+  const save = trpc.fixedAssets.saveDocument.useMutation({ onError: failed });
+  const post = trpc.fixedAssets.post.useMutation({ onError: failed }); const unpost = trpc.fixedAssets.unpost.useMutation({ onError: failed });
+  const [adding, setAdding] = useState("");
+  const free = (assets ?? []).filter(a => !a.disposedOn && !doc.lines.some(l => l.assetId === a.id));
+  const add = (id: number) => { const a = assets?.find(x => x.id === id); if (!a) return; set({ lines: [...doc.lines, { assetId: a.id, code: a.code, name: a.name, amount: doc.kind === "disposal" ? a.bookValue : 0, newLifeMonths: null, newSalvage: null, note: "" }] }); setAdding(""); };
+  const addAllDue = () => set({ lines: [...doc.lines, ...free.map(a => ({ assetId: a.id, code: a.code, name: a.name, amount: 0, newLifeMonths: null, newSalvage: null, note: "" }))] });
+  const line = (i: number, values: Partial<Line>) => set({ lines: doc.lines.map((l, x) => (x === i ? { ...l, ...values } : l)) });
+  const amountOf = (l: Line) => (doc.kind === "depreciation" && !doc.posted ? due?.find(d => d.assetId === l.assetId)?.amount ?? 0 : l.amount);
+  const total = doc.lines.reduce((s, l) => s + amountOf(l), 0);
+  const store = async () => { const r = await save.mutateAsync({ id: doc.id, kind: doc.kind, date: doc.date, warehouseId: doc.warehouseId, description: doc.description, counterAccountId: doc.counterAccountId, proceeds: doc.proceeds, lines: doc.lines.map(({ assetId, amount, newLifeMonths, newSalvage, note }) => ({ assetId, amount, newLifeMonths, newSalvage, note })) }); set({ id: r.id }); await refresh(); return r.id; };
+  const busy = save.isPending || post.isPending || unpost.isPending; const locked = !!doc.posted;
+  return (
+    <FormWindow wide icon={FileText} title={`${KIND_NAMES[doc.kind]}${doc.number ? ` ${doc.number}` : ""}`} hint={HINTS[doc.kind]} saving={busy} disabled={locked} submitLabel="حفظ مسودة" onClose={onClose}
+      onSubmit={() => void store().then(() => toast.success("تم حفظ المستند")).catch(() => undefined)}
+      footer={<>
+        {!locked && <Button type="button" variant="secondary" disabled={busy || !doc.lines.length} onClick={() => void store().then(id => post.mutateAsync({ id })).then(r => { toast.success(r.entryNumber ? `تم الترحيل، القيد ${r.entryNumber}` : "تم الترحيل"); return refresh(); }).then(onClose).catch(() => undefined)}><CheckCircle2 className="ml-1 h-4 w-4" />حفظ وترحيل</Button>}
+        {locked && doc.id && <Button type="button" variant="outline" disabled={busy} onClick={() => { const reason = window.prompt("سبب فك الترحيل") ?? ""; void unpost.mutateAsync({ id: doc.id!, reason }).then(() => { toast.success("تم فك الترحيل"); set({ posted: false, entryNumber: null }); return refresh(); }).catch(() => undefined); }}><Undo2 className="ml-1 h-4 w-4" />فك الترحيل</Button>}
+        {doc.entryNumber && <span className="text-sm text-muted-foreground">القيد: <b dir="ltr">{doc.entryNumber}</b></span>}
+      </>}>
+      {locked && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">المستند مرحّل. لتعديله فك الترحيل أولًا.</p>}
+      <FormSection title="بيانات المستند">
+        <DateField label={doc.kind === "depreciation" ? "إهلاك حتى تاريخ" : "التاريخ"} value={doc.date} onChange={date => !locked && set({ date })} />
+        <Field label="الفرع"><BranchSelect value={doc.warehouseId} onChange={warehouseId => !locked && set({ warehouseId })} empty="بدون فرع" /></Field>
+        {doc.kind !== "depreciation" && <Field label={doc.kind === "disposal" ? "الحساب المستلم للثمن" : "الحساب المقابل لتغيير القيمة"} hint={doc.kind === "disposal" ? "صندوق أو بنك أو حساب المشتري" : "صندوق أو بنك أو مورد"}><AccountSelect label="الحساب المقابل" value={doc.counterAccountId} onChange={counterAccountId => !locked && set({ counterAccountId })} /></Field>}
+        {doc.kind === "disposal" && <Field label="ثمن البيع" hint="صفر عند الإتلاف"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={doc.proceeds || ""} onChange={e => set({ proceeds: Number(e.target.value) })} /></Field>}
+        <Field label="البيان" wide><Input maxLength={500} disabled={locked} value={doc.description} onChange={e => set({ description: e.target.value })} /></Field>
+      </FormSection>
+      <div className="space-y-2">
+        {!locked && <div className="flex flex-wrap items-center gap-2"><select aria-label="إضافة أصل" className={`${FIELD} !w-80`} value={adding} onChange={e => add(Number(e.target.value))}><option value="">إضافة أصل...</option>{free.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>{doc.kind === "depreciation" && free.length > 0 && <Button type="button" variant="outline" size="sm" onClick={addAllDue}>كل الأصول</Button>}</div>}
+        <ListTable heads={doc.kind === "properties" ? ["الأصل", "تغيير التكلفة (+/-)", "العمر الجديد بالأشهر", "الخردة الجديدة", "ملاحظة", ""] : doc.kind === "depreciation" ? ["الأصل", "من", "إلى", "الإهلاك", ""] : ["الأصل", "القيمة الدفترية", "ملاحظة", ""]} empty={!doc.lines.length && "أضف الأصول التي يخصها المستند."}>
+          {doc.lines.map((l, i) => { const d = due?.find(x => x.assetId === l.assetId); return (
+            <tr key={l.assetId} className="border-t"><td className="p-2"><b className="font-mono">{l.code}</b> {l.name}</td>
+              {doc.kind === "properties" && <><td className="p-2"><Input type="number" step="0.01" dir="ltr" className="h-8" disabled={locked} value={l.amount || ""} onChange={e => line(i, { amount: Number(e.target.value) })} /></td><td className="p-2"><Input type="number" min={1} max={1200} dir="ltr" className="h-8" disabled={locked} placeholder="بدون تغيير" value={l.newLifeMonths ?? ""} onChange={e => line(i, { newLifeMonths: e.target.value ? Number(e.target.value) : null })} /></td><td className="p-2"><Input type="number" min={0} step="0.01" dir="ltr" className="h-8" disabled={locked} placeholder="بدون تغيير" value={l.newSalvage ?? ""} onChange={e => line(i, { newSalvage: e.target.value === "" ? null : Number(e.target.value) })} /></td><td className="p-2"><Input className="h-8" maxLength={300} disabled={locked} value={l.note} onChange={e => line(i, { note: e.target.value })} /></td></>}
+              {doc.kind === "depreciation" && <><td className="p-2">{locked ? l.from : d?.from ?? "-"}</td><td className="p-2">{locked ? l.to : d?.to ?? "-"}</td><td className="p-2 font-semibold" dir="ltr">{locked || d ? money(amountOf(l)) : <span className="text-xs text-amber-700">لا إهلاك مستحق</span>}</td></>}
+              {doc.kind === "disposal" && <><td className="p-2" dir="ltr">{money(l.amount)}</td><td className="p-2"><Input className="h-8" maxLength={300} disabled={locked} value={l.note} onChange={e => line(i, { note: e.target.value })} /></td></>}
+              <td className="p-2">{!locked && <Button type="button" size="icon" variant="ghost" aria-label={`إزالة ${l.name}`} onClick={() => set({ lines: doc.lines.filter((_, x) => x !== i) })}><X className="h-4 w-4" /></Button>}</td></tr>
+          ); })}
+        </ListTable>
+        {doc.lines.length > 0 && doc.kind !== "properties" && <p className="text-left text-sm">{doc.kind === "disposal" ? <>القيمة الدفترية <b dir="ltr">{money(total)}</b>، والنتيجة <b dir="ltr" className={doc.proceeds - total >= 0 ? "text-emerald-700" : "text-red-700"}>{doc.proceeds - total >= 0 ? "ربح" : "خسارة"} {money(Math.abs(doc.proceeds - total))}</b></> : <>إجمالي الإهلاك <b dir="ltr">{money(total)}</b></>}</p>}
+      </div>
+    </FormWindow>
+  );
+}
+
+/** A kind of document: its list, and a new one. */
+export function AssetDocuments({ kind }: { kind: DocKind }) {
+  const utils = trpc.useUtils(); const { data, isLoading } = trpc.fixedAssets.documents.useQuery({ kind }); const [open, setOpen] = useState<Draft | null>(null);
+  const remove = trpc.fixedAssets.removeDocument.useMutation({ onSuccess: () => { toast.success("تم حذف المستند"); void utils.fixedAssets.invalidate(); }, onError: failed });
+  const load = async (id: number) => { const d = await utils.fixedAssets.document.fetch({ id }); setOpen({ ...d, lines: d.lines.map(l => ({ ...l })) }); };
+  const blank = (): Draft => ({ kind, date: kind === "depreciation" ? endOfLastMonth() : today(), warehouseId: null, description: "", counterAccountId: null, proceeds: 0, lines: [] });
+  return (
+    <Page>
+      {open && <DocumentWindow key={`${open.id ?? "new"}`} start={open} onClose={() => setOpen(null)} />}
+      <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">{KIND_NAMES[kind]}</h1><Button onClick={() => setOpen(blank())}><Plus className="ml-1 h-4 w-4" />مستند جديد</Button></div>
+      <p className="text-sm text-muted-foreground">{HINTS[kind]}</p>
+      <ListTable heads={["الرقم", "التاريخ", "البيان", "الفرع", "الأصول", kind === "disposal" ? "الثمن" : "المبلغ", "القيد", "الحالة", ""]} empty={!data?.length && (isLoading ? "جاري التحميل..." : "لا توجد مستندات بعد")}>
+        {data?.map(d => <tr key={d.id} className="cursor-pointer border-t hover:bg-muted/40" onDoubleClick={() => void load(d.id)}>
+          <td className="p-2 font-mono">{d.number}</td><td className="p-2">{d.date}</td><td className="p-2">{d.description}</td><td className="p-2">{d.warehouse}</td><td className="p-2">{d.assets}</td><td className="p-2" dir="ltr">{money(kind === "disposal" ? d.proceeds : d.total)}</td><td className="p-2 font-mono">{d.entryNumber ?? ""}</td>
+          <td className="p-2"><Badge tone={d.posted ? "ok" : "draft"}>{d.posted ? "مرحّل" : "مسودة"}</Badge></td>
+          <td className="p-2"><div className="flex gap-1"><Button size="icon" variant="ghost" aria-label={`فتح ${d.number}`} onClick={() => void load(d.id)}><Pencil className="h-4 w-4" /></Button>{!d.posted && <Button size="icon" variant="ghost" className="text-destructive" aria-label={`حذف ${d.number}`} onClick={() => { if (window.confirm(`حذف المستند ${d.number}؟`)) remove.mutate({ id: d.id }); }}><Trash2 className="h-4 w-4" /></Button>}</div></td></tr>)}
+      </ListTable>
+    </Page>
+  );
+}
+
+/** «إصدار مستندات الإهلاك»: what every asset owes up to a day, in one document. */
+export function IssueDepreciation() {
+  const utils = trpc.useUtils(); const [to, setTo] = useState(endOfLastMonth()); const [group, setGroup] = useState<number | null>(null); const [branch, setBranch] = useState<number | null>(null); const [post, setPost] = useState(true);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(to);
+  const { data, isFetching } = trpc.fixedAssets.dueDepreciation.useQuery({ to, groupId: group ?? undefined, warehouseId: branch ?? undefined }, { enabled: valid });
+  const issue = trpc.fixedAssets.issueDepreciation.useMutation({ onSuccess: async r => { toast.success(`صدر مستند إهلاك لـ ${r.assets} أصل بمبلغ ${money(r.total)}${r.entryNumber ? `، القيد ${r.entryNumber}` : ""}`); await utils.fixedAssets.invalidate(); }, onError: failed });
+  const total = (data ?? []).reduce((s, d) => s + d.amount, 0);
+  return (
+    <Page>
+      <h1 className="!text-xl font-bold">إصدار مستندات الإهلاك</h1>
+      <p className="text-sm text-muted-foreground">يجمع إهلاك كل الأصول المستحق حتى التاريخ في مستند واحد، من اليوم التالي لآخر إهلاك لكل أصل. تكرار الإصدار لا يُهلك نفس الأيام مرتين.</p>
+      <Card><div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <DateField label="الإهلاك حتى تاريخ" value={to} onChange={setTo} /><Field label="المجموعة"><GroupSelect value={group} onChange={setGroup} /></Field><Field label="الفرع"><BranchSelect value={branch} onChange={setBranch} /></Field>
+        <label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={post} onChange={e => setPost(e.target.checked)} />ترحيل المستند مباشرة</label>
+      </div></Card>
+      <ListTable heads={["الأصل", "القيمة الدفترية", "من", "إلى", "الإهلاك"]} empty={!data?.length && (isFetching ? "جاري الحساب..." : "لا يوجد إهلاك مستحق حتى هذا التاريخ")}>
+        {data?.map(d => <tr key={d.assetId} className="border-t"><td className="p-2"><b className="font-mono">{d.code}</b> {d.name}</td><td className="p-2" dir="ltr">{money(d.bookValue)}</td><td className="p-2">{d.from}</td><td className="p-2">{d.to}</td><td className="p-2 font-semibold" dir="ltr">{money(d.amount)}</td></tr>)}
+      </ListTable>
+      <div className="flex items-center justify-between"><p className="text-sm">{data?.length ?? 0} أصل، الإجمالي <b dir="ltr">{money(total)}</b></p><Button disabled={!data?.length || issue.isPending} onClick={() => issue.mutate({ to, groupId: group ?? undefined, warehouseId: branch ?? undefined, post, description: "" })}>{issue.isPending ? "جاري الإصدار..." : post ? "إصدار وترحيل" : "إصدار مسودة"}</Button></div>
+    </Page>
+  );
+}
+
+/** «الأرصدة الافتتاحية»: what assets had depreciated before the program. */
+export function AssetOpening() {
+  const utils = trpc.useUtils(); const { data: assets } = trpc.fixedAssets.list.useQuery({}); const [date, setDate] = useState(endOfLastMonth()); const [typed, setTyped] = useState<Record<number, string>>({});
+  const save = trpc.fixedAssets.saveOpening.useMutation({ onSuccess: async () => { toast.success("تم حفظ الأرصدة الافتتاحية"); setTyped({}); await utils.fixedAssets.invalidate(); }, onError: failed });
+  const rows = Object.entries(typed).map(([id, value]) => ({ assetId: Number(id), accumulated: Number(value) || 0 }));
+  return (
+    <Page>
+      <h1 className="!text-xl font-bold">الأرصدة الافتتاحية للأصول الثابتة</h1>
+      <p className="text-sm text-muted-foreground">مجمع إهلاك كل أصل حتى تاريخ بداية العمل بالبرنامج. يُكمل الإهلاك بعده من اليوم التالي. الرصيد الافتتاحي لا يُنشئ قيدًا: قيده في سند القيد الافتتاحي.</p>
+      <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-3"><DateField label="الأرصدة حتى تاريخ" value={date} onChange={setDate} /></div></Card>
+      <ListTable heads={["الأصل", "تاريخ بدء الإهلاك", "التكلفة", "مجمع الإهلاك الافتتاحي", "القيمة الدفترية"]} empty={!assets?.length && "لا توجد أصول"}>
+        {assets?.filter(a => !a.disposedOn).map(a => { const value = typed[a.id] ?? ""; const accumulated = value === "" ? a.accumulated : Number(value); return (
+          <tr key={a.id} className="border-t"><td className="p-2"><b className="font-mono">{a.code}</b> {a.name}</td><td className="p-2">{a.startDate}</td><td className="p-2" dir="ltr">{money(a.cost)}</td>
+            <td className="p-2"><Input type="number" min={0} step="0.01" dir="ltr" className="h-8 w-40" placeholder={money(a.accumulated)} value={value} onChange={e => setTyped(now => ({ ...now, [a.id]: e.target.value }))} /></td><td className="p-2" dir="ltr">{money(a.cost - accumulated)}</td></tr>
+        ); })}
+      </ListTable>
+      <div className="flex justify-end"><Button disabled={!rows.length || save.isPending} onClick={() => save.mutate({ date, rows })}>{save.isPending ? "جاري الحفظ..." : `حفظ ${rows.length || ""} رصيد`}</Button></div>
+    </Page>
+  );
+}
+
+/** «تقارير مستندات الأصول الثابتة»: documents of a period, by kind. */
+export function AssetDocumentReports() {
+  const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`); const [to, setTo] = useState(today()); const [kind, setKind] = useState<DocKind | "">(""); const [state, setState] = useState("");
+  const { data } = trpc.fixedAssets.documents.useQuery({ kind: kind || undefined, from, to }); const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const list = (data ?? []).filter(d => !state || (state === "posted") === d.posted);
+  const print = () => printReport({ title: "تقرير مستندات الأصول الثابتة", period: `من ${from} إلى ${to}${kind ? ` - ${KIND_NAMES[kind]}` : ""}`, company: String(org?.name ?? ""), heads: ["الرقم", "النوع", "التاريخ", "البيان", "الأصول", "المبلغ", "الثمن", "القيد", "الحالة"], rows: list.map(d => [d.number, d.kindName, d.date, d.description, String(d.assets), d.total, d.proceeds, d.entryNumber ?? "", d.posted ? "مرحّل" : "مسودة"]), totals: ["", `${list.length} مستند`, "", "", "", list.reduce((s, d) => s + d.total, 0), list.reduce((s, d) => s + d.proceeds, 0), "", ""] });
+  return (
+    <Page>
+      <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">تقارير مستندات الأصول الثابتة</h1><Button variant="outline" disabled={!list.length} onClick={print}><Printer className="ml-1 h-4 w-4" />طباعة</Button></div>
+      <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <DateField label="من تاريخ" value={from} onChange={setFrom} /><DateField label="إلى تاريخ" value={to} onChange={setTo} />
+        <Field label="نوع المستند"><select aria-label="نوع المستند" className={FIELD} value={kind} onChange={e => setKind(e.target.value as DocKind | "")}><option value="">الكل</option>{(Object.keys(KIND_NAMES) as DocKind[]).map(k => <option key={k} value={k}>{KIND_NAMES[k]}</option>)}</select></Field>
+        <Field label="الحالة"><select aria-label="الحالة" className={FIELD} value={state} onChange={e => setState(e.target.value)}><option value="">الكل</option><option value="posted">مرحّل</option><option value="draft">مسودة</option></select></Field>
+      </div></Card>
+      <ListTable heads={["الرقم", "النوع", "التاريخ", "البيان", "الأصول", "المبلغ", "الثمن", "القيد", "المستخدم", "الحالة"]} empty={!list.length && "لا توجد مستندات في الفترة"}>
+        {list.map(d => <tr key={d.id} className="border-t"><td className="p-2 font-mono">{d.number}</td><td className="p-2">{d.kindName}</td><td className="p-2">{d.date}</td><td className="p-2">{d.description}</td><td className="p-2">{d.assets}</td><td className="p-2" dir="ltr">{money(d.total)}</td><td className="p-2" dir="ltr">{money(d.proceeds)}</td><td className="p-2 font-mono">{d.entryNumber ?? ""}</td><td className="p-2">{d.user}</td><td className="p-2"><Badge tone={d.posted ? "ok" : "draft"}>{d.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}
+      </ListTable>
+    </Page>
+  );
+}

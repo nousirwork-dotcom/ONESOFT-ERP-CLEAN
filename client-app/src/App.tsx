@@ -49,10 +49,8 @@ import HRModule, {
 } from "@/modules/hr/pages/HRModule";
 import HelpServicesModule from "@/modules/helpservices/pages/HelpServicesModule";
 import AssetsModule, {
-  AssetsListTab, AssetsAddTab, AssetsCategoriesTab, AssetsDepreciationTab,
-  AssetsDeprScheduleTab, AssetsTransferTab, AssetsTransferListTab,
-  AssetsDisposalTab, AssetsDisposalListTab, AssetsSummaryTab,
-  AssetsDeprReportTab, AssetsMovementTab,
+  AssetsListTab, AssetsCategoriesTab, AssetsPropertiesTab, AssetsDisposalTab, AssetsDepreciationTab,
+  AssetsDepreciationDocTab, AssetsOpeningTab, AssetsBrowseTab, AssetsReportsTab, AssetsDocumentReportsTab,
 } from "@/modules/assets/pages/AssetsModule";
 import InventoryModule, {
   InvProductsTab, InvUnitsTab, InvGroupsTab, InvCategoriesTab,
@@ -238,17 +236,24 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/hr/attendance-summary": HRAttendanceSummaryTab,
   // Assets
   "/assets/list":                 AssetsListTab,
-  "/assets/add":                  AssetsAddTab,
   "/assets/categories":           AssetsCategoriesTab,
-  "/assets/depreciation":         AssetsDepreciationTab,
-  "/assets/depreciation-schedule":AssetsDeprScheduleTab,
-  "/assets/transfer":             AssetsTransferTab,
-  "/assets/transfer-list":        AssetsTransferListTab,
+  "/assets/properties":           AssetsPropertiesTab,
   "/assets/disposal":             AssetsDisposalTab,
-  "/assets/disposal-list":        AssetsDisposalListTab,
-  "/assets/summary":              AssetsSummaryTab,
-  "/assets/depreciation-report":  AssetsDeprReportTab,
-  "/assets/movement":             AssetsMovementTab,
+  "/assets/depreciation":         AssetsDepreciationTab,
+  "/assets/depreciation-doc":     AssetsDepreciationDocTab,
+  "/assets/opening":              AssetsOpeningTab,
+  "/assets/browse":               AssetsBrowseTab,
+  "/assets/reports":              AssetsReportsTab,
+  "/assets/document-reports":     AssetsDocumentReportsTab,
+  // Addresses of the earlier screens, kept for tabs that were left open.
+  "/assets/add":                  AssetsListTab,
+  "/assets/depreciation-schedule":AssetsReportsTab,
+  "/assets/transfer":             AssetsListTab,
+  "/assets/transfer-list":        AssetsListTab,
+  "/assets/disposal-list":        AssetsDisposalTab,
+  "/assets/summary":              AssetsReportsTab,
+  "/assets/depreciation-report":  AssetsReportsTab,
+  "/assets/movement":             AssetsReportsTab,
   // Inventory
   "/inv/products":        InvProductsTab,
   "/inv/units":           InvUnitsTab,
@@ -358,7 +363,8 @@ export const NO_TOOLBAR_PATHS = new Set<string>([
   "/inv/voucher-reports",
 
   // ─── تقارير الأصول ──────────────────────────────────────────────────
-  "/assets/depreciation-report",
+  "/assets/reports",
+  "/assets/document-reports",
 
   // ─── أدوات تطوير ────────────────────────────────────────────────────
   "/dev/source-code",
