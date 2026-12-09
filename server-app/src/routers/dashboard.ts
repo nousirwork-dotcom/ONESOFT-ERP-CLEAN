@@ -3,8 +3,12 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { salesInvoices, salesInvoiceItems, products, stockVouchers } from '../schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
+import { dashboardOverview } from '../services/dashboardOverview.js';
 
 export const dashboardRouter = router({
+  /** Everything the home page shows, in one answer. */
+  overview: protectedProcedure.input(z.object({ days: z.union([z.literal(7), z.literal(30)]).default(7) })).query(({ ctx, input }) => dashboardOverview(ctx.user.orgId, input.days)),
+
   stats: protectedProcedure.query(async ({ ctx }) => {
     const orgId     = ctx.user.orgId;
     const now       = new Date();
