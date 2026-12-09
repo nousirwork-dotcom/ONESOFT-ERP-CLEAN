@@ -1,11 +1,11 @@
-import type { ElementType, ReactNode } from "react";
+import { Fragment, type ElementType, type ReactNode } from "react";
 import { ChevronDown, Grid3x3 } from "lucide-react";
 import { useAuth } from "@/core/hooks/useAuth";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { useModuleTopBar } from "@/core/contexts/UiPrefsContext";
 import HoverMenu, { useHoverMenus } from "@/shared/components/HoverMenu";
-import { DropdownMenuItem, DropdownMenuLabel } from "@/core/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/core/ui/dropdown-menu";
 import { moduleLabel, moduleOfPath, moduleSections } from "@/shared/lib/navRegistry";
 
 /**
@@ -27,7 +27,8 @@ export function useTopBarModule() {
 /** Sections beyond these go under «المزيد», so the bar never runs out of room. */
 const MAX_SECTIONS = 5;
 
-const LIST = "min-w-56 max-h-[75vh] overflow-y-auto rounded-t-none";
+/** The lists look like the main menu's: its grey, its width, a line between groups. */
+const LIST = "hnav-list min-w-[210px] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-md py-1";
 const ITEM = "h-full shrink-0 flex items-center gap-1.5 px-3.5 text-[13px] whitespace-nowrap border-l border-white/15 outline-none hover:bg-white/10 focus-visible:bg-white/20 data-[state=open]:bg-white/15";
 
 export default function ModuleTopBar({ children }: { children: ReactNode }) {
@@ -43,7 +44,7 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
   const shown = sections.length > MAX_SECTIONS + 1 ? sections.slice(0, MAX_SECTIONS) : sections;
   const more = sections.slice(shown.length);
   const entry = (item: { path?: string; label: string; icon?: ElementType }) => (
-    <DropdownMenuItem key={item.path} onClick={() => open(item)} className={`py-2 text-[13px] ${item.path === path ? "bg-accent font-semibold" : ""}`}>{item.label}</DropdownMenuItem>
+    <DropdownMenuItem key={item.path} onClick={() => open(item)} className={`py-1.5 text-[13px] ${item.path === path ? "bg-accent font-semibold" : ""}`}>{item.label}</DropdownMenuItem>
   );
   const open = (item: { path?: string; label: string; icon?: ElementType }) => { if (item.path) openTab(item.path, item.label, item.icon ?? module.icon); };
 
@@ -63,11 +64,11 @@ export default function ModuleTopBar({ children }: { children: ReactNode }) {
           <HoverMenu id="more" menus={menus} dir={dir} sideOffset={0} className={LIST} trigger={
             <button type="button" className={`${ITEM} ${more.some((s) => s.children?.some((c) => c.path === path)) ? "bg-white/15 font-semibold" : ""}`}>المزيد<ChevronDown className="w-3 h-3 opacity-70" /></button>
           }>
-              {more.map((section) => (
-                <div key={section.label}>
-                  <DropdownMenuLabel className="text-[11px] text-muted-foreground">{section.label}</DropdownMenuLabel>
+              {more.map((section, i) => (
+                <Fragment key={section.label}>
+                  {i > 0 && <DropdownMenuSeparator className="my-1" />}
                   {(section.children ?? [section as { label: string; path?: string }]).map(entry)}
-                </div>
+                </Fragment>
               ))}
           </HoverMenu>
         )}

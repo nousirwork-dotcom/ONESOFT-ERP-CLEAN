@@ -423,6 +423,7 @@ tr.free-line :is(input, span, td) { color: #047857 !important; }
 
 /* The till's second look: the order stands a step above the goods. Edges and shades come from the program's own colours. */
 /* The horizontal bar's lists: the light grey of the user window, with a clear line between groups. */
+/* Every drop-down list in the program: the light grey of the main menu, its lines and its hover. */
 :root:not(.dark) .hnav-list { --popover: #f7f6f5; --border: #d2d0cc; --accent: #e9e7e3; }
 /* The pages around the till: the light grey of the user window. The till keeps its cream. */
 :root:not(.dark) .pos-pages { --background: #f7f6f5; --muted: #eeedeb; --border: #d8d7d4; }
