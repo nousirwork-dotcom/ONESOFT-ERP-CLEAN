@@ -405,6 +405,7 @@ html.view-wide .erp-table-cell   { font-size: 14px; }
 }
 [data-slot="dialog-content"]:is([class*="max-h-[8"], [class*="max-h-[9"]) { max-height: var(--window-max-h); }
 html.electron-shell { --titlebar-h: 32px; }
+html.electron-shell.electron-full { --titlebar-h: 0px; }
 html.electron-shell [data-slot="sidebar-container"] {
   top: var(--titlebar-h) !important;
   height: calc(100svh - var(--titlebar-h)) !important;

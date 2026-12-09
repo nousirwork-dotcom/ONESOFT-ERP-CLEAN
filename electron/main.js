@@ -336,6 +336,9 @@ function createMainWindow() {
     backgroundColor: '#F7F5F0',
     ...(isPos ? { icon: path.join(__dirname, 'assets', 'pos.ico') } : {}),
     autoHideMenuBar: true,
+    // As the installed program: the page draws its own title bar.
+    frame:           false,
+    titleBarStyle:   'hidden',
     webPreferences: {
       preload:          path.join(__dirname, 'preload.js'),
       contextIsolation: true,

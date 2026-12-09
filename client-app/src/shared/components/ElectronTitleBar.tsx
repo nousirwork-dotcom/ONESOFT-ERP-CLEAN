@@ -6,6 +6,7 @@ interface ElectronAPI {
   isMaximized: () => Promise<boolean>;
   close:       () => Promise<void>;
   getVersion:  () => Promise<string>;
+  onFullScreenChange?: (changed: (on: boolean) => void) => (() => void) | void;
 }
 
 function getElectronAPI(): ElectronAPI | null {
@@ -17,6 +18,10 @@ export default function ElectronTitleBar() {
   const [isMaximized, setIsMaximized] = useState(false);
   const [hovered, setHovered] = useState<'min' | 'max' | 'close' | null>(null);
   const [version, setVersion] = useState<string>('');
+  // In full screen, as at a till, the window has no bar at all.
+  const [full, setFull] = useState(false);
+  useEffect(() => { const off = getElectronAPI()?.onFullScreenChange?.(setFull); return () => { if (typeof off === 'function') off(); }; }, []);
+  useEffect(() => { document.documentElement.classList.toggle('electron-full', full); }, [full]);
 
   useEffect(() => {
     const api = getElectronAPI();
@@ -29,7 +34,7 @@ export default function ElectronTitleBar() {
   }, []);
 
   const api = getElectronAPI();
-  if (!api) return null;
+  if (!api || full) return null;
 
   const handleMinimize = () => api.minimize();
   const handleMaximize = async () => {

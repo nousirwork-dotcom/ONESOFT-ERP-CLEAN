@@ -3,7 +3,6 @@ import { mayOpen } from "@/shared/lib/rights";
 import { ApprovalsButton } from "@/shared/components/ApprovalState";
 import { AlertsButton } from "@/shared/components/AlertsButton";
 import ModuleTopBar, { useTopBarModule } from "@/shared/components/ModuleTopBar";
-import { fmtDate } from "@/shared/utils/dateUtils";
 import { Avatar, AvatarFallback } from "@/core/ui/avatar";
 import { Badge } from "@/core/ui/badge";
 import { Button } from "@/core/ui/button";
@@ -644,9 +643,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </button>
             <div className="flex-1" />
             <OnlineIndicator />
-            <span className="text-xs text-muted-foreground hidden md:block">
-              {fmtDate(new Date())}
-            </span>
             <LangToggleBtn lang={lang} isAr={isAr} toggleLang={toggleLang} />
             <LayoutToggleBtn layoutMode={layoutMode} setLayoutMode={setLayoutMode} isAr={isAr} />
             <UserMenu
@@ -673,7 +669,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
       <WindowTaskbar />
       <ChatWidget />
-      {!isPosWorkspaceActive && <ElectronTitleBar />}
+      <ElectronTitleBar />
       <ChangeMyPasswordDialog open={showChangePassword} onClose={() => setShowChangePassword(false)} />
       </>
     );
@@ -699,9 +695,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
             <div className="flex-1" />
             <OnlineIndicator />
-            <span className="text-xs text-muted-foreground hidden md:block">
-              {fmtDate(new Date())}
-            </span>
             <LangToggleBtn lang={lang} isAr={isAr} toggleLang={toggleLang} />
             <LayoutToggleBtn layoutMode={layoutMode} setLayoutMode={setLayoutMode} isAr={isAr} />
             <UserMenu
@@ -733,7 +726,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
       <WindowTaskbar />
       <ChatWidget />
-      {!isPosWorkspaceActive && <ElectronTitleBar />}
+      <ElectronTitleBar />
       <ChangeMyPasswordDialog open={showChangePassword} onClose={() => setShowChangePassword(false)} />
       </>
     );
@@ -834,9 +827,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <SidebarTrigger className="text-muted-foreground hover:text-foreground" />
           <div className="flex-1" />
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground hidden sm:block">
-              {fmtDate(new Date())}
-            </span>
             <LangToggleBtn lang={lang} isAr={isAr} toggleLang={toggleLang} />
             <LayoutToggleBtn layoutMode={layoutMode} setLayoutMode={setLayoutMode} isAr={isAr} />
             <UserMenu
@@ -864,7 +854,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     </SidebarProvider>
     <WindowTaskbar />
     <ChatWidget />
-    {!isPosWorkspaceActive && <ElectronTitleBar />}
+    <ElectronTitleBar />
     <ChangeMyPasswordDialog open={showChangePassword} onClose={() => setShowChangePassword(false)} />
     </>
   );
