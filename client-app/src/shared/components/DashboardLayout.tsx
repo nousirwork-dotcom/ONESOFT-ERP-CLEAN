@@ -54,7 +54,7 @@ import {
   LayoutGrid,
   LifeBuoy,
   LogOut,
-  PanelRight,
+  PanelRight, ListTree, AppWindow as AppWindowIcon,
   Receipt,
   RotateCcw,
   Settings,
@@ -232,6 +232,26 @@ function LangToggleBtn({
   );
 }
 
+/** What the branches can do under each home screen, in the order shown. The stored values stay the same three. */
+function branchChoices(home: LayoutMode, isAr: boolean): Array<{ mode: LayoutMode; icon: React.ElementType; label: string }> {
+  const label = (ar: string, en: string) => (isAr ? ar : en);
+  if (home === "horizontal") return [
+    { mode: "horizontal", icon: LayoutGrid, label: label("قائمة منسدلة", "Drop-down") },
+    { mode: "vertical", icon: AppWindowIcon, label: label("نافذة منفصلة", "Own window") },
+    { mode: "apps", icon: Grid3x3, label: label("مركزية", "Centered") },
+  ];
+  if (home === "vertical") return [
+    { mode: "horizontal", icon: ListTree, label: label("جانبية", "In the side list") },
+    { mode: "vertical", icon: PanelRight, label: label("رأسية", "Vertical") },
+    { mode: "apps", icon: Grid3x3, label: label("مركزية", "Centered") },
+  ];
+  return [
+    { mode: "vertical", icon: PanelRight, label: label("رأسية", "Vertical") },
+    { mode: "horizontal", icon: LayoutGrid, label: label("أفقية", "Horizontal") },
+    { mode: "apps", icon: Grid3x3, label: label("مركزية", "Centered") },
+  ];
+}
+
 function LayoutToggleBtn({
   layoutMode,
   setLayoutMode,
@@ -248,6 +268,7 @@ function LayoutToggleBtn({
   };
   const CurrentIcon = modeMeta[layoutMode]?.icon ?? PanelRight;
   const { moduleLayoutMode, setModuleLayoutMode } = useUiPrefs();
+  const branchMeta = branchChoices(layoutMode, isAr);
 
   return (
     <DropdownMenu>
@@ -264,7 +285,7 @@ function LayoutToggleBtn({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-80 p-2"
+        className="w-[22rem] p-2 [&_[role=menuitem]]:whitespace-nowrap"
         style={{ direction: isAr ? "rtl" : "ltr" }}
       >
         {/* نصفان: الشاشة الأولى (الوحدات) والتفرعات (داخل الوحدة) */}
@@ -275,8 +296,9 @@ function LayoutToggleBtn({
           ].map((half, index) => (
             <div key={half.id} className={index ? "border-s border-border ps-2" : ""}>
               <DropdownMenuLabel className="text-center text-xs">{half.title}</DropdownMenuLabel>
-              {(Object.keys(modeMeta) as LayoutMode[]).map((mode) => {
-                const Icon = modeMeta[mode].icon;
+              {(index ? branchMeta.map(b => b.mode) : (Object.keys(modeMeta) as LayoutMode[])).map((mode) => {
+                const meta = index ? branchMeta.find(b => b.mode === mode)! : modeMeta[mode];
+                const Icon = meta.icon;
                 return (
                   <DropdownMenuItem
                     key={mode}
@@ -286,7 +308,7 @@ function LayoutToggleBtn({
                     data-testid={`menu-layout-${half.id}-${mode}`}
                   >
                     <Icon className="w-4 h-4" />
-                    {modeMeta[mode].label}
+                    {meta.label}
                     {half.value === mode && <Check className="w-3.5 h-3.5 ms-auto text-primary" />}
                   </DropdownMenuItem>
                 );
@@ -332,7 +354,12 @@ function SidebarNav({ user }: { user: any }) {
   const toggleModule = (path: string) =>
     setExpandedModules(p => ({ ...p, [path]: !p[path] }));
   const { lang } = useLang();
-  const navGroups = getNavGroups(lang);
+  const { moduleLayoutMode } = useUiPrefs();
+  const navGroups = getNavGroups(lang).map(group => moduleLayoutMode !== "horizontal" ? group : { ...group, items: group.items.map(item => {
+    if (item.children || item.path === "/") return item;
+    const children = moduleSections(item.path, user).flatMap((section, i) => (section.children ?? [section]).filter(one => one.path).map((one, at) => ({ label: one.label ?? "", path: one.path!, icon: (one.icon ?? item.icon) as React.ElementType, group: i > 0 && at === 0 })));
+    return children.length ? { ...item, children } : item;
+  }) });
 
   return (
     <SidebarContent className="py-1 overflow-y-auto">
@@ -383,7 +410,7 @@ function SidebarNav({ user }: { user: any }) {
                               <button
                                 key={child.path}
                                 onClick={() => openTab(child.path, child.label, child.icon)}
-                                className={`w-full flex items-center gap-2 px-3 h-[34px] text-[12px] font-medium transition-colors ${
+                                className={`${(child as { group?: boolean }).group ? "mt-1 border-t border-[rgba(255,255,255,0.12)] " : ""}w-full flex items-center gap-2 px-3 h-[34px] text-[12px] font-medium transition-colors ${
                                   childActive
                                     ? "bg-[var(--sidebar-primary)] text-white active-ring"
                                     : "rounded-[4px] text-[var(--sidebar-foreground)]/80 hover:text-white hover:bg-[var(--sidebar-accent)]"
@@ -439,7 +466,7 @@ function SidebarNav({ user }: { user: any }) {
    HORIZONTAL LAYOUT — الشريط الأفقي العلوي
 ============================================= */
 function HorizontalNav({ user }: { user: any }) {
-  const { tabs, activeTabId, openTab, dashboardVisible, toggleDashboard } = useTabManager(); const menus = useHoverMenus();
+  const { tabs, activeTabId, openTab, dashboardVisible, toggleDashboard } = useTabManager(); const menus = useHoverMenus(); const { moduleLayoutMode } = useUiPrefs();
   const { lang } = useLang();
   const activeTab = tabs.find(tab => tab.id === activeTabId);
   const allItems = getNavGroups(lang).flatMap((g) =>
@@ -490,6 +517,7 @@ function HorizontalNav({ user }: { user: any }) {
         const isDashboardItem = item.path === "/";
         // A module's screens drop down as the mouse reaches it, one list with a line between its groups.
         const sections = isDashboardItem ? [] : moduleSections(item.path, user);
+        const dropDown = moduleLayoutMode !== "apps";
         const isActive = isDashboardItem ? dashboardVisible : activeTab?.path === item.path || sections.some(section => (section.children ?? [section]).some(one => one.path === activeTab?.path));
         const button = (
           <button
@@ -509,7 +537,7 @@ function HorizontalNav({ user }: { user: any }) {
             <span>{item.label}</span>
           </button>
         );
-        if (!sections.length) return button;
+        if (!sections.length || !dropDown) return button;
         return (
           <HoverMenu key={item.path} id={item.path} menus={menus} dir={lang === "ar" ? "rtl" : "ltr"} sideOffset={2} className="hnav-list min-w-[210px] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-md py-1" trigger={button}>
             {sections.map((section, i) => (
