@@ -287,3 +287,11 @@ export function useCentralRecordNavigation<
     handlers,
   };
 }
+/**
+ * Documents in the order of their numbers (inv.01.000009 before inv.01.000011), whatever order a list
+ * came in: the arrows then step from one number to the next. Without a number, by id.
+ */
+export function navOrder<T extends { id: number; invoiceNumber?: string | null; number?: string | null }>(records: T[]): T[] {
+  const key = (r: T) => String(r.invoiceNumber ?? r.number ?? "");
+  return [...records].sort((a, b) => key(a).localeCompare(key(b), "en", { numeric: true }) || a.id - b.id);
+}

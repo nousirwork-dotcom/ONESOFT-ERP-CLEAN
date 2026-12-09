@@ -24,7 +24,7 @@ import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { useRegisterCommands } from "@/components/unified-toolbar/useRegisterCommands";
 import { useDocumentToolsMenu } from "@/components/unified-toolbar/DocumentToolsMenu";
 import type { CommandHandlers, ScreenState } from "@/components/unified-toolbar/useRegisterCommands";
-import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
+import { navOrder, useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 type ERPMode = "view" | "new" | "edit" | "search";
 
 function localDateValue(date = new Date()): string {
@@ -1588,7 +1588,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   }, [journalId, journalsQuery.data, utils]);
 
   const navigation = useCentralRecordNavigation<any, number>({
-    records: (allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === "sale"),
+    // In the order of their numbers (the list comes newest first): the arrows step from one number to the next.
+    records: navOrder((allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === "sale")),
     currentRecordId: navInvoiceId ?? savedInvoiceId,
     setCurrentRecordId: id => setNavInvoiceId(id),
     getRecordId: record => record.id,
@@ -1773,7 +1774,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     hasNext:     navHasNext,
     isApproved: isPosted,
     isBusy:     createMutation.isPending || updateMutation.isPending,
-  }), [erpMode, isDirty, savedInvoiceId, isPosted, createMutation.isPending, updateMutation.isPending]);
+  }), [erpMode, isDirty, savedInvoiceId, isPosted, createMutation.isPending, updateMutation.isPending, navHasRecord, navHasPrevious, navHasNext]);
 
   const documentTools = useDocumentToolsMenu({
     documentType: "sales_invoice",

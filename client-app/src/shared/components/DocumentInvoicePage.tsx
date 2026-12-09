@@ -15,7 +15,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import ContextSelectInput from "@/shared/components/ContextSelectInput";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
-import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
+import { navOrder, useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 type ERPMode = "view" | "new" | "edit" | "search";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import PostingPreviewModal from "@/shared/components/PostingPreviewModal";
@@ -1270,7 +1270,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   ]);
 
   const navigation = useCentralRecordNavigation<any, number>({
-    records: (listQuery.data as any) as Array<{ id: number }> | undefined,
+    records: listQuery.data ? navOrder(listQuery.data as any) : undefined,
     currentRecordId: navInvoiceId ?? savedInvoiceId,
     setCurrentRecordId: id => setNavInvoiceId(id),
     getRecordId: record => record.id,
