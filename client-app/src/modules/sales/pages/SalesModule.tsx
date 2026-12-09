@@ -1,4 +1,4 @@
-import { PeriodPresets, SortOrder } from "@/shared/components/PeriodPresets";
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import PosIcon from "@/shared/components/PosIcon";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect } from "react";
@@ -1949,7 +1949,8 @@ function SalesTransactionsView() {
   // On this computer's calendar: at night UTC is still yesterday.
   const today = new Date().toLocaleDateString("en-CA");
   const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toLocaleDateString("en-CA");
-  const [newest, setNewest] = useState(true);
+  // Sorted by a column, clicked on its heading: the date, newest first, to begin with.
+  const [sort, setSort] = useState<{ key: string; up: boolean }>({ key: "invoiceDate", up: false });
 
   const [dateFrom, setDateFrom] = useState(firstOfMonth);
   const [dateTo, setDateTo]     = useState(today);
@@ -1964,7 +1965,11 @@ function SalesTransactionsView() {
   });
 
   const filtered = (typeFilter === "all" ? allInvoices : allInvoices.filter(r => r.invoiceType === typeFilter))
-    .slice().sort((a, b) => { const when = (r: typeof a) => `${String(r.invoiceDate ?? "").slice(0, 10)} ${String((r as { createdAt?: unknown }).createdAt ?? "")}`; return newest ? when(b).localeCompare(when(a)) : when(a).localeCompare(when(b)); });
+    .slice().sort((a, b) => {
+      const value = (r: typeof a): string | number => { const v = (r as Record<string, unknown>)[sort.key]; return ["total", "paidAmount", "remainingAmount"].includes(sort.key) ? Number(v ?? 0) : sort.key === "invoiceDate" ? `${String(v ?? "").slice(0, 10)} ${String((r as { createdAt?: unknown }).createdAt ?? "")}` : String(v ?? ""); };
+      const x = value(a), y = value(b); const order = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ar", { numeric: true });
+      return sort.up ? order : -order;
+    });
 
   const fmt = (v: string | null | undefined) =>
     v ? parseFloat(v).toLocaleString("ar-EG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00";
@@ -2029,7 +2034,6 @@ function SalesTransactionsView() {
           <DateSegmentInput value={dateTo} onChange={setDateTo} standalone
             style={{ padding: "3px 8px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} />
           <PeriodPresets from={dateFrom} to={dateTo} onPick={(from, to) => { setDateFrom(from); setDateTo(to); }} />
-          <SortOrder newest={newest} onChange={setNewest} />
         </div>
 
         {/* بحث */}
@@ -2093,15 +2097,21 @@ function SalesTransactionsView() {
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
           <thead>
             <tr style={{ background: "#F3F4F6", position: "sticky", top: 0, zIndex: 2 }}>
-              {["نوع المعاملة", "رقم المستند", "العميل", "التاريخ", "نوع السداد", "الإجمالي", "المدفوع", "المتبقي", "الحالة"].map(h => (
-                <th key={h} style={{
-                  padding: "8px 10px", textAlign: "right",
-                  color: "#6B7280", fontWeight: 600, fontSize: 11.5,
+              {([["نوع المعاملة", "invoiceType"], ["رقم المستند", "invoiceNumber"], ["العميل", "customerName"], ["التاريخ", "invoiceDate"], ["نوع السداد", "paymentMethod"], ["الإجمالي", "total"], ["المدفوع", "paidAmount"], ["المتبقي", "remainingAmount"], ["الحالة", "status"]] as const).map(([h, key]) => {
+                const on = sort.key === key;
+                return (
+                <th key={h} aria-sort={on ? (sort.up ? "ascending" : "descending") : "none"} style={{
+                  padding: 0, textAlign: "right",
+                  color: on ? "#111827" : "#6B7280", fontWeight: 600, fontSize: 11.5,
                   borderBottom: "1px solid #E5E7EB", whiteSpace: "nowrap",
                 }}>
-                  {h}
+                  {/* The heading sorts by its column; again, the other way. */}
+                  <button type="button" onClick={() => setSort(on ? { key, up: !sort.up } : { key, up: key !== "invoiceDate" })} title={`ترتيب حسب ${h}`}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "8px 10px", width: "100%", background: "none", border: 0, color: "inherit", font: "inherit", cursor: "pointer" }}>
+                    {h}<span aria-hidden style={{ fontSize: 10, opacity: on ? 1 : 0.35 }}>{on ? (sort.up ? "▲" : "▼") : "↕"}</span>
+                  </button>
                 </th>
-              ))}
+              ); })}
             </tr>
           </thead>
           <tbody>
