@@ -107,11 +107,11 @@ export default function ModuleShell({
         </div>
         {showScreen ? <div className={`flex-1 min-h-0 ${contentClassName}`}>{children}</div> : (
           <div className="flex-1 min-h-0 overflow-y-auto">
-            <div className="max-w-4xl mx-auto px-6 py-6 space-y-7">
+            <div className="max-w-5xl mx-auto px-6 py-6 space-y-4">
               {groups.map((section) => (
-                <section key={section.id}>
-                  <h3 className="mb-3 text-center text-sm font-semibold text-muted-foreground">{section.label}</h3>
-                  <div className="flex flex-wrap justify-center gap-3">
+                <section key={section.id} className="rounded-2xl border border-border bg-card/60 p-4">
+                  <h3 className="mb-3 flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">{iconOf(section, section, "w-4 h-4 text-primary")}{section.label}</h3>
+                  <div className="flex flex-wrap justify-start gap-3">
                     {section.children!.map((item) => (
                       <button key={item.id} type="button" onClick={() => pick(item, section)}
                         className="w-28 flex flex-col items-center gap-2 p-2 rounded-xl hover:bg-card hover:shadow-sm focus-visible:ring-2 focus-visible:ring-primary transition-colors">
