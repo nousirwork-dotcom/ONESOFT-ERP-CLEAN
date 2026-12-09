@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
 import { sql, type SQL } from 'drizzle-orm';
 import { db } from '../db.js';
-import { insertJournalEntry, validateAccounts, type DbClient, type PostingLine } from './PostingEngine.js';
+import { insertJournalEntry, reserveDocumentNumber, validateAccounts, type DbClient, type PostingLine } from './PostingEngine.js';
 import { assertCenter, assertOpenDays } from './postingPipeline.js';
 
 /**
@@ -13,7 +13,7 @@ import { assertCenter, assertOpenDays } from './postingPipeline.js';
  * depreciation document wears it down; a disposal takes it out of the books.
  * A document is a draft until it is posted, and posting writes its entry.
  *
- * Depreciation is straight-line by the day: what is left to depreciate (cost
+ * Depreciation is straight-line by the day (or declining: a yearly rate of the book value): what is left to depreciate (cost
  * less salvage less what was depreciated) is spread evenly over the days left
  * in the asset's life, so a change of cost or life carries on from where the
  * asset stands. The last period of an asset's life takes all that is left.
@@ -45,6 +45,7 @@ export function lifeEnd(start: string, months: number) {
 
 export type Standing = {
   id: number; code: string; name: string; groupId: number; warehouseId: number | null; status: string; startDate: string; purchaseDate: string;
+  /** Straight-line, or declining by `rate` percent of the book value a year. */ method: 'straight' | 'declining'; rate: number;
   cost: number; salvage: number; lifeMonths: number; accumulated: number; bookValue: number;
   /** The last day depreciated, by any document (draft or posted), or before the program. */
   depreciatedTo: string | null; endOfLife: string; disposedOn: string | null;
@@ -56,22 +57,34 @@ export type Standing = {
  */
 export async function standing(client: DbClient, orgId: number, opts: { ids?: number[]; asOf?: string; withDrafts?: boolean; except?: number } = {}): Promise<Standing[]> {
   const asOf = opts.asOf ?? '9999-12-31';
+  /**
+   * An asset's own account (one no group gives and no other asset shares): the entries and vouchers on it
+   * that the asset's own documents did not make. Its cost is bought or opened there, its accumulated
+   * depreciation opened there; what its documents post is counted from the documents.
+   */
+  const own = (column: string) => sql`(a.${sql.raw(column)} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM asset_groups g WHERE g.org_id = a.org_id AND (g.asset_account_id = a.${sql.raw(column)} OR g.accumulated_account_id = a.${sql.raw(column)})) AND (SELECT count(*) FROM fixed_assets x WHERE x.${sql.raw(column)} = a.${sql.raw(column)}) = 1)`;
+  const ledger = (column: string) => sql`CASE WHEN ${own(column)} THEN COALESCE((SELECT sum(l.debit - l.credit) FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE l.account_id = a.${sql.raw(column)} AND e.status = 'posted' AND e.entry_date <= ${asOf}::date AND COALESCE(e.source_doc_type, '') <> 'fixed_asset'), 0)
+      + COALESCE((SELECT sum(m.debit - m.credit) FROM pending_account_movements m WHERE m.account_id = a.${sql.raw(column)} AND m.status = 'unposted' AND m.movement_date <= ${asOf}::date AND m.source_doc_type <> 'fixed_asset'), 0) ELSE 0 END`;
+  const openedOn = sql`CASE WHEN ${own('accumulated_account_id')} THEN (SELECT max(e.entry_date) FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE l.account_id = a.accumulated_account_id AND e.status = 'posted' AND e.entry_date <= ${asOf}::date AND COALESCE(e.source_doc_type, '') <> 'fixed_asset') END`;
   const counted = opts.withDrafts ? sql`d.id <> ${opts.except ?? 0}` : sql`d.status = 'posted'`;
   const only = opts.ids ? sql`AND a.id = ANY(${`{${opts.ids.join(',') || 0}}`}::int[])` : sql``;
   const rows = await rowsOf(client, sql`
     SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, to_char(COALESCE((SELECT l.new_start_date FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_start_date IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.start_date), 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
-      a.cost + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date), 0) AS cost,
+      a.cost + ${ledger('asset_account_id')} + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date), 0) AS cost,
+      COALESCE((SELECT l.new_method FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_method IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.method) AS method,
+      COALESCE((SELECT l.new_rate FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_rate IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.rate) AS rate,
       COALESCE((SELECT l.new_salvage FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_salvage IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.salvage) AS salvage,
       COALESCE((SELECT l.new_life_months FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_life_months IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.life_months) AS life_months,
-      CASE WHEN a.opening_date IS NULL OR a.opening_date <= ${asOf}::date THEN a.opening_accumulated ELSE 0 END
+      CASE WHEN a.opening_date IS NULL OR a.opening_date <= ${asOf}::date THEN a.opening_accumulated ELSE 0 END - ${ledger('accumulated_account_id')}
         + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date), 0) AS accumulated,
-      to_char(GREATEST(a.opening_date, (SELECT max(l.to_date) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date)), 'YYYY-MM-DD') AS depreciated_to,
+      to_char(GREATEST(a.opening_date, ${openedOn}, (SELECT max(l.to_date) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date)), 'YYYY-MM-DD') AS depreciated_to,
       (SELECT to_char(d.doc_date, 'YYYY-MM-DD') FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'disposal' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date LIMIT 1) AS disposed_on
     FROM fixed_assets a WHERE a.org_id = ${orgId} ${only} ORDER BY a.code, a.id`);
   return rows.map((r) => {
     const cost = n(r.cost); const accumulated = n(r.accumulated); const disposed = r.disposed_on ? String(r.disposed_on) : null;
     return {
       id: n(r.id), code: String(r.code), name: String(r.name), groupId: n(r.group_id), warehouseId: r.warehouse_id ? n(r.warehouse_id) : null, status: String(r.status),
+      method: r.method === 'declining' ? 'declining' : 'straight', rate: n(r.rate),
       startDate: String(r.start_date), purchaseDate: String(r.purchase_date), cost: cents(cost), salvage: cents(n(r.salvage)), lifeMonths: n(r.life_months),
       accumulated: cents(accumulated), bookValue: disposed ? 0 : cents(cost - accumulated), depreciatedTo: r.depreciated_to ? String(r.depreciated_to) : null,
       endOfLife: lifeEnd(String(r.start_date), n(r.life_months)), disposedOn: disposed,
@@ -86,11 +99,14 @@ export function depreciationOf(asset: Standing, to: string): { from: string; to:
   const until = to < asset.endOfLife ? to : asset.endOfLife;
   const left = cents(asset.cost - asset.salvage - asset.accumulated);
   if (until < from || left <= 0) return null;
-  const amount = until === asset.endOfLife ? left : cents((left * daysBetween(from, until)) / daysBetween(from, asset.endOfLife));
+  // Declining: the yearly rate of what the asset is worth, by the day, never below its salvage.
+  const share = asset.method === 'declining' && asset.rate > 0 ? Math.min(left, cents(((asset.cost - asset.accumulated) * asset.rate * daysBetween(from, until)) / 36500)) : null;
+  const amount = until === asset.endOfLife ? left : share ?? cents((left * daysBetween(from, until)) / daysBetween(from, asset.endOfLife));
   return amount > 0 ? { from, to: until, amount } : null;
 }
 
-export async function nextNumber(client: DbClient, orgId: number, kind: Kind) {
+export async function nextNumber(client: DbClient, orgId: number, kind: Kind, journalId?: number | null) {
+  if (journalId) return (await reserveDocumentNumber(journalId, orgId, client)).number;
   await client.execute(sql`SELECT pg_advisory_xact_lock(7140, ${orgId})`);
   const [row] = await rowsOf(client, sql`SELECT COALESCE(max(substring(number FROM ${`^${PREFIX[kind]}([0-9]{1,9})$`})::bigint), 0) + 1 AS next FROM asset_documents WHERE org_id = ${orgId} AND kind = ${kind}`);
   return `${PREFIX[kind]}${String(n(row.next)).padStart(5, '0')}`;

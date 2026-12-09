@@ -41,6 +41,9 @@ export const DOC_TYPES = [
   { id: 'customers_journal',    label: 'دفتر العملاء' },
   { id: 'suppliers_journal',    label: 'دفتر الموردين' },
   { id: 'hr_advance_plan',      label: 'سند خصائص سلفة' },
+  { id: 'asset_properties',     label: 'مستند خصائص أصل ثابت' },
+  { id: 'asset_depreciation',   label: 'مستند إهلاك أصول ثابتة' },
+  { id: 'asset_disposal',       label: 'مستند تخلص من أصل ثابت' },
   { id: 'hr_payroll',           label: 'سند راتب' },
 ];
 

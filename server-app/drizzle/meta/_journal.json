@@ -995,6 +995,13 @@
       "when": 1787208400000,
       "tag": "0142_own_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1787208500000,
+      "tag": "0143_asset_method_books",
+      "breakpoints": true
     }
   ]
 }

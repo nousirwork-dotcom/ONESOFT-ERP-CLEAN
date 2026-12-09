@@ -1591,13 +1591,31 @@ async function main() {
       const vanCodes = (await q(client, 'SELECT a.code FROM fixed_assets f JOIN chart_of_accounts a ON a.id = f.asset_account_id WHERE f.id = ANY($1) ORDER BY f.code', [[van1, van2]])).rows.map((r) => r.code);
       assert(opened.created && vanCodes.join() === '1250-0001,1250-0002', 'each asset its cost account under the group: ' + vanCodes.join());
       await refused(() => validateAccounts([vans]), 'تجميعي', 'nothing posts to the group account once it gathers');
-      assert((await own.owners()).some((o) => o.kind === 'asset' && o.partyId === van2 && o.label === 'أصل ثابت'), 'the search knows the asset account');
+      assert((await own.owners()).some((o) => o.kind === 'asset' && o.partyId === van2 && o.label === 'أصل - تكلفة'), 'the search knows the asset account');
       // A group account that already has entries stays as it is: its assets keep posting to it.
       const trucks = await heading('1260', 'Trucks', 'asset'); await q(client, "INSERT INTO journal_entry_lines (entry_id, org_id, account_id, debit, credit, sort_order) SELECT id, $1, $2, 1, 0, 0 FROM journal_entries WHERE org_id = $1 LIMIT 1", [orgId, trucks]);
       const truckGroup = Number((await q(client, "INSERT INTO asset_groups (org_id, code, name, asset_account_id) VALUES ($1, 'TRK', 'Trucks', $2) RETURNING id", [orgId, trucks])).rows[0].id);
       const truck = Number((await q(client, "INSERT INTO fixed_assets (org_id, code, name, group_id, purchase_date, start_date, cost, life_months) VALUES ($1, 'T1', 'Truck', $2, '2030-01-01', '2030-01-01', 1000, 60) RETURNING id", [orgId, truckGroup])).rows[0].id);
       await refused(() => own.open({ kind: 'asset', id: truck }), 'عليه قيود', 'a group account with entries does not gather');
       assert((await own.openAll({ kind: 'asset' })).opened === 0, 'opening all skips what cannot open');
+      // Its cost by an entry, its accumulated depreciation by an opening entry; then declining by a properties document from its book.
+      const laptops = await heading('1270', 'Laptops', 'asset'); const worn = await heading('1271', 'Laptops worn', 'asset');
+      const lapGroup = Number((await q(client, "INSERT INTO asset_groups (org_id, code, name, asset_account_id, accumulated_account_id, expense_account_id) VALUES ($1, 'LAP', 'Laptops', $2, $3, $4) RETURNING id", [orgId, laptops, worn, acc.get('5000')])).rows[0].id);
+      const lap = Number((await q(client, "INSERT INTO fixed_assets (org_id, code, name, group_id, purchase_date, start_date, cost, life_months) VALUES ($1, 'L1', 'Laptop', $2, '2030-01-01', '2030-01-01', 0, 60) RETURNING id", [orgId, lapGroup])).rows[0].id);
+      await own.open({ kind: 'asset', id: lap });
+      const [lapCost, lapWorn] = (await q(client, 'SELECT asset_account_id, accumulated_account_id FROM fixed_assets WHERE id = $1', [lap])).rows.map((r) => [Number(r.asset_account_id), Number(r.accumulated_account_id)])[0];
+      assert(lapCost && lapWorn && (await codeOf(lapWorn)).code === '1271-0001', 'an asset opens its accumulated account too');
+      const line = (account: number, debit: number, credit: number) => ({ accountId: account, accountCode: '', accountName: '', debit: debit.toFixed(4), credit: credit.toFixed(4), description: '' });
+      await insertJournalEntry({ orgId, userId, date: new Date('2030-01-01T12:00:00'), description: 'Laptop bought', reference: 'L', sourceDocType: 'manual', sourceDocId: 0, sourceDocNumber: 'L', lines: [line(lapCost, 3600, 0), line(acc.get('1100')!, 0, 3600)] });
+      await insertJournalEntry({ orgId, userId, date: new Date('2030-01-31T12:00:00'), description: 'Opening wear', reference: 'L2', sourceDocType: 'manual', sourceDocId: 0, sourceDocNumber: 'L2', lines: [line(acc.get('1100')!, 600, 0), line(lapWorn, 0, 600)] });
+      const lapNow = (await caller.fixedAssets.list({ asOf: '2030-02-01' })).find((x) => x.id === lap)!;
+      assert(Math.abs(lapNow.cost - 3600) < 0.01 && Math.abs(lapNow.accumulated - 600) < 0.01 && lapNow.depreciatedTo === '2030-01-31', 'cost and accumulated from the entries: ' + JSON.stringify(lapNow));
+      const propBook = await createJournal('asset_properties', 'AP');
+      const prop = await caller.fixedAssets.saveDocument({ kind: 'properties', date: '2030-01-31', journalId: propBook, description: '', lines: [{ assetId: lap, newMethod: 'declining', newRate: 20, note: '' }] } as any);
+      await caller.fixedAssets.post({ id: prop.id });
+      assert((await caller.fixedAssets.document({ id: prop.id })).number.startsWith('AP'), 'a properties document numbered by its book');
+      const due = (await caller.fixedAssets.dueDepreciation({ to: '2030-12-31', assetIds: [lap] }))[0];
+      assert(due && Math.abs(due.amount - Math.round(3000 * 20 * 334 / 36500 * 100) / 100) < 0.02, 'declining: a yearly fifth of the book value: ' + JSON.stringify(due));
       await refused(() => own.open({ kind: 'customer', id: nour.id }).then((r) => { if (r.created) throw new Error('opened twice'); throw new Error('ok-once'); }), 'ok-once', 'an account opens once');
     }
     pass('own accounts: opened with the file under a gathering account, posted to by invoices');

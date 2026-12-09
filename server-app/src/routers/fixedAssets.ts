@@ -28,11 +28,12 @@ const assetInput = z.object({
   manufacturerNo: text(100), warrantyDate: day.nullable().default(null), warrantyTerms: text(300), insurancePolicy: text(100), insuranceExpiry: day.nullable().default(null), marketValue: money.default(0),
   costCenter: text(100), serialNo: text(100), location: text(150), custodian: text(150), supplier: text(200), purchaseRef: text(100),
   purchaseDate: day, startDate: day, cost: money, salvage: money, lifeMonths: z.number().int().min(1).max(1200), notes: text(1000),
+  method: z.enum(['straight', 'declining']).default('straight'), rate: z.number().min(0.01).max(100).nullable().default(null),
 });
 const documentInput = z.object({
-  id: id.optional(), kind: z.enum(['properties', 'depreciation', 'disposal']), date: day, warehouseId: id.nullable().default(null), description: text(500),
+  id: id.optional(), kind: z.enum(['properties', 'depreciation', 'disposal']), date: day, warehouseId: id.nullable().default(null), description: text(500), journalId: id.nullable().default(null),
   counterAccountId: account.default(null), proceeds: money.default(0),
-  lines: z.array(z.object({ assetId: id, amount: z.number().min(-1e13).max(1e13).default(0), newLifeMonths: z.number().int().min(1).max(1200).nullable().default(null), newSalvage: money.nullable().default(null), newStartDate: day.nullable().default(null), note: text(300) })).min(1, 'أضف أصلًا واحدًا على الأقل').max(5000),
+  lines: z.array(z.object({ assetId: id, amount: z.number().min(-1e13).max(1e13).default(0), newLifeMonths: z.number().int().min(1).max(1200).nullable().default(null), newSalvage: money.nullable().default(null), newStartDate: day.nullable().default(null), newMethod: z.enum(['straight', 'declining']).nullable().default(null), newRate: z.number().min(0.01).max(100).nullable().default(null), note: text(300) })).min(1, 'أضف أصلًا واحدًا على الأقل').max(5000),
 });
 
 async function own(client: DbClient, orgId: number, table: 'asset_groups' | 'fixed_assets' | 'warehouses' | 'chart_of_accounts', ids: Array<number | null | undefined>) {
@@ -48,7 +49,7 @@ async function dueLines(client: DbClient, orgId: number, to: string, assetIds?: 
   return (await standing(client, orgId, { ids: assetIds, withDrafts: true, except })).flatMap((a) => { const due = depreciationOf(a, to); return due ? [{ asset: a, ...due }] : []; });
 }
 
-async function writeDocument(client: DbClient, user: { id: number; orgId: number }, input: z.infer<typeof documentInput> & { lines: Array<{ assetId: number; amount: number; from?: string; to?: string; newLifeMonths: number | null; newSalvage: number | null; newStartDate?: string | null; note: string }> }) {
+async function writeDocument(client: DbClient, user: { id: number; orgId: number }, input: z.infer<typeof documentInput> & { lines: Array<{ assetId: number; amount: number; from?: string; to?: string; newLifeMonths: number | null; newSalvage: number | null; newStartDate?: string | null; newMethod?: string | null; newRate?: number | null; note: string }> }) {
   let docId = input.id;
   if (docId) {
     const doc = await lockDocument(client, user.orgId, docId);
@@ -57,11 +58,12 @@ async function writeDocument(client: DbClient, user: { id: number; orgId: number
     await client.execute(sql`UPDATE asset_documents SET doc_date = ${input.date}::date, warehouse_id = ${input.warehouseId}, description = ${input.description}, counter_account_id = ${input.counterAccountId}, proceeds = ${input.proceeds} WHERE id = ${docId}`);
     await client.execute(sql`DELETE FROM asset_document_lines WHERE document_id = ${docId}`);
   } else {
-    const number = await nextNumber(client, user.orgId, input.kind);
-    const [made] = await rowsOf(client, sql`INSERT INTO asset_documents (org_id, number, kind, doc_date, warehouse_id, description, counter_account_id, proceeds, user_id) VALUES (${user.orgId}, ${number}, ${input.kind}, ${input.date}::date, ${input.warehouseId}, ${input.description}, ${input.counterAccountId}, ${input.proceeds}, ${user.id}) RETURNING id`);
+    if (input.journalId) { const [book] = await rowsOf(client, sql`SELECT doc_type FROM document_journals WHERE id = ${input.journalId} AND org_id = ${user.orgId} AND is_active`); if (!book || String(book.doc_type) !== `asset_${input.kind}`) throw refuse('الدفتر لا يخص هذا النوع من المستندات'); }
+    const number = await nextNumber(client, user.orgId, input.kind, input.journalId);
+    const [made] = await rowsOf(client, sql`INSERT INTO asset_documents (org_id, number, kind, doc_date, warehouse_id, description, counter_account_id, proceeds, user_id, journal_id) VALUES (${user.orgId}, ${number}, ${input.kind}, ${input.date}::date, ${input.warehouseId}, ${input.description}, ${input.counterAccountId}, ${input.proceeds}, ${user.id}, ${input.journalId ?? null}) RETURNING id`);
     docId = n(made.id);
   }
-  for (const l of input.lines) await client.execute(sql`INSERT INTO asset_document_lines (document_id, org_id, asset_id, amount, from_date, to_date, new_life_months, new_salvage, new_start_date, note) VALUES (${docId}, ${user.orgId}, ${l.assetId}, ${cents(l.amount)}, ${l.from ?? null}::date, ${l.to ?? null}::date, ${l.newLifeMonths}, ${l.newSalvage}, ${l.newStartDate ?? null}::date, ${l.note})`);
+  for (const l of input.lines) await client.execute(sql`INSERT INTO asset_document_lines (document_id, org_id, asset_id, amount, from_date, to_date, new_life_months, new_salvage, new_start_date, new_method, new_rate, note) VALUES (${docId}, ${user.orgId}, ${l.assetId}, ${cents(l.amount)}, ${l.from ?? null}::date, ${l.to ?? null}::date, ${l.newLifeMonths}, ${l.newSalvage}, ${l.newStartDate ?? null}::date, ${l.newMethod ?? null}, ${l.newRate ?? null}, ${l.note})`);
   return docId;
 }
 
@@ -115,7 +117,7 @@ export const fixedAssetsRouter = router({
     const idOf = (v: unknown) => (v ? n(v) : null);
     return {
       id: n(a.id), code: String(a.code), name: String(a.name), name2: String(a.name2), groupId: n(a.group_id), warehouseId: idOf(a.warehouse_id), costCenter: String(a.cost_center), expenseCostCenter: String(a.expense_cost_center), serialNo: String(a.serial_no), location: String(a.location), custodian: String(a.custodian), supplier: String(a.supplier), purchaseRef: String(a.purchase_ref),
-      purchaseDate: String(a.purchase_day), startDate: String(a.start_day), cost: n(a.cost), salvage: n(a.salvage), lifeMonths: n(a.life_months), notes: String(a.notes), openingAccumulated: n(a.opening_accumulated), openingDate: a.opening_day ? String(a.opening_day) : null,
+      purchaseDate: String(a.purchase_day), startDate: String(a.start_day), cost: n(a.cost), salvage: n(a.salvage), lifeMonths: n(a.life_months), method: (a.method === 'declining' ? 'declining' : 'straight') as 'straight' | 'declining', rate: a.rate === null ? null : n(a.rate), notes: String(a.notes), openingAccumulated: n(a.opening_accumulated), openingDate: a.opening_day ? String(a.opening_day) : null,
       assetAccountId: idOf(a.asset_account_id), accumulatedAccountId: idOf(a.accumulated_account_id), expenseAccountId: idOf(a.expense_account_id), resultAccountId: idOf(a.result_account_id),
       manufacturerNo: String(a.manufacturer_no), warrantyDate: a.warranty_day ? String(a.warranty_day) : null, warrantyTerms: String(a.warranty_terms), insurancePolicy: String(a.insurance_policy), insuranceExpiry: a.insurance_day ? String(a.insurance_day) : null, marketValue: n(a.market_value),
       locked: await postedOn(db, input.id) > 0, standing: now, history,
@@ -136,7 +138,7 @@ export const fixedAssetsRouter = router({
     const client = tx as unknown as DbClient; const { orgId } = ctx.user;
     await own(client, orgId, 'asset_groups', [input.groupId]); await own(client, orgId, 'warehouses', [input.warehouseId]); await own(client, orgId, 'chart_of_accounts', [input.assetAccountId, input.accumulatedAccountId, input.expenseAccountId, input.resultAccountId]);
     if (input.startDate < input.purchaseDate) throw refuse('تاريخ بدء الإهلاك يجب ألا يسبق تاريخ الشراء');
-    if (input.salvage > input.cost) throw refuse('قيمة الخردة أكبر من تكلفة الأصل');
+    if (input.cost > 0 && input.salvage > input.cost) throw refuse('قيمة الخردة أكبر من تكلفة الأصل');
     let code = input.code;
     if (!code) {
       // The group's own numbering, or else FA-.
@@ -152,8 +154,8 @@ export const fixedAssetsRouter = router({
     }
     const [same] = await rowsOf(client, sql`SELECT id FROM fixed_assets WHERE org_id = ${orgId} AND code = ${code} AND id <> ${input.id ?? 0}`); if (same) throw refuse('رقم الأصل مستخدم', 'CONFLICT');
     if (input.code && /^\d{1,15}$/.test(code)) await client.execute(sql`UPDATE asset_groups SET current_seq = ${Number(code)} WHERE id = ${input.groupId} AND auto_serial AND ${Number(code)} BETWEEN first_number AND last_number AND ${Number(code)} > current_seq AND (${Number(code)} - first_number) % GREATEST(increment, 1) = 0`);
-    const info = sql`${code}, ${input.name}, ${input.name2}, ${input.warehouseId}, ${input.costCenter}, ${input.expenseCostCenter}, ${input.serialNo}, ${input.location}, ${input.custodian}, ${input.supplier}, ${input.purchaseRef}, ${input.notes}, ${input.assetAccountId}, ${input.accumulatedAccountId}, ${input.expenseAccountId}, ${input.resultAccountId}, ${input.manufacturerNo}, ${input.warrantyDate}::date, ${input.warrantyTerms}, ${input.insurancePolicy}, ${input.insuranceExpiry}::date, ${input.marketValue}`;
-    const infoColumns = sql`code, name, name2, warehouse_id, cost_center, expense_cost_center, serial_no, location, custodian, supplier, purchase_ref, notes, asset_account_id, accumulated_account_id, expense_account_id, result_account_id, manufacturer_no, warranty_date, warranty_terms, insurance_policy, insurance_expiry, market_value`;
+    const info = sql`${input.method}, ${input.method === 'declining' ? input.rate : null}, ${code}, ${input.name}, ${input.name2}, ${input.warehouseId}, ${input.costCenter}, ${input.expenseCostCenter}, ${input.serialNo}, ${input.location}, ${input.custodian}, ${input.supplier}, ${input.purchaseRef}, ${input.notes}, ${input.assetAccountId}, ${input.accumulatedAccountId}, ${input.expenseAccountId}, ${input.resultAccountId}, ${input.manufacturerNo}, ${input.warrantyDate}::date, ${input.warrantyTerms}, ${input.insurancePolicy}, ${input.insuranceExpiry}::date, ${input.marketValue}`;
+    const infoColumns = sql`method, rate, code, name, name2, warehouse_id, cost_center, expense_cost_center, serial_no, location, custodian, supplier, purchase_ref, notes, asset_account_id, accumulated_account_id, expense_account_id, result_account_id, manufacturer_no, warranty_date, warranty_terms, insurance_policy, insurance_expiry, market_value`;
     if (input.id) {
       const [was] = await rowsOf(client, sql`SELECT group_id, cost, salvage, life_months, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_day, to_char(start_date, 'YYYY-MM-DD') AS start_day FROM fixed_assets WHERE id = ${input.id} AND org_id = ${orgId} FOR UPDATE`);
       if (!was) throw refuse('الأصل غير موجود', 'NOT_FOUND');
@@ -199,8 +201,8 @@ export const fixedAssetsRouter = router({
   document: protectedProcedure.input(z.object({ id })).query(async ({ ctx, input }) => {
     const [d] = await rowsOf(db, sql`SELECT d.*, to_char(d.doc_date, 'YYYY-MM-DD') AS day, e.entry_number FROM asset_documents d LEFT JOIN journal_entries e ON e.id = d.journal_entry_id WHERE d.id = ${input.id} AND d.org_id = ${ctx.user.orgId}`);
     if (!d) throw refuse('المستند غير موجود', 'NOT_FOUND');
-    const lines = (await rowsOf(db, sql`SELECT l.*, to_char(l.from_date, 'YYYY-MM-DD') AS from_day, to_char(l.to_date, 'YYYY-MM-DD') AS to_day, to_char(l.new_start_date, 'YYYY-MM-DD') AS start_day, a.code, a.name FROM asset_document_lines l JOIN fixed_assets a ON a.id = l.asset_id WHERE l.document_id = ${input.id} ORDER BY a.code`)).map((l) => ({ newStartDate: l.start_day ? String(l.start_day) : null, assetId: n(l.asset_id), code: String(l.code), name: String(l.name), amount: n(l.amount), from: l.from_day ? String(l.from_day) : null, to: l.to_day ? String(l.to_day) : null, newLifeMonths: l.new_life_months ? n(l.new_life_months) : null, newSalvage: l.new_salvage === null ? null : n(l.new_salvage), note: String(l.note) }));
-    return { id: n(d.id), number: String(d.number), kind: d.kind as Kind, posted: d.status === 'posted', date: String(d.day), warehouseId: d.warehouse_id ? n(d.warehouse_id) : null, description: String(d.description), counterAccountId: d.counter_account_id ? n(d.counter_account_id) : null, proceeds: n(d.proceeds), entryNumber: d.entry_number ? String(d.entry_number) : null, lines };
+    const lines = (await rowsOf(db, sql`SELECT l.*, to_char(l.from_date, 'YYYY-MM-DD') AS from_day, to_char(l.to_date, 'YYYY-MM-DD') AS to_day, to_char(l.new_start_date, 'YYYY-MM-DD') AS start_day, a.code, a.name FROM asset_document_lines l JOIN fixed_assets a ON a.id = l.asset_id WHERE l.document_id = ${input.id} ORDER BY a.code`)).map((l) => ({ newStartDate: l.start_day ? String(l.start_day) : null, newMethod: l.new_method ? String(l.new_method) as 'straight' | 'declining' : null, newRate: l.new_rate === null ? null : n(l.new_rate), assetId: n(l.asset_id), code: String(l.code), name: String(l.name), amount: n(l.amount), from: l.from_day ? String(l.from_day) : null, to: l.to_day ? String(l.to_day) : null, newLifeMonths: l.new_life_months ? n(l.new_life_months) : null, newSalvage: l.new_salvage === null ? null : n(l.new_salvage), note: String(l.note) }));
+    return { id: n(d.id), number: String(d.number), kind: d.kind as Kind, posted: d.status === 'posted', date: String(d.day), journalId: d.journal_id ? n(d.journal_id) : null, warehouseId: d.warehouse_id ? n(d.warehouse_id) : null, description: String(d.description), counterAccountId: d.counter_account_id ? n(d.counter_account_id) : null, proceeds: n(d.proceeds), entryNumber: d.entry_number ? String(d.entry_number) : null, lines };
   }),
   /** What a depreciation up to `to` would take, before it is saved. */
   dueDepreciation: protectedProcedure.input(z.object({ to: day, assetIds: z.array(id).max(5000).optional(), groupId: id.optional(), warehouseId: id.optional(), except: id.optional() })).query(async ({ ctx, input }) => {
@@ -220,9 +222,9 @@ export const fixedAssetsRouter = router({
       lines = input.lines.flatMap((l) => { const d = due.get(l.assetId); return d ? [{ ...l, amount: d.amount, from: d.from, to: d.to }] : []; });
       if (!lines.length) throw refuse('لا يوجد إهلاك مستحق لهذه الأصول حتى هذا التاريخ');
     } else if (input.kind === 'properties') {
-      for (const l of lines) { const a = stand.get(l.assetId)!; if (!l.amount && l.newLifeMonths === null && l.newSalvage === null && !l.newStartDate) throw refuse(`حدد ما يتغير في الأصل ${a.code}`); if (l.newStartDate && l.newStartDate < a.purchaseDate) throw refuse(`بداية إهلاك الأصل ${a.code} قبل تاريخ شرائه`); if (a.cost + l.amount < 0) throw refuse(`تكلفة الأصل ${a.code} لا تصبح بالسالب`); if (l.amount && !input.counterAccountId) throw refuse('حدد الحساب المقابل لتغيير القيمة'); }
+      for (const l of lines) { const a = stand.get(l.assetId)!; if (!l.amount && l.newLifeMonths === null && l.newSalvage === null && !l.newStartDate && !l.newMethod && l.newRate === null) throw refuse(`حدد ما يتغير في الأصل ${a.code}`); if ((l.newMethod ?? a.method) === 'declining' && !(l.newRate ?? a.rate)) throw refuse(`حدد نسبة الإهلاك المتناقص للأصل ${a.code}`); if (l.newStartDate && l.newStartDate < a.purchaseDate) throw refuse(`بداية إهلاك الأصل ${a.code} قبل تاريخ شرائه`); if (a.cost + l.amount < 0) throw refuse(`تكلفة الأصل ${a.code} لا تصبح بالسالب`); if (l.amount && !input.counterAccountId) throw refuse('حدد الحساب المقابل لتغيير القيمة'); }
     } else {
-      lines = lines.map((l) => ({ ...l, amount: stand.get(l.assetId)!.bookValue, newLifeMonths: null, newSalvage: null, newStartDate: null }));
+      lines = lines.map((l) => ({ ...l, amount: stand.get(l.assetId)!.bookValue, newLifeMonths: null, newSalvage: null, newStartDate: null, newMethod: null, newRate: null }));
       if (input.proceeds > 0 && !input.counterAccountId) throw refuse('حدد الحساب الذي يستلم ثمن البيع');
     }
     return { id: await writeDocument(client, ctx.user, { ...input, lines }) };
@@ -240,7 +242,7 @@ export const fixedAssetsRouter = router({
         const [y, m] = month.split('-').map(Number); const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); const until = monthEnd < input.to ? monthEnd : input.to;
         const due = (await dueLines(client, ctx.user.orgId, until)).filter(fits);
         if (due.length) {
-          const id = await writeDocument(client, ctx.user, { kind: 'depreciation', date: until, warehouseId: input.warehouseId ?? null, description: input.description || `إهلاك شهر ${month}`, counterAccountId: null, proceeds: 0, lines: due.map((d) => ({ assetId: d.asset.id, amount: d.amount, from: d.from, to: d.to, newLifeMonths: null, newSalvage: null, newStartDate: null, note: '' })) });
+          const id = await writeDocument(client, ctx.user, { kind: 'depreciation', date: until, warehouseId: input.warehouseId ?? null, description: input.description || `إهلاك شهر ${month}`, journalId: null, counterAccountId: null, proceeds: 0, lines: due.map((d) => ({ assetId: d.asset.id, amount: d.amount, from: d.from, to: d.to, newLifeMonths: null, newSalvage: null, newStartDate: null, newMethod: null, newRate: null, note: '' })) });
           docs.push({ id, month, assets: due.length, total: cents(due.reduce((sum, d) => sum + d.amount, 0)) });
         }
         month = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
