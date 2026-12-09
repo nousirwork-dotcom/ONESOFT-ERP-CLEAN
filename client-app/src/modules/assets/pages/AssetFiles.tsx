@@ -5,32 +5,49 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
-import { AccountSelect, Badge, BranchSelect, Card, DateField, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type Asset, type Group } from "./parts";
+import { AccountSelect, Badge, BranchSelect, Card, CostCenterSelect, DateField, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type Asset, type Group } from "./parts";
 
 const failed = (e: { message: string }) => toast.error(e.message);
 
 // ── Groups ──
-type GroupForm = Omit<Group, "assets" | "id"> & { id?: number };
-const NEW_GROUP: GroupForm = { code: "", name: "", lifeMonths: 60, salvagePercent: 0, assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, isActive: true };
+type GroupForm = Omit<Group, "assets" | "id" | "level" | "children" | "currentSeq"> & { id?: number };
+const NEW_GROUP = (parentId: number | null = null): GroupForm => ({ code: "", name: "", name2: "", parentId, autoSerial: true, firstNumber: 1, lastNumber: 99999, increment: 1, digits: 5, lifeMonths: 60, salvagePercent: 0, assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, isActive: true });
+/** The groups in tree order: each under the one it sits in. */
+const treeOf = (groups: Group[]) => { const out: Group[] = []; const walk = (parent: number | null) => groups.filter(g => g.parentId === parent).forEach(g => { out.push(g); walk(g.id); }); walk(null); return out.concat(groups.filter(g => !out.includes(g))); };
+const sample = (g: Pick<GroupForm, "firstNumber" | "digits">) => String(g.firstNumber).padStart(g.digits, "0");
 
 function GroupWindow({ group, onClose }: { group: GroupForm; onClose: () => void }) {
-  const utils = trpc.useUtils(); const [form, setForm] = useState(group); const set = (values: Partial<GroupForm>) => setForm(now => ({ ...now, ...values }));
+  const utils = trpc.useUtils(); const { data: groups } = trpc.fixedAssets.groups.useQuery(); const [form, setForm] = useState(group); const set = (values: Partial<GroupForm>) => setForm(now => ({ ...now, ...values }));
   const save = trpc.fixedAssets.saveGroup.useMutation({ onSuccess: async () => { toast.success("تم حفظ المجموعة"); await utils.fixedAssets.invalidate(); onClose(); }, onError: failed });
+  const parent = groups?.find(g => g.id === form.parentId);
   return (
-    <FormWindow icon={FolderTree} title={form.id ? `مجموعة ${form.name}` : "مجموعة أصول جديدة"} hint="حسابات المجموعة تُستخدم في قيود كل أصولها، وعمرها وخردتها تبدأ بهما أصولها الجديدة." saving={save.isPending} onClose={onClose} onSubmit={() => save.mutate(form)}>
-      <FormSection title="المجموعة">
-        <Field label="الرمز"><Input required maxLength={20} value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
-        <Field label="الاسم"><Input required maxLength={150} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
+    <FormWindow wide icon={FolderTree} title={form.id ? `مجموعة ${form.name}` : "إضافة مجموعة أصول ثابتة"} hint="المجموعة شجرة: جذرية أو تصب في مجموعة أعلى، ولها تسلسل أرقام لأصولها." saving={save.isPending} onClose={onClose} onSubmit={() => save.mutate(form)}>
+      <FormSection title="الأوصاف">
+        <Field label="رقم المجموعة"><Input required maxLength={20} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
+        <Field label="اسم 1"><Input required maxLength={150} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
+        <Field label="اسم 2" wide><Input maxLength={150} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
+      </FormSection>
+      <FormSection title="حدود الاستخدام">
+        <Field label="النوع"><select aria-label="النوع" className={FIELD} value={form.parentId ? "sub" : "root"} onChange={e => set({ parentId: e.target.value === "root" ? null : form.parentId ?? groups?.find(g => g.id !== form.id)?.id ?? null })}><option value="root">جذري</option><option value="sub">فرعي</option></select></Field>
+        <Field label="يصب في"><select aria-label="يصب في" className={FIELD} disabled={!form.parentId} value={form.parentId ?? ""} onChange={e => set({ parentId: Number(e.target.value) || null })}><option value="">لا شيء</option>{groups && treeOf(groups).filter(g => g.id !== form.id).map(g => <option key={g.id} value={g.id}>{"\u00a0\u00a0".repeat(g.level - 1)}{g.code} - {g.name}</option>)}</select></Field>
+        <Field label="المستوى"><b className="h-9 leading-9">{parent ? parent.level + 1 : 1}</b></Field>
+        <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.isActive} onChange={e => set({ isActive: e.target.checked })} />مجموعة نشطة</label>
+      </FormSection>
+      <FormSection title="الأرقام" hint={form.autoSerial ? `أول أصل في المجموعة يأخذ الرقم ${sample(form)}` : "يُكتب رقم الأصل يدويًا، أو يأخذ FA- إن تُرك فارغًا."}>
+        <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={form.autoSerial} onChange={e => set({ autoSerial: e.target.checked })} />تسلسل أرقام أوتوماتيكي</label>
+        <Field label="أول رقم"><Input type="number" min={0} dir="ltr" disabled={!form.autoSerial} value={form.firstNumber} onChange={e => set({ firstNumber: Number(e.target.value) })} /></Field>
+        <Field label="آخر رقم"><Input type="number" min={0} dir="ltr" disabled={!form.autoSerial} value={form.lastNumber} onChange={e => set({ lastNumber: Number(e.target.value) })} /></Field>
+        <Field label="حد الخانات"><Input type="number" min={1} max={12} dir="ltr" disabled={!form.autoSerial} value={form.digits} onChange={e => set({ digits: Number(e.target.value) })} /></Field>
+        <Field label="معدل الزيادة"><Input type="number" min={1} max={1000} dir="ltr" disabled={!form.autoSerial} value={form.increment} onChange={e => set({ increment: Number(e.target.value) })} /></Field>
+      </FormSection>
+      <FormSection title="افتراضيات أصول المجموعة" hint="اختيارية: تملأ الأصل الجديد عند اختيار المجموعة، ويُعدَّل الأصل بعدها كما تشاء. الحساب الفارغ يؤخذ من المجموعة الأعلى.">
         <Field label="العمر الإنتاجي بالأشهر" hint={`${(form.lifeMonths / 12).toFixed(1)} سنة، إهلاك سنوي ${(100 / (form.lifeMonths / 12)).toFixed(2)}%`}><Input type="number" required min={1} max={1200} dir="ltr" value={form.lifeMonths || ""} onChange={e => set({ lifeMonths: Number(e.target.value) })} /></Field>
         <Field label="قيمة الخردة % من التكلفة"><Input type="number" min={0} max={99} step="0.01" dir="ltr" value={form.salvagePercent} onChange={e => set({ salvagePercent: Number(e.target.value) })} /></Field>
-      </FormSection>
-      <FormSection title="الحسابات" hint="تحتاجها المجموعة لترحيل مستنداتها.">
-        <Field label="حساب الأصل"><AccountSelect label="حساب الأصل" value={form.assetAccountId} onChange={assetAccountId => set({ assetAccountId })} /></Field>
+        <Field label="حساب الأصول"><AccountSelect label="حساب الأصول" value={form.assetAccountId} onChange={assetAccountId => set({ assetAccountId })} /></Field>
+        <Field label="حساب الاستهلاك"><AccountSelect label="حساب الاستهلاك" value={form.expenseAccountId} onChange={expenseAccountId => set({ expenseAccountId })} /></Field>
         <Field label="حساب مجمع الإهلاك"><AccountSelect label="حساب مجمع الإهلاك" value={form.accumulatedAccountId} onChange={accumulatedAccountId => set({ accumulatedAccountId })} /></Field>
-        <Field label="حساب مصروف الإهلاك"><AccountSelect label="حساب مصروف الإهلاك" value={form.expenseAccountId} onChange={expenseAccountId => set({ expenseAccountId })} /></Field>
-        <Field label="حساب أرباح وخسائر التخلص"><AccountSelect label="حساب أرباح وخسائر التخلص" value={form.resultAccountId} onChange={resultAccountId => set({ resultAccountId })} /></Field>
+        <Field label="حساب الربح / الخسارة"><AccountSelect label="حساب الربح / الخسارة" value={form.resultAccountId} onChange={resultAccountId => set({ resultAccountId })} /></Field>
       </FormSection>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isActive} onChange={e => set({ isActive: e.target.checked })} />مجموعة نشطة</label>
     </FormWindow>
   );
 }
@@ -41,12 +58,13 @@ export function AssetGroups() {
   return (
     <Page>
       {editing && <GroupWindow group={editing} onClose={() => setEditing(null)} />}
-      <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">مجموعات الأصول الثابتة</h1><Button onClick={() => setEditing(NEW_GROUP)}><Plus className="ml-1 h-4 w-4" />مجموعة جديدة</Button></div>
-      <ListTable heads={["الرمز", "المجموعة", "العمر", "الخردة", "الحسابات", "الأصول", "الحالة", ""]} empty={!data?.length && (data ? "لا توجد مجموعات. ابدأ بمجموعة مثل الأثاث أو السيارات أو الأجهزة." : "جاري التحميل...")}>
-        {data?.map(g => { const missing = [g.assetAccountId, g.accumulatedAccountId, g.expenseAccountId, g.resultAccountId].filter(a => !a).length; return (
-          <tr key={g.id} className="border-t"><td className="p-2 font-mono">{g.code}</td><td className="p-2 font-semibold">{g.name}</td><td className="p-2">{g.lifeMonths} شهر</td><td className="p-2" dir="ltr">{g.salvagePercent}%</td>
-            <td className="p-2">{missing ? <span className="text-amber-700">ناقص {missing} حساب</span> : <span className="text-emerald-700">مكتملة</span>}</td><td className="p-2">{g.assets}</td><td className="p-2"><Badge tone={g.isActive ? "ok" : "off"}>{g.isActive ? "نشطة" : "موقوفة"}</Badge></td>
-            <td className="p-2"><div className="flex gap-1"><Button size="icon" variant="ghost" aria-label={`تعديل ${g.name}`} onClick={() => setEditing(g)}><Pencil className="h-4 w-4" /></Button>{!g.assets && <Button size="icon" variant="ghost" className="text-destructive" aria-label={`حذف ${g.name}`} onClick={() => { if (window.confirm(`حذف المجموعة ${g.name}؟`)) remove.mutate({ id: g.id }); }}><Trash2 className="h-4 w-4" /></Button>}</div></td></tr>
+      <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">مجموعات الأصول الثابتة</h1><Button onClick={() => setEditing(NEW_GROUP())}><Plus className="ml-1 h-4 w-4" />مجموعة جديدة</Button></div>
+      <ListTable heads={["رقم المجموعة", "المجموعة", "النوع", "أرقام الأصول", "التالي", "الأصول", "الحالة", ""]} empty={!data?.length && (data ? "لا توجد مجموعات. ابدأ بمجموعة جذرية مثل الأصول الثابتة، ثم فرعية مثل السيارات والأثاث." : "جاري التحميل...")}>
+        {data && treeOf(data).map(g => { const next = Math.max(g.currentSeq + g.increment, g.firstNumber); return (
+          <tr key={g.id} className="border-t"><td className="p-2 font-mono">{g.code}</td><td className="p-2 font-semibold" style={{ paddingRight: `${0.5 + (g.level - 1) * 1.5}rem` }}>{g.level > 1 && <span className="text-muted-foreground">↳ </span>}{g.name}</td><td className="p-2">{g.parentId ? `فرعي، مستوى ${g.level}` : "جذري"}</td>
+            <td className="p-2" dir="ltr">{g.autoSerial ? `${sample(g)} - ${String(g.lastNumber).padStart(g.digits, "0")}` : "يدوي"}</td><td className="p-2 font-mono" dir="ltr">{g.autoSerial ? (next > g.lastNumber ? "انتهت" : String(next).padStart(g.digits, "0")) : "-"}</td>
+            <td className="p-2">{g.assets}</td><td className="p-2"><Badge tone={g.isActive ? "ok" : "off"}>{g.isActive ? "نشطة" : "موقوفة"}</Badge></td>
+            <td className="p-2"><div className="flex gap-1"><Button size="icon" variant="ghost" aria-label={`مجموعة تحت ${g.name}`} title="إضافة مجموعة فرعية" onClick={() => setEditing(NEW_GROUP(g.id))}><Plus className="h-4 w-4" /></Button><Button size="icon" variant="ghost" aria-label={`تعديل ${g.name}`} onClick={() => setEditing(g)}><Pencil className="h-4 w-4" /></Button>{!g.assets && !g.children && <Button size="icon" variant="ghost" className="text-destructive" aria-label={`حذف ${g.name}`} onClick={() => { if (window.confirm(`حذف المجموعة ${g.name}؟`)) remove.mutate({ id: g.id }); }}><Trash2 className="h-4 w-4" /></Button>}</div></td></tr>
         ); })}
       </ListTable>
     </Page>
@@ -54,8 +72,11 @@ export function AssetGroups() {
 }
 
 // ── The asset file ──
-type AssetForm = { id?: number; code: string; name: string; groupId: number | null; warehouseId: number | null; costCenter: string; serialNo: string; location: string; custodian: string; supplier: string; purchaseRef: string; purchaseDate: string; startDate: string; cost: number; salvage: number; lifeMonths: number; notes: string };
-const NEW_ASSET = (): AssetForm => ({ code: "", name: "", groupId: null, warehouseId: null, costCenter: "", serialNo: "", location: "", custodian: "", supplier: "", purchaseRef: "", purchaseDate: today(), startDate: today(), cost: 0, salvage: 0, lifeMonths: 60, notes: "" });
+type AssetForm = { id?: number; code: string; name: string; name2: string; groupId: number | null; warehouseId: number | null; costCenter: string; expenseCostCenter: string; serialNo: string; location: string; custodian: string; supplier: string; purchaseRef: string; purchaseDate: string; startDate: string; cost: number; salvage: number; lifeMonths: number; notes: string;
+  assetAccountId: number | null; accumulatedAccountId: number | null; expenseAccountId: number | null; resultAccountId: number | null; manufacturerNo: string; warrantyDate: string | null; warrantyTerms: string; insurancePolicy: string; insuranceExpiry: string | null; marketValue: number };
+const NEW_ASSET = (): AssetForm => ({ code: "", name: "", name2: "", groupId: null, warehouseId: null, costCenter: "", expenseCostCenter: "", serialNo: "", location: "", custodian: "", supplier: "", purchaseRef: "", purchaseDate: today(), startDate: today(), cost: 0, salvage: 0, lifeMonths: 60, notes: "",
+  assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, manufacturerNo: "", warrantyDate: null, warrantyTerms: "", insurancePolicy: "", insuranceExpiry: null, marketValue: 0 });
+const OptionalDate = ({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string | null) => void }) => <DateField label={label} value={value ?? ""} onChange={v => onChange(v || null)} />;
 
 export function AssetWindow({ id, onClose }: { id?: number; onClose: () => void }) {
   const utils = trpc.useUtils(); const { data: groups } = trpc.fixedAssets.groups.useQuery();
@@ -64,34 +85,58 @@ export function AssetWindow({ id, onClose }: { id?: number; onClose: () => void 
   const form = typed ?? (stored ? { ...stored } : null); const set = (values: Partial<AssetForm>) => setForm({ ...form!, ...values });
   const save = trpc.fixedAssets.saveAsset.useMutation({ onSuccess: async r => { toast.success(`تم حفظ الأصل ${r.code}`); await utils.fixedAssets.invalidate(); onClose(); }, onError: failed });
   const locked = !!stored?.locked;
-  const pickGroup = (groupId: number | null) => { const g = groups?.find(x => x.id === groupId); set({ groupId, ...(g && !locked ? { lifeMonths: g.lifeMonths, salvage: Math.round(form!.cost * g.salvagePercent) / 100 } : {}) }); };
+  /** A group's defaults, each from the nearest group up the tree that has it. */
+  const pickGroup = (groupId: number | null) => {
+    const chain: Group[] = []; for (let g = groups?.find(x => x.id === groupId); g && chain.length < 20; g = groups?.find(x => x.id === g!.parentId)) chain.push(g);
+    const first = <K extends keyof Group>(key: K) => chain.find(g => g[key])?.[key] ?? null; const g = chain[0];
+    set({ groupId, ...(g && !locked ? { lifeMonths: g.lifeMonths, salvage: Math.round(form!.cost * g.salvagePercent) / 100 } : {}),
+      ...(form!.id ? {} : { assetAccountId: first("assetAccountId") as number | null, accumulatedAccountId: first("accumulatedAccountId") as number | null, expenseAccountId: first("expenseAccountId") as number | null, resultAccountId: first("resultAccountId") as number | null }) });
+  };
   if (!form) return null;
+  const group = groups?.find(g => g.id === form.groupId);
   return (
-    <FormWindow wide icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "أصل ثابت جديد"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
+    <FormWindow wide icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
       onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الأصل"); save.mutate({ ...form, groupId: form.groupId }); }}>
-      <FormSection title="البيانات الأساسية">
-        <Field label="الرمز" hint="يُترك فارغًا ليُرقَّم تلقائيًا"><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
-        <Field label="اسم الأصل"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
-        <Field label="المجموعة"><GroupSelect value={form.groupId} onChange={pickGroup} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
+      <FormSection title="البيانات الرئيسية">
+        <Field label="رقم المجموعة"><GroupSelect value={form.groupId} onChange={pickGroup} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
+        <Field label="رقم الأصل" hint={group?.autoSerial && !form.id ? "يُترك فارغًا ليأخذ رقمه من تسلسل المجموعة" : "يُترك فارغًا ليُرقَّم تلقائيًا"}><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
+        <Field label="اسم 1"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
+        <Field label="اسم 2"><Input maxLength={200} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
         <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
       </FormSection>
-      <FormSection title="القيمة والإهلاك" hint="القسط الثابت باليوم من تاريخ بدء الإهلاك حتى نهاية العمر.">
+      <FormSection title="الحسابات ومراكز التكلفة" hint="الحساب الفارغ يؤخذ من المجموعة.">
+        <Field label="حساب الأصول"><AccountSelect label="حساب الأصول" value={form.assetAccountId} onChange={assetAccountId => set({ assetAccountId })} empty="من المجموعة" /></Field>
+        <Field label="م.ت الأصول"><CostCenterSelect value={form.costCenter} onChange={costCenter => set({ costCenter })} /></Field>
+        <Field label="حساب الاستهلاك"><AccountSelect label="حساب الاستهلاك" value={form.expenseAccountId} onChange={expenseAccountId => set({ expenseAccountId })} empty="من المجموعة" /></Field>
+        <Field label="م.ت المصروفات"><CostCenterSelect value={form.expenseCostCenter} onChange={expenseCostCenter => set({ expenseCostCenter })} /></Field>
+        <Field label="حساب مجمع الإهلاك"><AccountSelect label="حساب مجمع الإهلاك" value={form.accumulatedAccountId} onChange={accumulatedAccountId => set({ accumulatedAccountId })} empty="من المجموعة" /></Field>
+        <Field label="حساب الربح / الخسارة عند التخلص"><AccountSelect label="حساب الربح / الخسارة" value={form.resultAccountId} onChange={resultAccountId => set({ resultAccountId })} empty="من المجموعة" /></Field>
+      </FormSection>
+      <FormSection title="الإهلاك" hint="القسط الثابت باليوم من تاريخ بدء الإهلاك حتى نهاية العمر.">
         <DateField label="تاريخ الشراء" disabled={locked} value={form.purchaseDate} onChange={purchaseDate => set({ purchaseDate, ...(form.startDate < purchaseDate ? { startDate: purchaseDate } : {}) })} />
         <DateField label="تاريخ بدء الإهلاك" disabled={locked} value={form.startDate} onChange={startDate => set({ startDate })} />
         <Field label="التكلفة"><Input type="number" required min={0} step="0.01" dir="ltr" disabled={locked} value={form.cost || ""} onChange={e => set({ cost: Number(e.target.value) })} /></Field>
-        <Field label="قيمة الخردة"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.salvage || ""} onChange={e => set({ salvage: Number(e.target.value) })} /></Field>
-        <Field label="العمر الإنتاجي بالأشهر" hint={form.lifeMonths ? `إهلاك شهري تقريبي ${money((form.cost - form.salvage) / form.lifeMonths)}` : undefined}><Input type="number" required min={1} max={1200} dir="ltr" disabled={locked} value={form.lifeMonths || ""} onChange={e => set({ lifeMonths: Number(e.target.value) })} /></Field>
-        <Field label="مركز التكلفة"><Input maxLength={100} value={form.costCenter} onChange={e => set({ costCenter: e.target.value })} /></Field>
+        <Field label="قيمة الأصل كخردة"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.salvage || ""} onChange={e => set({ salvage: Number(e.target.value) })} /></Field>
+        <Field label="العمر الافتراضي بالأشهر" hint={form.lifeMonths ? `إهلاك شهري تقريبي ${money((form.cost - form.salvage) / form.lifeMonths)}` : undefined}><Input type="number" required min={1} max={1200} dir="ltr" disabled={locked} value={form.lifeMonths || ""} onChange={e => set({ lifeMonths: Number(e.target.value) })} /></Field>
+        <Field label="طريقة الإهلاك"><b className="h-9 leading-9">القسط الثابت</b></Field>
       </FormSection>
-      <FormSection title="الموقع والعهدة والشراء">
-        <Field label="الرقم التسلسلي"><Input maxLength={100} dir="ltr" value={form.serialNo} onChange={e => set({ serialNo: e.target.value })} /></Field>
-        <Field label="الموقع"><Input maxLength={150} value={form.location} onChange={e => set({ location: e.target.value })} /></Field>
-        <Field label="المسؤول عن العهدة"><Input maxLength={150} value={form.custodian} onChange={e => set({ custodian: e.target.value })} /></Field>
+      <FormSection title="الشراء والعهدة">
+        <Field label="سند الشراء"><Input maxLength={100} value={form.purchaseRef} onChange={e => set({ purchaseRef: e.target.value })} /></Field>
         <Field label="المورد"><Input maxLength={200} value={form.supplier} onChange={e => set({ supplier: e.target.value })} /></Field>
-        <Field label="مرجع الشراء" hint="رقم فاتورة الشراء أو السند"><Input maxLength={100} value={form.purchaseRef} onChange={e => set({ purchaseRef: e.target.value })} /></Field>
-        <Field label="ملاحظات" wide><textarea className={`${FIELD} h-16 py-1`} maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
+        <Field label="رقم المصنع"><Input maxLength={100} dir="ltr" value={form.manufacturerNo} onChange={e => set({ manufacturerNo: e.target.value })} /></Field>
+        <Field label="رقم مسلسل"><Input maxLength={100} dir="ltr" value={form.serialNo} onChange={e => set({ serialNo: e.target.value })} /></Field>
+        <Field label="أمين العهدة"><Input maxLength={150} value={form.custodian} onChange={e => set({ custodian: e.target.value })} /></Field>
+        <Field label="الموقع"><Input maxLength={150} value={form.location} onChange={e => set({ location: e.target.value })} /></Field>
       </FormSection>
-      {stored && <FormSection title="الحالة الآن">
+      <FormSection title="الضمان والتأمين والقيمة السوقية">
+        <OptionalDate label="تاريخ الضمان" value={form.warrantyDate} onChange={warrantyDate => set({ warrantyDate })} />
+        <Field label="شروط الضمان"><Input maxLength={300} value={form.warrantyTerms} onChange={e => set({ warrantyTerms: e.target.value })} /></Field>
+        <Field label="رقم وثيقة التأمين"><Input maxLength={100} dir="ltr" value={form.insurancePolicy} onChange={e => set({ insurancePolicy: e.target.value })} /></Field>
+        <OptionalDate label="انتهاء التأمين" value={form.insuranceExpiry} onChange={insuranceExpiry => set({ insuranceExpiry })} />
+        <Field label="القيمة السوقية"><Input type="number" min={0} step="0.01" dir="ltr" value={form.marketValue || ""} onChange={e => set({ marketValue: Number(e.target.value) })} /></Field>
+        <Field label="ملاحظات"><Input maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
+      </FormSection>
+      {stored && <FormSection title="الأرصدة والحركات">
         <Field label="التكلفة الحالية"><b dir="ltr">{money(stored.standing.cost)}</b></Field><Field label="مجمع الإهلاك"><b dir="ltr">{money(stored.standing.accumulated)}</b></Field>
         <Field label="القيمة الدفترية"><b dir="ltr">{money(stored.standing.bookValue)}</b></Field><Field label="آخر إهلاك حتى"><b>{stored.standing.depreciatedTo ?? "لم يُهلك بعد"}</b></Field>
         {stored.history.length > 0 && <div className="col-span-2"><ListTable heads={["المستند", "النوع", "التاريخ", "الفترة", "المبلغ", "الحالة"]}>{stored.history.map(h => <tr key={`${h.id}`} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{KIND_NAMES[h.kind]}</td><td className="p-2">{h.date}</td><td className="p-2">{h.from ? `${h.from} - ${h.to}` : ""}</td><td className="p-2" dir="ltr">{money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div>}

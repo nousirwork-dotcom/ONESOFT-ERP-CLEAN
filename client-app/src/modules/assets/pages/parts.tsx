@@ -26,13 +26,18 @@ export function AccountSelect({ value, onChange, label, empty = "بدون" }: { 
   const accounts = (data ?? []).filter(a => !a.isParent || a.id === value);
   return <select aria-label={label} className={FIELD} value={value ?? ""} onChange={e => onChange(Number(e.target.value) || null)}><option value="">{empty}</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>;
 }
+/** A cost center by its code, as entry lines carry it. */
+export function CostCenterSelect({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  const { data } = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
+  return <select aria-label="مركز التكلفة" className={FIELD} value={value} onChange={e => onChange(e.target.value)}><option value="">بدون</option>{data?.map(c => <option key={c.id} value={c.code}>{c.code} - {c.name}</option>)}{value && !data?.some(c => c.code === value) && <option value={value}>{value}</option>}</select>;
+}
 export function BranchSelect({ value, onChange, empty = "كل الفروع" }: { value: number | null; onChange: (id: number | null) => void; empty?: string }) {
   const { data } = trpc.warehouses.list.useQuery(undefined, { staleTime: 60_000 });
   return <select aria-label="الفرع" className={FIELD} value={value ?? ""} onChange={e => onChange(Number(e.target.value) || null)}><option value="">{empty}</option>{data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>;
 }
 export function GroupSelect({ value, onChange, empty = "كل المجموعات", onlyActive, disabled }: { value: number | null; onChange: (id: number | null) => void; empty?: string | false; onlyActive?: boolean; disabled?: boolean }) {
   const { data } = trpc.fixedAssets.groups.useQuery();
-  return <select aria-label="المجموعة" disabled={disabled} className={FIELD} value={value ?? ""} onChange={e => onChange(Number(e.target.value) || null)}>{empty !== false && <option value="">{empty}</option>}{data?.filter(g => !onlyActive || g.isActive || g.id === value).map(g => <option key={g.id} value={g.id}>{g.code} - {g.name}</option>)}</select>;
+  return <select aria-label="المجموعة" disabled={disabled} className={FIELD} value={value ?? ""} onChange={e => onChange(Number(e.target.value) || null)}>{empty !== false && <option value="">{empty}</option>}{data?.filter(g => !onlyActive || g.isActive || g.id === value).map(g => <option key={g.id} value={g.id}>{"\u00a0\u00a0".repeat(Math.max(0, g.level - 1))}{g.code} - {g.name}</option>)}</select>;
 }
 
 /** A report on A4: a title, what it covers, a table and its totals. */

@@ -59,7 +59,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
   const counted = opts.withDrafts ? sql`d.id <> ${opts.except ?? 0}` : sql`d.status = 'posted'`;
   const only = opts.ids ? sql`AND a.id = ANY(${`{${opts.ids.join(',') || 0}}`}::int[])` : sql``;
   const rows = await rowsOf(client, sql`
-    SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, to_char(a.start_date, 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
+    SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, to_char(COALESCE((SELECT l.new_start_date FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_start_date IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.start_date), 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
       a.cost + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date), 0) AS cost,
       COALESCE((SELECT l.new_salvage FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_salvage IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.salvage) AS salvage,
       COALESCE((SELECT l.new_life_months FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_life_months IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.life_months) AS life_months,
@@ -96,12 +96,17 @@ export async function nextNumber(client: DbClient, orgId: number, kind: Kind) {
   return `${PREFIX[kind]}${String(n(row.next)).padStart(5, '0')}`;
 }
 
-type Group = { id: number; name: string; asset: number | null; accumulated: number | null; expense: number | null; result: number | null };
-async function groupsOf(client: DbClient, orgId: number) {
-  const rows = await rowsOf(client, sql`SELECT id, name, asset_account_id, accumulated_account_id, expense_account_id, result_account_id FROM asset_groups WHERE org_id = ${orgId}`);
-  return new Map<number, Group>(rows.map((g) => [n(g.id), { id: n(g.id), name: String(g.name), asset: g.asset_account_id ? n(g.asset_account_id) : null, accumulated: g.accumulated_account_id ? n(g.accumulated_account_id) : null, expense: g.expense_account_id ? n(g.expense_account_id) : null, result: g.result_account_id ? n(g.result_account_id) : null }]));
+/** An asset's own accounts and centers; what it leaves empty comes from its group. */
+type Accounts = { code: string; asset: number | null; accumulated: number | null; expense: number | null; result: number | null; assetCenter: string; expenseCenter: string };
+async function accountsOf(client: DbClient, ids: number[]) {
+  const rows = await rowsOf(client, sql`SELECT a.id, a.code, a.group_id, a.asset_account_id, a.accumulated_account_id, a.expense_account_id, a.result_account_id, a.cost_center, a.expense_cost_center FROM fixed_assets a WHERE a.id = ANY(${`{${ids.join(',') || 0}}`}::int[])`);
+  // A group without an account takes the one of the group it sits under.
+  const groups = new Map((await rowsOf(client, sql`SELECT id, parent_id, asset_account_id, accumulated_account_id, expense_account_id, result_account_id FROM asset_groups WHERE id IN (SELECT group_id FROM fixed_assets WHERE id = ANY(${`{${ids.join(',') || 0}}`}::int[])) OR org_id = (SELECT org_id FROM fixed_assets WHERE id = ${ids[0] ?? 0})`)).map((g) => [n(g.id), g]));
+  const id = (v: unknown) => (v ? n(v) : null);
+  const up = (groupId: number, column: string): number | null => { for (let g = groups.get(groupId), hops = 0; g && hops < 20; g = g.parent_id ? groups.get(n(g.parent_id)) : undefined, hops++) if (g[column]) return n(g[column]); return null; };
+  return new Map<number, Accounts>(rows.map((r) => { const g = n(r.group_id); return [n(r.id), { code: String(r.code), asset: id(r.asset_account_id) ?? up(g, 'asset_account_id'), accumulated: id(r.accumulated_account_id) ?? up(g, 'accumulated_account_id'), expense: id(r.expense_account_id) ?? up(g, 'expense_account_id'), result: id(r.result_account_id) ?? up(g, 'result_account_id'), assetCenter: String(r.cost_center ?? ''), expenseCenter: String(r.expense_cost_center ?? '') }]; }));
 }
-const need = (group: Group, account: keyof Omit<Group, 'id' | 'name'>, label: string) => { const id = group[account]; if (!id) throw refuse(`حدد ${label} في مجموعة الأصول «${group.name}»`); return id; };
+const need = (a: Accounts, account: 'asset' | 'accumulated' | 'expense' | 'result', label: string) => { const id = a[account]; if (!id) throw refuse(`حدد ${label} في ملف الأصل ${a.code} أو في مجموعته`); return id; };
 
 type Doc = { id: number; orgId: number; number: string; kind: Kind; date: string; status: string; counter: number | null; proceeds: number; description: string; entry: number | null };
 export async function lockDocument(client: DbClient, orgId: number, id: number): Promise<Doc> {
@@ -117,40 +122,51 @@ async function assertLast(client: DbClient, doc: Doc, assetIds: number[]) {
   if (later) throw refuse(`فك ترحيل المستند ${String(later.number)} أولًا، فهو بعده على نفس الأصول`, 'CONFLICT');
 }
 
-const line = (accountId: number, debit: number, credit: number, description: string): PostingLine => ({ accountId, accountCode: '', accountName: '', debit: debit.toFixed(4), credit: credit.toFixed(4), description });
+type Line = PostingLine & { costCenter?: string };
+const line = (accountId: number, debit: number, credit: number, description: string, costCenter = ''): Line => ({ accountId, accountCode: '', accountName: '', debit: debit.toFixed(4), credit: credit.toFixed(4), description, costCenter });
 
 /** The entry a document writes; checks first that its assets allow it. */
-async function entryLines(client: DbClient, doc: Doc): Promise<PostingLine[]> {
+async function entryLines(client: DbClient, doc: Doc): Promise<Line[]> {
   const lines = await linesOf(client, doc.id); if (!lines.length) throw refuse('المستند بدون أصول');
-  const groups = await groupsOf(client, doc.orgId); const out: PostingLine[] = []; const text = `${KIND_NAMES[doc.kind]} ${doc.number}`;
+  const accounts = await accountsOf(client, lines.map((l) => l.assetId)); const out: Line[] = []; const text = `${KIND_NAMES[doc.kind]} ${doc.number}`;
   const stand = new Map((await standing(client, doc.orgId, { ids: lines.map((l) => l.assetId) })).map((a) => [a.id, a]));
   for (const l of lines) { const a = stand.get(l.assetId)!; if (a.disposedOn) throw refuse(`الأصل ${a.code} تم التخلص منه في ${a.disposedOn}`); if (doc.date < a.purchaseDate) throw refuse(`تاريخ المستند قبل تاريخ شراء الأصل ${a.code}`); }
   if (doc.kind === 'depreciation') {
-    const byGroup = new Map<number, number>();
-    for (const l of lines) byGroup.set(l.groupId, (byGroup.get(l.groupId) ?? 0) + l.amount);
-    for (const [id, amount] of byGroup) { const g = groups.get(id)!; if (amount <= 0) continue; out.push(line(need(g, 'expense', 'حساب مصروف الإهلاك'), amount, 0, `${text} - ${g.name}`), line(need(g, 'accumulated', 'حساب مجمع الإهلاك'), 0, amount, `${text} - ${g.name}`)); }
+    // One pair of lines for each expense, accumulated account and center.
+    const sums = new Map<string, { expense: number; accumulated: number; center: string; amount: number }>();
+    for (const l of lines) { const a = accounts.get(l.assetId)!; const expense = need(a, 'expense', 'حساب الاستهلاك'); const accumulated = need(a, 'accumulated', 'حساب مجمع الإهلاك'); const key = `${expense}|${accumulated}|${a.expenseCenter}`; const one = sums.get(key) ?? { expense, accumulated, center: a.expenseCenter, amount: 0 }; one.amount += l.amount; sums.set(key, one); }
+    for (const one of sums.values()) if (cents(one.amount) > 0) out.push(line(one.expense, cents(one.amount), 0, text, one.center), line(one.accumulated, 0, cents(one.amount), text));
   } else if (doc.kind === 'properties') {
-    for (const l of lines) { if (!l.amount) continue; const g = groups.get(l.groupId)!; if (!doc.counter) throw refuse('حدد الحساب المقابل لتغيير قيمة الأصل'); const asset = need(g, 'asset', 'حساب الأصل'); const about = `${text} - ${l.code} ${l.name}`; out.push(l.amount > 0 ? line(asset, l.amount, 0, about) : line(doc.counter, -l.amount, 0, about), l.amount > 0 ? line(doc.counter, 0, l.amount, about) : line(asset, 0, -l.amount, about)); }
+    for (const l of lines) { if (!l.amount) continue; const a = accounts.get(l.assetId)!; if (!doc.counter) throw refuse('حدد الحساب المقابل لتغيير قيمة الأصل'); const asset = need(a, 'asset', 'حساب الأصل'); const about = `${text} - ${l.code} ${l.name}`; out.push(l.amount > 0 ? line(asset, l.amount, 0, about, a.assetCenter) : line(doc.counter, -l.amount, 0, about), l.amount > 0 ? line(doc.counter, 0, l.amount, about) : line(asset, 0, -l.amount, about, a.assetCenter)); }
   } else {
     if (doc.proceeds > 0 && !doc.counter) throw refuse('حدد الحساب الذي يستلم ثمن البيع');
     // A disposal's price is shared among its assets by their book value.
     const parts = lines.map((l) => stand.get(l.assetId)!); const book = parts.reduce((sum, a) => sum + (a.cost - a.accumulated), 0);
     for (const a of parts) {
       if (depreciationOf(a, doc.date)) throw refuse(`رحّل إهلاك الأصل ${a.code} حتى ${doc.date} قبل التخلص منه`);
-      const g = groups.get(a.groupId)!; const about = `${text} - ${a.code} ${a.name}`; const price = book > 0 ? cents(doc.proceeds * ((a.cost - a.accumulated) / book)) : cents(doc.proceeds / parts.length);
+      const g = accounts.get(a.id)!; const about = `${text} - ${a.code} ${a.name}`; const price = book > 0 ? cents(doc.proceeds * ((a.cost - a.accumulated) / book)) : cents(doc.proceeds / parts.length);
       const result = cents(price - (a.cost - a.accumulated));
       if (a.accumulated > 0) out.push(line(need(g, 'accumulated', 'حساب مجمع الإهلاك'), a.accumulated, 0, about));
       if (price > 0) out.push(line(doc.counter!, price, 0, about));
-      if (result < 0) out.push(line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), -result, 0, about));
-      out.push(line(need(g, 'asset', 'حساب الأصل'), 0, a.cost, about));
-      if (result > 0) out.push(line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), 0, result, about));
+      if (result < 0) out.push(line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), -result, 0, about, g.assetCenter));
+      out.push(line(need(g, 'asset', 'حساب الأصل'), 0, a.cost, about, g.assetCenter));
+      if (result > 0) out.push(line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), 0, result, about, g.assetCenter));
       await client.execute(sql`UPDATE asset_document_lines SET amount = ${cents(a.cost - a.accumulated)} WHERE document_id = ${doc.id} AND asset_id = ${a.id}`);
     }
     // What rounding the shares leaves, on the last result line.
     const off = cents(out.reduce((sum, l) => sum + Number(l.debit) - Number(l.credit), 0));
-    if (off) { const g = groups.get(parts.at(-1)!.groupId)!; out.push(off > 0 ? line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), 0, off, text) : line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), -off, 0, text)); }
+    if (off) { const g = accounts.get(parts.at(-1)!.id)!; out.push(off > 0 ? line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), 0, off, text) : line(need(g, 'result', 'حساب أرباح وخسائر التخلص'), -off, 0, text)); }
   }
   return out.filter((l) => Number(l.debit) > 0 || Number(l.credit) > 0);
+}
+
+/** The entry a draft would write, with each account's code and name. */
+export async function previewEntry(orgId: number, id: number) {
+  return db.transaction(async (tx) => {
+    const client = tx as unknown as DbClient; const doc = await lockDocument(client, orgId, id); const lines = await entryLines(client, doc);
+    const names = new Map((await rowsOf(client, sql`SELECT id, code, name FROM chart_of_accounts WHERE id = ANY(${`{${lines.map((l) => l.accountId).join(',') || 0}}`}::int[])`)).map((a) => [n(a.id), a]));
+    return lines.map((l) => ({ code: String(names.get(n(l.accountId))?.code ?? ''), name: String(names.get(n(l.accountId))?.name ?? ''), debit: Number(l.debit), credit: Number(l.credit), description: l.description, costCenter: l.costCenter ?? '' }));
+  });
 }
 
 export async function postDocument(user: { id: number; orgId: number }, id: number) {
@@ -164,6 +180,8 @@ export async function postDocument(user: { id: number; orgId: number }, id: numb
     if (lines.length) {
       await validateAccounts(lines.map((l) => l.accountId), client);
       entry = await insertJournalEntry({ orgId: user.orgId, userId: user.id, date: new Date(`${doc.date}T12:00:00`), description: doc.description || `${KIND_NAMES[doc.kind]} ${doc.number}`, reference: doc.number, sourceDocType: SOURCE, sourceDocId: doc.id, sourceDocNumber: doc.number, lines, tx: client });
+      // The entry's lines keep the order they were given in: each takes its center.
+      for (const [i, l] of lines.entries()) if (l.costCenter) await client.execute(sql`UPDATE journal_entry_lines SET cost_center = ${l.costCenter} WHERE entry_id = ${entry.id} AND sort_order = ${i}`);
     }
     await client.execute(sql`UPDATE asset_documents SET status = 'posted', posted_at = now(), journal_entry_id = ${entry?.id ?? null} WHERE id = ${doc.id}`);
     if (doc.kind === 'disposal') await client.execute(sql`UPDATE fixed_assets SET status = 'disposed' WHERE id IN (SELECT asset_id FROM asset_document_lines WHERE document_id = ${doc.id})`);
