@@ -5,7 +5,7 @@ type ImageIcon = ((props: { className?: string; style?: CSSProperties }) => Reac
 /** A module's own drawn icon, in colour, from public/icons. */
 function imageIcon(name: string): ImageIcon {
   const Icon = ({ className = "", style }: { className?: string; style?: CSSProperties }) =>
-    <img src={`/icons/${name}.svg`} alt="" draggable={false} className={`object-contain ${className}`} style={style} />;
+    <img src={`/icons/${name}.svg?v=3d`} alt="" draggable={false} className={`object-contain ${className}`} style={style} />;
   return Object.assign(Icon, { isImage: true as const });
 }
 
