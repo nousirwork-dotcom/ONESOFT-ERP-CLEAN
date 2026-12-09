@@ -14,12 +14,14 @@ import { rowsOf } from '../services/postingPipeline.js';
  * currency, like the entries.
  *
  * A customer's balance is debit - credit (they owe us); a supplier's is
- * credit - debit (we owe them). Manual journal entries name no customer or
- * supplier, so they are not part of a statement.
+ * credit - debit (we owe them). A party with an account of its own also has every
+ * other posted entry on that account in its statement: journal entries, opening
+ * entries and the like, which name the party through its account.
  */
 
 const party = z.enum(['customer', 'supplier']);
 type Party = z.infer<typeof party>;
+const tableOf = (kind: Party) => sql.identifier(kind === 'customer' ? 'customers' : 'suppliers');
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const onAccount = sql`CASE WHEN invoice_type = 'debit_note' THEN total ELSE COALESCE(
@@ -53,12 +55,17 @@ export function movements(kind: Party, orgId: number) {
     FROM purchase_invoices
     WHERE (is_posted OR NOT onesoft_is_held('purchase', id)) AND org_id = ${orgId} AND supplier_id IS NOT NULL AND status NOT IN ('draft', 'cancelled')
       AND invoice_type IN ('invoice', 'return')`;
-  return sql`(${vouchers} UNION ALL ${invoices})`;
+  // Entries on the party's own account that are not its invoices or vouchers, counted above.
+  const entries = sql`
+    SELECT p.id, 'journal_entry', e.id, e.entry_number, e.entry_date, COALESCE(NULLIF(l.description, ''), e.description), l.debit, l.credit, true, e.created_at
+    FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN ${tableOf(kind)} p ON p.account_id = l.account_id AND p.org_id = e.org_id
+    WHERE e.org_id = ${orgId} AND e.status = 'posted'
+      AND COALESCE(e.source_doc_type, '') NOT IN ('sales_invoice', 'sales_return', 'credit_note', 'debit_note', 'purchase_invoice', 'purchase_return', 'receipt_voucher', 'payment_voucher', 'sales_cogs', 'purchase_to_inventory')`;
+  return sql`(${vouchers} UNION ALL ${invoices} UNION ALL ${entries})`;
 }
 
 /** The sign that turns debit - credit into this party's balance. */
 const sign = (kind: Party) => (kind === 'customer' ? 1 : -1);
-const tableOf = (kind: Party) => sql.identifier(kind === 'customer' ? 'customers' : 'suppliers');
 
 type StatementInput = { kind: Party; id: number; fromDate?: string; toDate?: string; postedOnly?: boolean; /** Documents paid in full on the spot, which leave the balance as it was. */ includeCash?: boolean };
 export async function statementOf(orgId: number, input: StatementInput) {

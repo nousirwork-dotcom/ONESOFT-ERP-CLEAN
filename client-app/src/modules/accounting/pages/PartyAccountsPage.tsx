@@ -17,7 +17,7 @@ const LABEL = { customer: "العميل", supplier: "المورد" } as const;
 const TYPES: Record<string, string> = {
   sales_invoice: "فاتورة مبيعات", sales_return: "مردود مبيعات", credit_note: "إشعار دائن", debit_note: "إشعار مدين",
   purchase_invoice: "فاتورة مشتريات", purchase_return: "مردود مشتريات",
-  receipt_voucher: "سند قبض", payment_voucher: "سند صرف",
+  receipt_voucher: "سند قبض", payment_voucher: "سند صرف", journal_entry: "قيد يومية",
 };
 const AMOUNT = "px-2 py-1 text-left font-mono";
 

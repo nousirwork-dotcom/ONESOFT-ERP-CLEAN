@@ -1573,6 +1573,13 @@ async function main() {
       assert(sale.lines.some((l) => l.accountId === nour.accountId && Number(l.debit) === 500), 'a credit sale owes on the customer account: ' + JSON.stringify(sale.lines.map((l) => [l.accountId, l.debit])));
       const buy = await buildPurchaseInvoiceLines({ id: 0, invoiceNumber: 'OWN-P', invoiceType: 'purchase', supplierId: vendor.id, supplierName: 'Al Waha', paymentMethod: 'credit', total: '300', subtotal: '300', taxAmount: '0', discountAmount: '0', currency: 'SAR', exchangeRate: '1' } as any, { purchaseAccountId: vendors, supplierAccountId: vendors } as any, orgId);
       assert(buy.lines.some((l) => l.accountId === vendor.accountId && Number(l.credit) === 300), 'a credit purchase is owed on the supplier account');
+      // An entry made by hand on the customer's account is part of its statement.
+      const { insertJournalEntry } = await import('../src/services/PostingEngine.js');
+      await insertJournalEntry({ orgId, userId, date: new Date('2030-06-01T12:00:00'), description: 'Settlement by entry', reference: 'OWN', sourceDocType: 'manual', sourceDocId: 0, sourceDocNumber: 'OWN', lines: [
+        { accountId: nour.accountId!, accountCode: '', accountName: '', debit: '250.0000', credit: '0.0000', description: 'by entry' },
+        { accountId: acc.get('1100')!, accountCode: '', accountName: '', debit: '0.0000', credit: '250.0000', description: '' }] });
+      const statement = await caller.partyAccounts.statement({ kind: 'customer', id: nour.id } as any);
+      assert(statement.lines.some((l: { type: string; debit: number }) => l.type === 'journal_entry' && l.debit === 250) && Math.abs(statement.closing - 250) < 0.01, 'an entry on the account reaches the statement: ' + JSON.stringify(statement.lines));
       await refused(() => own.open({ kind: 'customer', id: nour.id }).then((r) => { if (r.created) throw new Error('opened twice'); throw new Error('ok-once'); }), 'ok-once', 'an account opens once');
     }
     pass('own accounts: opened with the file under a gathering account, posted to by invoices');
