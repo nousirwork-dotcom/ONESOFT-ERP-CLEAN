@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
-import { insertJournalEntry, validateAccounts, type DbClient, type PostingLine } from './PostingEngine.js';
+import { insertJournalEntry, reserveDocumentNumber, validateAccounts, type DbClient, type PostingLine } from './PostingEngine.js';
 import { assertCenter, assertOpenDays } from './postingPipeline.js';
 import { cents, refuse, rowsOf } from './fixedAssets.js';
 
@@ -19,9 +19,9 @@ import { cents, refuse, rowsOf } from './fixedAssets.js';
  */
 
 export const SOURCE = 'hr';
-export type Kind = 'advance' | 'reward' | 'penalty' | 'leave' | 'payroll' | 'termination';
-export const KIND_NAMES: Record<Kind, string> = { advance: 'سند سلفة', reward: 'سند مكافأة', penalty: 'سند جزاء', leave: 'سند إجازة', payroll: 'سند راتب', termination: 'سند إنهاء خدمة' };
-const PREFIX: Record<Kind, string> = { advance: 'HRA-', reward: 'HRR-', penalty: 'HRP-', leave: 'HRL-', payroll: 'PAY-', termination: 'HRT-' };
+export type Kind = 'advance' | 'plan' | 'reward' | 'penalty' | 'leave' | 'payroll' | 'termination';
+export const KIND_NAMES: Record<Kind, string> = { advance: 'سند سلفة', plan: 'سند خصائص سلفة', reward: 'سند مكافأة', penalty: 'سند جزاء', leave: 'سند إجازة', payroll: 'سند راتب', termination: 'سند إنهاء خدمة' };
+const PREFIX: Record<Kind, string> = { advance: 'HRA-', plan: 'HRS-', reward: 'HRR-', penalty: 'HRP-', leave: 'HRL-', payroll: 'PAY-', termination: 'HRT-' };
 export const REASONS = { employer: 'إنهاء من صاحب العمل', contract_end: 'انتهاء العقد', resignation: 'استقالة', article80: 'فصل وفق المادة 80' } as const;
 export type Reason = keyof typeof REASONS;
 const n = (value: unknown) => Number(value ?? 0);
@@ -36,11 +36,11 @@ const max = (a: string, b: string) => (a > b ? a : b); const min = (a: string, b
 /** Days of [from, to] inside [start, end]. */
 export const overlap = (from: string, to: string, start: string, end: string) => { const a = max(from, start); const b = min(to, end); return a > b ? 0 : daysBetween(a, b); };
 
-export type Settings = { salaryExpense: number | null; salaryPayable: number | null; advance: number | null; gosiExpense: number | null; gosiPayable: number | null; eosExpense: number | null; eosPayable: number | null; deduction: number | null; gosiSaudiEmployee: number; gosiSaudiEmployer: number; gosiForeignEmployer: number; gosiCeiling: number; monthDays: number };
+export type Settings = { salaryExpense: number | null; salaryPayable: number | null; advance: number | null; gosiExpense: number | null; gosiPayable: number | null; eosExpense: number | null; eosPayable: number | null; deduction: number | null; employeeParent: number | null; gosiSaudiEmployee: number; gosiSaudiEmployer: number; gosiForeignEmployer: number; gosiCeiling: number; monthDays: number };
 export async function settingsOf(client: DbClient, orgId: number): Promise<Settings> {
   const [s] = await rowsOf(client, sql`SELECT * FROM hr_settings WHERE org_id = ${orgId}`);
   const id = (value: unknown) => (value ? n(value) : null);
-  return { salaryExpense: id(s?.salary_expense_account_id), salaryPayable: id(s?.salary_payable_account_id), advance: id(s?.advance_account_id), gosiExpense: id(s?.gosi_expense_account_id), gosiPayable: id(s?.gosi_payable_account_id), eosExpense: id(s?.eos_expense_account_id), eosPayable: id(s?.eos_payable_account_id), deduction: id(s?.deduction_account_id),
+  return { salaryExpense: id(s?.salary_expense_account_id), salaryPayable: id(s?.salary_payable_account_id), advance: id(s?.advance_account_id), gosiExpense: id(s?.gosi_expense_account_id), gosiPayable: id(s?.gosi_payable_account_id), eosExpense: id(s?.eos_expense_account_id), eosPayable: id(s?.eos_payable_account_id), deduction: id(s?.deduction_account_id), employeeParent: id(s?.employee_parent_account_id),
     gosiSaudiEmployee: s ? n(s.gosi_saudi_employee) : 9.75, gosiSaudiEmployer: s ? n(s.gosi_saudi_employer) : 11.75, gosiForeignEmployer: s ? n(s.gosi_foreign_employer) : 2, gosiCeiling: s ? n(s.gosi_ceiling) : 45000, monthDays: s ? n(s.month_days) : 30 };
 }
 const need = (id: number | null, label: string) => { if (!id) throw refuse(`حدد ${label} في إعدادات الموارد البشرية`); return id; };
@@ -66,12 +66,38 @@ export async function leaveBalance(client: DbClient, e: Employee, asOf: string, 
   return Math.round(((opening ? e.openingLeaveDays : 0) + accrued - Number(taken.days)) * 100) / 100;
 }
 
-/** What is left of each of an employee's posted advances, the other payrolls' repayments taken off. */
-export async function advancesOf(client: DbClient, employeeIds: number[], exceptPayroll = 0) {
-  return (await rowsOf(client, sql`SELECT d.id, d.employee_id, d.number, d.month, d.amount, d.installment,
-      d.amount - COALESCE((SELECT sum(r.amount) FROM hr_advance_repayments r WHERE r.advance_id = d.id AND r.payroll_id <> ${exceptPayroll}), 0) AS remaining
-    FROM hr_documents d WHERE d.kind = 'advance' AND d.status = 'posted' AND d.employee_id = ANY(${`{${employeeIds.join(',') || 0}}`}::int[]) ORDER BY d.doc_date, d.id`))
-    .map((a) => ({ id: n(a.id), employeeId: n(a.employee_id), number: String(a.number), month: String(a.month ?? ''), amount: n(a.amount), installment: n(a.installment), remaining: cents(n(a.remaining)) }));
+/**
+ * The schedules that take an employee's debt back from pay: advance properties
+ * documents (and the older advance documents). A plan made again ends the one it
+ * replaces from its own first month. What is left is the plan's amount less what
+ * the other payrolls took.
+ */
+export type Plan = { id: number; employeeId: number; number: string; month: string; amount: number; installment: number; schedule: Record<string, number>; ends: string | null; accountId: number | null; remaining: number; repaid: number };
+export async function advancesOf(client: DbClient, employeeIds: number[], exceptPayroll = 0): Promise<Plan[]> {
+  return (await rowsOf(client, sql`SELECT d.id, d.employee_id, d.number, d.month, d.amount, d.installment, d.details, d.account_id,
+      (SELECT min(r.month) FROM hr_documents r WHERE r.replaces_id = d.id AND r.status = 'posted') AS ends,
+      COALESCE((SELECT sum(r.amount) FROM hr_advance_repayments r WHERE r.advance_id = d.id AND r.payroll_id <> ${exceptPayroll}), 0) AS repaid
+    FROM hr_documents d WHERE d.kind IN ('advance', 'plan') AND d.status = 'posted' AND d.employee_id = ANY(${`{${employeeIds.join(',') || 0}}`}::int[]) ORDER BY d.month, d.id`))
+    .map((a) => { const schedule = Object.fromEntries((((a.details as { schedule?: Array<{ month: string; amount: number }> })?.schedule) ?? []).map((x) => [x.month, n(x.amount)]));
+      return { id: n(a.id), employeeId: n(a.employee_id), number: String(a.number), month: String(a.month ?? ''), amount: n(a.amount), installment: n(a.installment), schedule, ends: a.ends ? String(a.ends) : null, accountId: a.account_id ? n(a.account_id) : null, repaid: cents(n(a.repaid)), remaining: cents(n(a.amount) - n(a.repaid)) }; });
+}
+/** What a plan asks of a month's pay, before what is left and the pay itself limit it. */
+export function dueOf(plan: Plan, month: string) {
+  if (month < plan.month || (plan.ends && month >= plan.ends) || plan.remaining <= 0) return 0;
+  if (Object.keys(plan.schedule).length) return plan.schedule[month] ?? 0;
+  return plan.installment || plan.remaining;
+}
+
+/** An account's balance and movements: posted entries and what saved documents will post. */
+export async function accountStanding(client: DbClient, orgId: number, accountId: number) {
+  const rows = await rowsOf(client, sql`SELECT * FROM (
+      SELECT to_char(e.entry_date, 'YYYY-MM-DD') AS day, e.entry_number AS number, COALESCE(NULLIF(l.description, ''), e.description) AS description, l.debit, l.credit, true AS posted, e.id
+      FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE l.org_id = ${orgId} AND l.account_id = ${accountId} AND e.status = 'posted'
+      UNION ALL
+      SELECT to_char(m.movement_date, 'YYYY-MM-DD'), m.source_doc_number, m.description, m.debit, m.credit, false, m.id
+      FROM pending_account_movements m WHERE m.org_id = ${orgId} AND m.account_id = ${accountId} AND m.status = 'unposted') x ORDER BY day, id`);
+  const movements = rows.map((r) => ({ date: String(r.day), number: String(r.number ?? ''), description: String(r.description ?? ''), debit: n(r.debit), credit: n(r.credit), posted: r.posted === true }));
+  return { balance: cents(movements.reduce((sum, m) => sum + m.debit - m.credit, 0)), debit: cents(movements.reduce((sum, m) => sum + m.debit, 0)), credit: cents(movements.reduce((sum, m) => sum + m.credit, 0)), movements };
 }
 
 export type PayLine = { employeeId: number; code: string; name: string; groupId: number; days: number; basic: number; allowances: number; rewards: number; unpaidDays: number; absence: number; penalties: number; advance: number; gosiEmployee: number; gosiEmployer: number; net: number; repayments: Array<{ advanceId: number; amount: number }> };
@@ -100,7 +126,7 @@ export async function payrollLines(client: DbClient, orgId: number, month: strin
     const gosiEmployer = e.gosi ? cents((insured * (e.isSaudi ? s.gosiSaudiEmployer : s.gosiForeignEmployer)) / 100) : 0;
     // Advances last: they never take the pay below nothing.
     let room = cents(basic + allowances + rewards - absence - penalties - gosiEmployee); const repayments: PayLine['repayments'] = [];
-    for (const a of advances.filter((x) => x.employeeId === e.id && x.month <= month && x.remaining > 0)) { const take = cents(Math.min(a.installment || a.remaining, a.remaining, Math.max(0, room))); if (take > 0) { repayments.push({ advanceId: a.id, amount: take }); room = cents(room - take); } }
+    for (const a of advances.filter((x) => x.employeeId === e.id)) { const take = cents(Math.min(dueOf(a, month), a.remaining, Math.max(0, room))); if (take > 0) { repayments.push({ advanceId: a.id, amount: take }); room = cents(room - take); } }
     const advance = cents(repayments.reduce((sum, r) => sum + r.amount, 0));
     return { employeeId: e.id, code: e.code, name: e.name, groupId: e.groupId, days, basic, allowances, rewards, unpaidDays, absence, penalties, advance, gosiEmployee, gosiEmployer, net: room, repayments };
   });
@@ -114,7 +140,8 @@ export function endOfService(wage: number, hire: string, end: string, reason: Re
   return { years: Math.round(years * 1000) / 1000, wage: cents(wage), full: cents(full), part, amount: cents(full * part) };
 }
 
-export async function nextNumber(client: DbClient, orgId: number, kind: Kind) {
+export async function nextNumber(client: DbClient, orgId: number, kind: Kind, journalId?: number | null) {
+  if (journalId) return (await reserveDocumentNumber(journalId, orgId, client)).number;
   await client.execute(sql`SELECT pg_advisory_xact_lock(7150, ${orgId})`);
   const [row] = await rowsOf(client, sql`SELECT COALESCE(max(substring(number FROM ${`^${PREFIX[kind]}([0-9]{1,9})$`})::bigint), 0) + 1 AS next FROM hr_documents WHERE org_id = ${orgId} AND kind = ${kind}`);
   return `${PREFIX[kind]}${String(n(row.next)).padStart(5, '0')}`;
@@ -151,7 +178,9 @@ async function entryLines(client: DbClient, doc: Doc): Promise<PostingLine[]> {
   for (const [account, amount] of byAccount) if (cents(amount) > 0) out.push(line(account, cents(amount), 0, `${text} - الرواتب المستحقة`));
   if (cents(employer) > 0) out.push(line(need(s.gosiExpense, 'حساب مصروف التأمينات'), cents(employer), 0, `${text} - حصة المنشأة في التأمينات`));
   if (cents(employer + employee) > 0) out.push(line(need(s.gosiPayable, 'حساب التأمينات المستحقة'), 0, cents(employer + employee), `${text} - التأمينات الاجتماعية`));
-  if (cents(advance) > 0) out.push(line(need(s.advance, 'حساب سلف الموظفين'), 0, cents(advance), `${text} - أقساط السلف`));
+  const back = await rowsOf(client, sql`SELECT COALESCE(p.account_id, e.account_id) AS account, e.name, sum(r.amount) AS amount FROM hr_advance_repayments r JOIN hr_documents p ON p.id = r.advance_id JOIN employees e ON e.id = p.employee_id WHERE r.payroll_id = ${doc.id} GROUP BY 1, 2`);
+  for (const b of back) if (cents(n(b.amount)) > 0) out.push(line(b.account ? n(b.account) : need(s.advance, 'حساب سلف الموظفين'), 0, cents(n(b.amount)), `${text} - قسط ${String(b.name)}`));
+  if (cents(advance - back.reduce((sum, b) => sum + n(b.amount), 0)) !== 0) throw refuse('أقساط السلف في السند لا تطابق جداولها');
   if (cents(penalties) > 0) out.push(line(need(s.deduction, 'حساب الجزاءات والخصومات'), 0, cents(penalties), `${text} - الجزاءات`));
   if (cents(net) > 0) out.push(line(need(s.salaryPayable, 'حساب الرواتب المستحقة'), 0, cents(net), `${text} - صافي الرواتب`));
   return out;
@@ -201,7 +230,7 @@ export async function unpostDocument(user: { id: number; orgId: number }, id: nu
     const doc = await lockDocument(client, user.orgId, id);
     if (doc.status !== 'posted') throw refuse('السند غير مرحّل', 'CONFLICT');
     await assertOpenDays(client, user.orgId, doc.date); await assertNoPostedPayroll(client, doc);
-    if (doc.kind === 'advance') { const [repaid] = await rowsOf(client, sql`SELECT d.number FROM hr_advance_repayments r JOIN hr_documents d ON d.id = r.payroll_id WHERE r.advance_id = ${doc.id} LIMIT 1`); if (repaid) throw refuse(`سُدد من السلفة في ${String(repaid.number)}. احذف السداد أولًا`, 'CONFLICT'); }
+    if (doc.kind === 'advance' || doc.kind === 'plan') { const [repaid] = await rowsOf(client, sql`SELECT d.number FROM hr_advance_repayments r JOIN hr_documents d ON d.id = r.payroll_id WHERE r.advance_id = ${doc.id} LIMIT 1`); if (repaid) throw refuse(`سُدد من السلفة في ${String(repaid.number)}. احذف السداد أولًا`, 'CONFLICT'); }
     const deleted = doc.entry ? await rowsOf(client, sql`DELETE FROM journal_entries WHERE id = ${doc.entry} AND org_id = ${user.orgId} RETURNING id, entry_number, journal_id`) : [];
     await client.execute(sql`UPDATE hr_documents SET status = 'draft', posted_at = NULL, journal_entry_id = NULL WHERE id = ${doc.id}`);
     if (doc.kind === 'termination') await client.execute(sql`UPDATE employees SET status = 'active', end_date = NULL WHERE id = ${doc.employeeId}`);

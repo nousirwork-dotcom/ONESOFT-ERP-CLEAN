@@ -87,7 +87,7 @@ try {
   if (-not (Test-Port 5000)) {
     Write-Step 'Starting client-app (Vite) on port 5000'
     Start-Process -FilePath 'cmd.exe' -WindowStyle Hidden -WorkingDirectory (Join-Path $RepoRoot 'client-app') `
-      -ArgumentList @('/c', "pnpm exec vite --host 127.0.0.1 >`"$(Join-Path $LogDir 'client.log')`" 2>&1")
+      -ArgumentList @('/c', "node node_modules/vite/bin/vite.js --host 127.0.0.1 >`"$(Join-Path $LogDir 'client.log')`" 2>&1")
   }
 
   Wait-Url $ServerUrl 180 'server-app'

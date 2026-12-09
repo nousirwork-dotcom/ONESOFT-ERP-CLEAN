@@ -4,7 +4,7 @@ import { CheckCircle2, FileText, Pencil, Plus, Printer, Trash2, Undo2, X } from 
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
+import { FormSection, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
 import { AccountSelect, Badge, BranchSelect, Card, DateField, endOfLastMonth, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type DocKind } from "./parts";
@@ -20,7 +20,7 @@ const HINTS: Record<DocKind, string> = {
 };
 
 /** One document: its head, its assets, and what it does once posted. */
-function DocumentWindow({ start, onClose }: { start: Draft; onClose: () => void }) {
+function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; records?: FormRecords; onNew?: () => void; onClose: () => void }) {
   const utils = trpc.useUtils(); const [doc, setDoc] = useState(start); const set = (values: Partial<Draft>) => setDoc(now => ({ ...now, ...values }));
   const { data: assets } = trpc.fixedAssets.list.useQuery({});
   const { data: due } = trpc.fixedAssets.dueDepreciation.useQuery({ to: doc.date, assetIds: doc.lines.map(l => l.assetId), except: doc.id }, { enabled: doc.kind === "depreciation" && !doc.posted && doc.lines.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(doc.date) });
@@ -37,7 +37,7 @@ function DocumentWindow({ start, onClose }: { start: Draft; onClose: () => void 
   const store = async () => { const r = await save.mutateAsync({ id: doc.id, kind: doc.kind, date: doc.date, warehouseId: doc.warehouseId, description: doc.description, counterAccountId: doc.counterAccountId, proceeds: doc.proceeds, lines: doc.lines.map(({ assetId, amount, newLifeMonths, newSalvage, newStartDate, note }) => ({ assetId, amount, newLifeMonths, newSalvage, newStartDate: newStartDate ?? null, note })) }); set({ id: r.id }); await refresh(); return r.id; };
   const busy = save.isPending || post.isPending || unpost.isPending; const locked = !!doc.posted;
   return (
-    <FormWindow wide icon={FileText} title={`${KIND_NAMES[doc.kind]}${doc.number ? ` ${doc.number}` : ""}`} hint={HINTS[doc.kind]} saving={busy} disabled={locked} submitLabel="حفظ مسودة" onClose={onClose}
+    <FormWindow wide records={records ? { ...records, current: doc.id ?? null } : undefined} onNew={onNew} icon={FileText} title={`${KIND_NAMES[doc.kind]}${doc.number ? ` ${doc.number}` : ""}`} hint={HINTS[doc.kind]} saving={busy} disabled={locked} submitLabel="حفظ مسودة" onClose={onClose}
       onSubmit={() => void store().then(() => toast.success("تم حفظ المستند")).catch(() => undefined)}
       footer={<>
         {!locked && <Button type="button" variant="secondary" disabled={busy || !doc.lines.length} onClick={() => void store().then(id => post.mutateAsync({ id })).then(r => { toast.success(r.entryNumber ? `تم الترحيل، القيد ${r.entryNumber}` : "تم الترحيل"); return refresh(); }).then(onClose).catch(() => undefined)}><CheckCircle2 className="ml-1 h-4 w-4" />حفظ وترحيل</Button>}
@@ -92,7 +92,7 @@ export function AssetDocuments({ kind }: { kind: DocKind }) {
   const blank = (): Draft => ({ kind, date: kind === "depreciation" ? endOfLastMonth() : today(), warehouseId: null, description: "", counterAccountId: null, proceeds: 0, lines: [] });
   return (
     <Page>
-      {open && <DocumentWindow key={`${open.id ?? "new"}`} start={open} onClose={() => setOpen(null)} />}
+      {open && <DocumentWindow key={`${open.id ?? "new"}`} start={open} records={{ ids: (data ?? []).map(d => d.id), onOpen: id => void load(id) }} onNew={() => setOpen(blank())} onClose={() => setOpen(null)} />}
       <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">{KIND_NAMES[kind]}</h1><Button onClick={() => setOpen(blank())}><Plus className="ml-1 h-4 w-4" />مستند جديد</Button></div>
       <p className="text-sm text-muted-foreground">{HINTS[kind]}</p>
       <ListTable heads={["الرقم", "التاريخ", "البيان", "الفرع", "الأصول", kind === "disposal" ? "الثمن" : "المبلغ", "القيد", "الحالة", ""]} empty={!data?.length && (isLoading ? "جاري التحميل..." : "لا توجد مستندات بعد")}>

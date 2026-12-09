@@ -3,7 +3,7 @@ import { Building2, FolderTree, Pencil, Plus, Printer, Search, Trash2 } from "lu
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
+import { FormSection, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 import { AccountSelect, Badge, BranchSelect, Card, CostCenterSelect, DateField, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type Asset, type Group } from "./parts";
 
@@ -78,7 +78,7 @@ const NEW_ASSET = (): AssetForm => ({ code: "", name: "", name2: "", groupId: nu
   assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, manufacturerNo: "", warrantyDate: null, warrantyTerms: "", insurancePolicy: "", insuranceExpiry: null, marketValue: 0 });
 const OptionalDate = ({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string | null) => void }) => <DateField label={label} value={value ?? ""} onChange={v => onChange(v || null)} />;
 
-export function AssetWindow({ id, onClose }: { id?: number; onClose: () => void }) {
+export function AssetWindow({ id, records, onNew, onClose }: { id?: number; records?: FormRecords; onNew?: () => void; onClose: () => void }) {
   const utils = trpc.useUtils(); const { data: groups } = trpc.fixedAssets.groups.useQuery();
   const { data: stored } = trpc.fixedAssets.get.useQuery({ id: id! }, { enabled: !!id });
   const [typed, setForm] = useState<AssetForm | null>(id ? null : NEW_ASSET());
@@ -95,7 +95,7 @@ export function AssetWindow({ id, onClose }: { id?: number; onClose: () => void 
   if (!form) return null;
   const group = groups?.find(g => g.id === form.groupId);
   return (
-    <FormWindow wide icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
+    <FormWindow wide records={records} onNew={onNew} icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
       onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الأصل"); save.mutate({ ...form, groupId: form.groupId }); }}>
       <FormSection title="البيانات الرئيسية">
         <Field label="رقم المجموعة"><GroupSelect value={form.groupId} onChange={pickGroup} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
@@ -157,7 +157,7 @@ export function AssetList({ browse }: { browse?: boolean }) {
   const print = () => printReport({ title: browse ? "استعراض ملفات الأصول الثابتة" : "ملف الأصول الثابتة", period: `حتى ${asOf}`, company: String(org?.name ?? ""), heads: ["الرمز", "الأصل", "المجموعة", "الفرع", "تاريخ الشراء", "التكلفة", "مجمع الإهلاك", "القيمة الدفترية"], rows: list.map(a => [a.code, a.name, a.groupName, a.warehouse, a.purchaseDate, a.cost, a.accumulated, a.bookValue]), totals: ["", `${list.length} أصل`, "", "", "", sum(a => a.cost), sum(a => a.accumulated), sum(a => a.bookValue)] });
   return (
     <Page>
-      {open && <AssetWindow id={open === "new" ? undefined : open} onClose={() => setOpen(null)} />}
+      {open && <AssetWindow key={open} id={open === "new" ? undefined : open} records={{ ids: list.map(a => a.id), current: open === "new" ? null : open, onOpen: setOpen }} onNew={browse ? undefined : () => setOpen("new")} onClose={() => setOpen(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="!text-xl font-bold">{browse ? "استعراض ملفات الأصول الثابتة" : "ملف الأصول الثابتة"}</h1>
         <div className="flex gap-2"><Button variant="outline" disabled={!list.length} onClick={print}><Printer className="ml-1 h-4 w-4" />طباعة</Button>{!browse && <Button onClick={() => setOpen("new")}><Plus className="ml-1 h-4 w-4" />أصل جديد</Button>}</div></div>
       <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">

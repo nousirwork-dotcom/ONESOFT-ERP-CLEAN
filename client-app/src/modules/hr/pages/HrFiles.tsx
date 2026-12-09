@@ -3,14 +3,14 @@ import { Briefcase, FolderTree, Pencil, Plus, Printer, Search, Settings, Trash2,
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { FormPage, FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
+import { FormPage, FormSection, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 import { AccountSelect, Badge, BranchSelect, Card, Field, FIELD, money, Page, printReport, today } from "@/modules/assets/pages/parts";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 
 const failed = (e: { message: string }) => toast.error(e.message);
 export type Staff = RouterOutputs["hr"]["employees"][number];
-export const KIND_NAMES = { advance: "سند سلفة", reward: "سند مكافأة", penalty: "سند جزاء", leave: "سند إجازة", payroll: "سند راتب", termination: "سند إنهاء خدمة" } as const;
+export const KIND_NAMES = { advance: "سند سلفة", plan: "سند خصائص سلفة", reward: "سند مكافأة", penalty: "سند جزاء", leave: "سند إجازة", payroll: "سند راتب", termination: "سند إنهاء خدمة" } as const;
 export const LEAVES = { annual: "سنوية", sick: "مرضية", unpaid: "بدون راتب", other: "أخرى" } as const;
 
 /** A day that may be empty. */
@@ -31,10 +31,10 @@ export function HrSettings() {
   const s = typed ?? data; const set = (values: Partial<NonNullable<typeof data>>) => setTyped({ ...s!, ...values });
   const save = trpc.hr.saveSettings.useMutation({ onSuccess: async () => { toast.success("تم حفظ الإعدادات"); setTyped(null); await utils.hr.invalidate(); }, onError: failed });
   if (!s) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;
-  const acc = (key: "salaryExpense" | "salaryPayable" | "advance" | "gosiExpense" | "gosiPayable" | "eosExpense" | "eosPayable" | "deduction", label: string) => <Field label={label}><AccountSelect label={label} value={s[key]} onChange={v => set({ [key]: v })} /></Field>;
+  const acc = (key: "salaryExpense" | "salaryPayable" | "advance" | "employeeParent" | "gosiExpense" | "gosiPayable" | "eosExpense" | "eosPayable" | "deduction", label: string) => <Field label={label}><AccountSelect label={label} value={s[key]} onChange={v => set({ [key]: v })} /></Field>;
   return (
     <FormPage icon={Settings} title="إعدادات الموارد البشرية" hint="الحسابات التي تُقيَّد عليها الرواتب والسلف والتأمينات ونهاية الخدمة، ونسب التأمينات الاجتماعية." saving={save.isPending} disabled={!typed} onSubmit={() => save.mutate(s)}>
-      <FormSection title="حسابات الرواتب">{acc("salaryExpense", "مصروف الرواتب (العام)")}{acc("salaryPayable", "الرواتب المستحقة")}{acc("advance", "سلف الموظفين")}{acc("deduction", "الجزاءات والخصومات")}</FormSection>
+      <FormSection title="حسابات الرواتب">{acc("salaryExpense", "مصروف الرواتب (العام)")}{acc("salaryPayable", "الرواتب المستحقة")}{acc("advance", "سلف الموظفين (لمن لا حساب له)")}{acc("employeeParent", "الحساب الرئيسي لذمم الموظفين")}{acc("deduction", "الجزاءات والخصومات")}</FormSection>
       <FormSection title="التأمينات الاجتماعية" hint="النسبة من الأساسي والسكن حتى الحد الأعلى.">{acc("gosiExpense", "مصروف التأمينات (حصة المنشأة)")}{acc("gosiPayable", "التأمينات المستحقة")}
         <Field label="حصة الموظف السعودي %"><Input type="number" step="0.01" min={0} max={50} dir="ltr" value={s.gosiSaudiEmployee} onChange={e => set({ gosiSaudiEmployee: Number(e.target.value) })} /></Field>
         <Field label="حصة المنشأة عن السعودي %"><Input type="number" step="0.01" min={0} max={50} dir="ltr" value={s.gosiSaudiEmployer} onChange={e => set({ gosiSaudiEmployer: Number(e.target.value) })} /></Field>
@@ -83,17 +83,18 @@ export function HrJobs() {
 }
 
 // ── The employee file ──
-type Form = { id?: number; code: string; name: string; nameEn: string; groupId: number | null; jobId: number | null; warehouseId: number | null; nationality: string; isSaudi: boolean; idNumber: string; idExpiry: string | null; passport: string; passportExpiry: string | null; phone: string; email: string; birthDate: string | null; hireDate: string; contractEnd: string | null; basic: number; housing: number; transport: number; otherAllowance: number; gosi: boolean; bank: string; iban: string; annualLeaveDays: number; notes: string };
-const NEW = (): Form => ({ code: "", name: "", nameEn: "", groupId: null, jobId: null, warehouseId: null, nationality: "", isSaudi: false, idNumber: "", idExpiry: null, passport: "", passportExpiry: null, phone: "", email: "", birthDate: null, hireDate: today(), contractEnd: null, basic: 0, housing: 0, transport: 0, otherAllowance: 0, gosi: true, bank: "", iban: "", annualLeaveDays: 21, notes: "" });
+type Form = { id?: number; code: string; name: string; nameEn: string; groupId: number | null; jobId: number | null; warehouseId: number | null; nationality: string; isSaudi: boolean; idNumber: string; idExpiry: string | null; passport: string; passportExpiry: string | null; phone: string; email: string; birthDate: string | null; hireDate: string; contractEnd: string | null; basic: number; housing: number; transport: number; otherAllowance: number; gosi: boolean; bank: string; iban: string; annualLeaveDays: number; notes: string; accountId: number | null };
+const NEW = (): Form => ({ code: "", name: "", nameEn: "", groupId: null, jobId: null, warehouseId: null, nationality: "", isSaudi: false, idNumber: "", idExpiry: null, passport: "", passportExpiry: null, phone: "", email: "", birthDate: null, hireDate: today(), contractEnd: null, basic: 0, housing: 0, transport: 0, otherAllowance: 0, gosi: true, bank: "", iban: "", annualLeaveDays: 21, notes: "", accountId: null });
 
-export function EmployeeWindow({ id, onClose }: { id?: number; onClose: () => void }) {
+export function EmployeeWindow({ id, records, onNew, onClose }: { id?: number; records?: FormRecords; onNew?: () => void; onClose: () => void }) {
   const utils = trpc.useUtils(); const { data: stored } = trpc.hr.employee.useQuery({ id: id! }, { enabled: !!id }); const { data: jobs } = trpc.hr.jobs.useQuery();
   const [typed, setTyped] = useState<Form | null>(id ? null : NEW()); const form = typed ?? (stored ? { ...stored } : null); const set = (values: Partial<Form>) => setTyped({ ...form!, ...values });
+  const makeAccount = trpc.hr.createEmployeeAccount.useMutation({ onSuccess: async r => { toast.success("أُنشئ حساب الموظف"); set({ accountId: r.accountId }); await utils.hr.invalidate(); }, onError: failed });
   const save = trpc.hr.saveEmployee.useMutation({ onSuccess: async r => { toast.success(`تم حفظ الموظف ${r.code}`); await utils.hr.invalidate(); onClose(); }, onError: failed });
   if (!form) return null; const wage = form.basic + form.housing + form.transport + form.otherAllowance;
   const num = (key: "basic" | "housing" | "transport" | "otherAllowance", label: string) => <Field label={label}><Input type="number" min={0} step="0.01" dir="ltr" value={form[key] || ""} onChange={e => set({ [key]: Number(e.target.value) })} /></Field>;
   return (
-    <FormWindow wide icon={UserRound} title={form.id ? `ملف الموظف ${stored?.code ?? ""}` : "إضافة موظف"} hint="بيانات الموظف وراتبه. السلف والإجازات والمكافآت والجزاءات بسنداتها." saving={save.isPending} onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الموظف"); save.mutate({ ...form, groupId: form.groupId }); }}>
+    <FormWindow wide records={records} onNew={onNew} icon={UserRound} title={form.id ? `ملف الموظف ${stored?.code ?? ""}` : "إضافة موظف"} hint="بيانات الموظف وراتبه. السلف والإجازات والمكافآت والجزاءات بسنداتها." saving={save.isPending} onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الموظف"); save.mutate({ ...form, groupId: form.groupId }); }}>
       <FormSection title="البيانات الأساسية">
         <Field label="رقم الموظف" hint="يُترك فارغًا ليُرقَّم تلقائيًا"><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
         <Field label="الاسم"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
@@ -120,7 +121,8 @@ export function EmployeeWindow({ id, onClose }: { id?: number; onClose: () => vo
         <Field label="أيام الإجازة السنوية" hint="21 يومًا، و30 بعد خمس سنوات وفق النظام"><Input type="number" min={0} max={90} dir="ltr" value={form.annualLeaveDays} onChange={e => set({ annualLeaveDays: Number(e.target.value) })} /></Field>
         <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.gosi} onChange={e => set({ gosi: e.target.checked })} />مشترك في التأمينات الاجتماعية</label>
       </FormSection>
-      <FormSection title="البنك والملاحظات">
+      <FormSection title="الحساب والبنك" hint="حساب الموظف تُصرف عليه السلف والعهد بسند صرف أو قيد، وتُرد إليه أقساطها من الراتب.">
+        <Field label="حساب الموظف"><div className="flex gap-2"><div className="min-w-0 flex-1"><AccountSelect label="حساب الموظف" value={form.accountId} onChange={accountId => set({ accountId })} /></div>{form.id && !form.accountId && <Button type="button" variant="outline" className="h-9 shrink-0" disabled={makeAccount.isPending} onClick={() => makeAccount.mutate({ employeeId: form.id! })}>إنشاء حساب</Button>}</div></Field>
         <Field label="البنك"><Input maxLength={100} value={form.bank} onChange={e => set({ bank: e.target.value })} /></Field>
         <Field label="رقم الآيبان"><Input maxLength={40} dir="ltr" placeholder="SA0000000000000000000000" value={form.iban} onChange={e => set({ iban: e.target.value.replace(/\s/g, "").toUpperCase() })} /></Field>
         <Field label="ملاحظات" wide><textarea className={`${FIELD} h-16 py-1`} maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
@@ -140,7 +142,7 @@ export function EmployeeList({ browse }: { browse?: boolean }) {
   const print = () => printReport({ title: browse ? "استعراض ملفات الموظفين" : "ملف الموظفين", period: `حتى ${today()}`, company: String(org?.name ?? ""), heads: ["الرقم", "الموظف", "المجموعة", "الوظيفة", "التعيين", "الراتب", "رصيد الإجازات", "رصيد السلف"], rows: list.map(e => [e.code, e.name, e.groupName, e.job, e.hireDate, e.wage, String(e.leaveBalance), e.advanceBalance]), totals: ["", `${list.length} موظف`, "", "", "", list.reduce((s, e) => s + e.wage, 0), "", list.reduce((s, e) => s + e.advanceBalance, 0)] });
   return (
     <Page>
-      {open && <EmployeeWindow id={open === "new" ? undefined : open} onClose={() => setOpen(null)} />}
+      {open && <EmployeeWindow key={open} id={open === "new" ? undefined : open} records={{ ids: list.map(e => e.id), current: open === "new" ? null : open, onOpen: setOpen }} onNew={browse ? undefined : () => setOpen("new")} onClose={() => setOpen(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="!text-xl font-bold">{browse ? "استعراض ملفات الموظفين" : "ملف الموظفين"}</h1><div className="flex gap-2"><Button variant="outline" disabled={!list.length} onClick={print}><Printer className="ml-1 h-4 w-4" />طباعة</Button>{!browse && <Button onClick={() => setOpen("new")}><Plus className="ml-1 h-4 w-4" />إضافة موظف</Button>}</div></div>
       <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="المجموعة"><HrGroupSelect value={group} onChange={setGroup} /></Field><Field label="الفرع"><BranchSelect value={branch} onChange={setBranch} /></Field>

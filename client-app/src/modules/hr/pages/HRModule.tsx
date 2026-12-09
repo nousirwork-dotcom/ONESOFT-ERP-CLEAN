@@ -16,7 +16,7 @@ export const menuSections = [
     { id: "settings", label: "إعدادات الموارد البشرية", icon: Settings, path: "/hr/settings" },
   ] },
   { id: "advances", label: "السلف", icon: CreditCard, children: [
-    { id: "advance", label: "سند سلفة", icon: CreditCard, path: "/hr/advances" },
+    { id: "advance", label: "سند خصائص سلفة", icon: CreditCard, path: "/hr/advances" },
     { id: "advance-balances", label: "ملف السلف والأقساط", icon: ClipboardList, path: "/hr/advance-balances" },
   ] },
   { id: "documents", label: "السندات", icon: CalendarDays, children: [
@@ -65,7 +65,7 @@ function Content({ id, onSelect }: { id: string; onSelect: (id: string) => void 
     case "groups": return <HrGroups />;
     case "jobs": return <HrJobs />;
     case "settings": return <HrSettings />;
-    case "advance": return <HrDocuments kind="advance" />;
+    case "advance": return <HrDocuments kind="plan" />;
     case "advance-balances": return <AdvanceBalances />;
     case "leave": return <HrDocuments kind="leave" />;
     case "reward": return <HrDocuments kind="reward" />;

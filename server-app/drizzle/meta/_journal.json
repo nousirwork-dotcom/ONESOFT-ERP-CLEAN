@@ -981,6 +981,13 @@
       "when": 1787208200000,
       "tag": "0140_asset_tree",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1787208300000,
+      "tag": "0141_hr_plans",
+      "breakpoints": true
     }
   ]
 }

@@ -1,35 +1,67 @@
-import { useState, type ElementType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
+import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
+import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
 import { ChevronDown, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Input } from "@/core/ui/input";
 
-/** The settings form window: a title with its icon, sections that scroll, and save at the bottom. */
-export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, onClose, onSubmit, children }: {
+/** The records a window can step through, in the order of the list it was opened from. */
+export type FormRecords = { ids: number[]; current?: number | null; onOpen: (id: number) => void };
+
+/**
+ * The form window: a title with its icon, sections that scroll, and the program's
+ * command bar at the bottom: save, new, delete, the record arrows, print and exit.
+ */
+export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, onNew, onDelete, onPrint, onClose, onSubmit, children }: {
   icon: ElementType; title: string; hint?: string; saving: boolean; disabled?: boolean; submitLabel?: string; /** For tabs and tables, at one height whatever is in them. */ wide?: boolean;
-  /** Beside the save button. */ footer?: ReactNode; onClose: () => void; onSubmit: () => void; children: ReactNode;
+  /** Above the command bar. */ footer?: ReactNode; records?: FormRecords; onNew?: () => void; onDelete?: () => void; onPrint?: () => void;
+  onClose: () => void; onSubmit: () => void; children: ReactNode;
 }) {
+  const form = useRef<HTMLFormElement>(null);
+  const [dirty, setDirty] = useState(false);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  // A record opened in this window starts clean.
+  useEffect(() => setDirty(false), [records?.current]);
+  const away = (go: () => void) => (dirty ? setLeaving(() => go) : go());
+  const ids = records?.ids ?? []; const at = records?.current != null ? ids.indexOf(records.current) : -1;
+  const step = (index: number) => { const id = ids[index]; if (id != null && records) away(() => records.onOpen(id)); };
+  const noRecords = "لا توجد سجلات للتنقل بينها";
+  const nav = (enabled: boolean, onClick: () => void, reason: string) => ({ supported: !!records, stateEnabled: enabled && !saving, disabledReason: records ? reason : noRecords, onClick });
+  const actions: ToolbarActionMap = {
+    save: { stateEnabled: !saving && !disabled, loading: saving, disabledReason: disabled ? "السجل لا يقبل التعديل" : undefined, onClick: () => form.current?.requestSubmit() },
+    ...(onNew && { new: { stateEnabled: !saving, onClick: () => away(onNew) } }),
+    ...(onDelete && { delete: { stateEnabled: !saving && !!records?.current, disabledReason: "لم يُحفظ السجل بعد", onClick: onDelete } }),
+    first: nav(at !== 0 && ids.length > 0, () => step(0), "هذا أول سجل"),
+    previous: nav(at > 0 || (at < 0 && ids.length > 0), () => step(at < 0 ? ids.length - 1 : at - 1), "هذا أول سجل"),
+    next: nav(at >= 0 && at < ids.length - 1, () => step(at + 1), "هذا آخر سجل"),
+    last: nav(at !== ids.length - 1 && ids.length > 0, () => step(ids.length - 1), "هذا آخر سجل"),
+    ...(onPrint && { print: { stateEnabled: !saving, onClick: onPrint } }),
+    exit: { stateEnabled: !saving, onClick: () => away(onClose) },
+  };
   return (
-    <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-      <DialogContent dir="rtl" showCloseButton={false} className={`${wide ? "w-[1080px]" : "w-[720px]"} max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl`}>
-        <div className={`flex max-h-[var(--window-max-h)] flex-col ${wide ? "h-[700px]" : ""}`}>
+    <Dialog open onOpenChange={open => { if (!open && !saving) away(onClose); }}>
+      <DialogContent dir="rtl" showCloseButton={false} className={`${wide ? "w-[960px]" : "w-[820px]"} max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl`}>
+        <div className={`flex max-h-[min(var(--window-max-h),calc(100vh-120px))] flex-col ${wide ? "h-[620px]" : ""}`}>
           <DialogHeader className="shrink-0 border-b px-6 py-4 text-right">
             <div className="flex items-center justify-between gap-4">
               <FormTitle icon={Icon} title={<DialogTitle className="text-xl">{title}</DialogTitle>} hint={hint} />
-              <Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={onClose}><X className="h-4 w-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={() => away(onClose)}><X className="h-4 w-4" /></Button>
             </div>
           </DialogHeader>
           {/* Windows opened from this one submit their own form only. */}
-          <form className="flex min-h-0 flex-1 flex-col" onSubmit={e => { e.preventDefault(); e.stopPropagation(); onSubmit(); }}>
+          <form ref={form} className="flex min-h-0 flex-1 flex-col" onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); e.stopPropagation(); if (saving || disabled) return; setDirty(false); onSubmit(); }}>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{children}</div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-4">
-              <Button type="submit" disabled={saving || disabled}>{saving ? "جاري الحفظ..." : submitLabel}</Button>
-              <Button type="button" variant="outline" disabled={saving} onClick={onClose}>إلغاء</Button>
-              {footer}
+            {footer && <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-2">{footer}</div>}
+            <div className="shrink-0 overflow-x-auto border-t bg-muted/30 px-2 py-1.5" title={submitLabel === "حفظ" ? undefined : `حفظ: ${submitLabel}`}>
+              <UnifiedBottomToolbar compact actions={actions} activeAction={saving ? "save" : undefined} />
             </div>
           </form>
         </div>
       </DialogContent>
+      <UnsavedChangesDialog open={!!leaving} onDiscard={() => { const go = leaving; setLeaving(null); setDirty(false); go?.(); }} onCancel={() => setLeaving(null)}
+        onSave={disabled ? undefined : () => { setLeaving(null); form.current?.requestSubmit(); }} />
     </Dialog>
   );
 }

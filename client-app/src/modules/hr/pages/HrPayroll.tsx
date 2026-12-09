@@ -139,7 +139,7 @@ export function HrReports() {
 export function HrDocumentReports() {
   const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`); const [to, setTo] = useState(today()); const [kind, setKind] = useState(""); const [employee, setEmployee] = useState<number | null>(null);
   const { data } = trpc.hr.documents.useQuery({ kind: (kind || undefined) as "advance" | undefined, from, to, employeeId: employee ?? undefined }); const { data: org } = trpc.orgs.currentOrg.useQuery();
-  const list = data ?? []; const KINDS = { advance: "سند سلفة", reward: "سند مكافأة", penalty: "سند جزاء", leave: "سند إجازة", payroll: "سند راتب", termination: "سند إنهاء خدمة" };
+  const list = data ?? []; const KINDS = { advance: "سند سلفة", plan: "سند خصائص سلفة", reward: "سند مكافأة", penalty: "سند جزاء", leave: "سند إجازة", payroll: "سند راتب", termination: "سند إنهاء خدمة" };
   const print = () => printReport({ title: "تقرير سندات الموظفين", period: `من ${from} إلى ${to}`, company: String(org?.name ?? ""), heads: ["الرقم", "النوع", "التاريخ", "الموظف", "الشهر / المدة", "المبلغ", "القيد", "الحالة"], rows: list.map(d => [d.number, d.kindName, d.date, d.employee || `${d.employees} موظف`, d.kind === "leave" ? `${d.days} يوم` : d.month ?? "", d.kind === "payroll" ? d.net : d.amount, d.entryNumber ?? "", d.posted ? "مرحّل" : "مسودة"]) });
   return (
     <Page>

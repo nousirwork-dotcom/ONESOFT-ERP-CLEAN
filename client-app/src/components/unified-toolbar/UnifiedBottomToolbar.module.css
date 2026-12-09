@@ -252,3 +252,42 @@
   margin:     4px 0;
   background: #ddd6cd;
 }
+
+/* ─── The small bar of a form window ───────────────────────────────── */
+.compact {
+  padding: 0;
+  background: transparent;
+}
+
+.compact .toolbarGroups {
+  justify-content: space-between;
+  min-width: max-content;
+  gap: 0;
+  padding: 3px;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.compact .toolbarButton,
+.compact .toolbarButton[data-action="delete"],
+.compact .toolbarButton[data-action="cancel"] {
+  width: 40px;
+  min-width: 40px;
+  height: 36px;
+  padding-inline: 0;
+}
+
+.compact .toolbarIcon {
+  width: 15px;
+  height: 15px;
+}
+
+.compact .toolbarLabel {
+  font-size: 10px;
+  line-height: 12px;
+}
+
+.compact .toolbarGroup + .toolbarGroup {
+  margin-inline-start: 4px;
+  padding-inline-start: 4px;
+}

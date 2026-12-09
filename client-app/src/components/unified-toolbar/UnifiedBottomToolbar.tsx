@@ -26,6 +26,8 @@ interface UnifiedBottomToolbarProps {
   tools?: ToolbarToolItem[];
   activeAction?: ToolbarActionId;
   className?: string;
+  /** The small bar of a window: every command, smaller, the key in its tooltip. */
+  compact?: boolean;
 }
 
 function getDisabledReason(
@@ -69,6 +71,7 @@ export function UnifiedBottomToolbar({
   tools = DEFAULT_DOCUMENT_TOOLS,
   activeAction,
   className = "",
+  compact = false,
 }: UnifiedBottomToolbarProps) {
   const { focusedEntity, previewFocusedEntity } = useFocusedEntityRegistrySafe();
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -111,7 +114,8 @@ export function UnifiedBottomToolbar({
     });
   }, [toolsOpen]);
 
-  useToolbarShortcuts(actions, () => setToolsOpen((current) => !current));
+  useToolbarShortcuts(actions, () => setToolsOpen((current) => !current), compact);
+  const groups = TOOLBAR_GROUPS;
 
   useLayoutEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -151,11 +155,11 @@ export function UnifiedBottomToolbar({
   return (
     <div
       dir="rtl"
-      className={`${styles.toolbarOuter} ${className}`}
+      className={`${styles.toolbarOuter} ${compact ? styles.compact : ""} ${className}`}
       aria-label="شريط أوامر الشاشة"
     >
       <div className={styles.toolbarGroups}>
-          {TOOLBAR_GROUPS.map((group) => (
+          {groups.map((group) => (
             <div
               key={group.id}
               className={styles.toolbarGroup}
@@ -187,7 +191,7 @@ export function UnifiedBottomToolbar({
                     ref={item.id === "tools" ? toolsButtonRef : undefined}
                     type="button"
                     disabled={!enabled}
-                    title={enabled ? item.label : disabledReason}
+                    title={enabled ? (item.shortcut ? `${item.label} (${item.shortcut})` : item.label) : disabledReason}
                     aria-label={item.label}
                     aria-disabled={!enabled}
                     aria-expanded={item.id === "tools" ? toolsOpen : undefined}
@@ -203,9 +207,11 @@ export function UnifiedBottomToolbar({
                       strokeWidth={2.2}
                     />
                     <span className={styles.toolbarLabel}>{item.label}</span>
-                    <span dir="ltr" className={styles.toolbarShortcut}>
-                      {item.shortcut ?? "\u00A0"}
-                    </span>
+                    {!compact && (
+                      <span dir="ltr" className={styles.toolbarShortcut}>
+                        {item.shortcut ?? "\u00A0"}
+                      </span>
+                    )}
                   </button>
                 );
               })}

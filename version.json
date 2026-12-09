@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0140_asset_tree",
+  "schemaVersion": "0141_hr_plans",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

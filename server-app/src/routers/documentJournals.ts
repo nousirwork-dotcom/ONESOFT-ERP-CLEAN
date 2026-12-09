@@ -40,6 +40,8 @@ export const DOC_TYPES = [
   { id: 'stock_receipt_items',  label: 'سند توريد أصناف' },
   { id: 'customers_journal',    label: 'دفتر العملاء' },
   { id: 'suppliers_journal',    label: 'دفتر الموردين' },
+  { id: 'hr_advance_plan',      label: 'سند خصائص سلفة' },
+  { id: 'hr_payroll',           label: 'سند راتب' },
 ];
 
 const journalInputShape = {

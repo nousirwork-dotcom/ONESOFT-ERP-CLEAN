@@ -39,6 +39,8 @@ function canExecuteAction(
 export function useToolbarShortcuts(
   actions: ToolbarActionMap,
   onToggleTools?: () => void,
+  /** A window over the screen: its keys win over the screen behind it. */
+  first = false,
 ) {
   const inFront = useIsTabInFront();
   useEffect(() => {
@@ -49,7 +51,7 @@ export function useToolbarShortcuts(
       if (!canExecuteAction(shortcutAction, actions)) return;
 
       event.preventDefault();
-      event.stopPropagation();
+      if (first) event.stopImmediatePropagation(); else event.stopPropagation();
 
       if (shortcutAction === "tools") {
         onToggleTools?.();
@@ -59,7 +61,7 @@ export function useToolbarShortcuts(
       void actions[shortcutAction]?.onClick?.();
     }
 
-    window.addEventListener("keydown", handleKeyboardShortcut);
-    return () => window.removeEventListener("keydown", handleKeyboardShortcut);
-  }, [actions, onToggleTools, inFront]);
+    window.addEventListener("keydown", handleKeyboardShortcut, first);
+    return () => window.removeEventListener("keydown", handleKeyboardShortcut, first);
+  }, [actions, onToggleTools, inFront, first]);
 }
