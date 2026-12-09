@@ -1,3 +1,4 @@
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { useState } from "react";
 import { CheckCircle2, FileText, Pencil, Plus, Printer, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -143,6 +144,7 @@ export function AssetDocumentReports() {
       <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">تقارير مستندات الأصول الثابتة</h1><Button variant="outline" disabled={!list.length} onClick={print}><Printer className="ml-1 h-4 w-4" />طباعة</Button></div>
       <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <DateField label="من تاريخ" value={from} onChange={setFrom} /><DateField label="إلى تاريخ" value={to} onChange={setTo} />
+        <div className="flex items-end sm:col-span-2 lg:col-span-4"><PeriodPresets from={from} to={to} onPick={(a, b) => { setFrom(a); setTo(b); }} /></div>
         <Field label="نوع المستند"><select aria-label="نوع المستند" className={FIELD} value={kind} onChange={e => setKind(e.target.value as DocKind | "")}><option value="">الكل</option>{(Object.keys(KIND_NAMES) as DocKind[]).map(k => <option key={k} value={k}>{KIND_NAMES[k]}</option>)}</select></Field>
         <Field label="الحالة"><select aria-label="الحالة" className={FIELD} value={state} onChange={e => setState(e.target.value)}><option value="">الكل</option><option value="posted">مرحّل</option><option value="draft">مسودة</option></select></Field>
       </div></Card>

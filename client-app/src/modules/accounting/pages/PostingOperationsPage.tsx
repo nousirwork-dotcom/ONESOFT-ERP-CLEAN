@@ -1,3 +1,4 @@
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { useState, CSSProperties } from "react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
@@ -192,6 +193,7 @@ export default function PostingOperationsPage() {
               <Label className="text-[11px] text-slate-600">إلى تاريخ</Label>
               <DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-8 text-[12px]" />
             </div>
+            <div className="flex items-end"><PeriodPresets from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); }} /></div>
           </div>
 
           {/* الحسابات */}

@@ -1,3 +1,4 @@
+import { PeriodPresets, SortOrder } from "@/shared/components/PeriodPresets";
 import PosIcon from "@/shared/components/PosIcon";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect } from "react";
@@ -1346,6 +1347,7 @@ function SalesInvoicesReport() {
             <span style={labelStyle}>إلى تاريخ</span>
             <DateSegmentInput value={dateTo} onChange={setDateTo} standalone style={{ ...inputStyle, width: 140 }} />
           </div>
+          <PeriodPresets className="self-end" from={dateFrom} to={dateTo} onPick={(from, to) => { setDateFrom(from); setDateTo(to); }} />
 
           {/* المخزن */}
           <div style={{ display: "flex", flexDirection: "column" }}>
@@ -1944,9 +1946,10 @@ const DOC_TYPE_CONFIG: Record<string, { label: string; color: string; bg: string
 };
 
 function SalesTransactionsView() {
-  const today = new Date().toISOString().split("T")[0];
-  const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-    .toISOString().split("T")[0];
+  // On this computer's calendar: at night UTC is still yesterday.
+  const today = new Date().toLocaleDateString("en-CA");
+  const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toLocaleDateString("en-CA");
+  const [newest, setNewest] = useState(true);
 
   const [dateFrom, setDateFrom] = useState(firstOfMonth);
   const [dateTo, setDateTo]     = useState(today);
@@ -1960,9 +1963,8 @@ function SalesTransactionsView() {
     search: search || undefined,
   });
 
-  const filtered = typeFilter === "all"
-    ? allInvoices
-    : allInvoices.filter(r => r.invoiceType === typeFilter);
+  const filtered = (typeFilter === "all" ? allInvoices : allInvoices.filter(r => r.invoiceType === typeFilter))
+    .slice().sort((a, b) => { const when = (r: typeof a) => `${String(r.invoiceDate ?? "").slice(0, 10)} ${String((r as { createdAt?: unknown }).createdAt ?? "")}`; return newest ? when(b).localeCompare(when(a)) : when(a).localeCompare(when(b)); });
 
   const fmt = (v: string | null | undefined) =>
     v ? parseFloat(v).toLocaleString("ar-EG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00";
@@ -2026,6 +2028,8 @@ function SalesTransactionsView() {
           <span style={{ fontSize: 12, color: "#6B7280" }}>إلى</span>
           <DateSegmentInput value={dateTo} onChange={setDateTo} standalone
             style={{ padding: "3px 8px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} />
+          <PeriodPresets from={dateFrom} to={dateTo} onPick={(from, to) => { setDateFrom(from); setDateTo(to); }} />
+          <SortOrder newest={newest} onChange={setNewest} />
         </div>
 
         {/* بحث */}

@@ -570,7 +570,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [showChangePassword, setShowChangePassword] = useState(false);
   const { loading, user, logout } = useAuth();
   const isMobile = useIsMobile();
-  const { openTab, showDashboard, isPosWorkspaceActive } = useTabManager();
+  const { openTab, showDashboard, isPosWorkspaceActive, tabs: openTabs, activeTabId: frontTab, dashboardVisible: onDashboard } = useTabManager();
+  // In the vertical layout a screen in front starts at the top of the window, over the row of the user and notices.
+  const screenInFront = !onDashboard && openTabs.some(tab => tab.id === frontTab && tab.windowState !== "minimized");
   const { lang, toggleLang, dir, isAr } = useLang();
   const topBarModule = useTopBarModule();
   const isResizing = useRef(false);
@@ -850,7 +852,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <SidebarInset className="flex flex-col h-screen overflow-hidden" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
-        <header className="sticky top-0 z-10 flex items-center gap-3 px-4 h-10 border-b border-[#D4CDC1] bg-[#DDD4C4] dark:bg-slate-900 dark:border-slate-700" dir={dir} style={{ display: isPosWorkspaceActive ? 'none' : undefined }}>
+        <header className="sticky top-0 z-10 flex items-center gap-3 px-4 h-10 border-b border-[#D4CDC1] bg-[#DDD4C4] dark:bg-slate-900 dark:border-slate-700" dir={dir} style={{ display: isPosWorkspaceActive || screenInFront ? 'none' : undefined }}>
           <SidebarTrigger className="text-muted-foreground hover:text-foreground" />
           <div className="flex-1" />
           <div className="flex items-center gap-2">

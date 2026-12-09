@@ -109,7 +109,7 @@ export default function ModuleShell({
           <div className="flex-1 min-h-0 overflow-y-auto">
             <div className="max-w-5xl mx-auto px-6 py-6 space-y-4">
               {groups.map((section) => (
-                <section key={section.id} className="rounded-2xl border border-border bg-card/60 p-4">
+                <section key={section.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
                   <h3 className="mb-3 flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">{iconOf(section, section, "w-4 h-4 text-primary")}{section.label}</h3>
                   <div className="flex flex-wrap justify-start gap-3">
                     {section.children!.map((item) => (

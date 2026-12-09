@@ -1,3 +1,4 @@
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useMemo, useRef, useCallback, useEffect, createContext, useContext } from "react";
@@ -3451,6 +3452,7 @@ function AccountLedgerPage({
                 <span style={fieldLabel}>تاريخ نهاية الفترة</span>
                 <div style={{ flex: 1 }}><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-6 text-xs" /></div>
               </div>
+              <PeriodPresets className="mt-1" from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); }} />
             </div>
 
             {/* account range */}
@@ -4018,6 +4020,7 @@ function LedgerDialogBody({
               <Label className="text-xs">إلى تاريخ</Label>
               <DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-8 text-xs" />
             </div>
+            <div className="flex items-end"><PeriodPresets from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); }} /></div>
             <div className="flex items-end">
               <Button size="sm" className="h-8 text-xs w-full gap-1"
                 onClick={() => setQueried({ accountId, fromDate, toDate })}>

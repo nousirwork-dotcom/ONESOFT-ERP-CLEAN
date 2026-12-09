@@ -1,3 +1,4 @@
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useEffect, useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
@@ -153,6 +154,7 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
         </select>
         <label className="flex items-center gap-1">من <span role="group" aria-label="من تاريخ" className="inline-block w-40"><DateSegmentInput value={fromDate} onChange={setFromDate} standalone className="h-9 w-full text-xs" /></span></label>
         <label className="flex items-center gap-1">إلى <span role="group" aria-label="إلى تاريخ" className="inline-block w-40"><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-9 w-full text-xs" /></span></label>
+        <PeriodPresets from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); }} />
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={postedOnly} onChange={() => setPostedOnly(!postedOnly)} /> المرحّل فقط</label>
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={includeCash} onChange={() => setIncludeCash(!includeCash)} /> اعرض الفواتير النقدية</label>
         {stamp.choices}

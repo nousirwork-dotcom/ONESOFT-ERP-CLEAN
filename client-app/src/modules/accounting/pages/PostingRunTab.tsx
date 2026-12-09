@@ -1,3 +1,4 @@
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
@@ -194,6 +195,7 @@ export default function PostingRunTab() {
             </Field>
             <Field label="من تاريخ"><DateSegmentInput value={fromDate} onChange={(v) => { setFromDate(v); changed(); }} standalone className="h-9 w-full text-xs" /></Field>
             <Field label="إلى تاريخ"><DateSegmentInput value={toDate} onChange={(v) => { setToDate(v); changed(); }} standalone className="h-9 w-full text-xs" /></Field>
+            <div className="col-span-2 flex items-end"><PeriodPresets from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); changed(); }} /></div>
             <Field label="من مستند رقم"><input className={`${INPUT} w-full`} value={fromNumber} placeholder="الكل" onChange={(e) => { setFromNumber(e.target.value); changed(); }} /></Field>
             <Field label="إلى مستند رقم"><input className={`${INPUT} w-full`} value={toNumber} placeholder="الكل" onChange={(e) => { setToNumber(e.target.value); changed(); }} /></Field>
             <div className="col-span-2">

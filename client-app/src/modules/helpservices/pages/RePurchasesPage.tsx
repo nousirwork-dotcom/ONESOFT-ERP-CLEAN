@@ -1,3 +1,4 @@
+import { PeriodPresets } from "@/shared/components/PeriodPresets";
 /**
  * RePurchasesPage.tsx -- البيان التفصيلي للمشتريات (Phase 3c)
  * تبسيط الإدخال: إجمالي شامل فقط قابل للتعديل، باقي الحقول محسوب تلقائيًا
@@ -1150,6 +1151,7 @@ ${rows.map((r: any, i: number) => {
           <DateSegmentInput value={dateFrom} onChange={setDateFrom} standalone className="h-8 text-sm" style={{ borderColor: C.border, borderRadius: 4 }} />
           <span className="text-muted-foreground text-xs">→</span>
           <DateSegmentInput value={dateTo} onChange={setDateTo} standalone className="h-8 text-sm" style={{ borderColor: C.border, borderRadius: 4 }} />
+          <PeriodPresets from={dateFrom} to={dateTo} onPick={(from, to) => { setDateFrom(from); setDateTo(to); }} />
         </div>
       </div>
 
