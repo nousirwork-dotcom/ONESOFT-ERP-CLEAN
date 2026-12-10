@@ -1030,6 +1030,13 @@
       "when": 1787208900000,
       "tag": "0147_pos_notes_cash",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1787209000000,
+      "tag": "0148_product_attributes",
+      "breakpoints": true
     }
   ]
 }

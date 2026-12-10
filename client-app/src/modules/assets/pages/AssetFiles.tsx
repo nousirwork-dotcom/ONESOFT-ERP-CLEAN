@@ -173,8 +173,8 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
       {stored && (
         <FormTab id="balances" label="الأرصدة والحركات">
           <FormSection title="الأرصدة والحركات">
-            <Field label="التكلفة الحالية"><b dir="ltr">{money(stored.standing.cost)}</b></Field><Field label="مجمع الإهلاك"><b dir="ltr">{money(stored.standing.accumulated)}</b></Field>
-            <Field label="القيمة الدفترية"><b dir="ltr">{money(stored.standing.bookValue)}</b></Field><Field label="آخر إهلاك حتى"><b>{stored.standing.depreciatedTo ?? "لم يُهلك بعد"}</b></Field>
+            <Field label="التكلفة الحالية"><b dir="ltr" className="block text-right">{money(stored.standing.cost)}</b></Field><Field label="مجمع الإهلاك"><b dir="ltr" className="block text-right">{money(stored.standing.accumulated)}</b></Field>
+            <Field label="القيمة الدفترية"><b dir="ltr" className="block text-right">{money(stored.standing.bookValue)}</b></Field><Field label="آخر إهلاك حتى"><b className="block">{stored.standing.depreciatedTo ?? "لم يُهلك بعد"}</b></Field>
             {stored.history.length > 0 && <div className="col-span-2"><ListTable heads={["المستند", "النوع", "التاريخ", "الفترة", "المبلغ", "الحالة"]}>{stored.history.map(h => <tr key={`${h.id}`} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{KIND_NAMES[h.kind]}</td><td className="p-2">{h.date}</td><td className="p-2">{h.from ? `${h.from} - ${h.to}` : ""}</td><td className="p-2" dir="ltr">{money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div>}
           </FormSection>
           </FormTab>

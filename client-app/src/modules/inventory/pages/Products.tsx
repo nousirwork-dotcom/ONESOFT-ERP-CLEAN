@@ -45,6 +45,7 @@ import { onAskedProduct } from "@/shared/lib/askProduct";
 import { PRODUCT_EXTRAS } from "@/shared/lib/productExtras";
 import { smallerPicture } from "@/shared/lib/smallerPicture";
 import PosFields from "./PosFields";
+import { ProductAttributes } from "@/shared/components/ProductAttributes";
 import ProductDiscount from "./ProductDiscount";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
 import { toast } from "sonner";
@@ -766,6 +767,7 @@ export function ProductCard({
         <div className="product-card-content flex-1 overflow-y-auto p-4">
 
         {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} negative={form.negativeStock} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
+        {activeTab === "main" && productId && <ProductAttributes productId={productId} readOnly={readOnly} />}
         {/* ===== التبويب 1: النافذة الرئيسية ===== */}
         {activeTab === "main" && (
           <div className="space-y-0 border border-[#BEBEBE] dark:border-slate-600 rounded overflow-hidden text-sm">

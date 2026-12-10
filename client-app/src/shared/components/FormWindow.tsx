@@ -138,7 +138,7 @@ export function ListTable({ heads, empty, children }: { heads: string[]; empty?:
     <div data-ui="list" className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full text-xs">
         <thead className="bg-muted/40"><tr data-ui="grid-head">{heads.map((head, i) => <th key={i} className="p-2 text-right">{head}</th>)}</tr></thead>
-        <tbody>{empty ? <tr><td colSpan={heads.length} className="p-8 text-center text-muted-foreground">{empty}</td></tr> : children}</tbody>
+        <tbody className="[&>tr:nth-child(even)]:bg-gray-100/70 dark:[&>tr:nth-child(even)]:bg-white/5">{empty ? <tr><td colSpan={heads.length} className="p-8 text-center text-muted-foreground">{empty}</td></tr> : children}</tbody>
       </table>
     </div>
   );

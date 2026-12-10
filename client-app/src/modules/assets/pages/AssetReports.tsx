@@ -76,6 +76,7 @@ export function AssetReports() {
 
       {report === "movement" && <ListTable heads={["المجموعة", "تكلفة أول المدة", "إضافات", "استبعادات", "تكلفة آخر المدة", "مجمع أول المدة", "إهلاك الفترة", "مجمع المستبعد", "مجمع آخر المدة", "القيمة الدفترية"]} empty={!movement.length && "لا توجد حركة في الفترة"}>
         {movement.map(g => <tr key={g.name} className="border-t"><td className="p-2 font-semibold">{g.name}</td>{[g.openCost, g.added, g.disposedCost, g.closeCost, g.openWear, g.wear, g.disposedWear, g.closeWear, g.book].map((v, i) => <td key={i} className="p-2" dir="ltr">{money(v)}</td>)}</tr>)}
+        {movement.length > 0 && <tr className="border-t-2 bg-muted font-bold"><td className="p-2">الإجمالي</td>{(["openCost", "added", "disposedCost", "closeCost", "openWear", "wear", "disposedWear", "closeWear", "book"] as const).map(k => <td key={k} className="p-2" dir="ltr">{money(movement.reduce((s, g) => s + g[k], 0))}</td>)}</tr>}
       </ListTable>}
 
       {report === "schedule" && (asset ? <>

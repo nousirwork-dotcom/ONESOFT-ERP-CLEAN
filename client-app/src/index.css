@@ -452,3 +452,7 @@ body.form-stepping [data-slot="dialog-overlay"], body.form-stepping [data-slot="
 /* Or white, with a soft shadow and a gold line beneath. */
 :root:not(.dark)[data-topbar="white"] .app-topbar { background: #ffffff !important; border-bottom: 3px solid #F2A11B !important; box-shadow: 0 2px 8px rgb(60 45 20 / 0.12); }
 :root:not(.dark)[data-topbar="white"] .app-topbar > div { border-color: #EFE7DA !important; }
+
+/* A number in an Arabic table reads left to right, yet stands under its heading: on the right, as the
+   headings are. Of no weight, so a table that sets its own alignment keeps it. */
+:where([dir="rtl"] td[dir="ltr"], [dir="rtl"] th[dir="ltr"]) { text-align: right; }
