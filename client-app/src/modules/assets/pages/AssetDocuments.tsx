@@ -1,5 +1,5 @@
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { CheckCircle2, FileText, Pencil, Plus, Printer, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
@@ -18,6 +18,9 @@ const HINTS: Record<DocKind, string> = {
   depreciation: "يحسب إهلاك الأصول المختارة حتى تاريخ المستند، من اليوم التالي لآخر إهلاك لكل أصل، ويُقيَّد على مصروف الإهلاك ومجمعه.",
   disposal: "يُخرج الأصل من الدفاتر ببيعه أو إتلافه: يُقفل تكلفته ومجمع إهلاكه، ويُثبت الثمن والربح أو الخسارة. رحّل إهلاكه حتى تاريخ التخلص أولًا.",
 };
+
+const METHODS: Record<string, string> = { straight: "القسط الثابت", declining: "القسط المتناقص" };
+const BASES: Record<string, string> = { day: "باليوم", month: "بالشهر", usage: "بساعات التشغيل" };
 
 /** One document: its head, its assets, and what it does once posted. */
 function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; records?: FormRecords; onNew?: () => void; onClose: () => void }) {
@@ -38,6 +41,8 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
   const store = async () => { const r = await save.mutateAsync({ id: doc.id, kind: doc.kind, date: doc.date, warehouseId: doc.warehouseId, description: doc.description, counterAccountId: doc.counterAccountId, proceeds: doc.proceeds, journalId: doc.id ? undefined : book, lines: doc.lines.map(({ assetId, amount, newLifeMonths, newSalvage, newStartDate, newMethod, newBasis, newRate, hours, note }) => ({ assetId, amount, newLifeMonths, newSalvage, newStartDate: newStartDate ?? null, newMethod: newMethod ?? null, newBasis: newBasis ?? null, newRate: newRate ?? null, hours: hours ?? null, note })) }); set({ id: r.id }); await refresh(); return r.id; };
   const busy = save.isPending || post.isPending || unpost.isPending; const locked = !!doc.posted;
   const { data: books } = trpc.documentJournals.list.useQuery({ docTypes: [`asset_${doc.kind}`] }); const book = doc.journalId ?? (books?.length === 1 ? books[0].id : null);
+  /** A new document's number, as its book will give it on saving. */
+  const coming = (() => { const b = books?.find(x => x.id === book) ?? books?.[0]; if (!b) return ""; const seq = Math.min(b.currentSeq ? Math.max(b.currentSeq + (b.increment || 1), b.firstNumber) : b.firstNumber, b.lastNumber); return `${b.numberPrefix ?? ""}${b.includeYear ? `${new Date().getFullYear()}-` : ""}${String(seq).padStart(b.numDigits || 1, "0")}`; })();
   return (
     <FormWindow wide records={records ? { ...records, current: doc.id ?? null } : undefined} onNew={onNew} icon={FileText} title={`${KIND_NAMES[doc.kind]}${doc.number ? ` ${doc.number}` : ""}`} hint={HINTS[doc.kind]} saving={busy} disabled={locked} submitLabel="حفظ مسودة" onClose={onClose}
       onSubmit={() => void store().then(() => toast.success("تم حفظ المستند")).catch(() => undefined)}
@@ -48,6 +53,7 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
       </>}>
       {locked && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">المستند مرحّل. لتعديله فك الترحيل أولًا.</p>}
       <FormSection title="بيانات المستند">
+        <Field label="رقم المستند" hint={doc.number ? undefined : "يُعطى عند الحفظ"}><Input readOnly dir="ltr" className="bg-muted/40 text-right font-mono" aria-label="رقم المستند" value={doc.number || coming} /></Field>
         <Field label="الدفتر" hint={books && !books.length ? "أنشئ دفترًا لهذا المستند من إعدادات النظام ← دفاتر المستندات" : undefined}><select aria-label="الدفتر" className={FIELD} disabled={locked || !!doc.id} value={book ?? ""} onChange={e => set({ journalId: Number(e.target.value) || null })}><option value="">الدفتر الافتراضي{books?.[0] ? ` (${books[0].name})` : ""}</option>{books?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
         <DateField label={doc.kind === "depreciation" ? "إهلاك حتى تاريخ" : "التاريخ"} value={doc.date} onChange={date => !locked && set({ date })} />
         <Field label="الفرع"><BranchSelect value={doc.warehouseId} onChange={warehouseId => !locked && set({ warehouseId })} empty="بدون فرع" /></Field>
@@ -57,9 +63,11 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
       </FormSection>
       <div className="space-y-2">
         {!locked && <div className="flex flex-wrap items-center gap-2"><select aria-label="إضافة أصل" className={`${FIELD} !w-80`} value={adding} onChange={e => add(Number(e.target.value))}><option value="">إضافة أصل...</option>{free.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>{doc.kind === "depreciation" && free.length > 0 && <Button type="button" variant="outline" size="sm" onClick={addAllDue}>كل الأصول</Button>}</div>}
-        <ListTable heads={doc.kind === "properties" ? ["الأصل", "طريقة الإهلاك", "حساب الإهلاك", "النسبة السنوية %", "العمر الافتراضي الجديد (شهر)", "تاريخ بداية الإهلاك", "قيمة الأصل كخردة", "تغيير التكلفة (+/-)", "ملاحظة", ""] : doc.kind === "depreciation" ? ["الأصل", "من", "إلى", "ساعات التشغيل", "الإهلاك", ""] : ["الأصل", "القيمة الدفترية", "ملاحظة", ""]} empty={!doc.lines.length && "أضف الأصول التي يخصها المستند."}>
-          {doc.lines.map((l, i) => { const d = due?.find(x => x.assetId === l.assetId); return (
-            <tr key={l.assetId} className="border-t"><td className="p-2"><b className="font-mono">{l.code}</b> {l.name}</td>
+        <ListTable heads={doc.kind === "properties" ? ["الأصل", "طريقة الإهلاك", "حساب الإهلاك", "النسبة السنوية %", "العمر الافتراضي (شهر)", "تاريخ بداية الإهلاك", "قيمة الأصل كخردة", "تغيير التكلفة (+/-)", "ملاحظة", ""] : doc.kind === "depreciation" ? ["الأصل", "من", "إلى", "ساعات التشغيل", "الإهلاك", ""] : ["الأصل", "القيمة الدفترية", "ملاحظة", ""]} empty={!doc.lines.length && "أضف الأصول التي يخصها المستند."}>
+          {doc.lines.map((l, i) => { const d = due?.find(x => x.assetId === l.assetId); const a = assets?.find(x => x.id === l.assetId); const changes = doc.kind === "properties"; return (<Fragment key={l.assetId}>
+            {changes && <tr className="border-t bg-slate-100/80 text-xs dark:bg-white/5"><td className="p-2 align-top" rowSpan={2}><b className="font-mono">{l.code}</b> {l.name}<span className="mt-1 block text-[11px] font-normal text-muted-foreground">الصف الأول الحالي، والثاني التغيير</span></td>
+              {a ? [METHODS[a.method], BASES[a.basis], a.method === "declining" ? `${a.rate}%` : "-", a.lifeMonths, a.startDate, money(a.salvage), money(a.cost)].map((v, k) => <td key={k} className="p-2 text-slate-600 dark:text-slate-300" dir={k >= 2 ? "ltr" : undefined}>{v}</td>) : <td colSpan={7} />}<td colSpan={2} className="p-2 text-[11px] text-muted-foreground">الحالي</td></tr>}
+            <tr className={changes ? "" : "border-t"}>{!changes && <td className="p-2"><b className="font-mono">{l.code}</b> {l.name}</td>}
               {doc.kind === "properties" && <><td className="p-2"><select aria-label={`طريقة إهلاك ${l.code}`} className="h-8 w-32 rounded-md border border-input bg-background px-1.5 text-xs" disabled={locked} value={l.newMethod ?? ""} onChange={e => line(i, { newMethod: (e.target.value || null) as Line["newMethod"] })}><option value="">بدون تغيير</option><option value="straight">القسط الثابت</option><option value="declining">القسط المتناقص</option></select></td><td className="p-2"><select aria-label={`حساب إهلاك ${l.code}`} className="h-8 w-28 rounded-md border border-input bg-background px-1.5 text-xs" disabled={locked} value={l.newBasis ?? ""} onChange={e => line(i, { newBasis: (e.target.value || null) as Line["newBasis"] })}><option value="">بدون تغيير</option><option value="day">باليوم</option><option value="month">بالشهر</option><option value="usage">بساعات التشغيل</option></select></td><td className="p-2"><Input type="number" min={0.01} max={100} step="0.01" dir="ltr" className="h-8 w-24" disabled={locked} placeholder="بدون تغيير" value={l.newRate ?? ""} onChange={e => line(i, { newRate: e.target.value ? Number(e.target.value) : null })} /></td><td className="p-2"><Input type="number" min={1} max={1200} dir="ltr" className="h-8" disabled={locked} placeholder="بدون تغيير" value={l.newLifeMonths ?? ""} onChange={e => line(i, { newLifeMonths: e.target.value ? Number(e.target.value) : null })} /></td><td className="p-2"><div className="w-36"><DateSegmentInput value={l.newStartDate ?? ""} onChange={v => line(i, { newStartDate: v || null })} standalone disabled={locked} className="!h-8 w-full text-xs" /></div></td><td className="p-2"><Input type="number" min={0} step="0.01" dir="ltr" className="h-8" disabled={locked} placeholder="بدون تغيير" value={l.newSalvage ?? ""} onChange={e => line(i, { newSalvage: e.target.value === "" ? null : Number(e.target.value) })} /></td><td className="p-2"><Input type="number" step="0.01" dir="ltr" className="h-8" disabled={locked} placeholder="بدون" value={l.amount || ""} onChange={e => line(i, { amount: Number(e.target.value) })} /></td><td className="p-2"><Input className="h-8" maxLength={300} disabled={locked} value={l.note} onChange={e => line(i, { note: e.target.value })} /></td></>}
               {doc.kind === "depreciation" && <><td className="p-2">{locked ? l.from : d?.from ?? "-"}</td><td className="p-2">{locked ? l.to : d?.to ?? "-"}</td>
                 <td className="p-2">{locked ? (l.hours ?? "-") : d?.usage ? <div className="space-y-0.5"><Input type="number" min={0} max={d.usage.most} step="0.01" dir="ltr" className="h-8 w-28" aria-label={`ساعات تشغيل ${l.code}`} placeholder={d.usage.last ? "آخر فترة" : "ساعات"} value={l.hours ?? ""} onChange={e => line(i, { hours: e.target.value === "" ? null : Math.max(0, Number(e.target.value)) })} />
@@ -67,7 +75,7 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
                 <td className="p-2 font-semibold" dir="ltr">{locked || d ? money(amountOf(l)) : <span className="text-xs text-amber-700">لا إهلاك مستحق</span>}</td></>}
               {doc.kind === "disposal" && <><td className="p-2" dir="ltr">{money(l.amount)}</td><td className="p-2"><Input className="h-8" maxLength={300} disabled={locked} value={l.note} onChange={e => line(i, { note: e.target.value })} /></td></>}
               <td className="p-2">{!locked && <Button type="button" size="icon" variant="ghost" aria-label={`إزالة ${l.name}`} onClick={() => set({ lines: doc.lines.filter((_, x) => x !== i) })}><X className="h-4 w-4" /></Button>}</td></tr>
-          ); })}
+          </Fragment>); })}
         </ListTable>
         {doc.lines.length > 0 && doc.kind !== "properties" && <p className="text-left text-sm">{doc.kind === "disposal" ? <>القيمة الدفترية <b dir="ltr">{money(total)}</b>، والنتيجة <b dir="ltr" className={doc.proceeds - total >= 0 ? "text-emerald-700" : "text-red-700"}>{doc.proceeds - total >= 0 ? "ربح" : "خسارة"} {money(Math.abs(doc.proceeds - total))}</b></> : <>إجمالي الإهلاك <b dir="ltr">{money(total)}</b></>}</p>}
       </div>
