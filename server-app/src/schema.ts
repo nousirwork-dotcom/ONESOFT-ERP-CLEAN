@@ -263,10 +263,12 @@ export const taxDefinitions = pgTable('tax_definitions', {
   isSystem: boolean('is_system').notNull().default(false),
   notes: text('notes'),
   effectiveFrom: timestamp('effective_from'),
-  /** Its account on purchases (a debit line: input tax) in a journal entry. */
+  /** Its input-tax account on purchases (the purchases group, inventory, assets) in a journal entry. */
   accountId: integer('account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
   /** Its account on sales (a credit line: output tax); the purchases one when empty. */
   outputAccountId: integer('output_account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
+  /** Its input-tax account on expenses (every other expense account); the purchases one when empty. */
+  expenseAccountId: integer('expense_account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 }, (t) => ({

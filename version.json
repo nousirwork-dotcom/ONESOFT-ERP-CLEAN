@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0154_tax_output_account",
+  "schemaVersion": "0155_tax_expense_account",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

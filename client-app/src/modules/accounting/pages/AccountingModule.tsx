@@ -688,14 +688,20 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
    * A tax line is never taxed; one whose line has no tax any more goes.
    */
   /**
-   * The account a tax goes to on a line's side: a debit line (purchases) takes the tax's input account,
-   * a credit line (sales) its output one (or the input one). With none set, the chart's «مدخلات» / «مخرجات» account.
+   * The account a tax goes to. A credit line (sales) takes the output account. A debit line takes input tax:
+   * on an expense account outside the purchases group, the expenses one; on purchases, stock or assets, the
+   * purchases one. Either missing, the other; none set, the chart's «ضريبة مدخلات» / «ضريبة مخرجات».
    */
-  const taxAccountOf = useCallback((tax: { accountId: number | null; outputAccountId: number | null }, onDebit: boolean) => {
-    const accounts = ((accountsQuery.data ?? []) as TJAcc[]).filter(a => !a.isParent);
-    const id = onDebit ? tax.accountId : tax.outputAccountId ?? tax.accountId;
-    return (id ? accounts.find(a => a.id === id) : undefined)
-      ?? accounts.find(a => /ضريب/.test(a.name ?? "") && (onDebit ? /مدخلات/ : /مخرجات/).test(a.name ?? ""));
+  const taxAccountOf = useCallback((tax: { accountId: number | null; outputAccountId: number | null; expenseAccountId?: number | null }, onDebit: boolean, lineAccountId?: string) => {
+    const all = (accountsQuery.data ?? []) as Array<TJAcc & { parentId?: number | null; accountType?: string }>;
+    const posting = all.filter(a => !a.isParent);
+    const line = lineAccountId ? all.find(a => String(a.id) === lineAccountId) : undefined;
+    // An expense is a purchase when it, or a group above it, is named for purchases.
+    const isPurchase = (() => { for (let at = line; at; at = at.parentId ? all.find(x => x.id === at!.parentId) : undefined) if (/مشتريات/.test(at.name ?? "")) return true; return false; })();
+    const isExpense = !!line && /expense/i.test(line.accountType ?? "") && !isPurchase;
+    const id = !onDebit ? tax.outputAccountId ?? tax.accountId : isExpense ? tax.expenseAccountId ?? tax.accountId : tax.accountId ?? tax.expenseAccountId;
+    return (id ? posting.find(a => a.id === id) : undefined)
+      ?? posting.find(a => /ضريب/.test(a.name ?? "") && (onDebit ? /مدخلات/ : /مخرجات/).test(a.name ?? ""));
   }, [accountsQuery.data]);
 
   const withTaxes = useCallback((ls: JLine[]): JLine[] => {
@@ -715,11 +721,11 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       if (typed > 0) amount = Math.round((typed - net) * 100) / 100;
       else if (old) { const was = parseFloat(old.debit) || parseFloat(old.credit) || 0; if (Math.abs(was - amount) <= 0.011) amount = was; }
       if (!amount) continue;
-      const acc = taxAccountOf(tax, debit > 0);
-      const base = old ?? { ...emptyLine(), taxOf: l.key,
-        description: `${tax.name.startsWith("ضريبة") ? tax.name : `ضريبة ${tax.name}`}${l.description ? ` — ${l.description}` : ""}`, currency: l.currency, costCenterId: l.costCenterId };
+      const acc = taxAccountOf(tax, debit > 0, l.accountId);
+      const base = old ?? { ...emptyLine(), taxOf: l.key, currency: l.currency, costCenterId: l.costCenterId };
+      const description = l.description.trim() ? `ضريبة — ${l.description.trim()}` : (tax.name.startsWith("ضريبة") ? tax.name : `ضريبة ${tax.name}`);
       // The tax's account, whichever side the line is on; one picked by hand only when the tax has none.
-      out.push({ ...base, ...(acc ? { accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "" } : {}), debit: debit > 0 ? amount.toFixed(2) : "", credit: debit > 0 ? "" : amount.toFixed(2),
+      out.push({ ...base, description, ...(acc ? { accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "" } : {}), debit: debit > 0 ? amount.toFixed(2) : "", credit: debit > 0 ? "" : amount.toFixed(2),
         supplierTaxNumber: l.supplierTaxNumber, supplierInvoiceNumber: l.supplierInvoiceNumber, supplierInvoiceDate: l.supplierInvoiceDate, analyticCodeId: l.analyticCodeId });
     }
     return out;
@@ -958,10 +964,11 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
 
   // ── Account select ─────────────────────────────────────────────────────────
   const handleAccountSelect = useCallback((lineIdx: number, id: string, name: string, nature: string) => {
-    setLines(prev => prev.map((l, i) => i === lineIdx ? { ...l, accountId: id, accountName: name, nature } : l));
+    // Its tax line follows: purchases and expenses take different input-tax accounts.
+    setLines(prev => withTaxes(prev.map((l, i) => i === lineIdx ? { ...l, accountId: id, accountName: name, nature } : l)));
     setRecentIds(getRecentIds());
     setTimeout(() => (navKeysRef.current[0] ? cellRefs.current.get(`${lineIdx}-${navKeysRef.current[0]}`) : undefined)?.focus(), 50);
-  }, []);
+  }, [withTaxes]);
 
   // ── Cell keyboard navigation ───────────────────────────────────────────────
   const handleCellKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement>, rowIdx: number, col: JCol) => {
@@ -1252,7 +1259,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 const cell = (k: JCol) => {
                   switch (k) {
                     case "account": {
-                      const lockedTo = isTax ? (() => { const base = lines.find(b => b.key === line.taxOf); const tax = base && lineTaxes.find(t => String(t.id) === base.taxId); return tax && base ? taxAccountOf(tax, parseFloat(base.debit) > 0) : undefined; })() : undefined;
+                      const lockedTo = isTax ? (() => { const base = lines.find(b => b.key === line.taxOf); const tax = base && lineTaxes.find(t => String(t.id) === base.taxId); return tax && base ? taxAccountOf(tax, parseFloat(base.debit) > 0, base.accountId) : undefined; })() : undefined;
                       if (lockedTo) return <div title="حساب الضريبة من تعريفها" className={`flex h-7 items-center truncate rounded-md border border-amber-200 bg-amber-50/60 px-2 text-xs font-medium ${ENTRY_TEXT}`}>{lockedTo.code} — {lockedTo.name}</div>;
                       return (
                       <SmartAccountInput
@@ -1266,7 +1273,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                         inputRef={el => { if (el) accountRefs.current.set(i, el); else accountRefs.current.delete(i); }}
                       />
                     ); }
-                    case "description": return typed(k, line.description, v => updateLine(i, "description", v), { placeholder: "البيان..." });
+                    case "description": return typed(k, line.description, v => updateLine(i, "description", v), { placeholder: "البيان...", readOnly: isTax });
                     case "debit": return typed(k, line.debit, v => setAmount(i, "debit", v), { numeric: true, readOnly: isTax, className: "text-center bg-sky-50/30 focus:bg-white" });
                     case "credit": return typed(k, line.credit, v => setAmount(i, "credit", v), { numeric: true, readOnly: isTax, className: "text-center bg-rose-50/30 focus:bg-white" });
                     case "tax": return isTax
