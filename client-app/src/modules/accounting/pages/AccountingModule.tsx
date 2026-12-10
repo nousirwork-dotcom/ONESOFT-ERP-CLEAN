@@ -179,7 +179,7 @@ function matchAccounts(list: TJAcc[], q: string, owners: Map<number, Owner>, lim
 }
 const OWNER_TONE: Record<Owner["kind"], string> = { customer: "bg-sky-50 text-sky-700", supplier: "bg-amber-50 text-amber-800", employee: "bg-emerald-50 text-emerald-700", asset: "bg-violet-50 text-violet-700" };
 type SearchScope = "all" | "accounts" | Owner["kind"];
-/** The search list's filters: everything, the chart, customers, suppliers, assets, staff receivables. */
+/** The search list's filters: everything (recent first, grouped), the chart's own sub-accounts in its order, or one kind of party. */
 const SEARCH_SCOPES: Array<[SearchScope, string]> = [["all", "الكل"], ["accounts", "الدليل"], ["customer", "عميل"], ["supplier", "مورد"], ["asset", "أصل"], ["employee", "ذمم"]];
 /** Search results are grouped in this order, each under its heading. */
 const KIND_ORDER = ["account", "customer", "supplier", "employee", "asset"] as const;
@@ -341,12 +341,17 @@ function SmartAccountInput({
   /** What the list shows: everything, the chart's own accounts, or one kind of party. */
   const [scope, setScope] = useState<SearchScope>("all");
   const postable = useMemo(() => accounts.filter(a => a.allowPosting === true && !a.isParent)
-    .filter(a => { if (scope === "all") return true; const o = owners.get(Number(a.id)); return scope === "accounts" ? !o : o?.kind === scope; }), [accounts, owners, scope]);
+    .filter(a => { if (scope === "all") return true; const o = owners.get(Number(a.id)); return scope === "accounts" ? !o : o?.kind === scope; })
+    // «الدليل»: the chart's own sub-accounts (cash, banks... to the last expense), without any party's or asset's own account, in the chart's order.
+    // The chart's own order: code by code, character by character (110101 before 1103-0001).
+    .sort((x, y) => scope === "accounts" ? (x.code < y.code ? -1 : x.code > y.code ? 1 : 0) : 0), [accounts, owners, scope]);
 
   const filtered = useMemo(() => {
     if (!q.trim()) {
+      if (scope === "accounts") return postable;
       const recent = recentIds.map(id => postable.find(a => a.id.toString() === id)).filter(Boolean) as TJAcc[];
-      const rest   = postable.filter(a => !recentIds.includes(a.id.toString())).slice(0, 20);
+      // Every account, the recent ones first: the wheel goes through the whole chart.
+      const rest   = postable.filter(a => !recentIds.includes(a.id.toString()));
       return [...recent, ...rest];
     }
     const found = matchAccounts(postable, q, owners, 60);
@@ -356,7 +361,7 @@ function SmartAccountInput({
     return found.map((a, i) => [a, i] as const).sort((x, y) => rank(x[0]) - rank(y[0])
       || (rank(x[0]) > 0 ? partyCode(x[0]).localeCompare(partyCode(y[0]), "en", { numeric: true }) || x[0].code.localeCompare(y[0].code, "en", { numeric: true }) : 0)
       || x[1] - y[1]).map(([a]) => a);
-  }, [q, postable, recentIds, owners]);
+  }, [q, postable, recentIds, owners, scope]);
   const byId = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
 
   useEffect(() => { setHi(0); }, [filtered]);

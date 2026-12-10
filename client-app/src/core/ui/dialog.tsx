@@ -2,6 +2,7 @@ import { cn } from "@/shared/lib/utils";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { XIcon } from "lucide-react";
 import * as React from "react";
+import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 
 // Context to track composition state across dialog children
 const DialogCompositionContext = React.createContext<{
@@ -22,6 +23,7 @@ export const useDialogComposition = () =>
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  const inFront = useIsTabInFront();
   const composingRef = React.useRef(false);
   const justEndedRef = React.useRef(false);
   const endTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,7 +50,12 @@ function Dialog({
 
   return (
     <DialogCompositionContext.Provider value={contextValue}>
-      <DialogPrimitive.Root data-slot="dialog" {...props} />
+      {/*
+        A window of a screen in a tab behind is not drawn: open, it would keep the focus and the clicks to
+        itself (a modal does), and the screen in front could not be typed in. It shows again, as it was,
+        when its tab comes back to the front: what it shows lives in its screen.
+      */}
+      <DialogPrimitive.Root data-slot="dialog" {...props} {...(inFront ? {} : { open: false })} />
     </DialogCompositionContext.Provider>
   );
 }
