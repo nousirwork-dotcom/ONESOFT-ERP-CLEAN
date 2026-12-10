@@ -825,19 +825,26 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     return { ...l, analyticCodeId: id, ...(acc ? { accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "" } : {}), ...(code?.costCenterId && !l.costCenterId ? { costCenterId: String(code.costCenterId) } : {}) };
   })));
   /** An empty line above the one given, which then is marked and its account box takes the cursor. */
+  /**
+   * Lines of a posted or cancelled entry, or of one a document made (changed through its document),
+   * are not added, inserted, pasted or removed.
+   */
+  const linesLocked = entryStatus === "posted" || entryStatus === "cancelled" || entryType === "auto";
+  const lockedWhy = entryType === "auto" ? "قيد ناتج عن مستند: يُعدَّل من مستنده" : entryStatus === "posted" ? "القيد مرحّل: فك الترحيل أولًا" : "القيد ملغي";
   const insertAbove = useCallback((at: number) => {
+    if (linesLocked) return;
     const idx = Math.max(0, Math.min(at, lines.length));
     setLines(prev => { const u = [...prev]; u.splice(idx, 0, emptyLine()); return u; });
     setSelectedLineIdx(idx);
     setTimeout(() => accountRefs.current.get(idx)?.focus(), 50);
-  }, [lines.length]);
+  }, [lines.length, linesLocked]);
   /** A tax line taken away takes the tax off its line. */
-  const removeLine = useCallback((i: number) => setLines(prev => {
+  const removeLine = useCallback((i: number) => { if (!linesLocked) setLines(prev => {
     const gone = prev[i]; if (!gone) return prev;
     return withTaxes(prev.filter((_, idx) => idx !== i).map(l => gone.taxOf && l.key === gone.taxOf ? { ...l, taxId: "", gross: "" } : l));
-  }), [withTaxes]);
+  }); }, [withTaxes, linesLocked]);
 
-  const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
+  const addLine = useCallback(() => { if (!linesLocked) setLines(prev => [...prev, emptyLine()]); }, [linesLocked]);
 
   const handleNew = useCallback(() => {
     justLoadedRef.current = true;
@@ -1031,6 +1038,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     }
     if (e.ctrlKey && e.code === "KeyV") {
       e.preventDefault();
+      if (linesLocked) { toast.warning(lockedWhy); return; }
       if (!copiedLine) { toast.warning("لا يوجد سطر منسوخ"); return; }
       setLines(prev => { const u = [...prev]; u.splice(rowIdx + 1, 0, { ...copiedLine, key: newLineKey(), taxOf: "" }); return withTaxes(u); });
       setTimeout(() => accountRefs.current.get(rowIdx + 1)?.focus(), 50); return;
@@ -1068,7 +1076,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         (last ? cellRefs.current.get(`${rowIdx - 1}-${last}`) : accountRefs.current.get(rowIdx - 1))?.focus();
       }
     }
-  }, [lines, copiedLine, addLine, navKeys, removeLine, withTaxes, insertAbove]);
+  }, [lines, copiedLine, addLine, navKeys, removeLine, withTaxes, insertAbove, linesLocked, lockedWhy]);
 
   // ── Status badge ───────────────────────────────────────────────────────────
   const statusBadge = useMemo(() => {
@@ -1403,7 +1411,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                     </TableCell>
                     {cols.visible.map(k => <TableCell key={k} className={k === "account" ? "min-w-[220px] py-1" : undefined}>{cell(k)}</TableCell>)}
                     <TableCell className="sticky left-0 z-10 bg-card">
-                      {lines.length > 1 && (
+                      {lines.length > 1 && !linesLocked && (
                         <button type="button" aria-label={`حذف السطر ${i + 1}`} onClick={() => removeLine(i)}
                           className="text-muted-foreground hover:text-destructive p-1"><X className="w-3 h-3" /></button>
                       )}
@@ -1421,10 +1429,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         {/* Under the lines: the line buttons, and the totals in their boxes, on one row. */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-3 py-2">
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={addLine}>
+            <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={addLine} disabled={linesLocked} title={linesLocked ? lockedWhy : undefined}>
               <Plus className="w-3 h-3" /> إضافة سطر
             </Button>
-            <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertAbove(selectedLineIdx)} title="سطر فارغ فوق السطر المحدد (Ctrl+Insert)">
+            <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertAbove(selectedLineIdx)} disabled={linesLocked} title={linesLocked ? lockedWhy : "سطر فارغ فوق السطر المحدد (Ctrl+Insert)"}>
               <Plus className="w-3 h-3" /> إدراج سطر فوق {selectedLineIdx + 1}
             </Button>
           </div>
