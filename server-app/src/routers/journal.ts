@@ -47,6 +47,9 @@ async function assertAnalyticCodes(orgId: number, lines: Array<{ analyticCodeId?
   }
 }
 
+/** The reference the cost allocation screen gives its entries. */
+export const COST_ALLOCATION_REF = 'توزيع تكاليف';
+
 export const journalRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     return withApproval(ctx.user.orgId, 'entry', await db.query.journalEntries.findMany({
@@ -54,6 +57,25 @@ export const journalRouter = router({
       orderBy: [desc(journalEntries.createdAt)],
       limit: 100,
     }));
+  }),
+
+  /**
+   * Cost allocations (توزيع التكاليف): the entries made by the allocation screen (reference «توزيع تكاليف»),
+   * each with the account it moved out of, its amount, and how many cost centres it went to.
+   */
+  allocations: protectedProcedure.query(async ({ ctx }) => {
+    const entries = await db.query.journalEntries.findMany({
+      where: and(eq(journalEntries.orgId, ctx.user.orgId), eq(journalEntries.reference, COST_ALLOCATION_REF)),
+      orderBy: [desc(journalEntries.entryDate), desc(journalEntries.id)],
+    });
+    if (!entries.length) return [];
+    const lines = await db.query.journalEntryLines.findMany({ where: inArray(journalEntryLines.entryId, entries.map(e => e.id)) });
+    return entries.map(e => {
+      const own = lines.filter(l => l.entryId === e.id);
+      const from = own.find(l => Number(l.credit) > 0);
+      return { id: e.id, entryNumber: e.entryNumber, entryDate: e.entryDate, description: e.description, status: e.status,
+        amount: Number(e.totalCredit), fromAccount: from ? `${from.accountCode ?? ""} ${from.accountName ?? ""}`.trim() : "", centres: own.filter(l => Number(l.debit) > 0).length };
+    });
   }),
 
   get: protectedProcedure

@@ -15,11 +15,14 @@ applyTopBar();
 import { applyUiStyle, deviceUiStyle } from "@/shared/lib/uiStyle";
 applyUiStyle(deviceUiStyle());
 
-// A list (<select>) has no arrow and opens on a right click, anywhere in the program; a left click
-// only puts the cursor on it (the keyboard still opens it).
+// A list (<select>) has no arrow and opens on a right click, anywhere in the program; a left click only puts
+// the cursor on it. Should the engine refuse to open a list that way even once, a left click opens lists again:
+// a list must never be left that cannot be opened.
+let rightClickOpensLists = typeof HTMLSelectElement !== "undefined" && "showPicker" in HTMLSelectElement.prototype;
 document.addEventListener("mousedown", (event) => {
+  if (!rightClickOpensLists || event.button !== 0) return;
   const list = (event.target as HTMLElement | null)?.closest?.("select");
-  if (!list || list.disabled || event.button !== 0) return;
+  if (!list || list.disabled) return;
   event.preventDefault();
   list.focus();
 }, true);
@@ -28,7 +31,7 @@ document.addEventListener("contextmenu", (event) => {
   if (!list || list.disabled) return;
   event.preventDefault();
   list.focus();
-  try { list.showPicker(); } catch { /* an older engine: the keyboard and a left click still open it */ }
+  try { list.showPicker(); } catch { rightClickOpensLists = false; }
 });
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
 
