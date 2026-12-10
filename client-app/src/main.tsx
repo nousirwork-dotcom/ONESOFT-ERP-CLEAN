@@ -10,6 +10,8 @@ import { startPosApp } from "@/shared/lib/posApp";
 import { newUuid } from "@/modules/pos/parts";
 import CustomerDisplay from "@/modules/pos/CustomerDisplay";
 import "./index.css";
+import { applyTopBar } from "@/shared/lib/topBar";
+applyTopBar();
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
 
 initArabicKeyboardShortcuts();

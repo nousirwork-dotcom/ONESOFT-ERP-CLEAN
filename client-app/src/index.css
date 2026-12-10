@@ -442,3 +442,12 @@ tr.free-line :is(input, span, td) { color: #047857 !important; }
 
 /* A form window stepping to another record: no fade or zoom, the next record simply takes its place. */
 body.form-stepping [data-slot="dialog-overlay"], body.form-stepping [data-slot="dialog-content"] { animation: none !important; transition: none !important; }
+
+/* The top bar: navy to green, the colours of the module icons; white words on it. The pills keep their own colours. */
+:root:not(.dark):not([data-topbar="white"]) .app-topbar { background: linear-gradient(90deg, #0B4D66, #127A63) !important; border-color: transparent !important; --foreground: #ffffff; color: #ffffff; box-shadow: 0 2px 8px rgb(4 48 63 / 0.25); }
+:root:not(.dark):not([data-topbar="white"]) .app-topbar > div { border-color: rgb(255 255 255 / 0.14) !important; }
+:root:not(.dark):not([data-topbar="white"]) .app-topbar button:hover { background-color: rgb(255 255 255 / 0.12) !important; }
+:root:not(.dark):not([data-topbar="white"]) .app-topbar .app-logo { background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); }
+/* Or white, with a soft shadow and a gold line beneath. */
+:root:not(.dark)[data-topbar="white"] .app-topbar { background: #ffffff !important; border-bottom: 3px solid #F2A11B !important; box-shadow: 0 2px 8px rgb(60 45 20 / 0.12); }
+:root:not(.dark)[data-topbar="white"] .app-topbar > div { border-color: #EFE7DA !important; }

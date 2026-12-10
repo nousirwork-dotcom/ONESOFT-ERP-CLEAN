@@ -1,5 +1,7 @@
+import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/core/ui/card';
-import { Check, LayoutPanelLeft, Volume2 } from 'lucide-react';
+import { Check, LayoutPanelLeft, PanelTop, Volume2 } from 'lucide-react';
+import { setTopBarLook, topBarLook, type TopBarLook } from '@/shared/lib/topBar';
 import { Switch } from '@/core/ui/switch';
 import { useAuth } from '@/core/hooks/useAuth';
 import { ModuleLayoutToggle } from '@/shared/components/ModuleShell';
@@ -127,6 +129,9 @@ export default function ViewModeSettings() {
           </div>
         </div>
 
+        {/* ── شكل الشريط العلوي ─────────────────────────────────────────────── */}
+        <TopBarChoice />
+
         {isAdmin && (
           <div className="border-t border-border pt-3">
             <p className="text-xs font-semibold mb-1.5">الافتراضي للمنشأة (للمستخدمين الجدد)</p>
@@ -156,5 +161,29 @@ export default function ViewModeSettings() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** The top bar's look on this device: each choice shows a small sample of itself. */
+function TopBarChoice() {
+  const [look, setLook] = React.useState<TopBarLook>(topBarLook);
+  const choose = (next: TopBarLook) => { setLook(next); setTopBarLook(next); };
+  const looks: Array<[TopBarLook, string, string, React.CSSProperties]> = [
+    ["gradient", "متدرج", "من الكحلي إلى الأخضر، بألوان أيقونات الوحدات", { background: "linear-gradient(90deg,#0B4D66,#127A63)" }],
+    ["white", "أبيض بخط ذهبي", "أبيض بظل خفيف وخط ذهبي أسفله", { background: "#fff", borderBottom: "3px solid #F2A11B", boxShadow: "0 1px 4px rgba(60,45,20,.15)" }],
+  ];
+  return (
+    <div className="border-t border-border pt-3">
+      <div className="mb-2 flex items-center gap-2"><PanelTop className="h-4 w-4 shrink-0 text-primary" /><div><p className="text-xs font-semibold">شكل الشريط العلوي</p><p className="mt-0.5 text-[11px] text-muted-foreground">يُحفظ على هذا الجهاز ويظهر فورًا</p></div></div>
+      <div role="radiogroup" aria-label="شكل الشريط العلوي" className="grid max-w-xl grid-cols-2 gap-3">
+        {looks.map(([id, label, hint, sample]) => (
+          <button key={id} type="button" role="radio" aria-checked={look === id} onClick={() => choose(id)}
+            className={`rounded-xl border p-2 text-right transition-colors ${look === id ? "border-primary ring-2 ring-primary/30" : "border-border hover:bg-muted"}`}>
+            <div className="h-7 rounded-md" style={sample} />
+            <p className="mt-2 text-xs font-semibold">{label}</p><p className="text-[11px] text-muted-foreground">{hint}</p>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
