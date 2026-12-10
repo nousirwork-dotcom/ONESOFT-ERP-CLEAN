@@ -5,7 +5,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import type { DbClient } from '../services/PostingEngine.js';
 import {
-  cents, depreciationOf, KIND_NAMES, lockDocument, nextNumber, postDocument, previewEntry, refuse, rowsOf, standing, unpostDocument, type Kind,
+  cents, depreciationOf, inAccountRange, KIND_NAMES, lockDocument, nextNumber, postDocument, previewEntry, refuse, rowsOf, standing, unpostDocument, type Kind,
 } from '../services/fixedAssets.js';
 
 /** Fixed assets: groups, the asset file, opening balances, documents and their reports. */
@@ -222,8 +222,8 @@ export const fixedAssetsRouter = router({
     return { id: n(d.id), number: String(d.number), kind: d.kind as Kind, posted: d.status === 'posted', date: String(d.day), journalId: d.journal_id ? n(d.journal_id) : null, warehouseId: d.warehouse_id ? n(d.warehouse_id) : null, description: String(d.description), counterAccountId: d.counter_account_id ? n(d.counter_account_id) : null, proceeds: n(d.proceeds), entryNumber: d.entry_number ? String(d.entry_number) : null, lines };
   }),
   /** What a depreciation up to `to` would take, before it is saved. */
-  dueDepreciation: protectedProcedure.input(z.object({ to: day, assetIds: z.array(id).max(5000).optional(), groupId: id.optional(), warehouseId: id.optional(), except: id.optional() })).query(async ({ ctx, input }) => {
-    const lines = await dueLines(db, ctx.user.orgId, input.to, input.assetIds, input.except);
+  dueDepreciation: protectedProcedure.input(z.object({ to: day, assetIds: z.array(id).max(5000).optional(), groupId: id.optional(), warehouseId: id.optional(), except: id.optional(), fromAccount: text(30), toAccount: text(30) })).query(async ({ ctx, input }) => {
+    const all = await dueLines(db, ctx.user.orgId, input.to, input.assetIds, input.except); const inRange = await inAccountRange(db, all.map((l) => l.asset.id), input.fromAccount, input.toAccount); const lines = all.filter((l) => inRange.has(l.asset.id));
     return lines.filter((l) => (!input.groupId || l.asset.groupId === input.groupId) && (!input.warehouseId || l.asset.warehouseId === input.warehouseId)).map((l) => ({ assetId: l.asset.id, code: l.asset.code, name: l.asset.name, from: l.from, to: l.to, amount: l.amount, bookValue: l.asset.bookValue, usage: l.usage ?? null }));
   }),
   saveDocument: protectedProcedure.input(documentInput).mutation(({ ctx, input }) => db.transaction(async (tx) => {
@@ -251,29 +251,31 @@ export const fixedAssetsRouter = router({
   })),
   /** «إصدار مستندات الإهلاك»: one document with every asset due up to `to`. */
   /** «إصدار مستندات الإهلاك»: a document for each month up to `to`, with every asset due in it. */
-  issueDepreciation: protectedProcedure.input(z.object({ to: day, groupId: id.optional(), warehouseId: id.optional(), fromCode: text(30), toCode: text(30), post: z.boolean().default(false), description: text(500) })).mutation(async ({ ctx, input }) => {
+  issueDepreciation: protectedProcedure.input(z.object({ to: day, groupId: id.optional(), warehouseId: id.optional(), fromCode: text(30), toCode: text(30), fromAccount: text(30), toAccount: text(30), journalId: id.nullable().default(null), /** The most assets a document takes; more make more documents. */ size: z.number().int().min(1).max(1000).default(50), post: z.boolean().default(false), description: text(500) })).mutation(async ({ ctx, input }) => {
     // A machine's hours are not known here: it is depreciated by a document that gives them.
     const fits = (l: { asset: { groupId: number; warehouseId: number | null; code: string; basis: string } }) => l.asset.basis !== 'usage' && (!input.groupId || l.asset.groupId === input.groupId) && (!input.warehouseId || l.asset.warehouseId === input.warehouseId) && (!input.fromCode || l.asset.code >= input.fromCode) && (!input.toCode || l.asset.code <= input.toCode);
     let machines = 0;
     const made = await db.transaction(async (tx) => {
       const client = tx as unknown as DbClient; await client.execute(sql`SELECT pg_advisory_xact_lock(7142, ${ctx.user.orgId})`);
-      const all = await dueLines(client, ctx.user.orgId, input.to); machines = all.filter((l) => l.asset.basis === 'usage').length;
+      const every = await dueLines(client, ctx.user.orgId, input.to); const inRange = await inAccountRange(client, every.map((l) => l.asset.id), input.fromAccount, input.toAccount); const all = every.filter((l) => inRange.has(l.asset.id)); machines = all.filter((l) => l.asset.basis === 'usage').length;
       const first = all.filter(fits).map((l) => l.from).sort()[0];
       if (!first) throw refuse(machines ? `لا يوجد إهلاك مستحق حتى هذا التاريخ إلا لـ${machines} آلة إنتاج: تُهلك بمستند إهلاك تُدخل فيه ساعات تشغيلها` : 'لا يوجد إهلاك مستحق حتى هذا التاريخ');
-      const docs: Array<{ id: number; month: string; assets: number; total: number }> = [];
+      const docs: Array<{ id: number; month: string; assets: number; total: number; lines: Array<{ code: string; name: string; amount: number }> }> = [];
       for (let month = first.slice(0, 7); month <= input.to.slice(0, 7);) {
         const [y, m] = month.split('-').map(Number); const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); const until = monthEnd < input.to ? monthEnd : input.to;
-        const due = (await dueLines(client, ctx.user.orgId, until)).filter(fits);
-        if (due.length) {
-          const id = await writeDocument(client, ctx.user, { kind: 'depreciation', date: until, warehouseId: input.warehouseId ?? null, description: input.description || `إهلاك شهر ${month}`, journalId: null, counterAccountId: null, proceeds: 0, lines: due.map((d) => ({ assetId: d.asset.id, amount: d.amount, from: d.from, to: d.to, newLifeMonths: null, newSalvage: null, newStartDate: null, newMethod: null, newBasis: null, newRate: null, hours: null, additionLifeMonths: null, parts: d.parts, note: '' })) });
-          docs.push({ id, month, assets: due.length, total: cents(due.reduce((sum, d) => sum + d.amount, 0)) });
+        const due = (await dueLines(client, ctx.user.orgId, until)).filter((l) => fits(l) && inRange.has(l.asset.id));
+        for (let at = 0; at < due.length; at += input.size) {
+          const part = due.slice(at, at + input.size);
+          const id = await writeDocument(client, ctx.user, { kind: 'depreciation', date: until, warehouseId: input.warehouseId ?? null, description: input.description || `إهلاك شهر ${month}`, journalId: input.journalId, counterAccountId: null, proceeds: 0, lines: part.map((d) => ({ assetId: d.asset.id, amount: d.amount, from: d.from, to: d.to, newLifeMonths: null, newSalvage: null, newStartDate: null, newMethod: null, newBasis: null, newRate: null, hours: null, additionLifeMonths: null, parts: d.parts, note: '' })) });
+          docs.push({ id, month, assets: part.length, total: cents(part.reduce((sum, d) => sum + d.amount, 0)), lines: part.map((d) => ({ code: d.asset.code, name: d.asset.name, amount: d.amount })) });
         }
         month = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
       }
       return docs;
     });
     const entries: string[] = []; if (input.post) for (const d of made) { const posted = await postDocument(ctx.user, d.id); if (posted.entryNumber) entries.push(posted.entryNumber); }
-    return { id: made[0].id, documents: made.length, months: made.map((d) => d.month), assets: Math.max(...made.map((d) => d.assets)), total: cents(made.reduce((sum, d) => sum + d.total, 0)), entryNumber: entries.join('، ') || null, machines };
+    return { id: made[0].id, documents: made.length, months: made.map((d) => d.month), assets: Math.max(...made.map((d) => d.assets)), total: cents(made.reduce((sum, d) => sum + d.total, 0)), entryNumber: entries.join('، ') || null, machines,
+      issued: await (async () => { const docs = new Map((await rowsOf(db, sql`SELECT id, number, status FROM asset_documents WHERE id = ANY(${`{${made.map((d) => d.id).join(',')}}`}::int[])`)).map((r) => [n(r.id), r])); return made.map((d) => ({ ...d, number: String(docs.get(d.id)?.number ?? ''), posted: docs.get(d.id)?.status === 'posted' })); })() };
   }),
   /** What a draft would post. */
   previewEntry: protectedProcedure.input(z.object({ id })).query(({ ctx, input }) => previewEntry(ctx.user.orgId, input.id)),

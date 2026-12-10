@@ -181,6 +181,13 @@ export async function nextNumber(client: DbClient, orgId: number, kind: Kind, jo
 
 /** An asset's own accounts and centers; what it leaves empty comes from its group. */
 type Accounts = { code: string; asset: number | null; accumulated: number | null; expense: number | null; result: number | null; assetCenter: string; expenseCenter: string };
+/** The assets of these whose asset account's code is in the range (either end may be left open). */
+export async function inAccountRange(client: DbClient, ids: number[], from: string, to: string): Promise<Set<number>> {
+  if (!from && !to) return new Set(ids);
+  const accounts = await accountsOf(client, ids); const accountIds = [...new Set([...accounts.values()].map((a) => a.asset).filter((x): x is number => !!x))];
+  const codes = new Map((await rowsOf(client, sql`SELECT id, code FROM chart_of_accounts WHERE id = ANY(${`{${accountIds.join(',') || 0}}`}::int[])`)).map((r) => [n(r.id), String(r.code)]));
+  return new Set(ids.filter((id) => { const code = codes.get(accounts.get(id)?.asset ?? 0); return !!code && (!from || code >= from) && (!to || code <= to); }));
+}
 async function accountsOf(client: DbClient, ids: number[]) {
   const rows = await rowsOf(client, sql`SELECT a.id, a.code, a.group_id, a.asset_account_id, a.accumulated_account_id, a.expense_account_id, a.result_account_id, a.cost_center, a.expense_cost_center FROM fixed_assets a WHERE a.id = ANY(${`{${ids.join(',') || 0}}`}::int[])`);
   // A group without an account takes the one of the group it sits under.

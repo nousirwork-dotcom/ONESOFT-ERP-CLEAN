@@ -149,30 +149,6 @@ export function AssetDocuments({ kind }: { kind: DocKind }) {
   );
 }
 
-/** «إصدار مستندات الإهلاك»: what every asset owes up to a day, in one document. */
-export function IssueDepreciation() {
-  const utils = trpc.useUtils(); const [to, setTo] = useState(endOfLastMonth()); const [group, setGroup] = useState<number | null>(null); const [branch, setBranch] = useState<number | null>(null); const [post, setPost] = useState(true); const [fromCode, setFromCode] = useState(""); const [toCode, setToCode] = useState(""); const [note, setNote] = useState("");
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(to);
-  const { data, isFetching } = trpc.fixedAssets.dueDepreciation.useQuery({ to, groupId: group ?? undefined, warehouseId: branch ?? undefined }, { enabled: valid });
-  const issue = trpc.fixedAssets.issueDepreciation.useMutation({ onSuccess: async r => { toast.success(`صدر ${r.documents} مستند إهلاك (${r.months.join("، ")}) بمبلغ ${money(r.total)}${r.entryNumber ? `، القيود ${r.entryNumber}` : ""}${r.machines ? `. ولم تدخل ${r.machines} آلة إنتاج: تُهلك بمستند إهلاك تُدخل فيه ساعات تشغيلها` : ""}`, { duration: r.machines ? 10_000 : undefined }); await utils.fixedAssets.invalidate(); }, onError: failed });
-  const list = (data ?? []).filter(d => (!fromCode || d.code >= fromCode) && (!toCode || d.code <= toCode)); const total = list.reduce((s, d) => s + d.amount, 0); const months = new Set(list.flatMap(d => { const out: string[] = []; for (let m = d.from.slice(0, 7); m <= d.to.slice(0, 7); m = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 1)).toISOString().slice(0, 7)) out.push(m); return out; })).size;
-  return (
-    <Page>
-      <h1 className="!text-xl font-bold">إصدار مستندات الإهلاك</h1>
-      <p className="text-sm text-muted-foreground">يُصدر مستند إهلاك لكل شهر حتى التاريخ، بكل الأصول المستحقة فيه، من اليوم التالي لآخر إهلاك لكل أصل. تكرار الإصدار لا يُهلك نفس الأيام مرتين.</p>
-      <Card><div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <DateField label="الإهلاك حتى تاريخ" value={to} onChange={setTo} /><Field label="المجموعة"><GroupSelect value={group} onChange={setGroup} /></Field><Field label="الفرع"><BranchSelect value={branch} onChange={setBranch} /></Field>
-        <label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={post} onChange={e => setPost(e.target.checked)} />ترحيل المستندات مباشرة</label>
-        <Field label="من كود أصل"><Input dir="ltr" maxLength={30} value={fromCode} onChange={e => setFromCode(e.target.value.trim())} /></Field><Field label="إلى كود أصل"><Input dir="ltr" maxLength={30} value={toCode} onChange={e => setToCode(e.target.value.trim())} /></Field><Field label="وصف إضافي" wide><Input maxLength={500} placeholder="إهلاك شهر ..." value={note} onChange={e => setNote(e.target.value)} /></Field>
-      </div></Card>
-      <ListTable heads={["الأصل", "القيمة الدفترية", "من", "إلى", "الإهلاك"]} empty={!list.length && (isFetching ? "جاري الحساب..." : "لا يوجد إهلاك مستحق حتى هذا التاريخ")}>
-        {list.map(d => <tr key={d.assetId} className="border-t"><td className="p-2"><b className="font-mono">{d.code}</b> {d.name}</td><td className="p-2" dir="ltr">{money(d.bookValue)}</td><td className="p-2">{d.from}</td><td className="p-2">{d.to}</td><td className="p-2 font-semibold" dir="ltr">{money(d.amount)}</td></tr>)}
-      </ListTable>
-      <div className="flex items-center justify-between"><p className="text-sm">{list.length} أصل على {months} شهر، الإجمالي <b dir="ltr">{money(total)}</b></p><Button disabled={!list.length || issue.isPending} onClick={() => issue.mutate({ to, groupId: group ?? undefined, warehouseId: branch ?? undefined, fromCode, toCode, post, description: note })}>{issue.isPending ? "جاري الإصدار..." : post ? "إصدار وترحيل" : "إصدار مسودة"}</Button></div>
-    </Page>
-  );
-}
-
 /** «الأرصدة الافتتاحية»: what assets had depreciated before the program. */
 export function AssetOpening() {
   const utils = trpc.useUtils(); const { data: assets } = trpc.fixedAssets.list.useQuery({}); const [date, setDate] = useState(endOfLastMonth()); const [typed, setTyped] = useState<Record<number, string>>({});
