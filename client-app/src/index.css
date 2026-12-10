@@ -456,3 +456,6 @@ body.form-stepping [data-slot="dialog-overlay"], body.form-stepping [data-slot="
 /* A number in an Arabic table reads left to right, yet stands under its heading: on the right, as the
    headings are. Of no weight, so a table that sets its own alignment keeps it. */
 :where([dir="rtl"] td[dir="ltr"], [dir="rtl"] th[dir="ltr"]) { text-align: right; }
+
+/* Lists show no arrow anywhere in the program; a right click opens them (main.tsx, and SelectTrigger). */
+select { appearance: none; -webkit-appearance: none; background-image: none !important; }

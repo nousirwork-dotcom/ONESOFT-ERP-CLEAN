@@ -28,10 +28,19 @@ const SelectTrigger = React.forwardRef<
     size?: "sm" | "default";
     hideArrow?: boolean;
   }
->(({ className, size = "default", hideArrow, children, ...props }, ref) => {
+>(({ className, size = "default", hideArrow: _hideArrow, children, onContextMenu, ...props }, ref) => {
   return (
     <SelectPrimitive.Trigger
       ref={ref}
+      // No arrow: a right click opens the list too (as the keyboard does), everywhere in the program.
+      onContextMenu={(e) => {
+        onContextMenu?.(e);
+        if (e.defaultPrevented || props.disabled) return;
+        e.preventDefault();
+        const trigger = e.currentTarget;
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      }}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -41,11 +50,6 @@ const SelectTrigger = React.forwardRef<
       {...props}
     >
       {children}
-      {!hideArrow && (
-        <SelectPrimitive.Icon asChild>
-          <ChevronDownIcon className="size-4 opacity-50" />
-        </SelectPrimitive.Icon>
-      )}
     </SelectPrimitive.Trigger>
   );
 });

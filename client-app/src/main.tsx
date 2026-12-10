@@ -14,6 +14,15 @@ import { applyTopBar } from "@/shared/lib/topBar";
 applyTopBar();
 import { applyUiStyle, deviceUiStyle } from "@/shared/lib/uiStyle";
 applyUiStyle(deviceUiStyle());
+
+// A list (<select>) has no arrow: a right click opens it, anywhere in the program.
+document.addEventListener("contextmenu", (event) => {
+  const list = (event.target as HTMLElement | null)?.closest?.("select");
+  if (!list || list.disabled) return;
+  event.preventDefault();
+  list.focus();
+  try { list.showPicker(); } catch { /* an older engine: the keyboard and a left click still open it */ }
+});
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
 
 initArabicKeyboardShortcuts();
