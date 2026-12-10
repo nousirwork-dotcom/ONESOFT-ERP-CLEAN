@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0151_journal_line_extras",
+  "schemaVersion": "0152_cost_center_categories",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

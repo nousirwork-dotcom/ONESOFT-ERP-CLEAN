@@ -1058,6 +1058,13 @@
       "when": 1787209300000,
       "tag": "0151_journal_line_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1787209400000,
+      "tag": "0152_cost_center_categories",
+      "breakpoints": true
     }
   ]
 }

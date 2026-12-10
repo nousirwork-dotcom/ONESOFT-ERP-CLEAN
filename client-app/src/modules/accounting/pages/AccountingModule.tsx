@@ -1,3 +1,5 @@
+import { FormSection, FormTab, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
+import { printReport } from "@/modules/assets/pages/parts";
 import { buildVoucherHtml, escapeHtml } from "@/modules/accounting/lib/voucherHtml";
 import { menuSections } from "./AccountingMenu";
 import { ColumnChooser, columnDrag, useColumnLayout, type ColumnDef } from "@/shared/components/ColumnChooser";
@@ -3604,148 +3606,146 @@ function AccountLedgerPage({
 }
 
 // ─── Cost Centers (مراكز التكلفة) ─────────────────────────────────────────────
+type CostCenterRow = { id: number; code: string; name: string; name2: string | null; centerType: string; parentId: number | null; level: number; notes: string | null; category1: string | null; category2: string | null; category3: string | null };
+type CostCenterForm = { id?: number; code: string; name: string; name2: string; centerType: "root" | "general" | "branch"; parentId: number | null; notes: string; category1: string; category2: string; category3: string };
+const CENTER_TYPES = { root: "جذري", general: "عام", branch: "فرعي" } as const;
+const NEW_CENTER = (parent?: CostCenterRow): CostCenterForm => ({ code: "", name: "", name2: "", centerType: parent ? "branch" : "root", parentId: parent?.id ?? null, notes: "", category1: "", category2: "", category3: "" });
+const centerForm = (c: CostCenterRow): CostCenterForm => ({ id: c.id, code: c.code, name: c.name, name2: c.name2 ?? "", centerType: (c.centerType in CENTER_TYPES ? c.centerType : "branch") as CostCenterForm["centerType"], parentId: c.parentId, notes: c.notes ?? "", category1: c.category1 ?? "", category2: c.category2 ?? "", category3: c.category3 ?? "" });
+/** The centres in tree order: each under the one it sits in; any whose parent is gone at the end. */
+const centerTree = (all: CostCenterRow[]) => { const out: CostCenterRow[] = []; const walk = (parent: number | null) => all.filter(c => c.parentId === parent).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true })).forEach(c => { out.push(c); walk(c.id); }); walk(null); return out.concat(all.filter(c => !out.includes(c))); };
+
+/** «أرصدة»: what was posted to the centre and those under it, by account. */
+function CostCenterBalances({ id }: { id: number }) {
+  const { data, isLoading } = trpc.costCenters.balances.useQuery({ id });
+  if (isLoading) return <p className="py-6 text-center text-sm text-muted-foreground">جارٍ التحميل...</p>;
+  if (!data?.rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">لا توجد حركات مرحّلة على هذا المركز{data && data.centres > 1 ? " ولا على المراكز التي تصب فيه" : ""}.</p>;
+  const debit = data.rows.reduce((s, r) => s + r.debit, 0), credit = data.rows.reduce((s, r) => s + r.credit, 0);
+  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (
+    <ListTable heads={["الحساب", "مدين", "دائن", "الرصيد", "عدد الحركات"]}>
+      {data.rows.map(r => <tr key={r.code ?? "-"} className="border-t"><td className="p-2"><span className="font-mono">{r.code}</span> {r.name}</td><td className="p-2 text-left" dir="ltr">{fmt(r.debit)}</td><td className="p-2 text-left" dir="ltr">{fmt(r.credit)}</td><td className="p-2 text-left font-semibold" dir="ltr">{fmt(r.debit - r.credit)}</td><td className="p-2">{r.lines}</td></tr>)}
+      <tr className="border-t-2 bg-muted/60 font-bold"><td className="p-2">الإجمالي{data.centres > 1 ? ` (${data.centres} مراكز)` : ""}</td><td className="p-2 text-left" dir="ltr">{fmt(debit)}</td><td className="p-2 text-left" dir="ltr">{fmt(credit)}</td><td className="p-2 text-left" dir="ltr">{fmt(debit - credit)}</td><td className="p-2" /></tr>
+    </ListTable>
+  );
+}
+
+/** The cost centre's card, as Aswaq's: its description, type and place, categories; notes; balances. */
+function CostCenterWindow({ start, all, onClose, onPrint }: { start: CostCenterForm; all: CostCenterRow[]; onClose: () => void; onPrint: () => void }) {
+  const utils = trpc.useUtils();
+  const [form, setForm] = useState(start); const set = (values: Partial<CostCenterForm>) => setForm(now => ({ ...now, ...values }));
+  const save = trpc.costCenters.save.useMutation({
+    onSuccess: async row => { toast.success(form.id ? "تم حفظ مركز التكلفة" : "تمت إضافة مركز التكلفة"); await utils.costCenters.list.invalidate(); setForm(centerForm(row as CostCenterRow)); },
+    onError: e => toast.error(e.message),
+  });
+  const remove = trpc.costCenters.delete.useMutation({
+    onSuccess: async () => { toast.success("تم حذف مركز التكلفة"); await utils.costCenters.list.invalidate(); onClose(); },
+    onError: e => toast.error(e.message),
+  });
+  const tree = centerTree(all);
+  // Under itself or one of its own it cannot go; nor under a branch centre.
+  const own = new Set<number>(); if (form.id) { own.add(form.id); for (const c of tree) if (c.parentId && own.has(c.parentId)) own.add(c.id); }
+  const parents = tree.filter(c => c.centerType !== "branch" && !own.has(c.id));
+  const parent = all.find(c => c.id === form.parentId);
+  const level = form.centerType === "root" || !parent ? 1 : parent.level + 1;
+  const records: FormRecords = { ids: tree.map(c => c.id), current: form.id ?? null, onOpen: id => { const c = all.find(x => x.id === id); if (c) setForm(centerForm(c)); } };
+  const submit = () => {
+    if (form.centerType !== "root" && !form.parentId && parents.length && !confirm("المركز لا يصب في مركز أعلى، فسيكون في أعلى الشجرة. متابعة؟")) return;
+    save.mutate({ ...form, parentId: form.centerType === "root" ? null : form.parentId });
+  };
+  return (
+    <FormWindow wide icon={Building} title={form.id ? `مركز التكلفة ${form.code}` : "إضافة مركز تكلفة"} hint="جذري في أعلى الشجرة، عام تصب فيه مراكز أخرى، فرعي يُرحَّل عليه."
+      saving={save.isPending} records={records} onNew={() => setForm(NEW_CENTER())} onDuplicate={form.id ? () => setForm({ ...form, id: undefined, code: "" }) : undefined}
+      onDelete={form.id ? () => { if (confirm(`حذف مركز التكلفة ${form.code} - ${form.name}؟`)) remove.mutate({ id: form.id! }); } : undefined}
+      onPrint={onPrint} onClose={onClose} onSubmit={submit}>
+      <FormTab id="main" label="نافذة رئيسية">
+        <FormSection title="مواصفات">
+          <CenterField label="رقم"><Input required maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></CenterField>
+          <CenterField label="إسم 1"><Input required maxLength={255} value={form.name} onChange={e => set({ name: e.target.value })} /></CenterField>
+          <CenterField label="إسم 2" wide><Input maxLength={255} value={form.name2} onChange={e => set({ name2: e.target.value })} /></CenterField>
+        </FormSection>
+        <FormSection title="النوع والمكان">
+          <div role="radiogroup" aria-label="النوع" className="flex items-center gap-5">
+            {(Object.keys(CENTER_TYPES) as CostCenterForm["centerType"][]).map(t => (
+              <label key={t} className="flex cursor-pointer items-center gap-1.5 text-sm"><input type="radio" name="centerType" checked={form.centerType === t} onChange={() => set({ centerType: t, parentId: t === "root" ? null : form.parentId })} />{CENTER_TYPES[t]}</label>
+            ))}
+          </div>
+          <CenterField label="يصب في">
+            <select aria-label="يصب في" className={CENTER_FIELD} disabled={form.centerType === "root"} value={form.parentId ?? ""} onChange={e => set({ parentId: Number(e.target.value) || null })}>
+              <option value="">لا شيء (أعلى الشجرة)</option>
+              {parents.map(c => <option key={c.id} value={c.id}>{" ".repeat((c.level - 1) * 3)}{c.code} - {c.name}</option>)}
+            </select>
+          </CenterField>
+          <CenterField label="المستوى"><b className="h-9 leading-9">{level}</b></CenterField>
+        </FormSection>
+        <FormSection title="فئات" hint="اختيارية، لتجميع المراكز في التقارير.">
+          <CenterField label="فئة 1"><Input maxLength={100} value={form.category1} onChange={e => set({ category1: e.target.value })} /></CenterField>
+          <CenterField label="فئة 2"><Input maxLength={100} value={form.category2} onChange={e => set({ category2: e.target.value })} /></CenterField>
+          <CenterField label="فئة 3"><Input maxLength={100} value={form.category3} onChange={e => set({ category3: e.target.value })} /></CenterField>
+        </FormSection>
+      </FormTab>
+      <FormTab id="extra" label="وصف إضافي">
+        <FormSection title="ملاحظات"><CenterField label="ملاحظات" wide><Textarea rows={6} maxLength={2000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></CenterField></FormSection>
+      </FormTab>
+      <FormTab id="balances" label="أرصدة">
+        {form.id ? <CostCenterBalances id={form.id} /> : <p className="py-6 text-center text-sm text-muted-foreground">تظهر الأرصدة بعد حفظ المركز.</p>}
+      </FormTab>
+    </FormWindow>
+  );
+}
+const CENTER_FIELD = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+function CenterField({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
+  return <label className={`grid gap-1 text-sm ${wide ? "md:col-span-2" : ""}`}><span className="text-xs text-muted-foreground">{label}</span>{children}</label>;
+}
+
 function CostCentersPage() {
   const listQuery = trpc.costCenters.list.useQuery();
-  const createMutation = trpc.costCenters.create.useMutation({
-    onSuccess: () => { toast.success("تم إضافة مركز التكلفة"); listQuery.refetch(); setShowForm(false); },
-    onError: (e) => toast.error(e.message),
+  const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const utils = trpc.useUtils();
+  const [editing, setEditing] = useState<CostCenterForm | null>(null);
+  const [search, setSearch] = useState("");
+  const remove = trpc.costCenters.delete.useMutation({
+    onSuccess: async () => { toast.success("تم حذف مركز التكلفة"); await utils.costCenters.list.invalidate(); },
+    onError: e => toast.error(e.message),
   });
-  const deleteMutation = trpc.costCenters.delete.useMutation({
-    onSuccess: () => { toast.success("تم الحذف"); listQuery.refetch(); },
-  });
-
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    code: "", name: "", name2: "",
-    centerType: "branch" as "root" | "general" | "branch",
-    parentId: "", level: 1, notes: "",
-  });
-  const setF = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }));
-
+  const all = (listQuery.data ?? []) as CostCenterRow[];
+  const tree = centerTree(all);
+  const byId = new Map(all.map(c => [c.id, c]));
+  const q = search.trim().toLowerCase();
+  const shown = q ? tree.filter(c => [c.code, c.name, c.name2, c.category1, c.category2, c.category3].some(v => v?.toLowerCase().includes(q))) : tree;
+  // «دليل مراكز التكلفة», as Aswaq prints it.
+  const print = () => printReport({ title: "دليل مراكز التكلفة", period: `${all.length} مركز`, company: String(org?.name ?? ""), heads: ["الكود", "الاسم", "يصب في", "المستوى", "النوع"],
+    rows: tree.map(c => [c.code, `${" ".repeat((c.level - 1) * 4)}${c.name}`, c.parentId ? byId.get(c.parentId)?.code ?? "" : "", String(c.level), CENTER_TYPES[c.centerType as keyof typeof CENTER_TYPES] ?? c.centerType]) });
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-bold text-sm flex items-center gap-2">
-          <Building className="w-4 h-4 text-primary" /> مراكز التكلفة
-        </h3>
-        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => setShowForm(true)}>
-          <Plus className="w-3 h-3" /> إضافة مركز تكلفة
-        </Button>
+    <div className="space-y-3" dir="rtl">
+      {editing && <CostCenterWindow start={editing} all={all} onClose={() => setEditing(null)} onPrint={print} />}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-bold"><Building className="h-4 w-4 text-primary" /> مراكز التكلفة</h3>
+        <div className="flex items-center gap-2">
+          <div className="relative"><Search className="pointer-events-none absolute right-2 top-2 h-4 w-4 text-muted-foreground" /><Input aria-label="بحث في مراكز التكلفة" value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث بالرقم أو الاسم أو الفئة..." className="h-8 w-64 pr-8 text-xs" /></div>
+          <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={print} disabled={!all.length}><Printer className="h-3.5 w-3.5" /> طباعة الدليل</Button>
+          <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEditing(NEW_CENTER())}><Plus className="h-3.5 w-3.5" /> إضافة مركز تكلفة</Button>
+        </div>
       </div>
-
-      <Card className="border-border/60">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/30">
-              <TableHead className="text-xs w-24">رقم</TableHead>
-              <TableHead className="text-xs">إسم 1</TableHead>
-              <TableHead className="text-xs">إسم 2</TableHead>
-              <TableHead className="text-xs text-center">النوع</TableHead>
-              <TableHead className="text-xs text-center">المستوى</TableHead>
-              <TableHead className="text-xs">إجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {listQuery.data?.length === 0 && (
-              <TableRow><TableCell colSpan={6} className="text-center text-xs text-muted-foreground py-8">لا توجد مراكز تكلفة</TableCell></TableRow>
-            )}
-            {listQuery.data?.map(c => (
-              <TableRow key={c.id} className="hover:bg-muted/10">
-                <TableCell className="text-xs font-mono text-primary">{c.code}</TableCell>
-                <TableCell className="text-xs font-semibold">{c.name}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{c.name2 ?? "-"}</TableCell>
-                <TableCell className="text-center">
-                  <Badge variant={c.centerType === "root" ? "default" : c.centerType === "general" ? "secondary" : "outline"} className="text-xs">
-                    {c.centerType === "root" ? "جذري" : c.centerType === "general" ? "عام" : "فرعي"}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-center text-xs">{c.level}</TableCell>
-                <TableCell>
-                  <Button variant="ghost" size="sm" className="h-6 text-xs text-destructive"
-                    onClick={() => deleteMutation.mutate({ id: c.id })}>
-                    <Trash2 className="w-3 h-3" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-
-      <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader>
-            <DialogTitle className="text-sm">إضافة مركز تكلفة</DialogTitle>
-          </DialogHeader>
-          <Tabs defaultValue="main">
-            <TabsList className="w-full">
-              <TabsTrigger value="main" className="flex-1 text-xs">نافذة رئيسية</TabsTrigger>
-              <TabsTrigger value="extra" className="flex-1 text-xs">وصف إضافي</TabsTrigger>
-              <TabsTrigger value="balances" className="flex-1 text-xs">أرصدة</TabsTrigger>
-            </TabsList>
-            <TabsContent value="main" className="space-y-3 pt-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs">رقم *</Label>
-                  <Input value={form.code} onChange={e => setF("code", e.target.value)} className="h-8 text-xs" placeholder="كود مركز التكلفة" />
-                </div>
-                <div>
-                  <Label className="text-xs">النوع</Label>
-                  <div className="flex gap-3 mt-1">
-                    {["root", "general", "branch"].map(t => (
-                      <label key={t} className="flex items-center gap-1 text-xs cursor-pointer">
-                        <input type="radio" name="centerType" value={t} checked={form.centerType === t} onChange={() => setF("centerType", t)} />
-                        {t === "root" ? "جذري" : t === "general" ? "عام" : "فرعي"}
-                      </label>
-                    ))}
-                  </div>
-                </div>
+      <ListTable heads={["رقم", "إسم 1", "إسم 2", "النوع", "يصب في", "المستوى", "الفئات", ""]}
+        empty={listQuery.isLoading ? "جارٍ التحميل..." : !shown.length && (q ? "لا توجد مراكز مطابقة للبحث" : "لا توجد مراكز تكلفة. ابدأ بمركز جذري، ثم مراكز عامة وفرعية تصب فيه.")}>
+        {shown.map(c => (
+          <tr key={c.id} className="cursor-pointer border-t hover:bg-primary/5" onClick={() => setEditing(centerForm(c))}>
+            <td className="p-2 font-mono text-primary" dir="ltr">{c.code}</td>
+            <td className="p-2 font-semibold" style={{ paddingRight: `${0.5 + (c.level - 1) * 1.25}rem` }}>{c.level > 1 && <span className="text-muted-foreground">↳ </span>}{c.name}</td>
+            <td className="p-2 text-muted-foreground">{c.name2 || "-"}</td>
+            <td className="p-2"><Badge variant={c.centerType === "root" ? "default" : c.centerType === "general" ? "secondary" : "outline"} className="text-xs">{CENTER_TYPES[c.centerType as keyof typeof CENTER_TYPES] ?? c.centerType}</Badge></td>
+            <td className="p-2 font-mono" dir="ltr">{c.parentId ? byId.get(c.parentId)?.code ?? "-" : "-"}</td>
+            <td className="p-2">{c.level}</td>
+            <td className="p-2 text-xs text-muted-foreground">{[c.category1, c.category2, c.category3].filter(Boolean).join("، ") || "-"}</td>
+            <td className="p-2" onClick={e => e.stopPropagation()}>
+              <div className="flex gap-1">
+                {c.centerType !== "branch" && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`مركز تحت ${c.name}`} title="إضافة مركز يصب فيه" onClick={() => setEditing(NEW_CENTER(c))}><Plus className="h-3.5 w-3.5" /></Button>}
+                <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label={`حذف ${c.name}`} title="حذف" disabled={remove.isPending} onClick={() => { if (confirm(`حذف مركز التكلفة ${c.code} - ${c.name}؟`)) remove.mutate({ id: c.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>
               </div>
-              <div>
-                <Label className="text-xs">إسم 1 *</Label>
-                <Input value={form.name} onChange={e => setF("name", e.target.value)} className="h-8 text-xs" />
-              </div>
-              <div>
-                <Label className="text-xs">إسم 2</Label>
-                <Input value={form.name2} onChange={e => setF("name2", e.target.value)} className="h-8 text-xs" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs">يصب في</Label>
-                  <Select value={form.parentId} onValueChange={v => setF("parentId", v)}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="مركز أعلى..." /></SelectTrigger>
-                    <SelectContent>
-                      {listQuery.data?.map(c => (
-                        <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label className="text-xs">المستوى</Label>
-                  <Input type="number" value={form.level} onChange={e => setF("level", parseInt(e.target.value))} className="h-8 text-xs" min={1} />
-                </div>
-              </div>
-            </TabsContent>
-            <TabsContent value="extra" className="pt-3">
-              <div>
-                <Label className="text-xs">ملاحظات</Label>
-                <Input value={form.notes} onChange={e => setF("notes", e.target.value)} className="h-8 text-xs" />
-              </div>
-            </TabsContent>
-            <TabsContent value="balances" className="pt-3">
-              <p className="text-xs text-muted-foreground text-center py-4">الأرصدة تُحسب تلقائياً من القيود</p>
-            </TabsContent>
-          </Tabs>
-          <div className="flex justify-end gap-2 mt-2">
-            <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
-            <Button size="sm" disabled={!form.code || !form.name || createMutation.isPending}
-              onClick={() => createMutation.mutate({ ...form, parentId: form.parentId ? parseInt(form.parentId) : undefined })}>
-              <Check className="w-3 h-3 ml-1" /> حفظ
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+            </td>
+          </tr>
+        ))}
+      </ListTable>
     </div>
   );
 }

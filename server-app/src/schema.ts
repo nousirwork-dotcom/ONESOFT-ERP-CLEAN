@@ -1130,6 +1130,10 @@ export const costCenters = pgTable('cost_centers', {
   parentId:   integer('parent_id'),
   level:      integer('level').notNull().default(1),
   notes:      text('notes'),
+  /** Its three categories (فئات), to group centres. */
+  category1:  varchar('category1', { length: 100 }),
+  category2:  varchar('category2', { length: 100 }),
+  category3:  varchar('category3', { length: 100 }),
   isActive:             boolean('is_active').notNull().default(true),
   recordPolicy:         varchar('record_policy', { length: 20 }).notNull().default('flexible'),
   foundationKey:        varchar('foundation_key', { length: 100 }),

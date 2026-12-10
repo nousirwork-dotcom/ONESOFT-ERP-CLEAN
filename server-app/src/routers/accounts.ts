@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { chartOfAccounts, costCenters, journalEntryLines } from '../schema.js';
-import { eq, and, asc, isNull } from 'drizzle-orm';
+import { eq, and, asc, isNull, sql } from 'drizzle-orm';
 
 // ─── ثوابت أنواع السجلات ──────────────────────────────────────────────────────
 const RECORD_TYPE_LABELS: Record<string, string> = {
@@ -238,6 +238,60 @@ export const accountsRouter = router({
     }),
 });
 
+/**
+ * Cost centres: a tree, as Aswaq's. A root centre (جذري) is at the top; a general one (عام) gathers
+ * others under it; a branch one (فرعي) is posted to and has none under it. A centre's level comes
+ * from where it sits, never typed. A centre in use (vouchers, entry lines, assets) is never deleted.
+ */
+const costCenterInput = z.object({
+  id:         z.number().int().positive().optional(),
+  code:       z.string().trim().min(1, 'أدخل رقم مركز التكلفة').max(30),
+  name:       z.string().trim().min(1, 'أدخل اسم مركز التكلفة').max(255),
+  name2:      z.string().trim().max(255).optional(),
+  centerType: z.enum(['root', 'general', 'branch']).default('branch'),
+  parentId:   z.number().int().positive().nullable().optional(),
+  notes:      z.string().max(2000).optional(),
+  category1:  z.string().trim().max(100).optional(),
+  category2:  z.string().trim().max(100).optional(),
+  category3:  z.string().trim().max(100).optional(),
+});
+type CostCenterInput = z.infer<typeof costCenterInput>;
+const bad = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
+
+/** Where a centre may sit, and so its level; throws what is wrong with it. */
+async function placeOf(orgId: number, input: CostCenterInput) {
+  const all = await db.select().from(costCenters).where(and(eq(costCenters.orgId, orgId), eq(costCenters.isActive, true)));
+  const code = input.code.trim();
+  if (all.some(c => c.id !== input.id && c.code.trim().toLowerCase() === code.toLowerCase())) throw bad(`الرقم ${code} مستخدم لمركز تكلفة آخر`);
+  const self = input.id ? all.find(c => c.id === input.id) : undefined;
+  if (input.id && !self) throw new TRPCError({ code: 'NOT_FOUND', message: 'مركز التكلفة غير موجود' });
+  const children = input.id ? all.filter(c => c.parentId === input.id) : [];
+  if (input.centerType === 'branch' && children.length) throw bad(`لا يكون فرعيًا وتحته ${children.length} مركز؛ اجعله عامًا أو انقلها أولًا`);
+  if (input.centerType === 'root') {
+    if (input.parentId) throw bad('المركز الجذري لا يصب في مركز آخر');
+    return { all, level: 1, code };
+  }
+  if (!input.parentId) return { all, level: 1, code };
+  const parent = all.find(c => c.id === input.parentId);
+  if (!parent) throw bad('المركز الذي يصب فيه غير موجود');
+  if (parent.centerType === 'branch') throw bad(`«${parent.name}» مركز فرعي، لا يصب فيه مركز آخر`);
+  // Never under itself or under one of its own.
+  for (let at: typeof parent | undefined = parent; at; at = at.parentId ? all.find(c => c.id === at!.parentId) : undefined)
+    if (at.id === input.id) throw bad('لا يصب المركز في نفسه أو في مركز تحته');
+  return { all, level: parent.level + 1, code };
+}
+
+/** What uses a centre: vouchers, entry lines (by its id) and fixed assets (by its code). */
+async function usesOf(orgId: number, id: number, code: string) {
+  const rows = await db.execute(sql`
+    SELECT
+      (SELECT count(*)::int FROM vouchers WHERE org_id = ${orgId} AND cost_center_id = ${id}) AS vouchers,
+      (SELECT count(*)::int FROM journal_entry_lines WHERE org_id = ${orgId} AND cost_center = ${String(id)}) AS lines,
+      (SELECT count(*)::int FROM fixed_assets WHERE org_id = ${orgId} AND ${code} IN (cost_center, expense_cost_center, idle_cost_center)) AS assets`);
+  const r = (rows as unknown as { rows?: Record<string, number>[] }).rows?.[0] ?? (rows as unknown as Record<string, number>[])[0] ?? {};
+  return { vouchers: Number(r.vouchers ?? 0), lines: Number(r.lines ?? 0), assets: Number(r.assets ?? 0) };
+}
+
 export const costCentersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     return db.select().from(costCenters)
@@ -245,27 +299,74 @@ export const costCentersRouter = router({
       .orderBy(asc(costCenters.code));
   }),
 
-  create: protectedProcedure
-    .input(z.object({
-      code:       z.string().min(1),
-      name:       z.string().min(1),
-      name2:      z.string().optional(),
-      centerType: z.enum(['root', 'general', 'branch']).default('branch'),
-      parentId:   z.number().optional(),
-      level:      z.number().default(1),
-      notes:      z.string().optional(),
-    }))
+  /** A new centre, or a change to one: its level from where it sits, and its sub-centres' levels with it. */
+  save: protectedProcedure
+    .input(costCenterInput)
     .mutation(async ({ ctx, input }) => {
-      const [c] = await db.insert(costCenters).values({ ...input, orgId: ctx.user.orgId }).returning();
-      return c;
+      const orgId = ctx.user.orgId;
+      const { all, level, code } = await placeOf(orgId, input);
+      const values = {
+        code, name: input.name.trim(), name2: input.name2?.trim() || null, centerType: input.centerType,
+        parentId: input.centerType === 'root' ? null : input.parentId ?? null, level, notes: input.notes?.trim() || null,
+        category1: input.category1?.trim() || null, category2: input.category2?.trim() || null, category3: input.category3?.trim() || null,
+      };
+      return db.transaction(async tx => {
+        if (!input.id) {
+          const [c] = await tx.insert(costCenters).values({ ...values, orgId }).returning();
+          return c;
+        }
+        const before = all.find(c => c.id === input.id)!;
+        const [c] = await tx.update(costCenters).set(values).where(and(eq(costCenters.id, input.id), eq(costCenters.orgId, orgId))).returning();
+        // Its sub-centres move down or up with it.
+        if (before.level !== level) {
+          const walk = async (parentId: number, at: number) => {
+            for (const child of all.filter(x => x.parentId === parentId)) {
+              await tx.update(costCenters).set({ level: at + 1 }).where(eq(costCenters.id, child.id));
+              await walk(child.id, at + 1);
+            }
+          };
+          await walk(input.id, level);
+        }
+        // Assets keep a centre by its code: a new code goes to them too.
+        if (before.code !== code)
+          await tx.execute(sql`UPDATE fixed_assets SET
+            cost_center = CASE WHEN cost_center = ${before.code} THEN ${code} ELSE cost_center END,
+            expense_cost_center = CASE WHEN expense_cost_center = ${before.code} THEN ${code} ELSE expense_cost_center END,
+            idle_cost_center = CASE WHEN idle_cost_center = ${before.code} THEN ${code} ELSE idle_cost_center END
+            WHERE org_id = ${orgId} AND ${before.code} IN (cost_center, expense_cost_center, idle_cost_center)`);
+        return c;
+      });
     }),
 
+  /** A centre goes only when nothing sits under it and nothing uses it. */
   delete: protectedProcedure
-    .input(z.object({ id: z.number() }))
+    .input(z.object({ id: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => {
-      await db.update(costCenters)
-        .set({ isActive: false })
-        .where(and(eq(costCenters.id, input.id), eq(costCenters.orgId, ctx.user.orgId)));
+      const orgId = ctx.user.orgId;
+      const center = await db.query.costCenters.findFirst({ where: and(eq(costCenters.id, input.id), eq(costCenters.orgId, orgId), eq(costCenters.isActive, true)) });
+      if (!center) throw new TRPCError({ code: 'NOT_FOUND', message: 'مركز التكلفة غير موجود' });
+      const under = await db.select({ id: costCenters.id }).from(costCenters).where(and(eq(costCenters.orgId, orgId), eq(costCenters.parentId, input.id), eq(costCenters.isActive, true)));
+      if (under.length) throw bad(`لا يُحذف: يصب فيه ${under.length} مركز تكلفة`);
+      const used = await usesOf(orgId, center.id, center.code);
+      const parts = [used.lines && `${used.lines} سطر قيد`, used.vouchers && `${used.vouchers} سند`, used.assets && `${used.assets} أصل ثابت`].filter(Boolean);
+      if (parts.length) throw bad(`لا يُحذف: مستخدم في ${parts.join(' و')}`);
+      await db.update(costCenters).set({ isActive: false }).where(and(eq(costCenters.id, input.id), eq(costCenters.orgId, orgId)));
       return { success: true };
+    }),
+
+  /** «أرصدة»: what was posted to a centre, and to the centres under it. */
+  balances: protectedProcedure
+    .input(z.object({ id: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const orgId = ctx.user.orgId;
+      const all = await db.select({ id: costCenters.id, parentId: costCenters.parentId }).from(costCenters).where(and(eq(costCenters.orgId, orgId), eq(costCenters.isActive, true)));
+      const ids = [input.id]; for (let i = 0; i < ids.length; i++) for (const c of all) if (c.parentId === ids[i]) ids.push(c.id);
+      const res = await db.execute(sql`
+        SELECT l.account_code AS code, max(l.account_name) AS name, sum(l.debit)::float AS debit, sum(l.credit)::float AS credit, count(*)::int AS lines
+        FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id
+        WHERE l.org_id = ${orgId} AND e.status = 'posted' AND l.cost_center IN (${sql.join(ids.map(id => sql`${String(id)}`), sql`, `)})
+        GROUP BY l.account_code ORDER BY l.account_code`);
+      const rows = ((res as unknown as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as Array<{ code: string | null; name: string | null; debit: number; credit: number; lines: number }>;
+      return { centres: ids.length, rows: rows.map(r => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) })) };
     }),
 });

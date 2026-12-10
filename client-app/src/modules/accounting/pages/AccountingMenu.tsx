@@ -48,7 +48,7 @@ export const menuSections = [
   },
   {
     id: "posting-ops",
-    label: "الترحيل المحاسبي والمخزني",
+    label: "الإعدادات",
     icon: PackageCheck,
     children: [
       { id: "posting-center",     label: "مركز الترحيل",                     icon: Layers, path: "/accounting/posting-center" },
