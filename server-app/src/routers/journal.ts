@@ -3,13 +3,37 @@ import { assertAssetsFree } from '../services/fixedAssets.js';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals } from '../schema.js';
+import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals, taxDefinitions } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
 import { assertOpenDays, KIND_BOOK_TYPES, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { assertMayReplace, dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
 import { lockManualEntry, removeLiveEffect, saveEntryEffect } from '../services/financialPosting.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
+
+type TaxedLine = { debit?: string; credit?: string; sortOrder?: number; taxId?: number; taxOf?: number };
+/** The tax of a line's amount before tax: rounded to the cent, as the entry screen works it out. */
+export function lineTax(net: number, rate: number) { return Math.round(net * rate) / 100; }
+async function assertLineTaxes(orgId: number, lines: TaxedLine[]) {
+  const amount = (l: TaxedLine) => parseFloat(l.debit || '0') || parseFloat(l.credit || '0');
+  const side = (l: TaxedLine) => parseFloat(l.debit || '0') > 0 ? 'd' : 'c';
+  const taxed = lines.filter(l => l.taxId);
+  for (const l of lines) if (l.taxOf != null && l.taxId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'سطر الضريبة لا تُحسب عليه ضريبة' });
+  if (!taxed.length && !lines.some(l => l.taxOf != null)) return;
+  const ids = [...new Set(taxed.map(l => l.taxId!))];
+  const taxes = ids.length ? await db.query.taxDefinitions.findMany({ where: and(eq(taxDefinitions.orgId, orgId), inArray(taxDefinitions.id, ids)) }) : [];
+  for (const l of taxed) {
+    const tax = taxes.find(t => t.id === l.taxId);
+    if (!tax) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الضريبة المختارة غير موجودة' });
+    const own = lines.filter(t => t.taxOf != null && t.taxOf === l.sortOrder);
+    if (own.length !== 1) throw new TRPCError({ code: 'BAD_REQUEST', message: `السطر ${l.sortOrder} عليه «${tax.name}» بلا سطر ضريبة واحد له` });
+    const want = lineTax(amount(l), Number(tax.value));
+    if (Math.abs(amount(own[0]) - want) > 0.011 || side(own[0]) !== side(l))
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `ضريبة السطر ${l.sortOrder} يجب أن تكون ${want.toFixed(2)} في نفس جانبه` });
+  }
+  for (const t of lines) if (t.taxOf != null && !taxed.some(l => l.sortOrder === t.taxOf))
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `سطر الضريبة ${t.sortOrder} لا يتبع سطرًا عليه ضريبة` });
+}
 
 export const journalRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -55,6 +79,12 @@ export const journalRouter = router({
         debit:       z.string().default('0'),
         credit:      z.string().default('0'),
         sortOrder:   z.number().optional(),
+        costCenter:  z.string().max(100).optional(),
+        supplierTaxNumber:     z.string().trim().max(30).optional(),
+        supplierInvoiceNumber: z.string().trim().max(100).optional(),
+        supplierInvoiceDate:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        taxId:       z.number().int().positive().optional(),
+        taxOf:       z.number().int().optional(),
       })),
     }))
     .mutation(async ({ ctx, input }) => {
@@ -65,6 +95,9 @@ export const journalRouter = router({
       const totalC = lines.reduce((s, l) => s + parseFloat(l.credit ?? '0'), 0);
       if (Math.abs(totalD - totalC) > 0.001)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن حفظ القيد: المدين لا يساوي الدائن' });
+
+      // 1-b) A line's tax: its own line, of the right amount, on the same side, and never taxed again.
+      await assertLineTaxes(ctx.user.orgId, lines);
 
       // 2) التحقق من سلامة الحسابات
       const accountIds = lines.map(l => l.accountId).filter((id): id is number => !!id);

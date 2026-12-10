@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0150_asset_additions",
+  "schemaVersion": "0151_journal_line_extras",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

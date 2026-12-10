@@ -1,4 +1,4 @@
-import { pgTable, serial, varchar, text, integer, boolean, decimal, timestamp, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { pgTable, serial, varchar, text, integer, boolean, decimal, timestamp, date, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
@@ -263,6 +263,8 @@ export const taxDefinitions = pgTable('tax_definitions', {
   isSystem: boolean('is_system').notNull().default(false),
   notes: text('notes'),
   effectiveFrom: timestamp('effective_from'),
+  /** Where the tax's amount goes in a journal entry. */
+  accountId: integer('account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 }, (t) => ({
@@ -680,6 +682,14 @@ export const journalEntryLines = pgTable('journal_entry_lines', {
   credit: decimal('credit', { precision: 18, scale: 4 }).default('0'),
   costCenter: varchar('cost_center', { length: 100 }),
   sortOrder: integer('sort_order').default(0),
+  /** What the supplier's invoice says, for the tax return. */
+  supplierTaxNumber: varchar('supplier_tax_number', { length: 30 }),
+  supplierInvoiceNumber: varchar('supplier_invoice_number', { length: 100 }),
+  supplierInvoiceDate: date('supplier_invoice_date', { mode: 'string' }),
+  /** The line's tax: its amount is then before tax, and the tax is a line of its own. */
+  taxId: integer('tax_id').references(() => taxDefinitions.id, { onDelete: 'set null' }),
+  /** On a tax line: the sort order of the line it is the tax of. */
+  taxOf: integer('tax_of'),
 });
 
 // ─── Vouchers ─────────────────────────────────────────────────────────────────

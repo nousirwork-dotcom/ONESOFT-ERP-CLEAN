@@ -1051,6 +1051,13 @@
       "when": 1787209200000,
       "tag": "0150_asset_additions",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1787209300000,
+      "tag": "0151_journal_line_extras",
+      "breakpoints": true
     }
   ]
 }

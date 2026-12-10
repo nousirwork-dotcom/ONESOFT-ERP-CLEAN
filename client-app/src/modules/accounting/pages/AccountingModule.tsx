@@ -1,3 +1,5 @@
+import { ColumnChooser, columnDrag, useColumnLayout, type ColumnDef } from "@/shared/components/ColumnChooser";
+import { lineTax, splitGross } from "@/shared/lib/lineTax";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
 import { FormTitle } from "@/shared/components/FormWindow";
@@ -480,6 +482,32 @@ const SOURCE_DOC_PAGE: Record<string, MenuId> = {
   payment_voucher:  "payment-voucher",
 };
 
+/** The columns of a journal entry's lines: the user shows, hides and reorders them. */
+type JCol = "account" | "description" | "debit" | "credit" | "tax" | "gross" | "currency" | "costCenter" | "transferRelation" | "supplierTaxNumber" | "supplierInvoiceNumber" | "supplierInvoiceDate";
+const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
+  { key: "account", label: "الحساب", required: true },
+  { key: "description", label: "شرح" },
+  { key: "debit", label: "مدين", required: true },
+  { key: "credit", label: "دائن", required: true },
+  { key: "tax", label: "الضريبة" },
+  { key: "gross", label: "المبلغ شامل الضريبة" },
+  { key: "currency", label: "عملة" },
+  { key: "costCenter", label: "مركز التكلفة" },
+  { key: "transferRelation", label: "علاقة التحويل" },
+  { key: "supplierTaxNumber", label: "الرقم الضريبي للمورد", hidden: true },
+  { key: "supplierInvoiceNumber", label: "رقم فاتورة المورد", hidden: true },
+  { key: "supplierInvoiceDate", label: "تاريخ فاتورة المورد", hidden: true },
+];
+/** The columns typed into: Tab and Enter go through them in the order they show. */
+const JOURNAL_TYPED: JCol[] = ["description", "debit", "credit", "gross", "transferRelation", "supplierTaxNumber", "supplierInvoiceNumber"];
+const JCOL_CLASS: Record<JCol, string> = {
+  account: "min-w-[220px]", description: "min-w-[150px]", debit: "w-28 text-center text-sky-700", credit: "w-28 text-center text-rose-700", tax: "w-32", gross: "w-32 text-center",
+  currency: "w-24", costCenter: "w-28", transferRelation: "w-28", supplierTaxNumber: "w-36", supplierInvoiceNumber: "w-32", supplierInvoiceDate: "w-36",
+};
+let jLineSeq = 0;
+/** A line's own name, that its tax line points to. */
+const newLineKey = () => `n${Date.now().toString(36)}${(jLineSeq++).toString(36)}`;
+
 /** The journal entry, as a window over the screen: the entry's head, its lines, the totals, and the command bar below. */
 function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, onClose }: { voucherType?: string; onNavigateTo?: (id: MenuId) => void; /** An entry to show as the window opens. */ openEntryId?: number | null; onClose?: () => void }) {
   const DRAFT_KEY = JE_DRAFT_PREFIX + voucherType;
@@ -491,6 +519,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
 
   const accountsQuery    = trpc.accounts.list.useQuery();
   const costCentersQuery = trpc.costCenters.list.useQuery();
+  const taxesQuery       = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
+  /** The taxes a line may carry: percentages. */
+  const lineTaxes = useMemo(() => (taxesQuery.data ?? []).filter(t => t.category === "tax" && t.valueType === "percentage"), [taxesQuery.data]);
   const journalListQuery = trpc.journal.list.useQuery();
   const nextNumberQuery  = trpc.journal.nextNumber.useQuery();
   const jeBooksQuery     = trpc.documentJournals.list.useQuery({ docTypes: ["journal_entry", "opening_entry"] });
@@ -541,7 +572,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     journal: "سند قيد", opening: "سند قيد افتتاحي", receipt: "سند قبض", payment: "سند صرف",
   };
 
-  const emptyLine = () => ({ accountId: "", accountName: "", description: "", debit: "", credit: "", costCenterId: "", transferRelation: "", currency: "SAR", nature: "" });
+  const emptyLine = () => ({ key: newLineKey(), accountId: "", accountName: "", description: "", debit: "", credit: "", costCenterId: "", transferRelation: "", currency: "SAR", nature: "",
+    /** The line's tax, and on a tax line the line it is the tax of. */ taxId: "", taxOf: "", /** The amount with tax as typed. */ gross: "",
+    supplierTaxNumber: "", supplierInvoiceNumber: "", supplierInvoiceDate: "" });
+  type JLine = ReturnType<typeof emptyLine>;
 
   // ── Saved entry tracking ───────────────────────────────────────────────────
   const [savedEntryId,     setSavedEntryId]     = useState<number | null>(null);
@@ -562,6 +596,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const [lines,         setLines]         = useState([emptyLine(), emptyLine()]);
   const [selectedLineIdx, setSelectedLineIdx] = useState(0);
   const [copiedLine,    setCopiedLine]    = useState<typeof lines[0] | null>(null);
+  const cols = useColumnLayout("journal-lines", JOURNAL_COLUMNS);
+  const navKeys = cols.visible.filter(k => JOURNAL_TYPED.includes(k));
+  const navKeysRef = useRef(navKeys); navKeysRef.current = navKeys;
   const cellRefs    = useRef<Map<string, HTMLInputElement>>(new Map());
   const accountRefs = useRef<Map<number, HTMLInputElement>>(new Map());
 
@@ -596,7 +633,14 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     setEntryStatus(e.status);
     setJeJournalId(e.journalId ?? null);
     setLines(e.lines.length > 0
-      ? e.lines.map(l => ({
+      ? e.lines.map((l, i) => ({
+          key: `l${l.sortOrder ?? i + 1}`,
+          taxId: l.taxId ? String(l.taxId) : "",
+          taxOf: l.taxOf != null ? `l${l.taxOf}` : "",
+          gross: "",
+          supplierTaxNumber: l.supplierTaxNumber ?? "",
+          supplierInvoiceNumber: l.supplierInvoiceNumber ?? "",
+          supplierInvoiceDate: l.supplierInvoiceDate ?? "",
           accountId: l.accountId?.toString() ?? "",
           accountName: l.accountName ?? "",
           description: l.description ?? "",
@@ -629,7 +673,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       if (draft) {
         const d = JSON.parse(draft);
         if (d.lines?.length) {
-          setLines(d.lines);
+          setLines(d.lines.map((l: Partial<JLine>) => ({ ...emptyLine(), ...l, key: l.key || newLineKey() })));
           setDescription(d.description ?? "");
           setEntryDate(d.entryDate ?? new Date().toISOString().split("T")[0]);
           setBasedOn(d.basedOn ?? "");
@@ -657,8 +701,66 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const balanced = diff < 0.001 && totalDebit > 0;
 
   // ── Mutations helpers ──────────────────────────────────────────────────────
+  /**
+   * Each taxed line followed by its tax line: the tax on the line's amount, on its side, with the supplier's invoice.
+   * A tax line is never taxed; one whose line has no tax any more goes.
+   */
+  const withTaxes = useCallback((ls: JLine[]): JLine[] => {
+    const accounts = (accountsQuery.data ?? []) as TJAcc[];
+    const out: JLine[] = [];
+    for (const l of ls) {
+      if (l.taxOf) continue;
+      out.push(l);
+      if (!l.taxId) continue;
+      const old = ls.find(t => t.taxOf === l.key);
+      const tax = lineTaxes.find(t => String(t.id) === l.taxId);
+      if (!tax) { if (old) out.push(old); continue; }
+      const debit = parseFloat(l.debit) || 0;
+      const net = debit || parseFloat(l.credit) || 0;
+      let amount = lineTax(net, Number(tax.value));
+      // An amount with tax typed: the tax is what is left of it. A saved tax a cent from it stays as saved.
+      const typed = parseFloat(l.gross);
+      if (typed > 0) amount = Math.round((typed - net) * 100) / 100;
+      else if (old) { const was = parseFloat(old.debit) || parseFloat(old.credit) || 0; if (Math.abs(was - amount) <= 0.011) amount = was; }
+      if (!amount) continue;
+      const acc = accounts.find(a => a.id === tax.accountId);
+      const base = old ?? { ...emptyLine(), taxOf: l.key, accountId: acc ? String(acc.id) : "", accountName: acc?.name ?? "", nature: acc?.nature ?? "",
+        description: `${tax.name.startsWith("ضريبة") ? tax.name : `ضريبة ${tax.name}`}${l.description ? ` — ${l.description}` : ""}`, currency: l.currency, costCenterId: l.costCenterId };
+      out.push({ ...base, debit: debit > 0 ? amount.toFixed(2) : "", credit: debit > 0 ? "" : amount.toFixed(2),
+        supplierTaxNumber: l.supplierTaxNumber, supplierInvoiceNumber: l.supplierInvoiceNumber, supplierInvoiceDate: l.supplierInvoiceDate });
+    }
+    return out;
+  }, [accountsQuery.data, lineTaxes]);
+
   const updateLine = useCallback((i: number, field: string, value: string) =>
-    setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: value } : l)), []);
+    setLines(prev => withTaxes(prev.map((l, idx) => idx !== i ? l : { ...l, [field]: value, ...(field === "debit" || field === "credit" ? { gross: "" } : {}) }))), [withTaxes]);
+
+  /** The line's amount from its amount with tax: the tax comes off, onto its own line. */
+  const netOf = (l: JLine, gross: string, taxId: string) => {
+    const g = parseFloat(gross) || 0;
+    const tax = lineTaxes.find(t => String(t.id) === taxId);
+    const amount = g ? (tax ? splitGross(g, Number(tax.value)).net : g).toFixed(2) : "";
+    const onCredit = !(parseFloat(l.debit) > 0) && parseFloat(l.credit) > 0;
+    return { debit: onCredit ? "" : amount, credit: onCredit ? amount : "" };
+  };
+  const setGross = (i: number, value: string) =>
+    setLines(prev => withTaxes(prev.map((l, idx) => idx !== i ? l : { ...l, gross: value, ...netOf(l, value, l.taxId) })));
+  /** A tax on a line: an amount with tax typed before is split again; otherwise the amount is before tax. */
+  const setLineTax = (i: number, taxId: string) =>
+    setLines(prev => withTaxes(prev.map((l, idx) => idx !== i ? l : { ...l, taxId, ...(l.gross ? netOf(l, l.gross, taxId) : {}) })));
+  /** The line's amount with its tax, as it shows when it was not typed. */
+  const grossOf = (l: JLine) => {
+    if (l.gross) return l.gross;
+    const amount = parseFloat(l.debit) || parseFloat(l.credit) || 0;
+    if (!amount || !l.taxId) return "";
+    const taxLine = lines.find(t => t.taxOf === l.key);
+    return (amount + (parseFloat(taxLine?.debit ?? "") || parseFloat(taxLine?.credit ?? "") || 0)).toFixed(2);
+  };
+  /** A tax line taken away takes the tax off its line. */
+  const removeLine = useCallback((i: number) => setLines(prev => {
+    const gone = prev[i]; if (!gone) return prev;
+    return withTaxes(prev.filter((_, idx) => idx !== i).map(l => gone.taxOf && l.key === gone.taxOf ? { ...l, taxId: "", gross: "" } : l));
+  }), [withTaxes]);
 
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
 
@@ -689,6 +791,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       if (!hasAmount && !hasText) return false;
       return !l.accountId || l.accountId === "0";
     });
+    const taxLineNoAccount = lines.find(l => l.taxOf && !l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0));
+    if (taxLineNoAccount) return toast.error("سطر الضريبة بلا حساب: اختر حساب الضريبة، أو حدده في تعريف الضريبة ليُختار تلقائيًا");
     if (badLines.length > 0)
       return toast.error(`يوجد ${badLines.length > 1 ? badLines.length + " بنود" : "بند"} بحساب غير محدد — اختر من الدليل أو احذف البند`);
     createMutation.mutate({
@@ -698,16 +802,25 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       totalCredit: totalCredit.toFixed(3),
       id: savedEntryId ?? undefined,
       journalId: jeJournalId ?? undefined,
-      lines: lines
-        .filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0))
-        .map((l, i) => ({
+      lines: (() => {
+        const kept = lines.filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0));
+        const order = new Map(kept.map((l, i) => [l.key, i + 1]));
+        return kept.map((l, i) => ({
           sortOrder: i + 1,
           accountId: parseInt(l.accountId),
           accountName: l.accountName,
           description: l.description,
           debit: l.debit || "0",
           credit: l.credit || "0",
-        })),
+          costCenter: l.costCenterId || undefined,
+          supplierTaxNumber: l.supplierTaxNumber.trim() || undefined,
+          supplierInvoiceNumber: l.supplierInvoiceNumber.trim() || undefined,
+          supplierInvoiceDate: l.supplierInvoiceDate || undefined,
+          // A tax goes with its line only when its tax line goes too.
+          taxId: l.taxId && kept.some(t => t.taxOf === l.key) ? Number(l.taxId) : undefined,
+          taxOf: l.taxOf ? order.get(l.taxOf) : undefined,
+        }));
+      })(),
     });
   }, [balanced, entryDate, description, basedOn, totalDebit, totalCredit, lines, createMutation, entryStatus, savedEntryId, jeJournalId]);
 
@@ -829,31 +942,32 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const handleAccountSelect = useCallback((lineIdx: number, id: string, name: string, nature: string) => {
     setLines(prev => prev.map((l, i) => i === lineIdx ? { ...l, accountId: id, accountName: name, nature } : l));
     setRecentIds(getRecentIds());
-    setTimeout(() => cellRefs.current.get(`${lineIdx}-0`)?.focus(), 50);
+    setTimeout(() => (navKeysRef.current[0] ? cellRefs.current.get(`${lineIdx}-${navKeysRef.current[0]}`) : undefined)?.focus(), 50);
   }, []);
 
   // ── Cell keyboard navigation ───────────────────────────────────────────────
-  const JCOLS = 4;
-  const handleCellKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number) => {
+  const handleCellKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement>, rowIdx: number, col: JCol) => {
     if (e.ctrlKey && e.code === "KeyC") {
       e.preventDefault(); setCopiedLine({ ...lines[rowIdx] }); toast.info(`نسخ السطر ${rowIdx + 1}`); return;
     }
     if (e.ctrlKey && e.code === "KeyV") {
       e.preventDefault();
       if (!copiedLine) { toast.warning("لا يوجد سطر منسوخ"); return; }
-      setLines(prev => { const u = [...prev]; u.splice(rowIdx + 1, 0, { ...copiedLine }); return u; });
-      setTimeout(() => cellRefs.current.get(`${rowIdx + 1}-0`)?.focus(), 50); return;
+      setLines(prev => { const u = [...prev]; u.splice(rowIdx + 1, 0, { ...copiedLine, key: newLineKey(), taxOf: "" }); return withTaxes(u); });
+      setTimeout(() => accountRefs.current.get(rowIdx + 1)?.focus(), 50); return;
     }
     if (e.ctrlKey && e.key === "Delete") {
       e.preventDefault();
-      if (lines.length > 2) { setLines(prev => prev.filter((_, i) => i !== rowIdx)); setSelectedLineIdx(Math.max(0, rowIdx - 1)); }
+      if (lines.length > 2) { removeLine(rowIdx); setSelectedLineIdx(Math.max(0, rowIdx - 1)); }
       return;
     }
+    // Tab and Enter: the account, then the typed columns in the order they show.
+    const at = col === "account" ? -1 : navKeys.indexOf(col);
     if ((e.key === "Tab" && !e.shiftKey) || e.key === "Enter") {
       e.preventDefault();
-      const nextCol = colIdx + 1;
-      if (nextCol < JCOLS) {
-        cellRefs.current.get(`${rowIdx}-${nextCol}`)?.focus();
+      const next = navKeys[at + 1];
+      if (next) {
+        cellRefs.current.get(`${rowIdx}-${next}`)?.focus();
       } else {
         const nextRow = rowIdx + 1;
         if (nextRow < lines.length) {
@@ -866,14 +980,15 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     }
     if (e.key === "Tab" && e.shiftKey) {
       e.preventDefault();
-      const prevCol = colIdx - 1;
-      if (prevCol >= -1) {
-        prevCol === -1 ? accountRefs.current.get(rowIdx)?.focus() : cellRefs.current.get(`${rowIdx}-${prevCol}`)?.focus();
-      } else if (rowIdx > 0) {
-        setSelectedLineIdx(rowIdx - 1); cellRefs.current.get(`${rowIdx - 1}-${JCOLS - 1}`)?.focus();
+      if (at > 0) cellRefs.current.get(`${rowIdx}-${navKeys[at - 1]}`)?.focus();
+      else if (at === 0) accountRefs.current.get(rowIdx)?.focus();
+      else if (rowIdx > 0) {
+        setSelectedLineIdx(rowIdx - 1);
+        const last = navKeys[navKeys.length - 1];
+        (last ? cellRefs.current.get(`${rowIdx - 1}-${last}`) : accountRefs.current.get(rowIdx - 1))?.focus();
       }
     }
-  }, [lines, copiedLine, addLine]);
+  }, [lines, copiedLine, addLine, navKeys, removeLine, withTaxes]);
 
   // ── Status badge ───────────────────────────────────────────────────────────
   const statusBadge = useMemo(() => {
@@ -1069,29 +1184,39 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
             <TableHeader>
               <TableRow className="bg-muted/30">
                 <TableHead className="text-xs w-8 text-center">#</TableHead>
-                <TableHead className="text-xs min-w-[220px]">الحساب</TableHead>
-                <TableHead className="text-xs">شرح</TableHead>
-                <TableHead className="text-xs text-center w-28 text-sky-700">مدين</TableHead>
-                <TableHead className="text-xs text-center w-28 text-rose-700">دائن</TableHead>
-                <TableHead className="text-xs w-24">عملة</TableHead>
-                <TableHead className="text-xs w-28">مركز التكلفة</TableHead>
-                <TableHead className="text-xs w-28">علاقة التحويل</TableHead>
-                <TableHead className="w-8"></TableHead>
+                {cols.visible.map(k => (
+                  <TableHead key={k} {...columnDrag(cols, k)} className={`cursor-grab select-none text-xs active:cursor-grabbing ${JCOL_CLASS[k]}`}>
+                    {JOURNAL_COLUMNS.find(c => c.key === k)?.label}
+                  </TableHead>
+                ))}
+                <TableHead className="sticky left-0 z-10 w-8 bg-muted text-center"><ColumnChooser layout={cols} /></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody data-nav-internal="true">
               {lines.map((line, i) => {
                 const hasDebit  = parseFloat(line.debit  || "0") > 0;
                 const hasCredit = parseFloat(line.credit || "0") > 0;
+                const isTax     = !!line.taxOf;
                 const rowColor  = selectedLineIdx === i
                   ? "bg-primary/5 ring-1 ring-inset ring-primary/20"
+                  : isTax     ? "bg-amber-50/50"
                   : hasDebit  ? "bg-sky-50/40 hover:bg-sky-50/60"
                   : hasCredit ? "bg-rose-50/30 hover:bg-rose-50/50"
                   : "hover:bg-muted/10";
-                return (
-                  <TableRow key={i} className={rowColor} onClick={() => setSelectedLineIdx(i)}>
-                    <TableCell className="text-center text-xs text-muted-foreground">{i + 1}</TableCell>
-                    <TableCell className="min-w-[220px] py-1">
+                const typed = (k: JCol, value: string, onChange: (v: string) => void, extra: { className?: string; placeholder?: string; readOnly?: boolean; numeric?: boolean; ltr?: boolean } = {}) => (
+                  <Input
+                    ref={el => { if (el) cellRefs.current.set(`${i}-${k}`, el); else cellRefs.current.delete(`${i}-${k}`); }}
+                    value={value} readOnly={extra.readOnly} aria-label={`${JOURNAL_COLUMNS.find(c => c.key === k)?.label} — السطر ${i + 1}`}
+                    type={extra.numeric ? "number" : "text"} min={extra.numeric ? 0 : undefined} dir={extra.ltr ? "ltr" : undefined}
+                    onChange={e => { if (!extra.readOnly) onChange(e.target.value); }}
+                    onFocus={e => { setSelectedLineIdx(i); if (extra.numeric) e.target.select(); }}
+                    onKeyDown={e => handleCellKeyDown(e, i, k)}
+                    className={`h-7 text-xs ${extra.readOnly ? "bg-muted/40 text-muted-foreground" : ""} ${extra.className ?? ""}`} placeholder={extra.placeholder}
+                  />
+                );
+                const cell = (k: JCol) => {
+                  switch (k) {
+                    case "account": return (
                       <SmartAccountInput
                         accounts={(accountsQuery.data ?? []) as TJAcc[]}
                         selectedId={line.accountId}
@@ -1099,41 +1224,26 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                         onSelect={(id, name, nature) => handleAccountSelect(i, id, name, nature)}
                         onOpenPicker={() => { setPickerTarget(i); setShowPicker(true); }}
                         onFocusCb={() => setSelectedLineIdx(i)}
-                        externalKeyDown={e => handleCellKeyDown(e as any, i, -1)}
+                        externalKeyDown={e => handleCellKeyDown(e as any, i, "account")}
                         inputRef={el => { if (el) accountRefs.current.set(i, el); else accountRefs.current.delete(i); }}
                       />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        ref={el => { if (el) cellRefs.current.set(`${i}-0`, el); }}
-                        value={line.description}
-                        onChange={e => updateLine(i, "description", e.target.value)}
-                        onFocus={() => setSelectedLineIdx(i)}
-                        onKeyDown={e => handleCellKeyDown(e, i, 0)}
-                        className="h-7 text-xs" placeholder="البيان..."
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        ref={el => { if (el) cellRefs.current.set(`${i}-1`, el); }}
-                        type="number" value={line.debit} min={0}
-                        onChange={e => { updateLine(i, "debit", e.target.value); if (e.target.value) updateLine(i, "credit", ""); }}
-                        onFocus={e => { setSelectedLineIdx(i); e.target.select(); }}
-                        onKeyDown={e => handleCellKeyDown(e, i, 1)}
-                        className="h-7 text-xs text-center bg-sky-50/30 focus:bg-white"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        ref={el => { if (el) cellRefs.current.set(`${i}-2`, el); }}
-                        type="number" value={line.credit} min={0}
-                        onChange={e => { updateLine(i, "credit", e.target.value); if (e.target.value) updateLine(i, "debit", ""); }}
-                        onFocus={e => { setSelectedLineIdx(i); e.target.select(); }}
-                        onKeyDown={e => handleCellKeyDown(e, i, 2)}
-                        className="h-7 text-xs text-center bg-rose-50/30 focus:bg-white"
-                      />
-                    </TableCell>
-                    <TableCell>
+                    );
+                    case "description": return typed(k, line.description, v => updateLine(i, "description", v), { placeholder: "البيان..." });
+                    case "debit": return typed(k, line.debit, v => { updateLine(i, "debit", v); if (v) updateLine(i, "credit", ""); }, { numeric: true, readOnly: isTax, className: "text-center bg-sky-50/30 focus:bg-white" });
+                    case "credit": return typed(k, line.credit, v => { updateLine(i, "credit", v); if (v) updateLine(i, "debit", ""); }, { numeric: true, readOnly: isTax, className: "text-center bg-rose-50/30 focus:bg-white" });
+                    case "tax": return isTax
+                      ? <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">سطر ضريبة</span>
+                      : (
+                        <Select value={line.taxId || "none"} onValueChange={v => setLineTax(i, v === "none" ? "" : v)}>
+                          <SelectTrigger className="h-7 text-xs" aria-label={`الضريبة — السطر ${i + 1}`}><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">بدون ضريبة</SelectItem>
+                            {lineTaxes.map(t => <SelectItem key={t.id} value={String(t.id)}>{t.name} {Number(t.value)}%</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      );
+                    case "gross": return isTax ? null : typed(k, grossOf(line), v => setGross(i, v), { numeric: true, className: "text-center", placeholder: line.taxId ? "شامل الضريبة" : "" });
+                    case "currency": return (
                       <Select value={line.currency} onValueChange={v => updateLine(i, "currency", v)}>
                         <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -1143,8 +1253,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                           <SelectItem value="AED">AED</SelectItem>
                         </SelectContent>
                       </Select>
-                    </TableCell>
-                    <TableCell>
+                    );
+                    case "costCenter": return (
                       <Select value={line.costCenterId} onValueChange={v => updateLine(i, "costCenterId", v)}>
                         <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="مركز..." /></SelectTrigger>
                         <SelectContent>
@@ -1153,20 +1263,20 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                           ))}
                         </SelectContent>
                       </Select>
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        ref={el => { if (el) cellRefs.current.set(`${i}-3`, el); }}
-                        value={line.transferRelation}
-                        onChange={e => updateLine(i, "transferRelation", e.target.value)}
-                        onFocus={() => setSelectedLineIdx(i)}
-                        onKeyDown={e => handleCellKeyDown(e, i, 3)}
-                        className="h-7 text-xs" placeholder="علاقة..."
-                      />
-                    </TableCell>
-                    <TableCell>
+                    );
+                    case "transferRelation": return typed(k, line.transferRelation, v => updateLine(i, "transferRelation", v), { placeholder: "علاقة..." });
+                    case "supplierTaxNumber": return typed(k, line.supplierTaxNumber, v => updateLine(i, "supplierTaxNumber", v.replace(/\s/g, "").slice(0, 30)), { readOnly: isTax, ltr: true, placeholder: "الرقم الضريبي" });
+                    case "supplierInvoiceNumber": return typed(k, line.supplierInvoiceNumber, v => updateLine(i, "supplierInvoiceNumber", v.slice(0, 100)), { readOnly: isTax, ltr: true, placeholder: "رقم الفاتورة" });
+                    case "supplierInvoiceDate": return <DateSegmentInput value={line.supplierInvoiceDate} onChange={v => updateLine(i, "supplierInvoiceDate", v)} standalone className="h-7 text-xs" disabled={isTax} />;
+                  }
+                };
+                return (
+                  <TableRow key={line.key} className={rowColor} onClick={() => setSelectedLineIdx(i)}>
+                    <TableCell className="text-center text-xs text-muted-foreground">{i + 1}</TableCell>
+                    {cols.visible.map(k => <TableCell key={k} className={k === "account" ? "min-w-[220px] py-1" : undefined}>{cell(k)}</TableCell>)}
+                    <TableCell className="sticky left-0 z-10 bg-card">
                       {lines.length > 2 && (
-                        <button onClick={() => setLines(prev => prev.filter((_, idx) => idx !== i))}
+                        <button type="button" aria-label={`حذف السطر ${i + 1}`} onClick={() => removeLine(i)}
                           className="text-muted-foreground hover:text-destructive p-1"><X className="w-3 h-3" /></button>
                       )}
                     </TableCell>
@@ -1174,10 +1284,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 );
               })}
               <TableRow className="bg-muted/30 font-bold">
-                <TableCell colSpan={3} className="text-xs font-bold text-right pr-4">الإجمالي</TableCell>
-                <TableCell className="text-center text-sm font-bold text-sky-700">{totalDebit.toFixed(3)}</TableCell>
-                <TableCell className="text-center text-sm font-bold text-rose-700">{totalCredit.toFixed(3)}</TableCell>
-                <TableCell colSpan={4}></TableCell>
+                <TableCell />
+                {cols.visible.map(k => (
+                  <TableCell key={k} className={k === "debit" ? "text-center text-sm font-bold text-sky-700" : k === "credit" ? "text-center text-sm font-bold text-rose-700" : "text-xs font-bold"}>
+                    {k === "debit" ? totalDebit.toFixed(3) : k === "credit" ? totalCredit.toFixed(3) : k === "account" ? "الإجمالي" : null}
+                  </TableCell>
+                ))}
+                <TableCell />
               </TableRow>
             </TableBody>
           </Table>
@@ -1190,7 +1303,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               <Plus className="w-3 h-3" /> إضافة سطر
             </Button>
             <span className="text-[10px] text-muted-foreground hidden sm:block">
-              Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة
+              Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة · اسحب عنوان العمود لتغيير مكانه
             </span>
           </div>
           <div className="flex items-center gap-4">
