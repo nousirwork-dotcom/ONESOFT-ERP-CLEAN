@@ -64,11 +64,20 @@ export async function findDocument(orgId: number, ref: DocumentRef): Promise<Fou
   }
 }
 
-/** The short number a customer is called by, when the register prints it. */
-async function orderNumber(orgId: number, invoiceId: number): Promise<string> {
-  const { rows: [o] } = await db.execute(sql`SELECT o.number FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id WHERE o.invoice_id = ${invoiceId} AND o.org_id = ${orgId} AND r.settings ->> 'receiptOrderNo' = 'true'`);
-  return String(o?.number ?? '');
+/** What the register adds to its receipt or leaves off: the short number a customer is called by, and
+ *  the customer, left off when the register says so or when it is the cash customer (none, or the register's usual one). */
+async function receiptFacts(orgId: number, invoiceId: number): Promise<{ number: string; customer: boolean }> {
+  const { rows: [o] } = await db.execute(sql`SELECT o.number, r.settings ->> 'receiptOrderNo' = 'true' AS with_number,
+      COALESCE(r.settings ->> 'receiptCustomer', 'true') = 'true' AND i.customer_id IS NOT NULL AND i.customer_id::text IS DISTINCT FROM r.settings ->> 'customer' AS with_customer
+    FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id JOIN sales_invoices i ON i.id = o.invoice_id
+    WHERE o.invoice_id = ${invoiceId} AND o.org_id = ${orgId}`);
+  return o ? { number: o.with_number ? String(o.number ?? '') : '', customer: !!o.with_customer } : { number: '', customer: true };
 }
+/** The values with no customer in them: the receipt's own layout reads `customer`, the designer's reads `party`. */
+const withoutCustomer = <V extends Record<string, any>>(values: V): V => {
+  const none = { ...values.customer, name: '', vat: '', registry: '', ref: '' }; const noContact = { ...values.cu_x, mobile: '', phone: '', address: '', ref: '' };
+  return { ...values, customer: none, cu_x: noContact, party: none, party_x: noContact, party_name: '', party_vat: '', party_ref: '', customer_email: '' };
+};
 const withOrderNumber = (html: string, number: string) => (number ? html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:0 0 6px;padding:4px">رقم الطلب ${number}</div>`) : html);
 
 /** null: it has the designer's template, which the screen draws. `design` tries another without saving it. */
@@ -82,10 +91,11 @@ export async function printDocument(orgId: number, user: { name?: string | null 
   if (isFree(code) && !own) own = await ours(code = STANDARD[type]);
   const second = found.second !== code && (fits(found.second) || await ours(found.second)) ? found.second : '';
   if (!code) return null;
-  const company = await companyOf(orgId, options); const values = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
-  if (!values) return null;
+  const company = await companyOf(orgId, options); const read = await documentValues(orgId, company, type, ref.id, { supplier: ref.kind === 'supplier', toDate: ref.toDate });
+  if (!read) return null;
+  const facts = type === 'pos_receipt' ? await receiptFacts(orgId, ref.id) : { number: '', customer: true }; const order = facts.number;
+  const values = facts.customer ? read : withoutCustomer(read);
   const data = await freeData(orgId, type, { ...values, ...printedBy(user) }, company);
-  const order = type === 'pos_receipt' ? await orderNumber(orgId, ref.id) : '';
   if (own && code) { const drawn = designPage(own.design, data, { title: found.number, draft: found.draft && options.draftWord, foot: own.group === 'receipt' ? '' : footHtml({ signs: signaturesFor(company.signatures, type) }) }); return { ...drawn, html: withOrderNumber(drawn.html, order), design: code, type, number: found.number, branch: found.branch, second }; }
   const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signs: signaturesFor(company.signatures, type) });
   return { ...printed, html: withOrderNumber(fillCodes(printed.html, data.fields), order), design: code, type, number: found.number, branch: found.branch, second };

@@ -10,7 +10,8 @@ import { db } from '../db.js';
 import { can, forbid, isAdmin, rightsOf, SCREENS, worksIn } from '../lib/permissions.js';
 import { companyOf, printedBy, PRINT_TYPES, sampleValues } from '../print/data.js';
 import { chooseDesigns, designsSchema, documentRef, findDocument, printDocument, printSettings, printTypes, STANDARD } from '../print/document.js';
-import { DESIGNS, designOf, printOptions, printPage } from '../print/library.js';
+import { DESIGNS, designOf, printOptions, printPage, withFonts } from '../print/library.js';
+import { pdfOf } from '../services/pdf.js';
 
 export const printLibraryRouter = router({
   catalogue: protectedProcedure.query(async ({ ctx }) => {
@@ -53,5 +54,16 @@ export const printLibraryRouter = router({
     const rights = isAdmin(ctx.user) ? null : await rightsOf(ctx.user);
     if (rights && !can(rights, found.screen, 'print') && !(found.type === 'confirmation' && can(rights, 'reports', 'view'))) throw forbid(`ليس لديك صلاحية «طباعة» في «${SCREENS[found.screen][1]}»`);
     return printDocument(ctx.user.orgId, ctx.user, input, found, input.design);
+  }),
+  /** The printed page as a PDF file, to save without a printer. */
+  pdf: protectedProcedure.input(documentRef).mutation(async ({ ctx, input }) => {
+    const found = await findDocument(ctx.user.orgId, input);
+    if (!found || (found.branch && !await worksIn(ctx.user, found.branch))) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستند غير موجود' });
+    const rights = isAdmin(ctx.user) ? null : await rightsOf(ctx.user);
+    if (rights && !can(rights, found.screen, 'print')) throw forbid(`ليس لديك صلاحية «طباعة» في «${SCREENS[found.screen][1]}»`);
+    const printed = await printDocument(ctx.user.orgId, ctx.user, input, found);
+    if (!printed) throw new TRPCError({ code: 'BAD_REQUEST', message: 'تصميم هذا المستند يُرسم في الشاشة: اطبعه من «A4» واختر «حفظ كـ PDF».' });
+    const file = await pdfOf(withFonts(printed.html)).catch((error: Error) => { throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `تعذر إنشاء ملف PDF: ${error.message}` }); });
+    return { name: `${(found.number || 'مستند').replace(/[\\/:*?"<>|]+/g, '-')}.pdf`, data: file.toString('base64') };
   }),
 });
