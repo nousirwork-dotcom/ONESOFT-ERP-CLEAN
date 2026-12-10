@@ -1180,6 +1180,9 @@ export const productionCostSetups = pgTable('production_cost_setups', {
   overheadAccountIds: jsonb('overhead_account_ids').$type<number[]>().notNull().default([]),
   wipAccountIds:      jsonb('wip_account_ids').$type<number[]>().notNull().default([]),
   unitName:           varchar('unit_name', { length: 50 }).notNull().default('وحدة'),
+  /** Absorbing wages and overheads into closing stock: the stock debited, and the account credited. */
+  finishedGoodsAccountId: integer('finished_goods_account_id'),
+  absorptionAccountId:    integer('absorption_account_id'),
   notes:              text('notes'),
   createdAt:          timestamp('created_at').notNull().defaultNow(),
   updatedAt:          timestamp('updated_at').notNull().defaultNow(),

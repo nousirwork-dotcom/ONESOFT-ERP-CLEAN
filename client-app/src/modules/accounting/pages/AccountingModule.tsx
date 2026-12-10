@@ -4958,8 +4958,8 @@ function TrialBalancePage({
 // ─── Income Statement ──────────────────────────────────────────────────────────
 /** The statements, with an account's statement opened over them. */
 // ─── Cost of production (قائمة تكاليف الإنتاج) ─────────────────────────────────
-type SetupForm = { id?: number; name: string; costCenterId: number | null; materialAccountIds: number[]; purchaseAccountIds: number[]; labourAccountIds: number[]; overheadAccountIds: number[]; wipAccountIds: number[]; unitName: string; notes: string };
-const NEW_SETUP = (): SetupForm => ({ name: "", costCenterId: null, materialAccountIds: [], purchaseAccountIds: [], labourAccountIds: [], overheadAccountIds: [], wipAccountIds: [], unitName: "وحدة", notes: "" });
+type SetupForm = { id?: number; name: string; costCenterId: number | null; materialAccountIds: number[]; purchaseAccountIds: number[]; labourAccountIds: number[]; overheadAccountIds: number[]; wipAccountIds: number[]; unitName: string; finishedGoodsAccountId: number | null; absorptionAccountId: number | null; notes: string };
+const NEW_SETUP = (): SetupForm => ({ name: "", costCenterId: null, materialAccountIds: [], purchaseAccountIds: [], labourAccountIds: [], overheadAccountIds: [], wipAccountIds: [], unitName: "وحدة", finishedGoodsAccountId: null, absorptionAccountId: null, notes: "" });
 
 /** A factory's setup: which accounts are its materials, purchases, wages, overheads and work in progress. */
 function ProductionSetupWindow({ start, onClose, onSaved }: { start: SetupForm; onClose: () => void; onSaved: (id: number) => void }) {
@@ -4974,6 +4974,7 @@ function ProductionSetupWindow({ start, onClose, onSaved }: { start: SetupForm; 
   return (
     <FormWindow wide icon={Factory} title={form.id ? `إعداد ${form.name}` : "إعداد مصنع جديد"} hint="حسابات المصنع في قائمة تكاليف الإنتاج؛ المجموعة تشمل الحسابات التي تحتها." saving={save.isPending} onClose={onClose}
       onSubmit={() => save.mutate({ ...form, notes: form.notes || undefined })}
+
       onDelete={form.id ? () => { if (confirm(`حذف إعداد «${form.name}»؟ لا يتأثر أي قيد.`)) remove.mutate({ id: form.id! }); } : undefined}>
       <FormSection title="المصنع">
         <CenterField label="اسم المصنع أو الخط"><Input required maxLength={255} value={form.name} onChange={e => set({ name: e.target.value })} placeholder="مثلًا: مصنع البلوك" /></CenterField>
@@ -4993,6 +4994,18 @@ function ProductionSetupWindow({ start, onClose, onSaved }: { start: SetupForm; 
         <ListPicker label="الأجور المباشرة" empty="بدون" options={expenses} value={form.labourAccountIds} onChange={labourAccountIds => set({ labourAccountIds })} />
         <ListPicker label="التكاليف الصناعية غير المباشرة" empty="بدون" options={expenses} value={form.overheadAccountIds} onChange={overheadAccountIds => set({ overheadAccountIds })} />
         <ListPicker label="حسابات الإنتاج تحت التشغيل (اختياري)" empty="بدون" options={assets} value={form.wipAccountIds} onChange={wipAccountIds => set({ wipAccountIds })} />
+      </FormSection>
+      <FormSection title="التحميل على مخزون آخر المدة (اختياري)" hint="يُحمَّل نصيب الوحدات غير المباعة من الأجور والتكاليف على المخزون بقيد في آخر الفترة يُعكس أول يوم بعدها.">
+        <CenterField label="حساب مخزون الإنتاج التام">
+          <select aria-label="حساب مخزون الإنتاج التام" className={CENTER_FIELD} value={form.finishedGoodsAccountId ?? ""} onChange={e => set({ finishedGoodsAccountId: Number(e.target.value) || null })}>
+            <option value="">بدون</option>{accounts.filter(a => !a.isParent && /asset/i.test(String(a.accountType ?? ""))).sort((a, b) => a.code < b.code ? -1 : 1).map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
+          </select>
+        </CenterField>
+        <CenterField label="حساب التكاليف الصناعية المحمّلة">
+          <select aria-label="حساب التكاليف الصناعية المحمّلة" className={CENTER_FIELD} value={form.absorptionAccountId ?? ""} onChange={e => set({ absorptionAccountId: Number(e.target.value) || null })}>
+            <option value="">بدون</option>{accounts.filter(a => !a.isParent && /expense/i.test(String(a.accountType ?? ""))).sort((a, b) => a.code < b.code ? -1 : 1).map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
+          </select>
+        </CenterField>
       </FormSection>
     </FormWindow>
   );
@@ -5019,7 +5032,16 @@ function ProductionCostPage() {
       ...(l.strong ? [] : l.items.map(it => [`   ${it.code} ${it.name}`, it.amount, ...(quantity ? [""] : []), ""])),
       [l.strong ? `إجمالي ${l.title}` : `▪ ${l.title}`, l.total, ...(quantity ? [round2(l.total / quantity * 100) / 100] : []), base ? `${round2(l.total / base * 100)}%` : ""],
     ]) });
-  const toSetupForm = (s: typeof setups[number]): SetupForm => ({ id: s.id, name: s.name, costCenterId: s.costCenterId, materialAccountIds: s.materialAccountIds, purchaseAccountIds: s.purchaseAccountIds, labourAccountIds: s.labourAccountIds, overheadAccountIds: s.overheadAccountIds, wipAccountIds: s.wipAccountIds, unitName: s.unitName, notes: s.notes ?? "" });
+  const utils = trpc.useUtils();
+  const [closingQty, setClosingQty] = useState("");
+  const closing = parseFloat(closingQty) || 0;
+  const conversion = data?.totals?.conversion ?? 0;
+  const absorbAmount = quantity > 0 && closing > 0 ? round2(conversion * closing / quantity) : 0;
+  const absorb = trpc.productionCost.absorb.useMutation({
+    onSuccess: async r => { toast.success(`حُمّل ${fmtAmount(r.amount)} على المخزون في القيد ${r.entryNumber}، وعكسه ${r.reversalNumber}`); setClosingQty(""); await Promise.all([utils.productionCost.statement.invalidate(), utils.journal.list.invalidate()]); },
+    onError: e => toast.error(e.message),
+  });
+  const toSetupForm = (s: typeof setups[number]): SetupForm => ({ id: s.id, name: s.name, costCenterId: s.costCenterId, materialAccountIds: s.materialAccountIds, purchaseAccountIds: s.purchaseAccountIds, labourAccountIds: s.labourAccountIds, overheadAccountIds: s.overheadAccountIds, wipAccountIds: s.wipAccountIds, unitName: s.unitName, finishedGoodsAccountId: s.finishedGoodsAccountId, absorptionAccountId: s.absorptionAccountId, notes: s.notes ?? "" });
   return (
     <div className="space-y-3" dir="rtl">
       {editing && <ProductionSetupWindow start={editing} onClose={() => setEditing(null)} onSaved={id => { setEditing(null); setSetupId(id); }} />}
@@ -5079,6 +5101,28 @@ function ProductionCostPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {setup && data?.totals && (
+        <section className="rounded-2xl border bg-muted/20 p-4" aria-label="التحميل على مخزون آخر المدة">
+          <h4 className="text-sm font-semibold">التحميل على مخزون آخر المدة</h4>
+          {data.absorbed ? (
+            <p className="mt-2 text-sm text-emerald-700">حُمّل على مخزون {to}: {fmtAmount(data.absorbed.amount)} في القيد {data.absorbed.entryNumber}، ويُعكس أول يوم بعدها.</p>
+          ) : !setup.finishedGoodsAccountId || !setup.absorptionAccountId ? (
+            <p className="mt-2 text-sm text-muted-foreground">لتحميل الأجور والتكاليف على المخزون: حدد في «تعديل الإعداد» حساب مخزون الإنتاج التام وحساب التكاليف المحمّلة.</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-end gap-4 text-sm">
+              <label className="grid gap-1 text-xs"><span className="text-muted-foreground">الكمية في مخزون آخر المدة ({unit})</span><AmountInput value={closingQty} onChange={setClosingQty} ariaLabel="الكمية في مخزون آخر المدة" className={`h-8 w-36 text-center ${ENTRY_TEXT}`} /></label>
+              <div className="text-xs text-muted-foreground">
+                الأجور والتكاليف {fmtAmount(conversion)}{quantity > 0 ? ` ÷ ${fmtAmount(quantity)} ${unit} = ${(conversion / quantity).toLocaleString("en-US", { maximumFractionDigits: 4 })} للوحدة` : " — اكتب الكمية المنتجة"}
+                {absorbAmount > 0 && <span className="block text-sm font-bold text-foreground">يُحمَّل على المخزون: {fmtAmount(absorbAmount)}</span>}
+              </div>
+              <Button size="sm" className="h-8 text-xs" disabled={!absorbAmount || absorb.isPending}
+                onClick={() => { if (confirm(`تحميل ${fmtAmount(absorbAmount)} على مخزون ${to}؟ يُعمل قيد في ${to} وقيد عكسه في اليوم التالي.`)) absorb.mutate({ setupId: setup.id, from, to, quantity, closingQuantity: closing }); }}>
+                {absorb.isPending ? "جارٍ التحميل..." : "تحميل على المخزون"}
+              </Button>
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0157_production_cost_setups",
+  "schemaVersion": "0158_production_absorption_accounts",
   "product": "OneSoft ERP",
   "channel": "stable"
 }
