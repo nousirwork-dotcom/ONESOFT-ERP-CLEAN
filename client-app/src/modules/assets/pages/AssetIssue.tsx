@@ -10,6 +10,18 @@ import { Badge, BranchSelect, DateField, endOfLastMonth, Field, FIELD, GroupSele
 
 type Issued = RouterOutputs["fixedAssets"]["issueDepreciation"]["issued"];
 
+/** An asset picked from the assets, by its code. */
+function AssetCodeSelect({ label, value, onChange }: { label: string; value: string; onChange: (code: string) => void }) {
+  const { data } = trpc.fixedAssets.list.useQuery({}, { staleTime: 60_000 }); const assets = [...(data ?? [])].filter(a => !a.disposedOn).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
+  return <select aria-label={label} className={FIELD} value={value} onChange={e => onChange(e.target.value)}><option value="">الكل</option>{assets.map(a => <option key={a.id} value={a.code}>{a.code} - {a.name}</option>)}</select>;
+}
+/** An account picked from the chart, by its code: the accounts that carry assets, or else every posting account. */
+function AccountCodeSelect({ label, value, onChange }: { label: string; value: string; onChange: (code: string) => void }) {
+  const { data } = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 }); const posting = (data ?? []).filter(a => !a.isParent);
+  const assetsOnly = posting.filter(a => /asset/i.test(String((a as { accountType?: string }).accountType ?? ""))); const accounts = (assetsOnly.length ? assetsOnly : posting).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
+  return <select aria-label={label} className={FIELD} value={value} onChange={e => onChange(e.target.value)}><option value="">الكل</option>{accounts.map(a => <option key={a.id} value={a.code}>{a.code} - {a.name}</option>)}</select>;
+}
+
 /** «إصدار مستندات الإهلاك»: the depreciation documents, and «إصدار مستند إهلاك» opening the issuing window. */
 export function IssueDepreciation() {
   const [issuing, setIssuing] = useState(false);
@@ -51,8 +63,8 @@ function IssueWindow({ onClose }: { onClose: () => void }) {
         </FormSection>
         <FormSection title="نطاق الأصول" hint="الفارغ يعني الكل.">
           <Field label="المجموعة"><GroupSelect value={group} onChange={setGroup} /></Field><Field label="الفرع"><BranchSelect value={branch} onChange={setBranch} /></Field>
-          <Field label="من كود أصل"><Input dir="ltr" maxLength={30} value={fromCode} onChange={e => setFromCode(e.target.value.trim())} /></Field><Field label="إلى كود أصل"><Input dir="ltr" maxLength={30} value={toCode} onChange={e => setToCode(e.target.value.trim())} /></Field>
-          <Field label="من حساب" hint="كود حساب الأصل"><Input dir="ltr" maxLength={30} value={fromAccount} onChange={e => setFromAccount(e.target.value.trim())} /></Field><Field label="إلى حساب"><Input dir="ltr" maxLength={30} value={toAccount} onChange={e => setToAccount(e.target.value.trim())} /></Field>
+          <Field label="من أصل"><AssetCodeSelect label="من أصل" value={fromCode} onChange={setFromCode} /></Field><Field label="إلى أصل"><AssetCodeSelect label="إلى أصل" value={toCode} onChange={setToCode} /></Field>
+          <Field label="من حساب" hint="حساب الأصل"><AccountCodeSelect label="من حساب" value={fromAccount} onChange={setFromAccount} /></Field><Field label="إلى حساب"><AccountCodeSelect label="إلى حساب" value={toAccount} onChange={setToAccount} /></Field>
         </FormSection>
         <FormSection title="الأصول المستحقة" hint="آلات الإنتاج تُهلك بـ«مستند إهلاك يدوي» تُدخل فيه ساعات تشغيلها.">
           <div className="col-span-2"><ListTable heads={["الأصل", "القيمة الدفترية", "من", "إلى", "الإهلاك"]} empty={!list.length && (isFetching ? "جاري الحساب..." : "لا يوجد إهلاك مستحق حتى هذا التاريخ")}>
