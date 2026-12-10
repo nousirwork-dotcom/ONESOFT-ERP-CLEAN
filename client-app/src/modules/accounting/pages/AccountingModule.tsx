@@ -1081,8 +1081,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       {printing && savedEntryId && <DocumentPrintWindow doc={{ kind: "journal", id: savedEntryId }} onClose={() => setPrinting(false)} fallback={<PlainPrint print={printPlain} onDone={() => setPrinting(false)} />} />}
 
       {/* ── Header Fields ── */}
-      <Card data-ui="card" className="rounded-2xl border-border/60 !bg-muted/20 shadow-none">
-        <CardContent className="p-3">
+      <Card data-ui="card" className="gap-0 rounded-2xl border-border/60 !bg-muted/20 py-0 shadow-none">
+        <CardContent className="space-y-2 px-4 py-3">
           {/* Row 1: قيد # (dropdown) | تاريخ التحرير */}
           {(() => {
             const selBook = jeBooks.find(j => j.id === jeJournalId);
@@ -1090,9 +1090,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               ? `${selBook.numberPrefix}${selBook.includeYear ? `${new Date().getFullYear()}-` : ""}${String((selBook.currentSeq ?? 0) + (selBook.increment ?? 1)).padStart(selBook.numDigits ?? 4, '0')}`
               : nextNumberQuery.data || "...");
             return (
-              <div className="grid grid-cols-3 gap-3 mb-3">
-                <div className="col-span-2">
-                  <Label className="text-xs text-muted-foreground">قيد #</Label>
+              <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-x-6">
+                <div className="flex items-center gap-2">
+                  <Label className="w-20 shrink-0 text-xs text-muted-foreground">قيد #</Label>
                   <Select value={jeJournalId ? jeJournalId.toString() : "none"} onValueChange={v => setJeJournalId(v === "none" ? null : parseInt(v))} disabled={entryType === "auto" || (entryStatus !== "new" && entryStatus !== "draft")}>
                     <SelectTrigger className="h-7 text-xs w-full font-mono">
                       {jeJournalId && selBook
@@ -1110,25 +1110,27 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">تاريخ التحرير</Label>
+                <div className="flex items-center gap-2">
+                  <Label className="w-20 shrink-0 text-xs text-muted-foreground">تاريخ التحرير</Label>
                   <DateSegmentInput value={entryDate} onChange={setEntryDate} standalone className="h-7 text-xs" disabled={entryType === "auto"} />
                 </div>
               </div>
             );
           })()}
 
-          {/* Row 2: شرح | بناءا على | رقم المستند */}
-          <div className="grid grid-cols-4 gap-3">
-            <div className="col-span-2">
-              <Label className="text-xs text-muted-foreground">شرح</Label>
+          {/* Row 2: شرح, across */}
+          <div className="flex items-center gap-2">
+              <Label className="w-20 shrink-0 text-xs text-muted-foreground">شرح</Label>
               {entryType === "auto"
                 ? <Input value={description} readOnly className="h-7 text-xs bg-muted/20" />
                 : <Input value={description} onChange={e => setDescription(e.target.value)} className="h-7 text-xs" placeholder="وصف القيد..." />
               }
-            </div>
-            <div>
-              <Label className="text-xs text-muted-foreground">بناءا على</Label>
+          </div>
+          {/* Row 3: بناء على, its type and its number */}
+          <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-x-6">
+          <div className="flex items-center gap-2">
+            <Label className="w-20 shrink-0 text-xs text-muted-foreground">بناء على</Label>
+            <div className="w-44 shrink-0">
               {entryType === "auto"
                 ? <Input value={SOURCE_DOC_LABELS[sourceDocType] ?? sourceDocType} readOnly className="h-7 text-xs bg-amber-50/40 border-amber-200/60 text-amber-800" />
                 : <Select value={basedOnDocType || "none"} onValueChange={v => setBasedOnDocType(v === "none" ? "" : v)}>
@@ -1147,8 +1149,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                   </Select>
               }
             </div>
-            <div>
-              <Label className="text-xs text-muted-foreground">رقم المستند</Label>
+            <div className="min-w-0 flex-1">
               {entryType === "auto"
                 ? <button
                     onClick={() => {
@@ -1162,9 +1163,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                     <ExternalLink className="w-3 h-3 shrink-0" />
                     {sourceDocNumber || "—"}
                   </button>
-                : <Input value={basedOn} onChange={e => setBasedOn(e.target.value)} className="h-7 text-xs font-mono" placeholder="رقم المستند..." />
+                : <Input value={basedOn} onChange={e => setBasedOn(e.target.value)} className="h-7 text-xs font-mono" placeholder="رقم المستند..." aria-label="رقم المستند" />
               }
             </div>
+          </div>
           </div>
         </CardContent>
       </Card>
@@ -1178,7 +1180,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         onSelect={(id, name, nature) => { handleAccountSelect(pickerTarget, id, name, nature); setShowPicker(false); }}
       />
 
-      <Card data-ui="card" className="rounded-2xl border-border/60 !bg-muted/20 shadow-none">
+      <Card data-ui="card" className="gap-0 rounded-2xl border-border/60 !bg-muted/20 py-0 shadow-none">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
