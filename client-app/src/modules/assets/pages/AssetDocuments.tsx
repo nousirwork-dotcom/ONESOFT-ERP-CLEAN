@@ -46,13 +46,28 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
   const post = trpc.fixedAssets.post.useMutation({ onError: failed }); const unpost = trpc.fixedAssets.unpost.useMutation({ onError: failed });
   const [adding, setAdding] = useState("");
   const free = (assets ?? []).filter(a => !a.disposedOn && !doc.lines.some(l => l.assetId === a.id));
-  const add = (id: number) => { const a = assets?.find(x => x.id === id); if (!a) return; set({ lines: [...doc.lines, { assetId: a.id, code: a.code, name: a.name, amount: doc.kind === "disposal" ? a.bookValue : 0, newLifeMonths: null, newSalvage: null, note: "" }] }); setAdding(""); };
-  const addAllDue = () => set({ lines: [...doc.lines, ...free.map(a => ({ assetId: a.id, code: a.code, name: a.name, amount: 0, newLifeMonths: null, newSalvage: null, note: "" }))] });
+  /** An asset's line; a properties document starts from what the asset is now, to be changed where it changes. */
+  const lineFor = (a: Asset): Line => ({ assetId: a.id, code: a.code, name: a.name, amount: doc.kind === "disposal" ? a.bookValue : 0, newLifeMonths: null, newSalvage: null, note: "",
+    ...(doc.kind === "properties" ? { newMethod: a.method, newBasis: a.basis, newRate: a.method === "declining" ? a.rate : null, newLifeMonths: a.lifeMonths, newStartDate: a.startDate, newSalvage: a.salvage } : {}) });
+  const add = (id: number) => { const a = assets?.find(x => x.id === id); if (!a) return; set({ lines: [...doc.lines, lineFor(a)] }); setAdding(""); };
+  const addAllDue = () => set({ lines: [...doc.lines, ...free.map(lineFor)] });
+  /** What is missing before the document may be saved, said for its asset and field; "" when nothing is. */
+  const missing = (): string => {
+    if (!doc.description.trim()) return "أدخل البيان";
+    if (!doc.lines.length) return "أضف أصلًا واحدًا على الأقل";
+    if (doc.kind !== "properties") return "";
+    for (const l of doc.lines) {
+      const what = !l.newMethod ? "طريقة الإهلاك" : !l.newBasis ? "حساب الإهلاك" : l.newMethod === "declining" && !l.newRate ? "النسبة السنوية" : !l.newLifeMonths ? "العمر الافتراضي" : !l.newStartDate || !/^\d{4}-\d{2}-\d{2}$/.test(l.newStartDate) ? "تاريخ بداية الإهلاك" : l.newSalvage === null || l.newSalvage === undefined || Number.isNaN(l.newSalvage) ? "قيمة الأصل كخردة" : "";
+      if (what) return `أدخل ${what} للأصل ${l.code}`;
+    }
+    if (doc.lines.some(l => l.amount) && !doc.counterAccountId) return "اختر الحساب المقابل لتغيير القيمة";
+    return "";
+  };
   const line = (i: number, values: Partial<Line>) => set({ lines: doc.lines.map((l, x) => (x === i ? { ...l, ...values } : l)) });
   /** A machine's share follows the hours typed, as the server will count it: what is left over the normal hours left. */
   const amountOf = (l: Line) => { if (doc.kind !== "depreciation" || doc.posted) return l.amount; const d = due?.find(x => x.assetId === l.assetId); if (!d) return 0; const u = d.usage; if (!u) return d.amount; if (u.last) return u.left; return l.hours && u.normalLeft > 0 ? Math.min(u.left, Math.round(((u.left * l.hours) / u.normalLeft) * 100) / 100) : 0; };
   const total = doc.lines.reduce((s, l) => s + amountOf(l), 0);
-  const store = async () => { const r = await save.mutateAsync({ id: doc.id, kind: doc.kind, date: doc.date, warehouseId: doc.warehouseId, description: doc.description, counterAccountId: doc.counterAccountId, proceeds: doc.proceeds, journalId: doc.id ? undefined : book, lines: doc.lines.map(({ assetId, amount, newLifeMonths, newSalvage, newStartDate, newMethod, newBasis, newRate, hours, additionLifeMonths, note }) => ({ assetId, amount, newLifeMonths, newSalvage, newStartDate: newStartDate ?? null, newMethod: newMethod ?? null, newBasis: newBasis ?? null, newRate: newRate ?? null, hours: hours ?? null, additionLifeMonths: amount > 0 ? additionLifeMonths ?? null : null, note })) }); set({ id: r.id }); await refresh(); return r.id; };
+  const store = async () => { const gap = missing(); if (gap) { toast.error(gap); throw new Error(gap); } const r = await save.mutateAsync({ id: doc.id, kind: doc.kind, date: doc.date, warehouseId: doc.warehouseId, description: doc.description, counterAccountId: doc.counterAccountId, proceeds: doc.proceeds, journalId: doc.id ? undefined : book, lines: doc.lines.map(({ assetId, amount, newLifeMonths, newSalvage, newStartDate, newMethod, newBasis, newRate, hours, additionLifeMonths, note }) => ({ assetId, amount, newLifeMonths, newSalvage, newStartDate: newStartDate ?? null, newMethod: newMethod ?? null, newBasis: newBasis ?? null, newRate: newRate ?? null, hours: hours ?? null, additionLifeMonths: amount > 0 ? additionLifeMonths ?? null : null, note })) }); set({ id: r.id }); await refresh(); return r.id; };
   const busy = save.isPending || post.isPending || unpost.isPending; const locked = !!doc.posted;
   const { data: books } = trpc.documentJournals.list.useQuery({ docTypes: [`asset_${doc.kind}`] }); const book = doc.journalId ?? (books?.length === 1 ? books[0].id : null);
   /** A new document's number, as its book will give it on saving. */
