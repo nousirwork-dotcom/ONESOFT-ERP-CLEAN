@@ -54,6 +54,14 @@ function GroupWindow({ group, onClose }: { group: GroupForm; onClose: () => void
   );
 }
 
+/** An asset's state: disposed; waiting for its cost (recorded on its account by an entry or a payment voucher); worn down to its salvage; or standing. */
+function statusOf(a: Asset): ["off" | "draft" | "ok", string] {
+  if (a.disposedOn) return ["off", `متخلص منه ${a.disposedOn}`];
+  if (a.cost <= 0.005) return ["draft", "بانتظار التكلفة"];
+  if (a.accumulated > 0.005 && a.bookValue <= a.salvage + 0.005) return ["off", "مُهلك بالكامل"];
+  return ["ok", "قائم"];
+}
+
 export function AssetGroups() {
   const utils = trpc.useUtils(); const { data } = trpc.fixedAssets.groups.useQuery(); const [editing, setEditing] = useState<GroupForm | null>(null);
   const remove = trpc.fixedAssets.removeGroup.useMutation({ onSuccess: () => { toast.success("تم حذف المجموعة"); void utils.fixedAssets.invalidate(); }, onError: failed });
@@ -86,7 +94,14 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
   const [typed, setForm] = useState<AssetForm | null>(id ? null : NEW_ASSET());
   const form = typed ?? (stored ? { ...stored } : null); const set = (values: Partial<AssetForm>) => setForm({ ...form!, ...values });
   const save = trpc.fixedAssets.saveAsset.useMutation({ onSuccess: async r => { toast.success(`تم حفظ الأصل ${r.code}`); await utils.fixedAssets.invalidate(); onClose(); }, onError: failed });
-  const locked = !!stored?.locked; const [autoCode, setAutoCode] = useState("");
+  const [copied, setCopied] = useState(false); const locked = !copied && !!stored?.locked; const [autoCode, setAutoCode] = useState("");
+  /** «نسخة»: this asset as a new one: the group's next code, its own accounts left to be opened for it, no photos or balances. */
+  const duplicate = () => {
+    if (!form) return; setCopied(true);
+    setForm({ ...form, id: undefined, code: "", name: `نسخة من ${form.name}`.slice(0, 200), assetAccountId: null, accumulatedAccountId: null });
+    if (form.groupId) void utils.fixedAssets.nextCode.fetch({ groupId: form.groupId }, { staleTime: 0 }).then(r => { setAutoCode(r.code); setForm(now => (now && !now.id && !now.code ? { ...now, code: r.code } : now)); }).catch(() => undefined);
+    toast.info("نسخة من الأصل: عدّل ما يلزم ثم احفظ");
+  };
   /** A group's defaults, each from the nearest group up the tree that has it. */
   const pickGroup = (groupId: number | null) => {
     const chain: Group[] = []; for (let g = groups?.find(x => x.id === groupId); g && chain.length < 20; g = groups?.find(x => x.id === g!.parentId)) chain.push(g);
@@ -104,7 +119,7 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
   /** What is to be depreciated over the life: the cost the asset stands at (its accounts count too), less its salvage. */
   const worth = Math.max(0, (stored?.standing.cost ?? form.cost) - form.salvage); const lifeHours = form.usageRate * form.lifeMonths * 30.44;
   return (
-    <FormWindow wide records={records} onNew={onNew} icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
+    <FormWindow wide records={copied ? undefined : records} onNew={onNew} onDuplicate={form.id ? duplicate : undefined} icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
       onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الأصل"); save.mutate({ ...form, groupId: form.groupId }); }}>
       <FormTab id="main" label="البيانات الأساسية">
         <FormSection title="البيانات الرئيسية">
@@ -170,7 +185,7 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
           {form.id ? <AssetPhotos assetId={form.id} /> : <p className="col-span-2 text-sm text-muted-foreground">تُرفق الصور بعد حفظ الأصل.</p>}
         </FormSection>
         </FormTab>
-      {stored && (
+      {stored && !copied && (
         <FormTab id="balances" label="الأرصدة والحركات">
           <FormSection title="الأرصدة والحركات">
             <Field label="التكلفة الحالية"><b dir="ltr" className="block text-right">{money(stored.standing.cost)}</b></Field><Field label="مجمع الإهلاك"><b dir="ltr" className="block text-right">{money(stored.standing.accumulated)}</b></Field>
@@ -210,7 +225,7 @@ export function AssetList({ browse }: { browse?: boolean }) {
         {list.map(a => <tr key={a.id} className="cursor-pointer border-t hover:bg-muted/40" onDoubleClick={() => setOpen(a.id)}>
           <td className="p-2 font-mono">{a.code}</td><td className="p-2 font-semibold">{a.name}{a.serialNo && <span className="block text-[11px] font-normal text-muted-foreground" dir="ltr">{a.serialNo}</span>}</td><td className="p-2">{a.groupName}</td><td className="p-2">{a.warehouse}</td><td className="p-2">{a.purchaseDate}</td>
           <td className="p-2" dir="ltr">{money(a.cost)}</td><td className="p-2" dir="ltr">{money(a.accumulated)}</td><td className="p-2 font-semibold" dir="ltr">{money(a.bookValue)}</td><td className="p-2">{a.depreciatedTo ?? "-"}</td>
-          <td className="p-2"><Badge tone={a.disposedOn ? "off" : a.bookValue <= a.salvage + 0.005 ? "draft" : "ok"}>{a.disposedOn ? `متخلص منه ${a.disposedOn}` : a.bookValue <= a.salvage + 0.005 ? "مُهلك بالكامل" : "قائم"}</Badge></td>
+          <td className="p-2">{(() => { const [tone, text] = statusOf(a); return <Badge tone={tone}>{text}</Badge>; })()}</td>
           <td className="p-2"><div className="flex gap-1"><Button size="icon" variant="ghost" aria-label={`فتح ${a.name}`} onClick={() => setOpen(a.id)}><Pencil className="h-4 w-4" /></Button>{!browse && <Button size="icon" variant="ghost" className="text-destructive" aria-label={`حذف ${a.name}`} onClick={() => { if (window.confirm(`حذف الأصل ${a.name}؟`)) remove.mutate({ id: a.id }); }}><Trash2 className="h-4 w-4" /></Button>}</div></td></tr>)}
       </ListTable>
     </Page>

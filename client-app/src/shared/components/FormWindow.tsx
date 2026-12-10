@@ -27,9 +27,9 @@ export type FormRecords = { ids: number[]; current?: number | null; onOpen: (id:
  * The form window: a title with its icon, sections that scroll, and the program's
  * command bar at the bottom: save, new, delete, the record arrows, print and exit.
  */
-export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, onNew, onDelete, onPrint, onClose, onSubmit, children }: {
+export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, onNew, onDelete, onPrint, onDuplicate, onClose, onSubmit, children }: {
   icon: ElementType; title: string; hint?: string; saving: boolean; disabled?: boolean; submitLabel?: string; /** For tabs and tables, at one height whatever is in them. */ wide?: boolean;
-  /** Above the command bar. */ footer?: ReactNode; records?: FormRecords; onNew?: () => void; onDelete?: () => void; onPrint?: () => void;
+  /** Above the command bar. */ footer?: ReactNode; records?: FormRecords; onNew?: () => void; onDelete?: () => void; onPrint?: () => void; /** «نسخة»: the record shown, as a new one to change and save. */ onDuplicate?: () => void;
   onClose: () => void; onSubmit: () => void; children: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -61,6 +61,7 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
     next: nav(at >= 0 && at < ids.length - 1, () => step(at + 1), "هذا آخر سجل"),
     last: nav(at !== ids.length - 1 && ids.length > 0, () => step(ids.length - 1), "هذا آخر سجل"),
     ...(onPrint && { print: { stateEnabled: !saving, onClick: onPrint } }),
+    ...(onDuplicate && { duplicate: { stateEnabled: !saving && !!records?.current, disabledReason: "لم يُحفظ السجل بعد", onClick: onDuplicate } }),
     exit: { stateEnabled: !saving, onClick: () => away(onClose) },
   };
   return (
