@@ -122,7 +122,7 @@ export async function renderReport(user: PermissionUser, name: string, s: Report
     table = [['الكود', 'الصنف', 'الكمية', 'الصافي قبل الضريبة'], ...rows.map((row) => [String(row.code), String(row.name), Number(row.quantity), Number(row.net)])];
   } else {
     const alerts = await alertsFor(user, branches);
-    const KINDS = { support: 'طلبات دعم مستنية رد', reminder: 'التذكيرات ووعود السداد', stock: 'نقص المخزون', expiry: 'الصلاحية', receivable: 'فواتير العملاء', payable: 'فواتير الموردين', credit: 'حد الائتمان' };
+    const KINDS = { support: 'طلبات دعم مستنية رد', reminder: 'التذكيرات ووعود السداد', stock: 'نقص المخزون', expiry: 'الصلاحية', receivable: 'فواتير العملاء', payable: 'فواتير الموردين', credit: 'حد الائتمان', depreciation: 'إهلاك الأصول', payroll: 'مسير الرواتب' };
     for (const [kind, label] of Object.entries(KINDS)) {
       const rows = alerts.filter((alert) => alert.kind === kind);
       if (rows.length) lines.push(`▪️ ${label} (${rows.length})`, ...rows.slice(0, 15).map((row) => `${row.title}، ${row.detail}`), ...(rows.length > 15 ? [`و${rows.length - 15} كمان.`] : []), '');

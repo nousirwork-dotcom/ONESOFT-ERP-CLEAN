@@ -6,6 +6,7 @@ import { can, rightsOf, type PermissionUser, type ScreenKey } from '../lib/permi
 import { movements } from './partyAccounts.js';
 import { remindersOf } from './reminders.js';
 import { waitingTickets } from '../services/supportDraft.js';
+import { depreciationOf, standing } from '../services/fixedAssets.js';
 
 const days = z.number().int().min(0).max(365);
 const settingsSchema = z.object({
@@ -21,9 +22,22 @@ const settingsSchema = z.object({
   expiry: z.boolean().default(true),
   expiryDays: days.default(30),
   reminder: z.boolean().default(true),
+  /** The monthly work: from its day (0 the month's last) and time on, until it is done. */
+  depreciation: z.boolean().default(true), depreciationDay: z.number().int().min(0).max(28).default(0), depreciationTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('09:00'),
+  payroll: z.boolean().default(true), payrollDay: z.number().int().min(0).max(28).default(25), payrollTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('09:00'),
 });
 type Settings = z.infer<typeof settingsSchema>;
-export type AlertKind = 'stock' | 'credit' | 'receivable' | 'payable' | 'expiry' | 'reminder' | 'support';
+export type AlertKind = 'stock' | 'credit' | 'receivable' | 'payable' | 'expiry' | 'reminder' | 'support' | 'depreciation' | 'payroll';
+
+const ARABIC_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const pad = (n: number) => String(n).padStart(2, '0');
+/** This month and the one before, by the server's clock, and whether a monthly reminder's day and time have come. */
+function months(now = new Date()) {
+  const y = now.getFullYear(); const m = now.getMonth(); const last = (yy: number, mm: number) => new Date(yy, mm + 1, 0).getDate();
+  const month = (yy: number, mm: number) => ({ key: `${yy}-${pad(mm + 1)}`, end: `${yy}-${pad(mm + 1)}-${pad(last(yy, mm))}`, name: `${ARABIC_MONTHS[mm]} ${yy}` });
+  const due = (day: number, time: string) => { const [h, min] = time.split(':').map(Number); return now >= new Date(y, m, day === 0 ? last(y, m) : Math.min(day, last(y, m)), h, min); };
+  return { current: month(y, m), previous: m === 0 ? month(y - 1, 11) : month(y, m - 1), due };
+}
 export type Alert = { id: string; kind: AlertKind; title: string; detail: string; urgent: boolean };
 
 const LIMIT = 100;
@@ -107,6 +121,25 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
     return { id: `expiry:${row.id}:${row.batch ?? ''}:${row.expiry}:${left < 0 ? 'past' : 'near'}`, kind: 'expiry', urgent: left < 0, title: `${row.name}${row.batch ? ` (تشغيلة ${row.batch})` : ''}`, detail: left < 0 ? `انتهت في ${row.expiry}` : `تنتهي ${row.expiry}، بعد ${left} يوم` };
   });
 
+  const { current, previous, due } = months();
+  /** Assets still to be depreciated: late for a past month, or for this one once its day has come. */
+  const depreciation = async (): Promise<Alert[]> => {
+    const assets = (await standing(db, orgId)).filter((a) => !rights.branches.length || (a.warehouseId !== null && rights.branches.includes(a.warehouseId)));
+    const late = assets.filter((a) => depreciationOf(a, previous.end)).length;
+    if (late) return [{ id: `depreciation:${previous.key}`, kind: 'depreciation', urgent: true, title: `إهلاك ${previous.name} لم يُعدّ`, detail: `${late} أصل لم يُهلك حتى ${previous.end}` }];
+    const now = due(settings.depreciationDay, settings.depreciationTime) ? assets.filter((a) => depreciationOf(a, current.end)).length : 0;
+    return now ? [{ id: `depreciation:${current.key}`, kind: 'depreciation', urgent: false, title: `حان إعداد إهلاك ${current.name}`, detail: `${now} أصل يستحق الإهلاك حتى ${current.end}` }] : [];
+  };
+  /** A month whose payroll is not made: the one before, or this one once its day has come. */
+  const payroll = async (): Promise<Alert[]> => {
+    const missing = async (month: { key: string; end: string }) => Number((await read(sql`SELECT count(*) AS c FROM employees e WHERE e.org_id = ${orgId} AND e.hire_date <= ${month.end}::date AND (e.status = 'active' OR e.end_date >= ${month.key + '-01'}::date)
+      AND NOT EXISTS (SELECT 1 FROM hr_documents d WHERE d.org_id = e.org_id AND d.kind = 'payroll' AND d.month = ${month.key})`))[0]?.c ?? 0);
+    const late = await missing(previous);
+    if (late) return [{ id: `payroll:${previous.key}`, kind: 'payroll', urgent: true, title: `مسير رواتب ${previous.name} لم يُعدّ`, detail: `${late} موظف بلا مسير رواتب للشهر` }];
+    const now = due(settings.payrollDay, settings.payrollTime) ? await missing(current) : 0;
+    return now ? [{ id: `payroll:${current.key}`, kind: 'payroll', urgent: false, title: `حان إعداد مسير رواتب ${current.name}`, detail: `${now} موظف` }] : [];
+  };
+
   // A customer's whole balance crosses branches, so it is not for a branch's users.
   const found = await Promise.all([
     waitingTickets(user).then((rows) => rows.map((row): Alert => ({ id: `support:${row.message}:${row.urgent}`, kind: 'support', urgent: row.urgent, title: `${row.org || row.number}: ${row.subject}`, detail: `التذكرة ${row.number} مستنية رد من ${row.hours} ساعة` }))),
@@ -120,6 +153,8 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
     settings.credit && sees('reports', 'customers') && !rights.branches.length ? credit() : [],
     settings.stock && sees('products', 'stock_reports') ? stock() : [],
     settings.expiry && sees('products', 'stock_reports') ? expiry() : [],
+    settings.depreciation && sees('assets') ? depreciation() : [],
+    settings.payroll && sees('hr') && !rights.branches.length ? payroll() : [],
   ]);
   return found.flat();
 }

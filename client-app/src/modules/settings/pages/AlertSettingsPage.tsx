@@ -7,7 +7,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui/tabs";
 import { FormPage, FormSection } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 
-type Key = "reminder" | "stock" | "expiry" | "receivable" | "payable" | "credit";
+type Key = "reminder" | "stock" | "expiry" | "receivable" | "payable" | "credit" | "depreciation" | "payroll";
+/** A monthly reminder's day (0: the month's last) and time. */
+const MONTHLY: Partial<Record<Key, ["depreciationDay" | "payrollDay", "depreciationTime" | "payrollTime"]>> = { depreciation: ["depreciationDay", "depreciationTime"], payroll: ["payrollDay", "payrollTime"] };
+const DAYS = [{ value: 0, label: "آخر يوم في الشهر" }, ...Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: `يوم ${i + 1}` }))];
 type DaysKey = "expiryDays" | "receivableDays" | "payableDays" | "creditFrom";
 const ALERTS: Array<{ key: Key; label: string; hint: string; when?: [key: DaysKey, before: string, after: string, max: number] }> = [
   { key: "stock", label: "نقص المخزون", hint: "لما رصيد الصنف يوصل للحد الأدنى اللي في كارته." },
@@ -16,6 +19,8 @@ const ALERTS: Array<{ key: Key; label: string; hint: string; when?: [key: DaysKe
   { key: "payable", label: "فواتير الموردين", hint: "الآجل اللي لسه ما اتدفعش. سندات الصرف بتسدد الأقدم فالأقدم.", when: ["payableDays", "نبّه قبل الاستحقاق بـ", "يوم", 365] },
   { key: "credit", label: "حد الائتمان", hint: "من حد الائتمان في كارت العميل. ما يظهرش لمستخدم محدد بفروع.", when: ["creditFrom", "نبّه لما العميل يوصل لـ", "% من حده", 100] },
   { key: "reminder", label: "التذكيرات ووعود السداد", hint: "من شاشة «التذكيرات ووعود السداد». كل تذكير له ميعاده." },
+  { key: "depreciation", label: "إهلاك الأصول", hint: "تذكير شهري بإعداد مستندات الإهلاك، من اليوم والوقت المحددين حتى يُعدّ إهلاك الشهر. وإذا بقي شهر سابق بلا إهلاك ظهر تنبيه عاجل." },
+  { key: "payroll", label: "مسير الرواتب", hint: "تذكير شهري بإعداد مسير الرواتب، من اليوم والوقت المحددين حتى يُعدّ مسير الشهر. وإذا بقي شهر سابق بلا مسير ظهر تنبيه عاجل." },
 ];
 
 /** Which alerts the bell in the top bar shows, and when. */
@@ -40,6 +45,15 @@ export default function AlertSettingsPage() {
           <TabsContent key={key} value={key} className="m-0 space-y-4">
             <FormSection title={label} hint={hint}>
               <label className="flex h-10 cursor-pointer items-center gap-3 text-sm"><Switch checked={form[key]} onCheckedChange={value => setEdited({ ...form, [key]: value })} />{form[key] ? "شغال" : "مقفول"}</label>
+              {MONTHLY[key] && form[key] && (() => { const [dayKey, timeKey] = MONTHLY[key]!; return (
+                <div className="col-span-2 flex flex-wrap items-center gap-3 text-sm">
+                  <label className="flex items-center gap-2">يوم التذكير
+                    <select aria-label="يوم التذكير" className="h-9 rounded-md border border-input bg-background px-2" value={form[dayKey]} onChange={e => setEdited({ ...form, [dayKey]: Number(e.target.value) })}>{DAYS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</select>
+                  </label>
+                  <label className="flex items-center gap-2">الوقت
+                    <Input type="time" aria-label="وقت التذكير" required className="w-32" dir="ltr" value={form[timeKey]} onChange={e => e.target.value && setEdited({ ...form, [timeKey]: e.target.value })} />
+                  </label>
+                </div>); })()}
               {when && form[key] && (
                 <label className="flex items-center gap-2 text-sm">{when[1]}
                   <Input type="number" min={0} max={when[3]} required className="w-24" dir="ltr" value={form[when[0]]} onChange={e => setEdited({ ...form, [when[0]]: Math.min(when[3], Math.max(when[0] === "creditFrom" ? 1 : 0, Math.trunc(Number(e.target.value) || 0))) })} />{when[2]}
