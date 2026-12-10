@@ -1,4 +1,4 @@
-import { FormSection, FormTab, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
+import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import { printReport } from "@/modules/assets/pages/parts";
 import { buildVoucherHtml, escapeHtml } from "@/modules/accounting/lib/voucherHtml";
 import { menuSections } from "./AccountingMenu";
@@ -27,7 +27,7 @@ import {
   ChevronDown, ChevronRight, BookOpen, FileText, 
   ClipboardList, Plus, Search, DollarSign, ArrowRight,
   TrendingUp, TrendingDown, Scale, Wallet, Building,
-  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText, Tags,
+  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText, Tags, BarChart3,
   ArrowUpCircle, ArrowDownCircle, Upload, AlertCircle,
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
@@ -1427,7 +1427,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       <Select value={line.costCenterId} onValueChange={v => updateLine(i, "costCenterId", v)}>
                         <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="مركز..." /></SelectTrigger>
                         <SelectContent>
-                          {costCentersQuery.data?.map(c => (
+                          {/* Only branch centres are posted to; a root or general centre gathers others. */}
+                          {costCentersQuery.data?.filter(c => c.centerType === "branch").map(c => (
                             <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
                           ))}
                         </SelectContent>
@@ -4029,7 +4030,7 @@ function AnalyticWindow({ start, all, onClose }: { start: AnalyticForm; all: Ana
         </CenterField>
         <CenterField label="كود مركز التكلفة">
           <select aria-label="كود مركز التكلفة" className={CENTER_FIELD} value={form.costCenterId ?? ""} onChange={e => set({ costCenterId: Number(e.target.value) || null })}>
-            <option value="">بدون</option>{(centres ?? []).map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+            <option value="">بدون</option>{(centres ?? []).filter(c => c.centerType === "branch").map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
           </select>
         </CenterField>
       </FormSection>
@@ -4087,158 +4088,207 @@ function AnalyticCodesPage() {
   );
 }
 
-// ─── Cost allocation (توزيع التكاليف) ───────────────────────────────────────────
-/** What the allocation screen writes as its entries' reference, to find them again (server: COST_ALLOCATION_REF). */
-const COST_ALLOCATION_REF = "توزيع تكاليف";
-type AllocLine = { key: string; costCenterId: string; accountId: string; accountName: string; percent: string; amount: string };
-const newAllocLine = (accountId = "", accountName = ""): AllocLine => ({ key: newLineKey(), costCenterId: "", accountId, accountName, percent: "", amount: "" });
+// ─── Cost allocation for reports (توزيع التكاليف) ───────────────────────────────
+/** How a rule weighs the centres it spreads over. */
+const BASES: Array<[string, string, string]> = [
+  ["equal", "بالتساوي", "على عدد المراكز"],
+  ["sales", "حسب المبيعات", "إيرادات كل مركز في الفترة"],
+  ["gross_profit", "حسب مجمل الربح", "إيرادات كل مركز ناقص تكلفة مبيعاته"],
+  ["direct_expenses", "حسب المصروفات المباشرة", "مصروفات كل مركز نفسه في الفترة"],
+  ["labour_hours", "حسب ساعات العمل", "عدد تكتبه لكل مركز"],
+  ["machine_hours", "حسب ساعات تشغيل الماكينات", "عدد تكتبه لكل مركز"],
+  ["area", "حسب المساحة بالمتر", "عدد تكتبه لكل مركز"],
+  ["employees", "حسب عدد الموظفين", "عدد تكتبه لكل مركز"],
+  ["fixed", "نسب ثابتة", "نسبة تكتبها لكل مركز، مجموعها 100%"],
+];
+type RuleBasis = "equal" | "sales" | "gross_profit" | "direct_expenses" | "labour_hours" | "machine_hours" | "area" | "employees" | "fixed";
+const DRIVEN_BASES = ["labour_hours", "machine_hours", "area", "employees", "fixed"];
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const basisName = (b: string) => BASES.find(x => x[0] === b)?.[1] ?? b;
+type RuleForm = { id?: number; name: string; sourceCenterId: number | null; accountIds: number[]; targetCenterIds: number[]; basis: string; driverValues: Record<string, number>; step: number; effectiveFrom: string; effectiveTo: string; isActive: boolean; notes: string };
+const firstOfYear = () => `${new Date().getFullYear()}-01-01`;
+const NEW_RULE = (): RuleForm => ({ name: "", sourceCenterId: null, accountIds: [], targetCenterIds: [], basis: "equal", driverValues: {}, step: 1, effectiveFrom: firstOfYear(), effectiveTo: "", isActive: true, notes: "" });
 
-/**
- * A new allocation, in a window over the list: an amount moves out of an account (and its cost centre, if it
- * has one) to cost centres, by percent or amount. Saved, it is a journal entry: the account credited with the
- * whole amount, each line's account debited with its share on its centre.
- */
-function AllocationWindow({ onClose, onSaved }: { onClose: () => void; onSaved: (number: string) => void }) {
+/** A rule's card: what it spreads (a centre's amounts on chosen accounts), over which centres, by what, from when. */
+function RuleWindow({ start, onClose }: { start: RuleForm; onClose: () => void }) {
   const utils = trpc.useUtils();
-  const accountsQuery = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 });
-  const centresQuery = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
-  const accounts = (accountsQuery.data ?? []) as TJAcc[];
-  const centres = centresQuery.data ?? [];
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [from, setFrom] = useState<{ id: string; name: string }>({ id: "", name: "" });
-  const [fromCentre, setFromCentre] = useState("");
-  const [total, setTotal] = useState("");
-  const [note, setNote] = useState("");
-  const [lines, setLines] = useState<AllocLine[]>([newAllocLine(), newAllocLine()]);
-  const amount = parseFloat(total) || 0;
-
-  const create = trpc.journal.create.useMutation({
-    onSuccess: async e => { await Promise.all([utils.journal.allocations.invalidate(), utils.journal.list.invalidate()]); onSaved(e.entryNumber); },
-    onError: e => toast.error(e.message),
-  });
-
-  const setLine = (i: number, values: Partial<AllocLine>) => setLines(ls => ls.map((l, idx) => idx === i ? { ...l, ...values } : l));
-  /** A percent gives the amount, an amount the percent, of the whole being moved. */
-  const setPercent = (i: number, v: string) => setLine(i, { percent: v, amount: amount && v ? round2(amount * (parseFloat(v) || 0) / 100).toFixed(2) : "" });
-  const setAmount = (i: number, v: string) => setLine(i, { amount: v, percent: amount && v ? round2((parseFloat(v) || 0) / amount * 100).toString() : "" });
-  /** A new whole: the lines keep their percents and take their amounts from it. */
-  const setWhole = (v: string) => { setTotal(v); const a = parseFloat(v) || 0; setLines(ls => ls.map(l => l.percent ? { ...l, amount: a ? round2(a * (parseFloat(l.percent) || 0) / 100).toFixed(2) : "" } : l)); };
-  /** The account moved out of is, by default, the account each line takes it into (on another centre). */
-  const setFromAccount = (id: string, name: string) => { setFrom({ id, name }); setLines(ls => ls.map(l => l.accountId && l.accountId !== from.id ? l : { ...l, accountId: id, accountName: name })); };
-
-  const shared = lines.reduce((s, l) => s + (parseFloat(l.amount) || 0), 0);
-  const percents = lines.reduce((s, l) => s + (parseFloat(l.percent) || 0), 0);
-  const left = round2(amount - shared);
-
-  const save = () => {
-    const used = lines.filter(l => l.costCenterId || parseFloat(l.amount) > 0);
-    if (!from.id) return toast.error("اختر الحساب الذي يُوزَّع منه");
-    if (!(amount > 0)) return toast.error("أدخل المبلغ الذي يُوزَّع");
-    if (used.length < 1) return toast.error("أضف سطرًا واحدًا على الأقل");
-    const bad = used.findIndex(l => !l.costCenterId || !l.accountId || !(parseFloat(l.amount) > 0));
-    if (bad >= 0) return toast.error(`السطر ${bad + 1}: يلزمه مركز تكلفة وحساب ومبلغ`);
-    // A cent of rounding goes to the last line; more than that is a difference to settle.
-    if (Math.abs(left) > 0.05) return toast.error(`الموزَّع ${fmtAmount(shared)} لا يساوي المبلغ ${fmtAmount(amount)}: الفرق ${fmtAmount(left)}`);
-    const shares = used.map((l, i) => i === used.length - 1 ? round2((parseFloat(l.amount) || 0) + left) : round2(parseFloat(l.amount) || 0));
-    const fromAcc = accounts.find(a => String(a.id) === from.id);
-    create.mutate({
-      entryDate: date,
-      description: note.trim() || `توزيع ${fromAcc?.name ?? from.name} على مراكز التكلفة`,
-      reference: COST_ALLOCATION_REF,
-      totalDebit: amount.toFixed(2), totalCredit: amount.toFixed(2),
-      lines: [
-        { sortOrder: 1, accountId: Number(from.id), accountName: from.name, description: "توزيع على مراكز التكلفة", debit: "0", credit: amount.toFixed(2), costCenter: fromCentre || undefined },
-        ...used.map((l, i) => ({
-          sortOrder: i + 2, accountId: Number(l.accountId), accountName: l.accountName,
-          description: `حصة ${centres.find(c => String(c.id) === l.costCenterId)?.name ?? "المركز"} (${l.percent || round2(shares[i] / amount * 100)}%)`,
-          debit: shares[i].toFixed(2), credit: "0", costCenter: l.costCenterId,
-        })),
-      ],
-    });
+  const { data: centres = [] } = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
+  const { data: accounts = [] } = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 });
+  const [form, setForm] = useState(start); const set = (v: Partial<RuleForm>) => setForm(f => ({ ...f, ...v }));
+  const save = trpc.costAllocation.saveRule.useMutation({ onSuccess: async () => { toast.success("تم حفظ قاعدة التوزيع"); await utils.costAllocation.invalidate(); onClose(); }, onError: e => toast.error(e.message) });
+  const remove = trpc.costAllocation.deleteRule.useMutation({ onSuccess: async () => { toast.success("تم حذف القاعدة"); await utils.costAllocation.invalidate(); onClose(); }, onError: e => toast.error(e.message) });
+  // Expense accounts, and the groups above them (a group stands for its accounts).
+  const expenseAccounts = accounts.filter(a => /expense/i.test(String(a.accountType ?? ""))).sort((a, b) => a.code < b.code ? -1 : 1).map(a => ({ id: a.id, name: `${a.code} - ${a.name}${a.isParent ? " (مجموعة)" : ""}` }));
+  // Amounts sit on branch centres only, so a rule moves from one and to others.
+  const postingCentres = centres.filter(c => c.centerType === "branch");
+  const centreOptions = postingCentres.filter(c => c.id !== form.sourceCenterId).map(c => ({ id: c.id, name: `${c.code} - ${c.name}` }));
+  const targets = form.targetCenterIds.length ? postingCentres.filter(c => form.targetCenterIds.includes(c.id)) : postingCentres.filter(c => c.id !== form.sourceCenterId);
+  const driven = DRIVEN_BASES.includes(form.basis);
+  const driverSum = targets.reduce((s, c) => s + (form.driverValues[String(c.id)] ?? 0), 0);
+  const submit = () => {
+    if (!form.sourceCenterId) return toast.error("اختر مركز التكلفة الذي يُوزَّع");
+    save.mutate({ ...form, basis: form.basis as RuleBasis, sourceCenterId: form.sourceCenterId, effectiveTo: form.effectiveTo || null, notes: form.notes || undefined });
   };
-
-  const tone = (ok: boolean) => ok ? "text-emerald-600" : "text-rose-600";
   return (
-    <FormWindow wide icon={Scale} title="توزيع تكاليف جديد" hint="ينقل مبلغًا من حساب إلى مراكز التكلفة بالنسب أو المبالغ، ويُحفظ قيدًا." saving={create.isPending} onClose={onClose} onSubmit={save}
-      footer={
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2" role="group" aria-label="إجماليات التوزيع">
-          {([["إجمالي النسب", `${round2(percents)}%`, tone(Math.abs(percents - 100) < 0.01)], ["الموزَّع", fmtAmount(shared), "text-sky-700"], ["المتبقي", fmtAmount(left), tone(Math.abs(left) < 0.005)]] as const).map(([label, value, cls]) => (
-            <label key={label} className="flex items-center gap-2 text-xs"><span className="text-muted-foreground">{label}</span>
-              <output dir="ltr" className={`flex h-7 w-32 items-center justify-end rounded-md border border-input bg-white px-2 text-sm font-bold ${cls}`}>{value}</output></label>
-          ))}
-        </div>
-      }>
-      <FormSection title="ما يُوزَّع">
-        <CenterField label="تاريخ التوزيع"><DateSegmentInput value={date} onChange={setDate} standalone className="h-9" /></CenterField>
-        <CenterField label="المبلغ"><AmountInput value={total} onChange={setWhole} ariaLabel="المبلغ" className={`h-9 ${ENTRY_TEXT}`} /></CenterField>
-        <CenterField label="الحساب الذي يُوزَّع منه">
-          <SmartAccountInput accounts={accounts} selectedId={from.id} recentIds={getRecentIds()} onSelect={(id, name) => setFromAccount(id, name)} />
-        </CenterField>
-        <CenterField label="مركز التكلفة الحالي (اختياري)">
-          <select aria-label="مركز التكلفة الحالي" className={CENTER_FIELD} value={fromCentre} onChange={e => setFromCentre(e.target.value)}>
-            <option value="">بدون</option>{centres.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+    <FormWindow wide icon={Scale} title={form.id ? `قاعدة توزيع: ${form.name}` : "قاعدة توزيع جديدة"} hint="للتقارير فقط: لا يُعمل قيد، والدفاتر كما هي." saving={save.isPending} onClose={onClose} onSubmit={submit}
+      onDelete={form.id ? () => { if (confirm(`حذف القاعدة «${form.name}»؟ لا يتأثر أي قيد.`)) remove.mutate({ id: form.id! }); } : undefined}>
+      <FormSection title="القاعدة">
+        <CenterField label="الاسم"><Input required maxLength={255} value={form.name} onChange={e => set({ name: e.target.value })} placeholder="مثلًا: رواتب التسويق العامة على الفروع" /></CenterField>
+        <CenterField label="ترتيب التنفيذ"><Input type="number" min={1} max={99} dir="ltr" value={form.step} onChange={e => set({ step: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} /></CenterField>
+        <CenterField label="سارية من"><DateSegmentInput value={form.effectiveFrom} onChange={v => set({ effectiveFrom: v })} standalone className="h-9" /></CenterField>
+        <CenterField label="حتى (اختياري)"><DateSegmentInput value={form.effectiveTo} onChange={v => set({ effectiveTo: v })} standalone className="h-9" /></CenterField>
+        <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isActive} onChange={e => set({ isActive: e.target.checked })} />قاعدة فعّالة</label>
+      </FormSection>
+      <FormSection title="ما يُوزَّع" hint="مبالغ المركز على الحسابات المختارة في فترة التقرير. بدون حسابات: كل مصروفاته (غير تكلفة المبيعات).">
+        <CenterField label="المركز الذي يُوزَّع">
+          <select aria-label="المركز الذي يُوزَّع" className={CENTER_FIELD} value={form.sourceCenterId ?? ""} onChange={e => set({ sourceCenterId: Number(e.target.value) || null, targetCenterIds: form.targetCenterIds.filter(id => id !== Number(e.target.value)) })}>
+            <option value="">اختر المركز...</option>{postingCentres.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
           </select>
         </CenterField>
-        <CenterField label="الشرح" wide><Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} placeholder={from.name ? `توزيع ${from.name} على مراكز التكلفة` : "شرح القيد..."} /></CenterField>
+        <ListPicker label="الحسابات" empty="كل المصروفات" options={expenseAccounts} value={form.accountIds} onChange={accountIds => set({ accountIds })} />
       </FormSection>
-      <FormSection title="التوزيع" hint="اكتب النسبة أو المبلغ، فيُحسب الآخر. الحساب المدين هو الحساب نفسه، وتغيّره لو أردت.">
-        <div className="col-span-2 space-y-2">
-          <ListTable heads={["#", "مركز التكلفة", "الحساب المدين", "النسبة %", "المبلغ", ""]}>
-            {lines.map((l, i) => (
-              <tr key={l.key} className="border-t">
-                <td className="p-2 text-center text-xs text-muted-foreground">{i + 1}</td>
-                <td className="p-1.5">
-                  <select aria-label={`مركز التكلفة — السطر ${i + 1}`} className={CENTER_FIELD} value={l.costCenterId} onChange={e => setLine(i, { costCenterId: e.target.value })}>
-                    <option value="">اختر المركز...</option>{centres.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                  </select>
-                </td>
-                <td className="min-w-[220px] p-1.5"><SmartAccountInput accounts={accounts} selectedId={l.accountId} recentIds={getRecentIds()} onSelect={(id, name) => setLine(i, { accountId: id, accountName: name })} /></td>
-                <td className="w-28 p-1.5"><AmountInput value={l.percent} onChange={v => setPercent(i, v)} ariaLabel={`النسبة — السطر ${i + 1}`} className={`h-8 text-center ${ENTRY_TEXT}`} /></td>
-                <td className="w-36 p-1.5"><AmountInput value={l.amount} onChange={v => setAmount(i, v)} ariaLabel={`المبلغ — السطر ${i + 1}`} className={`h-8 text-center ${ENTRY_TEXT}`} /></td>
-                <td className="p-1.5">{lines.length > 1 && <button type="button" aria-label={`حذف السطر ${i + 1}`} onClick={() => setLines(ls => ls.filter((_, idx) => idx !== i))} className="p-1 text-muted-foreground hover:text-destructive"><X className="h-3 w-3" /></button>}</td>
-              </tr>
-            ))}
-          </ListTable>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => setLines(ls => [...ls, newAllocLine(from.id, from.name)])}><Plus className="h-3 w-3" /> إضافة مركز</Button>
-            <Button type="button" variant="outline" size="sm" className="h-7 gap-1 text-xs" disabled={!amount || lines.length < 1} title="يقسم المبلغ على السطور بالتساوي"
-              onClick={() => { const n = lines.length; const each = round2(100 / n); setLines(ls => ls.map((l, i) => { const p = i === n - 1 ? round2(100 - each * (n - 1)) : each; return { ...l, percent: String(p), amount: round2(amount * p / 100).toFixed(2) }; })); }}>
-              <Scale className="h-3 w-3" /> توزيع بالتساوي
-            </Button>
+      <FormSection title="على من وبأي أساس">
+        <ListPicker label="المراكز المستقبِلة" empty="كل المراكز الفرعية" options={centreOptions} value={form.targetCenterIds} onChange={targetCenterIds => set({ targetCenterIds })} />
+        <CenterField label="أساس التوزيع">
+          <select aria-label="أساس التوزيع" className={CENTER_FIELD} value={form.basis} onChange={e => set({ basis: e.target.value })}>
+            {BASES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <span className="text-xs text-muted-foreground">{BASES.find(b => b[0] === form.basis)?.[2]}</span>
+        </CenterField>
+        {driven && (
+          <div className="col-span-2">
+            <ListTable heads={["المركز", form.basis === "fixed" ? "النسبة %" : "القيمة", "نصيبه"]}>
+              {targets.map(c => { const v = form.driverValues[String(c.id)] ?? 0; return (
+                <tr key={c.id} className="border-t">
+                  <td className="p-2">{c.code} - {c.name}</td>
+                  <td className="w-40 p-1.5"><AmountInput value={v ? String(v) : ""} onChange={x => set({ driverValues: { ...form.driverValues, [String(c.id)]: parseFloat(x) || 0 } })} ariaLabel={`قيمة ${c.name}`} className={`h-8 text-center ${ENTRY_TEXT}`} /></td>
+                  <td className="p-2 text-muted-foreground" dir="ltr">{driverSum > 0 ? `${round2(v / driverSum * 100)}%` : "-"}</td>
+                </tr>
+              ); })}
+              <tr className="border-t-2 bg-muted/60 font-bold"><td className="p-2">الإجمالي</td><td className={`p-2 text-center ${form.basis === "fixed" && Math.abs(driverSum - 100) > 0.01 ? "text-rose-600" : ""}`} dir="ltr">{fmtAmount(driverSum)}{form.basis === "fixed" ? "%" : ""}</td><td className="p-2" /></tr>
+            </ListTable>
           </div>
-        </div>
+        )}
+        <CenterField label="ملاحظات" wide><Input maxLength={2000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></CenterField>
       </FormSection>
     </FormWindow>
   );
 }
 
-/** «توزيع التكاليف»: the allocations made, newest first; a new one in a window; a row opens its entry. */
-function CostAllocationPage({ onOpenEntry }: { onOpenEntry?: (id: number) => void }) {
-  const { data, isLoading } = trpc.journal.allocations.useQuery();
-  const [adding, setAdding] = useState(false);
-  const STATUS: Record<string, string> = { draft: "مسودة", unposted: "غير مرحّل", posted: "مرحّل", cancelled: "ملغي" };
+/** «توزيع التكاليف»: the rules spreading a centre's amounts over others, for reports only. */
+function CostAllocationPage() {
+  const { data: rules, isLoading } = trpc.costAllocation.rules.useQuery();
+  const { data: centres = [] } = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
+  const [editing, setEditing] = useState<RuleForm | null>(null);
+  const centreName = (id: number) => { const c = centres.find(x => x.id === id); return c ? `${c.code} - ${c.name}` : `#${id}`; };
   return (
     <div className="space-y-3" dir="rtl">
-      {adding && <AllocationWindow onClose={() => setAdding(false)} onSaved={number => { setAdding(false); toast.success(`تم حفظ التوزيع في القيد ${number}`); }} />}
+      {editing && <RuleWindow start={editing} onClose={() => setEditing(null)} />}
       <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 text-sm font-bold"><Scale className="h-4 w-4 text-primary" /> توزيع التكاليف</h3>
-        <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> توزيع جديد</Button>
+        <div>
+          <h3 className="flex items-center gap-2 text-sm font-bold"><Scale className="h-4 w-4 text-primary" /> قواعد توزيع التكاليف</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">للتقارير فقط: تُطبَّق في «قائمة الدخل حسب مراكز التكلفة» بعد التوزيع، ولا يُعمل بها أي قيد.</p>
+        </div>
+        <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEditing(NEW_RULE())}><Plus className="h-3.5 w-3.5" /> قاعدة جديدة</Button>
       </div>
-      <ListTable heads={["رقم القيد", "التاريخ", "الحساب الموزَّع منه", "المبلغ", "المراكز", "الشرح", "الحالة"]}
-        empty={isLoading ? "جارٍ التحميل..." : !data?.length && "لا توجد توزيعات بعد. «توزيع جديد» ينقل مصروفًا إلى مراكز التكلفة بالنسب أو المبالغ."}>
-        {(data ?? []).map(a => (
-          <tr key={a.id} className="cursor-pointer border-t hover:bg-primary/5" onClick={() => onOpenEntry?.(a.id)} title="فتح القيد">
-            <td className="p-2 font-mono text-primary" dir="ltr">{a.entryNumber}</td>
-            <td className="p-2" dir="ltr">{new Date(a.entryDate).toLocaleDateString("en-CA")}</td>
-            <td className="p-2">{a.fromAccount || "-"}</td>
-            <td className="p-2 text-left font-semibold" dir="ltr">{fmtAmount(a.amount)}</td>
-            <td className="p-2">{a.centres}</td>
-            <td className="p-2 text-muted-foreground">{a.description || "-"}</td>
-            <td className="p-2">{STATUS[a.status] ?? a.status}</td>
+      <ListTable heads={["الترتيب", "القاعدة", "المركز الموزَّع", "الحسابات", "على", "الأساس", "سارية", "الحالة"]}
+        empty={isLoading ? "جارٍ التحميل..." : !rules?.length && "لا توجد قواعد. مثال: «رواتب التسويق العامة» من مركز عام على الفروع حسب المبيعات."}>
+        {(rules ?? []).map(r => (
+          <tr key={r.id} className="cursor-pointer border-t hover:bg-primary/5" onClick={() => setEditing({ id: r.id, name: r.name, sourceCenterId: r.sourceCenterId, accountIds: r.accountIds, targetCenterIds: r.targetCenterIds, basis: r.basis, driverValues: r.driverValues, step: r.step, effectiveFrom: r.effectiveFrom, effectiveTo: r.effectiveTo ?? "", isActive: r.isActive, notes: r.notes ?? "" })}>
+            <td className="p-2 text-center">{r.step}</td>
+            <td className="p-2 font-semibold">{r.name}</td>
+            <td className="p-2">{centreName(r.sourceCenterId)}</td>
+            <td className="p-2">{r.accountIds.length ? `${r.accountIds.length} حساب` : "كل المصروفات"}</td>
+            <td className="p-2">{r.targetCenterIds.length ? `${r.targetCenterIds.length} مركز` : "كل المراكز الفرعية"}</td>
+            <td className="p-2">{basisName(r.basis)}</td>
+            <td className="p-2" dir="ltr">{r.effectiveFrom}{r.effectiveTo ? ` → ${r.effectiveTo}` : " →"}</td>
+            <td className="p-2">{r.isActive ? "فعّالة" : <span className="text-muted-foreground">موقوفة</span>}</td>
           </tr>
         ))}
       </ListTable>
+    </div>
+  );
+}
+
+/**
+ * «قائمة الدخل حسب مراكز التكلفة»: revenue, cost of sales, gross profit, expenses and net per centre, from posted
+ * entries; «بعد التوزيع» applies the allocation rules in force for the period (no entry is made).
+ */
+function IncomeByCentrePage({ viewSwitch }: { viewSwitch?: React.ReactNode }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [from, setFrom] = useState(firstOfYear()); const [to, setTo] = useState(today); const [allocate, setAllocate] = useState(false);
+  const { data, isLoading, error } = trpc.costAllocation.incomeByCentre.useQuery({ from, to, allocate });
+  const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const cols = data?.columns ?? []; const lines = data?.lines ?? [];
+  const sumOf = (kind: string, i: number) => lines.filter(l => l.kind === kind).reduce((s, l) => s + l.cells[i].amount, 0);
+  const rowTotal = (cells: { amount: number }[]) => cells.reduce((s, c) => s + c.amount, 0);
+  const totals = (fn: (i: number) => number) => cols.map((_, i) => fn(i));
+  const sections: Array<{ title: string; kind?: string; calc?: (i: number) => number; strong?: boolean }> = [
+    { title: "الإيرادات", kind: "revenue" }, { title: "إجمالي الإيرادات", calc: i => sumOf("revenue", i) },
+    { title: "تكلفة المبيعات", kind: "cogs" }, { title: "مجمل الربح", calc: i => sumOf("revenue", i) - sumOf("cogs", i), strong: true },
+    { title: "المصروفات", kind: "expense" }, { title: "إجمالي المصروفات", calc: i => sumOf("expense", i) },
+    { title: "صافي الربح", calc: i => sumOf("revenue", i) - sumOf("cogs", i) - sumOf("expense", i), strong: true },
+  ];
+  const print = () => printReport({ title: `قائمة الدخل حسب مراكز التكلفة${allocate ? " — بعد التوزيع" : ""}`, period: `من ${from} إلى ${to}`, company: String(org?.name ?? ""),
+    heads: ["البيان", ...cols.map(c => c.name), "الإجمالي"],
+    rows: sections.flatMap(sec => sec.kind
+      ? [[`▪ ${sec.title}`, ...cols.map(() => ""), ""], ...lines.filter(l => l.kind === sec.kind).map(l => [`${l.code} ${l.name}`, ...l.cells.map(c => c.amount), rowTotal(l.cells)])]
+      : [[`إجمالي ${sec.title.replace(/^إجمالي /, "")}`, ...totals(sec.calc!), totals(sec.calc!).reduce((s, v) => s + v, 0)]]) });
+  return (
+    <div className="space-y-3" dir="rtl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex items-center gap-3"><h3 className="flex items-center gap-2 text-sm font-bold"><BarChart3 className="h-4 w-4 text-primary" /> قائمة الدخل</h3>{viewSwitch}</div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-xs"><span className="text-muted-foreground">من</span><DateSegmentInput value={from} onChange={setFrom} standalone className="h-8" /></label>
+          <label className="grid gap-1 text-xs"><span className="text-muted-foreground">إلى</span><DateSegmentInput value={to} onChange={setTo} standalone className="h-8" /></label>
+          <div role="radiogroup" aria-label="العرض" className="flex overflow-hidden rounded-md border">
+            {([[false, "قبل التوزيع"], [true, "بعد التوزيع"]] as const).map(([v, label]) => (
+              <button key={label} type="button" role="radio" aria-checked={allocate === v} onClick={() => setAllocate(v)} className={`px-3 py-1.5 text-xs ${allocate === v ? "bg-primary text-primary-foreground" : "bg-white hover:bg-muted"}`}>{label}</button>
+            ))}
+          </div>
+          <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={print} disabled={!lines.length}><Printer className="h-3.5 w-3.5" /> طباعة</Button>
+        </div>
+      </div>
+      {allocate && <p className="text-xs text-muted-foreground">بعد التوزيع: تُطبَّق قواعد التوزيع السارية في الفترة للتقرير فقط، والدفاتر كما هي. الرقم الصغير تحت المبلغ هو ما جاء للمركز (أو خرج منه) بالتوزيع.</p>}
+      {data?.notes.map(n => <p key={n} role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">{n}</p>)}
+      {error ? <p role="alert" className="text-sm text-destructive">تعذّر إعداد التقرير: {error.message}</p> : (
+        <div className="overflow-x-auto rounded-2xl border bg-white">
+          <table className="w-full border-collapse text-[13px]">
+            <thead className="bg-[#EBE7DF]"><tr>
+              <th className="sticky right-0 bg-[#EBE7DF] p-2 text-right">البيان</th>
+              {cols.map(c => <th key={String(c.id)} className="min-w-[120px] p-2 text-center">{c.name}</th>)}
+              <th className="min-w-[120px] p-2 text-center">الإجمالي</th>
+            </tr></thead>
+            <tbody>
+              {isLoading && <tr><td colSpan={cols.length + 2} className="p-6 text-center text-muted-foreground">جارٍ الإعداد...</td></tr>}
+              {!isLoading && !lines.length && <tr><td colSpan={cols.length + 2} className="p-6 text-center text-muted-foreground">لا توجد حركات مرحّلة على الإيرادات والمصروفات في الفترة.</td></tr>}
+              {!isLoading && lines.length > 0 && sections.map(sec => sec.kind ? (
+                <Fragment key={sec.title}>
+                  <tr className="bg-muted/40"><td colSpan={cols.length + 2} className="p-2 font-bold">{sec.title}</td></tr>
+                  {lines.filter(l => l.kind === sec.kind).map(l => (
+                    <tr key={l.accountId} className="border-t">
+                      <td className="sticky right-0 bg-white p-2"><span className="font-mono text-xs text-muted-foreground">{l.code}</span> {l.name}</td>
+                      {l.cells.map((c, i) => (
+                        <td key={i} className="p-2 text-left" dir="ltr">
+                          {Math.abs(c.amount) >= 0.005 ? fmtAmount(c.amount) : "-"}
+                          {allocate && Math.abs(c.allocated) >= 0.005 && <span className={`block text-[10px] ${c.allocated > 0 ? "text-sky-700" : "text-amber-700"}`}>{c.allocated > 0 ? "+" : ""}{fmtAmount(c.allocated)} توزيع</span>}
+                        </td>
+                      ))}
+                      <td className="p-2 text-left font-semibold" dir="ltr">{fmtAmount(rowTotal(l.cells))}</td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ) : (
+                <tr key={sec.title} className={`border-t-2 ${sec.strong ? "bg-[#EBE7DF] font-bold" : "bg-muted/30 font-semibold"}`}>
+                  <td className="sticky right-0 bg-inherit p-2">{sec.title}</td>
+                  {totals(sec.calc!).map((v, i) => <td key={i} className={`p-2 text-left ${v < 0 ? "text-rose-600" : ""}`} dir="ltr">{fmtAmount(v)}</td>)}
+                  <td className="p-2 text-left" dir="ltr">{fmtAmount(totals(sec.calc!).reduce((s, v) => s + v, 0))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -4905,6 +4955,22 @@ function TrialBalancePage({
 
 // ─── Income Statement ──────────────────────────────────────────────────────────
 /** The statements, with an account's statement opened over them. */
+/**
+ * «قائمة الدخل»: in total (the statement with its comparison, branches and currencies), or by cost centre,
+ * before or after the allocation rules.
+ */
+function IncomeStatementPage() {
+  const [view, setView] = useState<"total" | "centres">("total");
+  const viewSwitch = (
+    <div role="radiogroup" aria-label="عرض قائمة الدخل" className="flex overflow-hidden rounded-md border text-xs">
+      {([["total", "إجمالي"], ["centres", "حسب مراكز التكلفة"]] as const).map(([v, label]) => (
+        <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => setView(v)} className={`px-3 py-1.5 ${view === v ? "bg-primary text-primary-foreground" : "bg-white hover:bg-muted"}`}>{label}</button>
+      ))}
+    </div>
+  );
+  return view === "centres" ? <IncomeByCentrePage viewSwitch={viewSwitch} /> : <div className="space-y-2"><div className="flex justify-start">{viewSwitch}</div><StatementsPage kind="income" /></div>;
+}
+
 function StatementsPage({ kind }: { kind: "income" | "balance" | "cash" }) {
   const [ledger, setLedger] = useState<Parameters<OpenAccount>[0] | null>(null);
   return (
@@ -4963,7 +5029,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     );
     case "cost-centers-list":  return <CostCentersPage />;
     case "analytic-codes":     return <AnalyticCodesPage />;
-    case "cost-allocation":    return <CostAllocationPage onOpenEntry={id => { openedEntry.current = id; onSelect("new-journal"); }} />;
+    case "cost-allocation":    return <CostAllocationPage />;
     case "trial-balance":      return (
       <TrialBalancePage
         onDrillDown={(id, fd, td) => {
@@ -4972,7 +5038,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
         }}
       />
     );
-    case "income-statement":   return <StatementsPage kind="income" />;
+    case "income-statement":   return <IncomeStatementPage />;
     case "balance-sheet":      return <StatementsPage kind="balance" />;
     case "cash-flow":          return <StatementsPage kind="cash" />;
     case "posting-center":     return <PostingCenterPage />;

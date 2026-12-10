@@ -29,7 +29,7 @@ export function AccountSelect({ value, onChange, label, empty = "بدون" }: { 
 /** A cost center by its code, as entry lines carry it. */
 export function CostCenterSelect({ value, onChange }: { value: string; onChange: (code: string) => void }) {
   const { data } = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
-  return <select aria-label="مركز التكلفة" className={FIELD} value={value} onChange={e => onChange(e.target.value)}><option value="">بدون</option>{data?.map(c => <option key={c.id} value={c.code}>{c.code} - {c.name}</option>)}{value && !data?.some(c => c.code === value) && <option value={value}>{value}</option>}</select>;
+  return <select aria-label="مركز التكلفة" className={FIELD} value={value} onChange={e => onChange(e.target.value)}><option value="">بدون</option>{data?.filter(c => c.centerType === "branch").map(c => <option key={c.id} value={c.code}>{c.code} - {c.name}</option>)}{value && !data?.some(c => c.code === value) && <option value={value}>{value}</option>}</select>;
 }
 export function BranchSelect({ value, onChange, empty = "كل الفروع" }: { value: number | null; onChange: (id: number | null) => void; empty?: string }) {
   const { data } = trpc.warehouses.list.useQuery(undefined, { staleTime: 60_000 });

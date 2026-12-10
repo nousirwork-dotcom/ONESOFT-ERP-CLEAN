@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0155_tax_expense_account',
+    schemaVersion: '0156_cost_allocation_rules',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

@@ -1145,6 +1145,28 @@ export const analyticCodes = pgTable('analytic_codes', {
   updatedAt:    timestamp('updated_at').notNull().defaultNow(),
 });
 
+/** Cost allocation rules, for reports only (no entry): a centre's amounts on chosen accounts spread over others. */
+export const costAllocationRules = pgTable('cost_allocation_rules', {
+  id:              serial('id').primaryKey(),
+  orgId:           integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  name:            varchar('name', { length: 255 }).notNull(),
+  sourceCenterId:  integer('source_center_id').notNull(),
+  /** The accounts it spreads; a group stands for the accounts under it; none: every expense account. */
+  accountIds:      jsonb('account_ids').$type<number[]>().notNull().default([]),
+  /** The centres it goes to; none: every other centre that is posted to. */
+  targetCenterIds: jsonb('target_center_ids').$type<number[]>().notNull().default([]),
+  basis:           varchar('basis', { length: 30 }).notNull().default('equal'),
+  /** Per centre: hours, metres, staff, or a fixed percent, by the basis. */
+  driverValues:    jsonb('driver_values').$type<Record<string, number>>().notNull().default({}),
+  step:            integer('step').notNull().default(1),
+  effectiveFrom:   date('effective_from', { mode: 'string' }).notNull(),
+  effectiveTo:     date('effective_to', { mode: 'string' }),
+  isActive:        boolean('is_active').notNull().default(true),
+  notes:           text('notes'),
+  createdAt:       timestamp('created_at').notNull().defaultNow(),
+  updatedAt:       timestamp('updated_at').notNull().defaultNow(),
+});
+
 export const costCenters = pgTable('cost_centers', {
   id:         serial('id').primaryKey(),
   orgId:      integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),

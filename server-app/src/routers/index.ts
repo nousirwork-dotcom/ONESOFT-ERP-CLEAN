@@ -45,6 +45,7 @@ import { attributesRouter } from './attributes.js';
 import { combosRouter } from './combos.js';
 import { accountsRouter, costCentersRouter }                     from './accounts.js';
 import { analyticCodesRouter }                                   from './analyticCodes.js';
+import { costAllocationRouter }                                  from './costAllocation.js';
 import { journalRouter }            from './journal.js';
 import { warehousesRouter }         from './warehouses.js';
 import { stockVouchersRouter }      from './inventory.js';
@@ -133,6 +134,7 @@ const baseConfig = {
   branches:            branchesRouter,
   costCenters:         costCentersRouter,
   analyticCodes:       analyticCodesRouter,
+  costAllocation:      costAllocationRouter,
   warehouses:          warehousesRouter,
   units:               unitsRouter,
   stockVouchers:       stockVouchersRouter,

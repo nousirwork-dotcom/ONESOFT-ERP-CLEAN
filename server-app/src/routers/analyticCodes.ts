@@ -54,6 +54,8 @@ export const analyticCodesRouter = router({
     if (input.costCenterId) {
       const cc = await db.query.costCenters.findFirst({ where: and(eq(costCenters.id, input.costCenterId), eq(costCenters.orgId, orgId), eq(costCenters.isActive, true)) });
       if (!cc) throw bad('مركز التكلفة المختار غير موجود');
+      // The code fills a line's centre: a branch one, as lines take.
+      if (cc.centerType !== 'branch') throw bad(`مركز التكلفة «${cc.code} - ${cc.name}» ليس فرعيًا؛ اختر مركزًا فرعيًا`);
     }
     const values = {
       code, name: input.name.trim(), name2: input.name2?.trim() || null, parentId: input.parentId ?? null, level, usable: input.usable,

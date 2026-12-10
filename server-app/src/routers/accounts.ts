@@ -267,6 +267,11 @@ async function placeOf(orgId: number, input: CostCenterInput) {
   if (input.id && !self) throw new TRPCError({ code: 'NOT_FOUND', message: 'مركز التكلفة غير موجود' });
   const children = input.id ? all.filter(c => c.parentId === input.id) : [];
   if (input.centerType === 'branch' && children.length) throw bad(`لا يكون فرعيًا وتحته ${children.length} مركز؛ اجعله عامًا أو انقلها أولًا`);
+  // Only a branch centre is posted to: one in use stays a branch, or its entries, rules and codes would sit on a group.
+  if (self && self.centerType === 'branch' && input.centerType !== 'branch') {
+    const words = usesInWords(await usesOf(orgId, self.id, self.code));
+    if (words) throw bad(`لا يتحول إلى ${input.centerType === 'root' ? 'جذري' : 'عام'}: مستخدم في ${words}`);
+  }
   if (input.centerType === 'root') {
     if (input.parentId) throw bad('المركز الجذري لا يصب في مركز آخر');
     return { all, level: 1, code };
@@ -281,15 +286,21 @@ async function placeOf(orgId: number, input: CostCenterInput) {
   return { all, level: parent.level + 1, code };
 }
 
-/** What uses a centre: vouchers, entry lines (by its id) and fixed assets (by its code). */
+/** What uses a centre: vouchers, entry lines (by its id), fixed assets (by its code), allocation rules and analytic codes. */
 async function usesOf(orgId: number, id: number, code: string) {
   const rows = await db.execute(sql`
     SELECT
-      (SELECT count(*)::int FROM vouchers WHERE org_id = ${orgId} AND cost_center_id = ${id}) AS vouchers,
+      (SELECT count(*)::int FROM receipt_vouchers WHERE org_id = ${orgId} AND cost_center_id = ${id}) AS vouchers,
       (SELECT count(*)::int FROM journal_entry_lines WHERE org_id = ${orgId} AND cost_center = ${String(id)}) AS lines,
-      (SELECT count(*)::int FROM fixed_assets WHERE org_id = ${orgId} AND ${code} IN (cost_center, expense_cost_center, idle_cost_center)) AS assets`);
+      (SELECT count(*)::int FROM fixed_assets WHERE org_id = ${orgId} AND ${code} IN (cost_center, expense_cost_center, idle_cost_center)) AS assets,
+      (SELECT count(*)::int FROM cost_allocation_rules WHERE org_id = ${orgId} AND (source_center_id = ${id} OR target_center_ids @> ${JSON.stringify([id])}::jsonb)) AS rules,
+      (SELECT count(*)::int FROM analytic_codes WHERE org_id = ${orgId} AND is_active AND cost_center_id = ${id}) AS codes`);
   const r = (rows as unknown as { rows?: Record<string, number>[] }).rows?.[0] ?? (rows as unknown as Record<string, number>[])[0] ?? {};
-  return { vouchers: Number(r.vouchers ?? 0), lines: Number(r.lines ?? 0), assets: Number(r.assets ?? 0) };
+  return { vouchers: Number(r.vouchers ?? 0), lines: Number(r.lines ?? 0), assets: Number(r.assets ?? 0), rules: Number(r.rules ?? 0), codes: Number(r.codes ?? 0) };
+}
+/** What uses a centre, in words: «3 سطر قيد و1 قاعدة توزيع». */
+function usesInWords(u: Awaited<ReturnType<typeof usesOf>>) {
+  return [u.lines && `${u.lines} سطر قيد`, u.vouchers && `${u.vouchers} سند`, u.assets && `${u.assets} أصل ثابت`, u.rules && `${u.rules} قاعدة توزيع`, u.codes && `${u.codes} كود تحليلي`].filter(Boolean).join(' و');
 }
 
 export const costCentersRouter = router({
@@ -348,8 +359,8 @@ export const costCentersRouter = router({
       const under = await db.select({ id: costCenters.id }).from(costCenters).where(and(eq(costCenters.orgId, orgId), eq(costCenters.parentId, input.id), eq(costCenters.isActive, true)));
       if (under.length) throw bad(`لا يُحذف: يصب فيه ${under.length} مركز تكلفة`);
       const used = await usesOf(orgId, center.id, center.code);
-      const parts = [used.lines && `${used.lines} سطر قيد`, used.vouchers && `${used.vouchers} سند`, used.assets && `${used.assets} أصل ثابت`].filter(Boolean);
-      if (parts.length) throw bad(`لا يُحذف: مستخدم في ${parts.join(' و')}`);
+      const words = usesInWords(used);
+      if (words) throw bad(`لا يُحذف: مستخدم في ${words}`);
       await db.update(costCenters).set({ isActive: false }).where(and(eq(costCenters.id, input.id), eq(costCenters.orgId, orgId)));
       return { success: true };
     }),

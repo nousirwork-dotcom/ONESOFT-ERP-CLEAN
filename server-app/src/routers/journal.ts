@@ -3,7 +3,7 @@ import { assertAssetsFree } from '../services/fixedAssets.js';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals, taxDefinitions, analyticCodes } from '../schema.js';
+import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals, taxDefinitions, analyticCodes, costCenters } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
 import { assertOpenDays, KIND_BOOK_TYPES, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
@@ -35,6 +35,20 @@ async function assertLineTaxes(orgId: number, lines: TaxedLine[]) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: `سطر الضريبة ${t.sortOrder} لا يتبع سطرًا عليه ضريبة` });
 }
 
+/** A line's cost centre: this company's, standing, and a branch one (a root or general centre gathers others). */
+async function assertCostCentres(orgId: number, lines: Array<{ costCenter?: string }>) {
+  const ids = [...new Set(lines.map(l => l.costCenter?.trim()).filter((v): v is string => !!v))];
+  if (!ids.length) return;
+  const nums = ids.map(Number);
+  if (nums.some(n => !Number.isInteger(n) || n <= 0)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'مركز التكلفة المختار غير صحيح' });
+  const found = await db.query.costCenters.findMany({ where: and(eq(costCenters.orgId, orgId), inArray(costCenters.id, nums)) });
+  for (const id of nums) {
+    const c = found.find(x => x.id === id);
+    if (!c || !c.isActive) throw new TRPCError({ code: 'BAD_REQUEST', message: 'مركز التكلفة المختار غير موجود' });
+    if (c.centerType !== 'branch') throw new TRPCError({ code: 'BAD_REQUEST', message: `مركز التكلفة «${c.code} - ${c.name}» ${c.centerType === 'root' ? 'جذري' : 'عام'}؛ اختر مركزًا فرعيًا تحته` });
+  }
+}
+
 /** A line's analytic code: this company's, standing, and one that may be used on lines. */
 async function assertAnalyticCodes(orgId: number, lines: Array<{ analyticCodeId?: number }>) {
   const ids = [...new Set(lines.map(l => l.analyticCodeId).filter((id): id is number => !!id))];
@@ -47,9 +61,6 @@ async function assertAnalyticCodes(orgId: number, lines: Array<{ analyticCodeId?
   }
 }
 
-/** The reference the cost allocation screen gives its entries. */
-export const COST_ALLOCATION_REF = 'توزيع تكاليف';
-
 export const journalRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     return withApproval(ctx.user.orgId, 'entry', await db.query.journalEntries.findMany({
@@ -57,25 +68,6 @@ export const journalRouter = router({
       orderBy: [desc(journalEntries.createdAt)],
       limit: 100,
     }));
-  }),
-
-  /**
-   * Cost allocations (توزيع التكاليف): the entries made by the allocation screen (reference «توزيع تكاليف»),
-   * each with the account it moved out of, its amount, and how many cost centres it went to.
-   */
-  allocations: protectedProcedure.query(async ({ ctx }) => {
-    const entries = await db.query.journalEntries.findMany({
-      where: and(eq(journalEntries.orgId, ctx.user.orgId), eq(journalEntries.reference, COST_ALLOCATION_REF)),
-      orderBy: [desc(journalEntries.entryDate), desc(journalEntries.id)],
-    });
-    if (!entries.length) return [];
-    const lines = await db.query.journalEntryLines.findMany({ where: inArray(journalEntryLines.entryId, entries.map(e => e.id)) });
-    return entries.map(e => {
-      const own = lines.filter(l => l.entryId === e.id);
-      const from = own.find(l => Number(l.credit) > 0);
-      return { id: e.id, entryNumber: e.entryNumber, entryDate: e.entryDate, description: e.description, status: e.status,
-        amount: Number(e.totalCredit), fromAccount: from ? `${from.accountCode ?? ""} ${from.accountName ?? ""}`.trim() : "", centres: own.filter(l => Number(l.debit) > 0).length };
-    });
   }),
 
   get: protectedProcedure
@@ -134,6 +126,7 @@ export const journalRouter = router({
       // 1-b) A line's tax: its own line, of the right amount, on the same side, and never taxed again.
       await assertLineTaxes(ctx.user.orgId, lines);
       await assertAnalyticCodes(ctx.user.orgId, lines);
+      await assertCostCentres(ctx.user.orgId, lines);
 
       // 2) التحقق من سلامة الحسابات
       const accountIds = lines.map(l => l.accountId).filter((id): id is number => !!id);

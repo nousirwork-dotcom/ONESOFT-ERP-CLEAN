@@ -32,7 +32,7 @@ export const menuSections = [
     icon: Building,
     children: [
       { id: "cost-centers-list", label: "مراكز التكلفة",  icon: Building, path: "/accounting/cost-centers" },
-      { id: "cost-allocation",   label: "توزيع التكاليف", icon: Scale,    path: "/accounting/cost-allocation" },
+      { id: "cost-allocation",   label: "قواعد توزيع التكاليف", icon: Scale,    path: "/accounting/cost-allocation" },
       { id: "analytic-codes",    label: "الأكواد التحليلية", icon: Tags,  path: "/accounting/analytic-codes" },
     ],
   },

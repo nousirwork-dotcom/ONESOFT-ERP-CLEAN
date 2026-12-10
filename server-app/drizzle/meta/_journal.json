@@ -1086,6 +1086,13 @@
       "when": 1787209700000,
       "tag": "0155_tax_expense_account",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1787209800000,
+      "tag": "0156_cost_allocation_rules",
+      "breakpoints": true
     }
   ]
 }
