@@ -1498,6 +1498,21 @@ async function main() {
       const march = await fa.saveDocument(loomDoc(300, '2030-03-31')); await fa.post({ id: march.id });
       assert(near((await loomNow()).accumulated, 821.92 + 1369.86), 'March: what is left over the hours left: ' + (await loomNow()).accumulated);
       for (const d of [march, feb, jan]) { await fa.unpost({ id: d.id, reason: 'test' }); await fa.removeDocument({ id: d.id }); }
+      // An addition worn down on its own: 3,650 over 12 months from 2030-07-01, inside a year's asset of 12,000.
+      const lathe = await fa.saveAsset({ ...base, name: 'Lathe', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 12000, salvage: 0, lifeMonths: 12 });
+      const latheDoc = (date: string) => ({ kind: 'depreciation' as const, date, warehouseId, description: '', counterAccountId: null, proceeds: 0, lines: [{ assetId: lathe.id, amount: 0, newLifeMonths: null, newSalvage: null, note: '' }] });
+      const half = await fa.saveDocument(latheDoc('2030-06-30')); await fa.post({ id: half.id });
+      await refused(() => fa.saveDocument({ kind: 'properties', date: '2030-07-01', warehouseId, description: '', counterAccountId: cash, proceeds: 0, lines: [{ assetId: lathe.id, amount: -100, newLifeMonths: null, newSalvage: null, additionLifeMonths: 12, note: '' }] }), 'لزيادة', 'a life of its own only for an addition');
+      const added = await fa.saveDocument({ kind: 'properties', date: '2030-07-01', warehouseId, description: '', counterAccountId: cash, proceeds: 0, lines: [{ assetId: lathe.id, amount: 3650, newLifeMonths: null, newSalvage: null, additionLifeMonths: 12, note: '' }] }); await fa.post({ id: added.id });
+      const july = await fa.dueDepreciation({ to: '2030-07-31', assetIds: [lathe.id] });
+      assert(near(july[0].amount, 1019.18 + 310), 'July: the asset by its own rest, the addition by its own life: ' + JSON.stringify(july));
+      const julyDoc = await fa.saveDocument(latheDoc('2030-07-31')); await fa.post({ id: julyDoc.id });
+      const [parts] = (await q(client, "SELECT parts FROM asset_document_lines WHERE document_id = $1", [julyDoc.id])).rows as Array<{ parts: { main: number; additions: Record<string, number> } }>;
+      assert(!!parts?.parts && near(parts.parts.main, 1019.18) && near(Object.values(parts.parts.additions)[0], 310), 'the line keeps what went to each: ' + JSON.stringify(parts));
+      const toEnd = await fa.saveDocument(latheDoc('2031-06-30')); await fa.post({ id: toEnd.id });
+      const done = (await fa.list({})).find((a) => a.id === lathe.id)!;
+      assert(near(done.accumulated, 15650) && near(done.bookValue, 0), 'both worn down to nothing, each at its own end: ' + JSON.stringify({ acc: done.accumulated, book: done.bookValue }));
+      for (const d of [toEnd, julyDoc, added, half]) { await fa.unpost({ id: d.id, reason: 'test' }); await fa.removeDocument({ id: d.id }); }
     }
     pass('fixed assets: groups, file, opening balances, depreciation, changes, disposal');
 

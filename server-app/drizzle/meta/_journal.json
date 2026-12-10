@@ -1044,6 +1044,13 @@
       "when": 1787209100000,
       "tag": "0149_combos",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1787209200000,
+      "tag": "0150_asset_additions",
+      "breakpoints": true
     }
   ]
 }

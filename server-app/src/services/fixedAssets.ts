@@ -68,12 +68,18 @@ export type Standing = {
   cost: number; salvage: number; lifeMonths: number; accumulated: number; bookValue: number;
   /** The last day depreciated, by any document (draft or posted), or before the program. */
   depreciatedTo: string | null; endOfLife: string; disposedOn: string | null;
+  /** Additions to its cost worn down on their own, each from its document's date over its own life. Inside `cost` and `accumulated`. */
+  additions: Addition[];
 };
 
 /**
  * Where each asset stands: posted documents count; `withDrafts` also counts
  * the drafts, which is what a new depreciation must not overlap.
  */
+export type Addition = { id: number; cost: number; accumulated: number; start: string; lifeMonths: number; endOfLife: string };
+/** What a depreciation line took: the asset itself, and each addition worn down on its own, by its line. */
+export type Parts = { main: number; additions: Record<string, number> };
+
 export async function standing(client: DbClient, orgId: number, opts: { ids?: number[]; asOf?: string; withDrafts?: boolean; except?: number } = {}): Promise<Standing[]> {
   const asOf = opts.asOf ?? '9999-12-31';
   /**
@@ -86,6 +92,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
       + COALESCE((SELECT sum(m.debit - m.credit) FROM pending_account_movements m WHERE m.account_id = a.${sql.raw(column)} AND m.status = 'unposted' AND m.movement_date <= ${asOf}::date AND m.source_doc_type <> 'fixed_asset'), 0) ELSE 0 END`;
   const openedOn = sql`CASE WHEN ${own('accumulated_account_id')} THEN (SELECT max(e.entry_date) FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE l.account_id = a.accumulated_account_id AND e.status = 'posted' AND e.entry_date <= ${asOf}::date AND COALESCE(e.source_doc_type, '') <> 'fixed_asset') END`;
   const counted = opts.withDrafts ? sql`d.id <> ${opts.except ?? 0}` : sql`d.status = 'posted'`;
+  const countedY = opts.withDrafts ? sql`y.id <> ${opts.except ?? 0}` : sql`y.status = 'posted'`;
   const only = opts.ids ? sql`AND a.id = ANY(${`{${opts.ids.join(',') || 0}}`}::int[])` : sql``;
   const rows = await rowsOf(client, sql`
     SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, a.usage_rate, a.usage_max, to_char(COALESCE((SELECT l.new_start_date FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_start_date IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.start_date), 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
@@ -98,7 +105,10 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
       CASE WHEN a.opening_date IS NULL OR a.opening_date <= ${asOf}::date THEN a.opening_accumulated ELSE 0 END - ${ledger('accumulated_account_id')}
         + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date), 0) AS accumulated,
       to_char(GREATEST(a.opening_date, ${openedOn}, (SELECT max(l.to_date) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'depreciation' AND ${counted} AND l.to_date <= ${asOf}::date)), 'YYYY-MM-DD') AS depreciated_to,
-      (SELECT to_char(d.doc_date, 'YYYY-MM-DD') FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'disposal' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date LIMIT 1) AS disposed_on
+      (SELECT to_char(d.doc_date, 'YYYY-MM-DD') FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'disposal' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date LIMIT 1) AS disposed_on,
+      COALESCE((SELECT json_agg(json_build_object('id', l.id, 'cost', l.amount, 'start', to_char(d.doc_date, 'YYYY-MM-DD'), 'life', l.addition_life_months,
+          'acc', COALESCE((SELECT sum(((x.parts -> 'additions') ->> l.id::text)::numeric) FROM asset_document_lines x JOIN asset_documents y ON y.id = x.document_id WHERE x.asset_id = a.id AND y.kind = 'depreciation' AND ${countedY} AND x.to_date <= ${asOf}::date), 0)) ORDER BY d.doc_date, l.id)
+        FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.amount > 0 AND l.addition_life_months IS NOT NULL), '[]') AS additions
     FROM fixed_assets a WHERE a.org_id = ${orgId} ${only} ORDER BY a.code, a.id`);
   return rows.map((r) => {
     const cost = n(r.cost); const accumulated = n(r.accumulated); const disposed = r.disposed_on ? String(r.disposed_on) : null;
@@ -108,6 +118,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
       startDate: String(r.start_date), purchaseDate: String(r.purchase_date), cost: cents(cost), salvage: cents(n(r.salvage)), lifeMonths: n(r.life_months),
       accumulated: cents(accumulated), bookValue: disposed ? 0 : cents(cost - accumulated), depreciatedTo: r.depreciated_to ? String(r.depreciated_to) : null,
       endOfLife: lifeEnd(String(r.start_date), n(r.life_months)), disposedOn: disposed,
+      additions: (r.additions as Array<Record<string, unknown>>).map((x) => ({ id: n(x.id), cost: cents(n(x.cost)), accumulated: cents(n(x.acc)), start: String(x.start), lifeMonths: n(x.life), endOfLife: lifeEnd(String(x.start), n(x.life)) })),
     };
   });
 }
@@ -118,8 +129,26 @@ export type Usage = { /** The hours it would work in the period at its normal ra
  * A machine (counted by its hours) takes `left × hours ÷ the normal hours left in its life`: as many
  * hours as it worked, at what an hour is worth now. With no hours given it is due for the period, at 0.
  */
-export function depreciationOf(asset: Standing, to: string, hours?: number | null): { from: string; to: string; amount: number; usage?: Usage } | null {
+export function depreciationOf(asset: Standing, to: string, hours?: number | null): { from: string; to: string; amount: number; usage?: Usage; parts?: Parts } | null {
   if (asset.status === 'disposed' || asset.disposedOn) return null;
+  if (!asset.additions.length) return mainDepreciation(asset, to, hours);
+  // The asset without its additions worn down apart, then each of them, all over the same period.
+  const apart = asset.additions; const main = mainDepreciation({ ...asset, additions: [], cost: cents(asset.cost - apart.reduce((s, a) => s + a.cost, 0)), accumulated: cents(asset.accumulated - apart.reduce((s, a) => s + a.accumulated, 0)) }, to, hours);
+  const from = asset.depreciatedTo && asset.depreciatedTo >= asset.startDate ? addDays(asset.depreciatedTo, 1) : asset.startDate;
+  const additions: Record<string, number> = {}; let last = main?.to ?? '';
+  for (const a of apart) {
+    const start = from > a.start ? from : a.start; const until = to < a.endOfLife ? to : a.endOfLife; const left = cents(a.cost - a.accumulated);
+    if (until < start || left <= 0) continue;
+    const amount = until === a.endOfLife ? left : cents((left * daysBetween(start, until)) / daysBetween(start, a.endOfLife));
+    if (amount > 0) { additions[a.id] = amount; if (until > last) last = until; }
+  }
+  const extra = Object.values(additions).reduce((s, v) => s + v, 0);
+  if (!main && !extra) return null;
+  return { from, to: last || to, amount: cents((main?.amount ?? 0) + extra), ...(main?.usage ? { usage: main.usage } : {}), parts: { main: main?.amount ?? 0, additions } };
+}
+
+/** The asset's own depreciation, without additions worn down apart. */
+function mainDepreciation(asset: Standing, to: string, hours?: number | null): { from: string; to: string; amount: number; usage?: Usage } | null {
   const from = asset.depreciatedTo && asset.depreciatedTo >= asset.startDate ? addDays(asset.depreciatedTo, 1) : asset.startDate;
   const until = to < asset.endOfLife ? to : asset.endOfLife;
   const left = cents(asset.cost - asset.salvage - asset.accumulated);
