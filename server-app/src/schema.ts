@@ -1167,6 +1167,24 @@ export const costAllocationRules = pgTable('cost_allocation_rules', {
   updatedAt:       timestamp('updated_at').notNull().defaultNow(),
 });
 
+/** A factory's accounts for the cost of production statement, and its cost centre. */
+export const productionCostSetups = pgTable('production_cost_setups', {
+  id:                 serial('id').primaryKey(),
+  orgId:              integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  name:               varchar('name', { length: 255 }).notNull(),
+  /** Its wages and overheads are those on this centre (and the centres under it); none: all of them. */
+  costCenterId:       integer('cost_center_id'),
+  materialAccountIds: jsonb('material_account_ids').$type<number[]>().notNull().default([]),
+  purchaseAccountIds: jsonb('purchase_account_ids').$type<number[]>().notNull().default([]),
+  labourAccountIds:   jsonb('labour_account_ids').$type<number[]>().notNull().default([]),
+  overheadAccountIds: jsonb('overhead_account_ids').$type<number[]>().notNull().default([]),
+  wipAccountIds:      jsonb('wip_account_ids').$type<number[]>().notNull().default([]),
+  unitName:           varchar('unit_name', { length: 50 }).notNull().default('وحدة'),
+  notes:              text('notes'),
+  createdAt:          timestamp('created_at').notNull().defaultNow(),
+  updatedAt:          timestamp('updated_at').notNull().defaultNow(),
+});
+
 export const costCenters = pgTable('cost_centers', {
   id:         serial('id').primaryKey(),
   orgId:      integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),

@@ -27,7 +27,7 @@ import {
   ChevronDown, ChevronRight, BookOpen, FileText, 
   ClipboardList, Plus, Search, DollarSign, ArrowRight,
   TrendingUp, TrendingDown, Scale, Wallet, Building,
-  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText, Tags, BarChart3,
+  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText, Tags, BarChart3, Factory,
   ArrowUpCircle, ArrowDownCircle, Upload, AlertCircle,
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
@@ -4107,6 +4107,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const basisName = (b: string) => BASES.find(x => x[0] === b)?.[1] ?? b;
 type RuleForm = { id?: number; name: string; sourceCenterId: number | null; accountIds: number[]; targetCenterIds: number[]; basis: string; driverValues: Record<string, number>; step: number; effectiveFrom: string; effectiveTo: string; isActive: boolean; notes: string };
 const firstOfYear = () => `${new Date().getFullYear()}-01-01`;
+/** Today as the user's clock has it (an ISO date from UTC is yesterday just after midnight here). */
+const localToday = () => new Date().toLocaleDateString("en-CA");
 const NEW_RULE = (): RuleForm => ({ name: "", sourceCenterId: null, accountIds: [], targetCenterIds: [], basis: "equal", driverValues: {}, step: 1, effectiveFrom: firstOfYear(), effectiveTo: "", isActive: true, notes: "" });
 
 /** A rule's card: what it spreads (a centre's amounts on chosen accounts), over which centres, by what, from when. */
@@ -4215,7 +4217,7 @@ function CostAllocationPage() {
  * entries; «بعد التوزيع» applies the allocation rules in force for the period (no entry is made).
  */
 function IncomeByCentrePage({ viewSwitch }: { viewSwitch?: React.ReactNode }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const [from, setFrom] = useState(firstOfYear()); const [to, setTo] = useState(today); const [allocate, setAllocate] = useState(false);
   const { data, isLoading, error } = trpc.costAllocation.incomeByCentre.useQuery({ from, to, allocate });
   const { data: org } = trpc.orgs.currentOrg.useQuery();
@@ -4955,6 +4957,133 @@ function TrialBalancePage({
 
 // ─── Income Statement ──────────────────────────────────────────────────────────
 /** The statements, with an account's statement opened over them. */
+// ─── Cost of production (قائمة تكاليف الإنتاج) ─────────────────────────────────
+type SetupForm = { id?: number; name: string; costCenterId: number | null; materialAccountIds: number[]; purchaseAccountIds: number[]; labourAccountIds: number[]; overheadAccountIds: number[]; wipAccountIds: number[]; unitName: string; notes: string };
+const NEW_SETUP = (): SetupForm => ({ name: "", costCenterId: null, materialAccountIds: [], purchaseAccountIds: [], labourAccountIds: [], overheadAccountIds: [], wipAccountIds: [], unitName: "وحدة", notes: "" });
+
+/** A factory's setup: which accounts are its materials, purchases, wages, overheads and work in progress. */
+function ProductionSetupWindow({ start, onClose, onSaved }: { start: SetupForm; onClose: () => void; onSaved: (id: number) => void }) {
+  const utils = trpc.useUtils();
+  const { data: accounts = [] } = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 });
+  const { data: centres = [] } = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
+  const [form, setForm] = useState(start); const set = (v: Partial<SetupForm>) => setForm(f => ({ ...f, ...v }));
+  const save = trpc.productionCost.saveSetup.useMutation({ onSuccess: async row => { toast.success("تم حفظ إعداد المصنع"); await utils.productionCost.setups.invalidate(); onSaved(row.id); }, onError: e => toast.error(e.message) });
+  const remove = trpc.productionCost.deleteSetup.useMutation({ onSuccess: async () => { toast.success("تم حذف الإعداد"); await utils.productionCost.setups.invalidate(); onClose(); }, onError: e => toast.error(e.message) });
+  const opts = (kind: RegExp) => accounts.filter(a => kind.test(String(a.accountType ?? ""))).sort((a, b) => a.code < b.code ? -1 : 1).map(a => ({ id: a.id, name: `${a.code} - ${a.name}${a.isParent ? " (مجموعة)" : ""}` }));
+  const assets = opts(/asset/i), expenses = opts(/expense/i);
+  return (
+    <FormWindow wide icon={Factory} title={form.id ? `إعداد ${form.name}` : "إعداد مصنع جديد"} hint="حسابات المصنع في قائمة تكاليف الإنتاج؛ المجموعة تشمل الحسابات التي تحتها." saving={save.isPending} onClose={onClose}
+      onSubmit={() => save.mutate({ ...form, notes: form.notes || undefined })}
+      onDelete={form.id ? () => { if (confirm(`حذف إعداد «${form.name}»؟ لا يتأثر أي قيد.`)) remove.mutate({ id: form.id! }); } : undefined}>
+      <FormSection title="المصنع">
+        <CenterField label="اسم المصنع أو الخط"><Input required maxLength={255} value={form.name} onChange={e => set({ name: e.target.value })} placeholder="مثلًا: مصنع البلوك" /></CenterField>
+        <CenterField label="وحدة الإنتاج"><Input maxLength={50} value={form.unitName} onChange={e => set({ unitName: e.target.value })} placeholder="بلوكة، طن، م³..." /></CenterField>
+        <CenterField label="مركز تكلفة المصنع" wide>
+          <select aria-label="مركز تكلفة المصنع" className={CENTER_FIELD} value={form.costCenterId ?? ""} onChange={e => set({ costCenterId: Number(e.target.value) || null })}>
+            <option value="">بدون (الأجور والتكاليف كلها)</option>{centres.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}{c.centerType !== "branch" ? " (ومراكزه)" : ""}</option>)}
+          </select>
+          <span className="text-xs text-muted-foreground">الأجور والتكاليف الصناعية تُحسب على هذا المركز والمراكز التي تحته فقط.</span>
+        </CenterField>
+      </FormSection>
+      <FormSection title="الخامات">
+        <ListPicker label="حسابات مخزون الخامات" empty="بدون" options={assets} value={form.materialAccountIds} onChange={materialAccountIds => set({ materialAccountIds })} />
+        <ListPicker label="حسابات مشتريات الخامات (إن كانت تُسجَّل مصروفًا)" empty="بدون" options={expenses} value={form.purchaseAccountIds} onChange={purchaseAccountIds => set({ purchaseAccountIds })} />
+      </FormSection>
+      <FormSection title="الأجور والتكاليف">
+        <ListPicker label="الأجور المباشرة" empty="بدون" options={expenses} value={form.labourAccountIds} onChange={labourAccountIds => set({ labourAccountIds })} />
+        <ListPicker label="التكاليف الصناعية غير المباشرة" empty="بدون" options={expenses} value={form.overheadAccountIds} onChange={overheadAccountIds => set({ overheadAccountIds })} />
+        <ListPicker label="حسابات الإنتاج تحت التشغيل (اختياري)" empty="بدون" options={assets} value={form.wipAccountIds} onChange={wipAccountIds => set({ wipAccountIds })} />
+      </FormSection>
+    </FormWindow>
+  );
+}
+
+/** «قائمة تكاليف الإنتاج»: a factory's cost for a period, from posted entries; with the quantity made, the unit's cost. */
+function ProductionCostPage() {
+  const { data: setups = [] } = trpc.productionCost.setups.useQuery();
+  const { data: org } = trpc.orgs.currentOrg.useQuery();
+  const [setupId, setSetupId] = useState<number | null>(null);
+  const [from, setFrom] = useState(firstOfYear()); const [to, setTo] = useState(localToday());
+  const [qty, setQty] = useState("");
+  const [editing, setEditing] = useState<SetupForm | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const chosen = setupId ?? setups[0]?.id ?? null;
+  const setup = setups.find(s => s.id === chosen);
+  const quantity = parseFloat(qty) || 0;
+  const { data, isLoading, error } = trpc.productionCost.statement.useQuery({ setupId: chosen ?? 0, from, to, quantity: quantity || undefined }, { enabled: !!chosen });
+  const base = data?.totals?.manufacturing || 0;
+  const unit = setup?.unitName || "وحدة";
+  const print = () => data && printReport({ title: `قائمة تكاليف الإنتاج — ${setup?.name ?? ""}`, period: `من ${from} إلى ${to}${quantity ? ` · الكمية ${fmtAmount(quantity)} ${unit}` : ""}`, company: String(org?.name ?? ""),
+    heads: ["البيان", "المبلغ", ...(quantity ? [`لكل ${unit}`] : []), "% من التكلفة"],
+    rows: data.lines.flatMap(l => [
+      ...(l.strong ? [] : l.items.map(it => [`   ${it.code} ${it.name}`, it.amount, ...(quantity ? [""] : []), ""])),
+      [l.strong ? `إجمالي ${l.title}` : `▪ ${l.title}`, l.total, ...(quantity ? [round2(l.total / quantity * 100) / 100] : []), base ? `${round2(l.total / base * 100)}%` : ""],
+    ]) });
+  const toSetupForm = (s: typeof setups[number]): SetupForm => ({ id: s.id, name: s.name, costCenterId: s.costCenterId, materialAccountIds: s.materialAccountIds, purchaseAccountIds: s.purchaseAccountIds, labourAccountIds: s.labourAccountIds, overheadAccountIds: s.overheadAccountIds, wipAccountIds: s.wipAccountIds, unitName: s.unitName, notes: s.notes ?? "" });
+  return (
+    <div className="space-y-3" dir="rtl">
+      {editing && <ProductionSetupWindow start={editing} onClose={() => setEditing(null)} onSaved={id => { setEditing(null); setSetupId(id); }} />}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h3 className="flex items-center gap-2 text-sm font-bold"><Factory className="h-4 w-4 text-primary" /> قائمة تكاليف الإنتاج</h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-xs"><span className="text-muted-foreground">المصنع</span>
+            <select aria-label="المصنع" className={`${CENTER_FIELD} h-8 w-48`} value={chosen ?? ""} onChange={e => setSetupId(Number(e.target.value) || null)}>
+              {!setups.length && <option value="">لا يوجد إعداد</option>}{setups.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+          {setup && <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setEditing(toSetupForm(setup))}>تعديل الإعداد</Button>}
+          <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => setEditing(NEW_SETUP())}><Plus className="h-3.5 w-3.5" /> إعداد مصنع</Button>
+          <label className="grid gap-1 text-xs"><span className="text-muted-foreground">من</span><DateSegmentInput value={from} onChange={setFrom} standalone className="h-8" /></label>
+          <label className="grid gap-1 text-xs"><span className="text-muted-foreground">إلى</span><DateSegmentInput value={to} onChange={setTo} standalone className="h-8" /></label>
+          <label className="grid gap-1 text-xs"><span className="text-muted-foreground">الكمية المنتجة ({unit})</span><AmountInput value={qty} onChange={setQty} ariaLabel="الكمية المنتجة" className={`h-8 w-32 text-center ${ENTRY_TEXT}`} /></label>
+          <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={print} disabled={!data?.lines.length}><Printer className="h-3.5 w-3.5" /> طباعة</Button>
+        </div>
+      </div>
+      {!setups.length ? (
+        <div className="rounded-2xl border bg-white p-6 text-center text-sm text-muted-foreground">أضف «إعداد مصنع» أولًا: اختر حسابات الخامات والأجور المباشرة والتكاليف الصناعية ومركز تكلفة المصنع.</div>
+      ) : error ? <p role="alert" className="text-sm text-destructive">تعذّر إعداد القائمة: {error.message}</p> : (
+        <div className="overflow-x-auto rounded-2xl border bg-white">
+          <table className="w-full border-collapse text-[13px]">
+            <thead className="bg-[#EBE7DF]"><tr>
+              <th className="p-2 text-right">البيان</th><th className="w-40 p-2 text-center">المبلغ</th>
+              {quantity > 0 && <th className="w-32 p-2 text-center">لكل {unit}</th>}<th className="w-28 p-2 text-center">% من التكلفة</th>
+            </tr></thead>
+            <tbody>
+              {isLoading && <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">جارٍ الإعداد...</td></tr>}
+              {(data?.lines ?? []).map(l => (
+                <Fragment key={l.key}>
+                  <tr className={`border-t ${l.strong ? "bg-[#EBE7DF] font-bold" : ""}`}>
+                    <td className="p-2">
+                      {!l.strong && l.items.length > 0
+                        ? <button type="button" className="flex items-center gap-1 hover:text-primary" aria-expanded={!!open[l.key]} onClick={() => setOpen(o => ({ ...o, [l.key]: !o[l.key] }))}>{open[l.key] ? "▾" : "◂"} {l.title}</button>
+                        : l.title}
+                    </td>
+                    <td className={`p-2 text-left ${l.total < 0 ? "text-rose-600" : ""}`} dir="ltr">{fmtAmount(l.total)}</td>
+                    {quantity > 0 && <td className="p-2 text-left" dir="ltr">{(l.total / quantity).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>}
+                    <td className="p-2 text-left text-muted-foreground" dir="ltr">{base ? `${round2(l.total / base * 100)}%` : "-"}</td>
+                  </tr>
+                  {open[l.key] && l.items.map(it => (
+                    <tr key={`${l.key}-${it.accountId}`} className="text-xs text-muted-foreground">
+                      <td className="p-1.5 pr-8"><span className="font-mono">{it.code}</span> {it.name}</td>
+                      <td className="p-1.5 text-left" dir="ltr">{fmtAmount(it.amount)}</td>{quantity > 0 && <td />}<td />
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+              {data?.totals && (
+                <tr className="border-t-2 bg-primary/10 font-bold">
+                  <td className="p-2">تكلفة الوحدة ({unit})</td>
+                  <td className="p-2 text-left" dir="ltr" colSpan={quantity > 0 ? 3 : 2}>{data.totals.unitCost != null ? data.totals.unitCost.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : "اكتب الكمية المنتجة"}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * «قائمة الدخل»: in total (the statement with its comparison, branches and currencies), or by cost centre,
  * before or after the allocation rules.
@@ -5039,6 +5168,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
       />
     );
     case "income-statement":   return <IncomeStatementPage />;
+    case "production-cost":    return <ProductionCostPage />;
     case "balance-sheet":      return <StatementsPage kind="balance" />;
     case "cash-flow":          return <StatementsPage kind="cash" />;
     case "posting-center":     return <PostingCenterPage />;
@@ -5137,6 +5267,7 @@ export function AccLedgerTab()          { return <AccSubPage activeId="account-l
 export function AccOwnAccountsTab()     { return <AccSubPage activeId="own-accounts" />; }
 export function AccCostCentersTab()     { return <AccSubPage activeId="cost-centers-list" />; }
 export function AccAnalyticCodesTab()   { return <AccSubPage activeId="analytic-codes" />; }
+export function AccProductionCostTab()  { return <AccSubPage activeId="production-cost" />; }
 export function AccCostAllocationTab()  { return <AccSubPage activeId="cost-allocation" />; }
 export function AccTrialBalanceTab()    { return <AccSubPage activeId="trial-balance" />; }
 export function AccIncomeTab()          { return <AccSubPage activeId="income-statement" />; }

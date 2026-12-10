@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0156_cost_allocation_rules',
+    schemaVersion: '0157_production_cost_setups',
     product:       'OneSoft ERP',
     channel:       'stable',
   };
