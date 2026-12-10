@@ -41,6 +41,7 @@ export function AssetSchedule({ asset }: { asset: Asset }) {
 export function AssetReports() {
   const [report, setReport] = useState<Report>("register"); const [asOf, setAsOf] = useState(today()); const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [group, setGroup] = useState<number | null>(null); const [branch, setBranch] = useState<number | null>(null); const [assetId, setAssetId] = useState<number | null>(null);
+  const [details, setDetails] = useState(false); const [opened, setOpened] = useState<Set<number>>(() => new Set());
   const end = trpc.fixedAssets.list.useQuery({ asOf }); const start = trpc.fixedAssets.list.useQuery({ asOf: addDay(from, -1) }, { enabled: report === "movement" && /^\d{4}-\d{2}-\d{2}$/.test(from) });
   const { data: groups } = trpc.fixedAssets.groups.useQuery(); const { data: org } = trpc.orgs.currentOrg.useQuery();
   const fits = (a: Asset) => (!group || a.groupId === group) && (!branch || a.warehouseId === branch);
@@ -52,19 +53,26 @@ export function AssetReports() {
   const byGroup = [...new Set(now.map(a => a.groupId))].map(id => ({ id, name: groupName(id), assets: now.filter(a => a.groupId === id && !a.disposedOn) })).filter(g => g.assets.length);
   // The movement: cost and depreciation at the start and the end of the period.
   const before = new Map((start.data ?? []).map(a => [a.id, a]));
-  const movement = [...new Set(now.map(a => a.groupId))].map(id => {
-    const list = now.filter(a => a.groupId === id); const was = (a: Asset) => before.get(a.id);
+  /** The movement of some assets over the period: a group's, or one asset's alone. */
+  const moveOf = (list: Asset[]) => { const was = (a: Asset) => before.get(a.id);
     const openCost = sum(list, a => (was(a) && !was(a)!.disposedOn ? was(a)!.cost : 0)); const closeCost = sum(list, a => (a.disposedOn ? 0 : a.cost));
     const added = sum(list, a => (!was(a) || was(a)!.disposedOn ? (a.disposedOn ? 0 : a.cost) : Math.max(0, a.cost - was(a)!.cost)));
     const openWear = sum(list, a => (was(a) && !was(a)!.disposedOn ? was(a)!.accumulated : 0)); const closeWear = sum(list, a => (a.disposedOn ? 0 : a.accumulated));
     const disposedCost = sum(list, a => (a.disposedOn && a.disposedOn >= from ? a.cost : 0)); const disposedWear = sum(list, a => (a.disposedOn && a.disposedOn >= from ? a.accumulated : 0));
-    return { name: groupName(id), openCost, added, disposedCost, closeCost, openWear, wear: closeWear - openWear + disposedWear, disposedWear, closeWear, book: closeCost - closeWear };
-  }).filter(g => g.openCost || g.closeCost || g.disposedCost);
+    return { openCost, added, disposedCost, closeCost, openWear, wear: closeWear - openWear + disposedWear, disposedWear, closeWear, book: closeCost - closeWear };
+  };
+  const moved = (m: ReturnType<typeof moveOf>) => !!(m.openCost || m.closeCost || m.disposedCost);
+  const movement = [...new Set(now.map(a => a.groupId))].map(id => {
+    const list = now.filter(a => a.groupId === id);
+    return { id, name: groupName(id), ...moveOf(list), assets: list.map(a => ({ id: a.id, code: a.code, name: a.name, ...moveOf([a]) })).filter(moved) };
+  }).filter(moved);
+  const COLUMNS = ["openCost", "added", "disposedCost", "closeCost", "openWear", "wear", "disposedWear", "closeWear", "book"] as const;
+  const shownGroups = (id: number) => details || opened.has(id);
   const asset = now.find(a => a.id === assetId) ?? null; const schedule = asset ? scheduleOf(asset) : [];
 
   const print = () => {
-    if (report === "register") printReport({ title: REPORTS.register, period: `حتى ${asOf}`, company, heads: ["المجموعة / الأصل", "تاريخ الشراء", "العمر (شهر)", "التكلفة", "مجمع الإهلاك", "القيمة الدفترية"], rows: byGroup.flatMap(g => [[`▪ ${g.name}`, "", "", sum(g.assets, a => a.cost), sum(g.assets, a => a.accumulated), sum(g.assets, a => a.bookValue)], ...g.assets.map(a => [`   ${a.code} - ${a.name}`, a.purchaseDate, String(a.lifeMonths), a.cost, a.accumulated, a.bookValue])]), totals: ["الإجمالي", "", "", sum(byGroup.flatMap(g => g.assets), a => a.cost), sum(byGroup.flatMap(g => g.assets), a => a.accumulated), sum(byGroup.flatMap(g => g.assets), a => a.bookValue)] });
-    else if (report === "movement") printReport({ title: REPORTS.movement, period: `من ${from} إلى ${asOf}`, company, heads: ["المجموعة", "تكلفة أول المدة", "إضافات", "استبعادات", "تكلفة آخر المدة", "مجمع أول المدة", "إهلاك الفترة", "مجمع المستبعد", "مجمع آخر المدة", "القيمة الدفترية"], rows: movement.map(g => [g.name, g.openCost, g.added, g.disposedCost, g.closeCost, g.openWear, g.wear, g.disposedWear, g.closeWear, g.book]), totals: ["الإجمالي", ...(["openCost", "added", "disposedCost", "closeCost", "openWear", "wear", "disposedWear", "closeWear", "book"] as const).map(k => movement.reduce((s, g) => s + g[k], 0))] });
+    if (report === "register") printReport({ title: REPORTS.register, period: `حتى ${asOf}`, company, heads: ["المجموعة / الأصل", "تاريخ الشراء", "العمر (شهر)", "التكلفة", "مجمع الإهلاك", "القيمة الدفترية"], rows: byGroup.flatMap(g => [[`▪ ${g.name}`, "", "", "", "", ""], ...g.assets.map(a => [`   ${a.code} - ${a.name}`, a.purchaseDate, String(a.lifeMonths), a.cost, a.accumulated, a.bookValue]), [`إجمالي ${g.name}`, "", "", sum(g.assets, a => a.cost), sum(g.assets, a => a.accumulated), sum(g.assets, a => a.bookValue)]]), totals: ["الإجمالي", "", "", sum(byGroup.flatMap(g => g.assets), a => a.cost), sum(byGroup.flatMap(g => g.assets), a => a.accumulated), sum(byGroup.flatMap(g => g.assets), a => a.bookValue)] });
+    else if (report === "movement") printReport({ title: REPORTS.movement, period: `من ${from} إلى ${asOf}`, company, heads: ["المجموعة", "تكلفة أول المدة", "إضافات", "استبعادات", "تكلفة آخر المدة", "مجمع أول المدة", "إهلاك الفترة", "مجمع المستبعد", "مجمع آخر المدة", "القيمة الدفترية"], rows: movement.flatMap(g => (shownGroups(g.id) ? [[`▪ ${g.name}`, ...COLUMNS.map(() => "")], ...g.assets.map(a => [`   ${a.code} - ${a.name}`, ...COLUMNS.map(k => a[k])]), [`إجمالي ${g.name}`, ...COLUMNS.map(k => g[k])]] : [[g.name, ...COLUMNS.map(k => g[k])]])), totals: ["الإجمالي", ...(["openCost", "added", "disposedCost", "closeCost", "openWear", "wear", "disposedWear", "closeWear", "book"] as const).map(k => movement.reduce((s, g) => s + g[k], 0))] });
     else if (asset) printReport({ title: `${REPORTS.schedule}: ${asset.code} - ${asset.name}`, period: `التكلفة ${money(asset.cost)}، الخردة ${money(asset.salvage)}، نهاية العمر ${asset.endOfLife}`, company, heads: ["من", "إلى", "الإهلاك", "المجمع", "القيمة الدفترية"], rows: schedule.map(r => [r.from, r.to, r.amount, r.accumulated, r.book]), totals: ["الإجمالي", "", schedule.reduce((s, r) => s + r.amount, 0), "", ""] });
   };
 
@@ -74,19 +82,26 @@ export function AssetReports() {
       <div role="tablist" className="flex flex-wrap gap-1">{(Object.keys(REPORTS) as Report[]).map(r => <Button key={r} role="tab" aria-selected={report === r} size="sm" variant={report === r ? "default" : "outline"} onClick={() => setReport(r)}>{REPORTS[r]}</Button>)}</div>
       <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {report === "movement" && <DateField label="من تاريخ" value={from} onChange={setFrom} />}
+        {report === "movement" && <label className="flex h-9 items-center gap-2 self-end text-sm"><input type="checkbox" checked={details} onChange={e => setDetails(e.target.checked)} />إظهار التفاصيل (الأصول)</label>}
         <DateField label={report === "movement" ? "إلى تاريخ" : "حتى تاريخ"} value={asOf} onChange={setAsOf} />
         {report !== "schedule" ? <><Field label="المجموعة"><GroupSelect value={group} onChange={setGroup} /></Field><Field label="الفرع"><BranchSelect value={branch} onChange={setBranch} /></Field></>
           : <Field label="الأصل" wide><select aria-label="الأصل" className={FIELD} value={assetId ?? ""} onChange={e => setAssetId(Number(e.target.value) || null)}><option value="">اختر الأصل</option>{now.filter(a => !a.disposedOn).map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select></Field>}
       </div></Card>
 
       {report === "register" && <ListTable heads={["الأصل", "تاريخ الشراء", "العمر (شهر)", "التكلفة", "مجمع الإهلاك", "القيمة الدفترية"]} empty={!byGroup.length && (end.isLoading ? "جاري التحميل..." : "لا توجد أصول")}>
-        {byGroup.map(g => [<tr key={`g${g.id}`} className="border-t bg-muted/50 font-bold"><td className="p-2" colSpan={3}>{g.name} ({g.assets.length})</td><td className="p-2" dir="ltr">{money(sum(g.assets, a => a.cost))}</td><td className="p-2" dir="ltr">{money(sum(g.assets, a => a.accumulated))}</td><td className="p-2" dir="ltr">{money(sum(g.assets, a => a.bookValue))}</td></tr>,
-          ...g.assets.map(a => <tr key={a.id} className="border-t"><td className="p-2 pr-6"><b className="font-mono">{a.code}</b> {a.name}</td><td className="p-2">{a.purchaseDate}</td><td className="p-2">{a.lifeMonths}</td><td className="p-2" dir="ltr">{money(a.cost)}</td><td className="p-2" dir="ltr">{money(a.accumulated)}</td><td className="p-2" dir="ltr">{money(a.bookValue)}</td></tr>)])}
+        {byGroup.map(g => [<tr key={`g${g.id}`} className="border-t bg-muted/50 font-bold"><td className="p-2" colSpan={6}>{g.name} ({g.assets.length})</td></tr>,
+          ...g.assets.map(a => <tr key={a.id} className="border-t"><td className="p-2 pr-6"><b className="font-mono">{a.code}</b> {a.name}</td><td className="p-2">{a.purchaseDate}</td><td className="p-2">{a.lifeMonths}</td><td className="p-2" dir="ltr">{money(a.cost)}</td><td className="p-2" dir="ltr">{money(a.accumulated)}</td><td className="p-2" dir="ltr">{money(a.bookValue)}</td></tr>),
+          <tr key={`t${g.id}`} className="border-t font-semibold"><td className="p-2" colSpan={3}>إجمالي {g.name}</td><td className="p-2" dir="ltr">{money(sum(g.assets, a => a.cost))}</td><td className="p-2" dir="ltr">{money(sum(g.assets, a => a.accumulated))}</td><td className="p-2" dir="ltr">{money(sum(g.assets, a => a.bookValue))}</td></tr>])}
         {byGroup.length > 0 && <tr className="border-t-2 bg-muted font-bold"><td className="p-2" colSpan={3}>الإجمالي</td><td className="p-2" dir="ltr">{money(sum(byGroup.flatMap(x => x.assets), a => a.cost))}</td><td className="p-2" dir="ltr">{money(sum(byGroup.flatMap(x => x.assets), a => a.accumulated))}</td><td className="p-2" dir="ltr">{money(sum(byGroup.flatMap(x => x.assets), a => a.bookValue))}</td></tr>}
       </ListTable>}
 
       {report === "movement" && <ListTable heads={["المجموعة", "تكلفة أول المدة", "إضافات", "استبعادات", "تكلفة آخر المدة", "مجمع أول المدة", "إهلاك الفترة", "مجمع المستبعد", "مجمع آخر المدة", "القيمة الدفترية"]} empty={!movement.length && "لا توجد حركة في الفترة"}>
-        {movement.map(g => <tr key={g.name} className="border-t"><td className="p-2 font-semibold">{g.name}</td>{[g.openCost, g.added, g.disposedCost, g.closeCost, g.openWear, g.wear, g.disposedWear, g.closeWear, g.book].map((v, i) => <td key={i} className="p-2" dir="ltr">{money(v)}</td>)}</tr>)}
+        {movement.flatMap(g => [
+          <tr key={`g${g.id}`} className={`cursor-pointer border-t font-semibold hover:bg-muted/40 ${shownGroups(g.id) ? "bg-muted/50" : ""}`} onClick={() => setOpened(now => { const next = new Set(now); if (next.has(g.id)) next.delete(g.id); else next.add(g.id); return next; })}>
+            <td className="p-2" colSpan={shownGroups(g.id) ? COLUMNS.length + 1 : 1}><span aria-hidden className="ml-1 inline-block w-3 text-muted-foreground">{shownGroups(g.id) ? "▾" : "◂"}</span>{g.name} <span className="font-normal text-muted-foreground">({g.assets.length})</span></td>{!shownGroups(g.id) && COLUMNS.map(k => <td key={k} className="p-2" dir="ltr">{money(g[k])}</td>)}</tr>,
+          ...(shownGroups(g.id) ? [...g.assets.map(x => <tr key={`a${x.id}`} className="border-t text-[13px]"><td className="p-2 pr-8"><b className="font-mono">{x.code}</b> {x.name}</td>{COLUMNS.map(k => <td key={k} className="p-2" dir="ltr">{money(x[k])}</td>)}</tr>),
+            <tr key={`t${g.id}`} className="border-t font-semibold"><td className="p-2">إجمالي {g.name}</td>{COLUMNS.map(k => <td key={k} className="p-2" dir="ltr">{money(g[k])}</td>)}</tr>] : []),
+        ])}
         {movement.length > 0 && <tr className="border-t-2 bg-muted font-bold"><td className="p-2">الإجمالي</td>{(["openCost", "added", "disposedCost", "closeCost", "openWear", "wear", "disposedWear", "closeWear", "book"] as const).map(k => <td key={k} className="p-2" dir="ltr">{money(movement.reduce((s, g) => s + g[k], 0))}</td>)}</tr>}
       </ListTable>}
 

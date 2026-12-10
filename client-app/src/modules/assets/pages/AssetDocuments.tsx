@@ -153,23 +153,24 @@ export function AssetDocuments({ kind, embedded, issue }: { kind: DocKind; embed
 }
 const Embedded = ({ children }: { children: ReactNode }) => <div className="col-span-2 space-y-2">{children}</div>;
 
-/** «الأرصدة الافتتاحية»: what assets had depreciated before the program. */
+/**
+ * «الأرصدة الافتتاحية»: to look at only. An asset's opening cost and accumulated depreciation are entered
+ * by the opening entry on its own two accounts, as a customer's or a supplier's balance is; this shows
+ * where each asset stands on a day, as the accounts say.
+ */
 export function AssetOpening() {
-  const utils = trpc.useUtils(); const { data: assets } = trpc.fixedAssets.list.useQuery({}); const [date, setDate] = useState(endOfLastMonth()); const [typed, setTyped] = useState<Record<number, string>>({});
-  const save = trpc.fixedAssets.saveOpening.useMutation({ onSuccess: async () => { toast.success("تم حفظ الأرصدة الافتتاحية"); setTyped({}); await utils.fixedAssets.invalidate(); }, onError: failed });
-  const rows = Object.entries(typed).map(([id, value]) => ({ assetId: Number(id), accumulated: Number(value) || 0 }));
+  const [date, setDate] = useState(endOfLastMonth()); const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const { data: assets, isLoading } = trpc.fixedAssets.list.useQuery({ asOf: date }, { enabled: valid });
+  const shown = (assets ?? []).filter(a => !a.disposedOn); const total = (pick: (a: Asset) => number) => shown.reduce((s, a) => s + pick(a), 0);
   return (
     <Page>
       <h1 className="!text-xl font-bold">الأرصدة الافتتاحية للأصول الثابتة</h1>
-      <p className="text-sm text-muted-foreground">مجمع إهلاك كل أصل حتى تاريخ بداية العمل بالبرنامج. يُكمل الإهلاك بعده من اليوم التالي. الرصيد الافتتاحي لا يُنشئ قيدًا: قيده في سند القيد الافتتاحي.</p>
+      <p className="text-sm text-muted-foreground">للعرض فقط. الرصيد الافتتاحي للأصل (التكلفة ومجمع الإهلاك) يُسجَّل بسند القيد الافتتاحي على حسابي الأصل، مثل أرصدة العملاء والموردين، ويُكمل الإهلاك بعده من اليوم التالي.</p>
       <Card><div className="grid grid-cols-1 gap-3 sm:grid-cols-3"><DateField label="الأرصدة حتى تاريخ" value={date} onChange={setDate} /></div></Card>
-      <ListTable heads={["الأصل", "تاريخ بدء الإهلاك", "التكلفة", "مجمع الإهلاك الافتتاحي", "القيمة الدفترية"]} empty={!assets?.length && "لا توجد أصول"}>
-        {assets?.filter(a => !a.disposedOn).map(a => { const value = typed[a.id] ?? ""; const accumulated = value === "" ? a.accumulated : Number(value); return (
-          <tr key={a.id} className="border-t"><td className="p-2"><b className="font-mono">{a.code}</b> {a.name}</td><td className="p-2">{a.startDate}</td><td className="p-2" dir="ltr">{money(a.cost)}</td>
-            <td className="p-2"><Input type="number" min={0} step="0.01" dir="ltr" className="h-8 w-40" placeholder={money(a.accumulated)} value={value} onChange={e => setTyped(now => ({ ...now, [a.id]: e.target.value }))} /></td><td className="p-2" dir="ltr">{money(a.cost - accumulated)}</td></tr>
-        ); })}
+      <ListTable heads={["الأصل", "تاريخ بدء الإهلاك", "التكلفة", "مجمع الإهلاك", "القيمة الدفترية"]} empty={!shown.length && (isLoading ? "جاري التحميل..." : "لا توجد أصول")}>
+        {shown.map(a => <tr key={a.id} className="border-t"><td className="p-2"><b className="font-mono">{a.code}</b> {a.name}</td><td className="p-2">{a.startDate}</td><td className="p-2" dir="ltr">{money(a.cost)}</td><td className="p-2" dir="ltr">{money(a.accumulated)}</td><td className="p-2" dir="ltr">{money(a.bookValue)}</td></tr>)}
+        {shown.length > 0 && <tr className="border-t-2 bg-muted font-bold"><td className="p-2" colSpan={2}>الإجمالي</td><td className="p-2" dir="ltr">{money(total(a => a.cost))}</td><td className="p-2" dir="ltr">{money(total(a => a.accumulated))}</td><td className="p-2" dir="ltr">{money(total(a => a.bookValue))}</td></tr>}
       </ListTable>
-      <div className="flex justify-end"><Button disabled={!rows.length || save.isPending} onClick={() => save.mutate({ date, rows })}>{save.isPending ? "جاري الحفظ..." : `حفظ ${rows.length || ""} رصيد`}</Button></div>
     </Page>
   );
 }
