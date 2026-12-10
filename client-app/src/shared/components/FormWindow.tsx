@@ -123,7 +123,7 @@ export function FormPage({ icon, title, hint, saving, disabled, onSubmit, childr
 
 export function FormSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border bg-muted/20 p-4">
+    <section data-ui="card" className="rounded-2xl border bg-muted/20 p-4">
       <div className="mb-3">
         <h3 className="text-sm font-semibold">{title}</h3>
         {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
@@ -135,9 +135,9 @@ export function FormSection({ title, hint, children }: { title: string; hint?: s
 
 export function ListTable({ heads, empty, children }: { heads: string[]; empty?: string | false; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <div data-ui="list" className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full text-xs">
-        <thead className="bg-muted/40"><tr>{heads.map((head, i) => <th key={i} className="p-2 text-right">{head}</th>)}</tr></thead>
+        <thead className="bg-muted/40"><tr data-ui="grid-head">{heads.map((head, i) => <th key={i} className="p-2 text-right">{head}</th>)}</tr></thead>
         <tbody>{empty ? <tr><td colSpan={heads.length} className="p-8 text-center text-muted-foreground">{empty}</td></tr> : children}</tbody>
       </table>
     </div>

@@ -198,6 +198,7 @@ export function DateSegmentInput({
       dir="ltr"
       className={className}
       onMouseDown={onMouseDown}
+      data-ui="date-field"
       data-nav-internal="true"
       data-no-desktop-field
       title={isError ? "تاريخ غير صحيح" : undefined}

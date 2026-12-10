@@ -130,7 +130,7 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
       <TabScopeProvider tabId={tab.id}>
       <WorkWindowProvider>
         {/* Window frame — position:relative ضروري لـ portal host المُطلَق */}
-        <div style={{
+        <div data-ui={isFrameless ? undefined : "tab-window"} style={{
           flex: 1,
           position: "relative",
           display: "flex",
@@ -149,6 +149,7 @@ export default function AppWindow({ tab, children, showToolbar = true }: AppWind
           {/* ── Title bar — hidden in POS full mode ── */}
           {!isFrameless && (
             <div
+              data-ui="window-title-bar"
               onDoubleClick={onTitleDblClick}
               onTouchEnd={onTitleTouchEnd}
               style={{

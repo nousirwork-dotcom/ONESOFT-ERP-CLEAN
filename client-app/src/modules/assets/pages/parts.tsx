@@ -52,5 +52,5 @@ export function printReport({ title, period, heads, rows, totals, company }: { t
 
 export const Badge = ({ tone, children }: { tone: "ok" | "draft" | "off"; children: ReactNode }) => <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-medium ${tone === "ok" ? "bg-emerald-100 text-emerald-800" : tone === "draft" ? "bg-amber-100 text-amber-800" : "bg-muted text-muted-foreground"}`}>{children}</span>;
 export const Page = ({ children }: { children: ReactNode }) => <div className="mx-auto w-full max-w-6xl space-y-4" dir="rtl">{children}</div>;
-export const Card = ({ children, className = "" }: { children: ReactNode; className?: string }) => <section className={`rounded-2xl border border-border bg-card p-4 shadow-sm ${className}`}>{children}</section>;
+export const Card = ({ children, className = "" }: { children: ReactNode; className?: string }) => <section data-ui="card" className={`rounded-2xl border border-border bg-card p-4 shadow-sm ${className}`}>{children}</section>;
 export const Grid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>;
