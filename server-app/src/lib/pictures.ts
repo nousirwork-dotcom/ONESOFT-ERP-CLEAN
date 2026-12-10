@@ -29,3 +29,12 @@ export async function pictureHandler(req: Request, res: Response) {
   // Its address changes with the picture.
   res.set({ 'Content-Type': String(row.type), 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }).send(row.data as Buffer);
 }
+
+/** An asset's photo, at /api/asset-photos/<id>: for a signed-in user of its organization. */
+export async function assetPhotoHandler(req: Request, res: Response) {
+  const user = await getUserFromRequest(req).catch(() => null); if (!user) return void res.status(401).end();
+  const id = Number(req.params.id); if (!Number.isInteger(id) || id < 1 || id > 2_000_000_000) return void res.status(404).end();
+  const { rows: [row] } = await db.execute(sql`SELECT type, data FROM asset_photos WHERE id = ${id} AND org_id = ${user.orgId}`); if (!row) return void res.status(404).end();
+  // A photo never changes under its address: a new one is a new address.
+  res.set({ 'Content-Type': String(row.type), 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }).send(row.data as Buffer);
+}

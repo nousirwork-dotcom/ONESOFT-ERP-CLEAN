@@ -1009,6 +1009,13 @@
       "when": 1787208600000,
       "tag": "0144_default_books",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1787208700000,
+      "tag": "0145_asset_extra",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,8 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { FormSection, FormTab, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
+import { Textarea } from "@/core/ui/textarea";
+import { AssetPhotos } from "./AssetPhotos";
 import { AccountSelect, Badge, BranchSelect, Card, CostCenterSelect, DateField, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type Asset, type Group } from "./parts";
 
 const failed = (e: { message: string }) => toast.error(e.message);
@@ -72,9 +74,9 @@ export function AssetGroups() {
 }
 
 // ── The asset file ──
-type AssetForm = { id?: number; code: string; name: string; name2: string; groupId: number | null; warehouseId: number | null; costCenter: string; expenseCostCenter: string; serialNo: string; location: string; custodian: string; supplier: string; purchaseRef: string; purchaseDate: string; startDate: string; cost: number; salvage: number; lifeMonths: number; notes: string; method: "straight" | "declining"; rate: number | null;
+type AssetForm = { id?: number; code: string; name: string; name2: string; groupId: number | null; warehouseId: number | null; costCenter: string; expenseCostCenter: string; serialNo: string; location: string; custodian: string; supplier: string; purchaseRef: string; purchaseDate: string; startDate: string; cost: number; salvage: number; lifeMonths: number; notes: string; method: "straight" | "declining"; rate: number | null; basis: "day" | "month"; extraText: string; extraValues: string[];
   assetAccountId: number | null; accumulatedAccountId: number | null; expenseAccountId: number | null; resultAccountId: number | null; manufacturerNo: string; warrantyDate: string | null; warrantyTerms: string; insurancePolicy: string; insuranceExpiry: string | null; marketValue: number };
-const NEW_ASSET = (): AssetForm => ({ code: "", name: "", name2: "", groupId: null, warehouseId: null, costCenter: "", expenseCostCenter: "", serialNo: "", location: "", custodian: "", supplier: "", purchaseRef: "", purchaseDate: today(), startDate: today(), cost: 0, salvage: 0, lifeMonths: 60, method: "straight", rate: null, notes: "",
+const NEW_ASSET = (): AssetForm => ({ code: "", name: "", name2: "", groupId: null, warehouseId: null, costCenter: "", expenseCostCenter: "", serialNo: "", location: "", custodian: "", supplier: "", purchaseRef: "", purchaseDate: today(), startDate: today(), cost: 0, salvage: 0, lifeMonths: 60, method: "straight", rate: null, basis: "day", extraText: "", extraValues: [], notes: "",
   assetAccountId: null, accumulatedAccountId: null, expenseAccountId: null, resultAccountId: null, manufacturerNo: "", warrantyDate: null, warrantyTerms: "", insurancePolicy: "", insuranceExpiry: null, marketValue: 0 });
 const OptionalDate = ({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string | null) => void }) => <DateField label={label} value={value ?? ""} onChange={v => onChange(v || null)} />;
 
@@ -110,7 +112,7 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
           <Field label="اسم 2"><Input maxLength={200} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
           <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
         </FormSection>
-          <FormSection title="الإهلاك" hint="القسط الثابت باليوم من تاريخ بدء الإهلاك حتى نهاية العمر.">
+          <FormSection title="الإهلاك" hint="من تاريخ بدء الإهلاك حتى نهاية العمر، باليوم أو بالشهر.">
           <DateField label="تاريخ الشراء" disabled={locked} value={form.purchaseDate} onChange={purchaseDate => set({ purchaseDate, ...(form.startDate < purchaseDate ? { startDate: purchaseDate } : {}) })} />
           <DateField label="تاريخ بدء الإهلاك" disabled={locked} value={form.startDate} onChange={startDate => set({ startDate })} />
           {form.id && form.cost > 0 ? <Field label="التكلفة في الملف"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.cost || ""} onChange={e => set({ cost: Number(e.target.value) })} /></Field>
@@ -118,6 +120,7 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
           <Field label="قيمة الأصل كخردة"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.salvage || ""} onChange={e => set({ salvage: Number(e.target.value) })} /></Field>
           <Field label="العمر الافتراضي بالأشهر" hint={form.lifeMonths ? `إهلاك شهري تقريبي ${money((form.cost - form.salvage) / form.lifeMonths)}` : undefined}><Input type="number" required min={1} max={1200} dir="ltr" disabled={locked} value={form.lifeMonths || ""} onChange={e => set({ lifeMonths: Number(e.target.value) })} /></Field>
           <Field label="طريقة الإهلاك" hint="وتتغير بعد ذلك بمستند خصائص أصل ثابت"><select aria-label="طريقة الإهلاك" className={FIELD} disabled={locked} value={form.method} onChange={e => set({ method: e.target.value as "straight" | "declining", rate: e.target.value === "declining" ? form.rate ?? Math.round(10000 / (form.lifeMonths / 12)) / 100 : null })}><option value="straight">القسط الثابت</option><option value="declining">القسط المتناقص</option></select></Field>
+          <Field label="حساب الإهلاك" hint={form.basis === "month" ? "كل شهر بالقسط نفسه أيًّا كان عدد أيامه، وجزء الشهر بنسبة أيامه" : "بعدد أيام كل شهر: يناير 31 يومًا وفبراير 28 يومًا"}><select aria-label="حساب الإهلاك" className={FIELD} disabled={locked} value={form.basis} onChange={e => set({ basis: e.target.value as "day" | "month" })}><option value="day">باليوم</option><option value="month">بالشهر</option></select></Field>
           {form.method === "declining" && <Field label="نسبة الإهلاك السنوية %" hint="من القيمة الدفترية كل سنة"><Input type="number" min={0.01} max={100} step="0.01" dir="ltr" disabled={locked} value={form.rate ?? ""} onChange={e => set({ rate: e.target.value ? Number(e.target.value) : null })} /></Field>}
         </FormSection>
         </FormTab>
@@ -147,6 +150,15 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
           <OptionalDate label="انتهاء التأمين" value={form.insuranceExpiry} onChange={insuranceExpiry => set({ insuranceExpiry })} />
           <Field label="القيمة السوقية"><Input type="number" min={0} step="0.01" dir="ltr" value={form.marketValue || ""} onChange={e => set({ marketValue: Number(e.target.value) })} /></Field>
           <Field label="ملاحظات"><Input maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
+        </FormSection>
+        </FormTab>
+      <FormTab id="extra" label="وصف إضافي">
+        <FormSection title="وصف إضافي">
+          <div className="col-span-2"><Textarea aria-label="وصف إضافي" rows={4} maxLength={2000} value={form.extraText} onChange={e => set({ extraText: e.target.value })} /></div>
+          {[0, 1, 2, 3, 4].map(i => <Field key={i} label={`وصف إضافي ${i + 1}`}><Input maxLength={300} value={form.extraValues[i] ?? ""} onChange={e => { const values = [0, 1, 2, 3, 4].map(k => form.extraValues[k] ?? ""); values[i] = e.target.value; set({ extraValues: values }); }} /></Field>)}
+        </FormSection>
+        <FormSection title="الصور" hint={form.id ? "PNG أو JPEG أو WebP. الصورة الكبيرة تُصغَّر قبل رفعها." : undefined}>
+          {form.id ? <AssetPhotos assetId={form.id} /> : <p className="col-span-2 text-sm text-muted-foreground">تُرفق الصور بعد حفظ الأصل.</p>}
         </FormSection>
         </FormTab>
       {stored && (

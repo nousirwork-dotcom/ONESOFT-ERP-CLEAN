@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0144_default_books",
+  "schemaVersion": "0145_asset_extra",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

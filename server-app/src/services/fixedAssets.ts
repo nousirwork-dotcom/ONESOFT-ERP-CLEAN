@@ -17,6 +17,10 @@ import { assertCenter, assertOpenDays } from './postingPipeline.js';
  * less salvage less what was depreciated) is spread evenly over the days left
  * in the asset's life, so a change of cost or life carries on from where the
  * asset stands. The last period of an asset's life takes all that is left.
+ *
+ * It counts the days (the usual way: January has 31 of them, February 28), or the months, when
+ * the asset says so: then each month takes the same share whatever its days, and a part of a month
+ * its part of that month's days.
  */
 
 export const SOURCE = 'fixed_asset';
@@ -35,6 +39,18 @@ const time = (day: string) => Date.parse(`${day}T00:00:00Z`);
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const addDays = (day: string, days: number) => dayOf(time(day) + days * DAY);
 export const daysBetween = (from: string, to: string) => Math.round((time(to) - time(from)) / DAY) + 1;
+/** The months from one day to another, both counted: whole months as one, a part as its share of that month's days. */
+export function monthsBetween(from: string, to: string): number {
+  if (to < from) return 0;
+  let months = 0; let [y, m] = from.split('-').map(Number);
+  for (;;) {
+    const first = `${y}-${String(m).padStart(2, '0')}-01`; const days = new Date(Date.UTC(y, m, 0)).getUTCDate(); const last = `${y}-${String(m).padStart(2, '0')}-${String(days).padStart(2, '0')}`;
+    if (first > to) break;
+    months += daysBetween(from > first ? from : first, to < last ? to : last) / days;
+    if (++m > 12) { m = 1; y++; }
+  }
+  return months;
+}
 /** The last day of an asset's life: the day before the same date, life months later. */
 export function lifeEnd(start: string, months: number) {
   const [y, m, d] = start.split('-').map(Number);
@@ -46,6 +62,7 @@ export function lifeEnd(start: string, months: number) {
 export type Standing = {
   id: number; code: string; name: string; groupId: number; warehouseId: number | null; status: string; startDate: string; purchaseDate: string;
   /** Straight-line, or declining by `rate` percent of the book value a year. */ method: 'straight' | 'declining'; rate: number;
+  /** What it counts: the days, or the months alike. */ basis: 'day' | 'month';
   cost: number; salvage: number; lifeMonths: number; accumulated: number; bookValue: number;
   /** The last day depreciated, by any document (draft or posted), or before the program. */
   depreciatedTo: string | null; endOfLife: string; disposedOn: string | null;
@@ -72,6 +89,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
     SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, to_char(COALESCE((SELECT l.new_start_date FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_start_date IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.start_date), 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
       a.cost + ${ledger('asset_account_id')} + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date), 0) AS cost,
       COALESCE((SELECT l.new_method FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_method IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.method) AS method,
+      COALESCE((SELECT l.new_basis FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_basis IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.basis) AS basis,
       COALESCE((SELECT l.new_rate FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_rate IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.rate) AS rate,
       COALESCE((SELECT l.new_salvage FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_salvage IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.salvage) AS salvage,
       COALESCE((SELECT l.new_life_months FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_life_months IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.life_months) AS life_months,
@@ -84,7 +102,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
     const cost = n(r.cost); const accumulated = n(r.accumulated); const disposed = r.disposed_on ? String(r.disposed_on) : null;
     return {
       id: n(r.id), code: String(r.code), name: String(r.name), groupId: n(r.group_id), warehouseId: r.warehouse_id ? n(r.warehouse_id) : null, status: String(r.status),
-      method: r.method === 'declining' ? 'declining' : 'straight', rate: n(r.rate),
+      method: r.method === 'declining' ? 'declining' : 'straight', rate: n(r.rate), basis: r.basis === 'month' ? 'month' : 'day',
       startDate: String(r.start_date), purchaseDate: String(r.purchase_date), cost: cents(cost), salvage: cents(n(r.salvage)), lifeMonths: n(r.life_months),
       accumulated: cents(accumulated), bookValue: disposed ? 0 : cents(cost - accumulated), depreciatedTo: r.depreciated_to ? String(r.depreciated_to) : null,
       endOfLife: lifeEnd(String(r.start_date), n(r.life_months)), disposedOn: disposed,
@@ -100,8 +118,9 @@ export function depreciationOf(asset: Standing, to: string): { from: string; to:
   const left = cents(asset.cost - asset.salvage - asset.accumulated);
   if (until < from || left <= 0) return null;
   // Declining: the yearly rate of what the asset is worth, by the day, never below its salvage.
-  const share = asset.method === 'declining' && asset.rate > 0 ? Math.min(left, cents(((asset.cost - asset.accumulated) * asset.rate * daysBetween(from, until)) / 36500)) : null;
-  const amount = until === asset.endOfLife ? left : share ?? cents((left * daysBetween(from, until)) / daysBetween(from, asset.endOfLife));
+  const span = asset.basis === 'month' ? monthsBetween : daysBetween; const year = asset.basis === 'month' ? 12 : 365;
+  const share = asset.method === 'declining' && asset.rate > 0 ? Math.min(left, cents(((asset.cost - asset.accumulated) * asset.rate * span(from, until)) / (100 * year))) : null;
+  const amount = until === asset.endOfLife ? left : share ?? cents((left * span(from, until)) / span(from, asset.endOfLife));
   return amount > 0 ? { from, to: until, amount } : null;
 }
 
