@@ -1352,6 +1352,19 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         </div>
 
         {/* Footer */}
+        {/* Under the totals, as Aswaq's: debit, credit and the difference, each in its box. */}
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-border px-3 py-2" role="group" aria-label="إجماليات القيد">
+          {([
+            ["إجمالي مدين", fmtAmount(totalDebit), "text-sky-700"],
+            ["إجمالي دائن", fmtAmount(totalCredit), "text-rose-700"],
+            ["الفرق", fmtAmount(diff), diff < 0.001 ? "text-emerald-600" : "text-rose-600"],
+          ] as const).map(([label, value, tone]) => (
+            <label key={label} className="flex items-center gap-2 text-xs">
+              <span className="text-muted-foreground">{label}</span>
+              <output dir="ltr" className={`flex h-7 w-36 items-center justify-end rounded-md border border-input bg-white px-2 text-sm font-bold ${tone}`}>{value}</output>
+            </label>
+          ))}
+        </div>
         <div className="p-3 flex items-center justify-between border-t border-border bg-muted/10 flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={addLine}>
@@ -1363,20 +1376,6 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
             <span className="text-[10px] text-muted-foreground hidden sm:block">
               Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة · Ctrl+Insert: سطر فوق الحالي · اسحب العنوان لتغيير مكانه، وطرفه لتغيير عرضه
             </span>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="text-xs flex items-center gap-1">
-              <span className="text-muted-foreground">مدين:</span>
-              <span className="font-bold text-sky-700" dir="ltr">{fmtAmount(totalDebit)}</span>
-            </div>
-            <div className="text-xs flex items-center gap-1">
-              <span className="text-muted-foreground">الفرق:</span>
-              <span className={`font-bold ${diff < 0.001 ? "text-emerald-600" : "text-rose-600"}`}>{fmtAmount(diff)}</span>
-            </div>
-            <div className="text-xs flex items-center gap-1">
-              <span className="text-muted-foreground">دائن:</span>
-              <span className="font-bold text-rose-700" dir="ltr">{fmtAmount(totalCredit)}</span>
-            </div>
           </div>
         </div>
       </Card>
