@@ -1,3 +1,6 @@
+import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
+import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
+import { FormTitle } from "@/shared/components/FormWindow";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { OwnAccountsSettings } from "./OwnAccountsSettings";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
@@ -18,7 +21,7 @@ import {
   ChevronDown, ChevronRight, BookOpen, FileText, BarChart3,
   ClipboardList, Plus, Search, DollarSign, ArrowRight,
   TrendingUp, TrendingDown, Scale, Wallet, Building,
-  Printer, Download, X, Check, RefreshCw, Edit2, Trash2,
+  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText,
   ArrowUpCircle, ArrowDownCircle, Upload, AlertCircle,
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
@@ -477,7 +480,8 @@ const SOURCE_DOC_PAGE: Record<string, MenuId> = {
   payment_voucher:  "payment-voucher",
 };
 
-function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherType?: string; onNavigateTo?: (id: MenuId) => void }) {
+/** The journal entry, as a window over the screen: the entry's head, its lines, the totals, and the command bar below. */
+function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, onClose }: { voucherType?: string; onNavigateTo?: (id: MenuId) => void; /** An entry to show as the window opens. */ openEntryId?: number | null; onClose?: () => void }) {
   const DRAFT_KEY = JE_DRAFT_PREFIX + voucherType;
   const { setDirty, registerSave, registerDraftSave, confirmIfDirty } = useContext(DirtyCtx);
   const justLoadedRef  = useRef(true);
@@ -813,13 +817,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   // ── F2 / Ctrl+K / Ctrl+S / Ctrl+D / Ctrl+P / F3 ──────────────────────────
   useEffect(() => {
     const handler = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "F2" || (e.ctrlKey && e.code === "KeyK")) {
-        e.preventDefault(); setPickerTarget(selectedLineIdx); setShowPicker(true);
-      }
+      // F3, F10, Ctrl+D, Ctrl+K and Ctrl+P are the command bar's.
+      if (e.key === "F2") { e.preventDefault(); setPickerTarget(selectedLineIdx); setShowPicker(true); }
       if (e.ctrlKey && e.code === "KeyS") { e.preventDefault(); handleSave(); }
-      if (e.ctrlKey && e.code === "KeyD") { e.preventDefault(); handleDuplicate(); }
-      if (e.ctrlKey && e.code === "KeyP") { e.preventDefault(); handlePrint(); }
-      if (e.key === "F3") { e.preventDefault(); confirmIfDirty(handleNew); }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
@@ -924,128 +924,49 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
   }, [registerSave, registerDraftSave]);
 
   // ─────────────────────────────────────────────────────────────────────────
+  // An entry asked for as the window opens, once the list is known.
+  const openedRef = useRef(false);
+  useEffect(() => { if (openedRef.current || !openEntryId || !navList.length) return; const at = navList.findIndex(e => e.id === openEntryId); if (at >= 0) { openedRef.current = true; navigateTo(at); } }, [openEntryId, navList, navigateTo]);
+  const close = () => confirmIfDirty(() => (onClose ? onClose() : onNavigateTo?.("journal-list")));
+  const navTo = (idx: number) => { if (isJournalEmpty()) navigateTo(idx); else recordNavigation.requestTransition(() => navigateTo(idx)); };
+  const locked = entryStatus === "posted" || entryStatus === "cancelled";
+  const actions: ToolbarActionMap = {
+    save: { stateEnabled: balanced && !locked && !createMutation.isPending, loading: createMutation.isPending, disabledReason: locked ? "القيد مرحّل: فك الترحيل أولًا" : "القيد غير متوازن", onClick: () => { handleSave(); } },
+    draft: { stateEnabled: !locked, disabledReason: "القيد مرحّل", onClick: () => { handleSaveDraft(); } },
+    new: { onClick: () => confirmIfDirty(handleNew) },
+    duplicate: { stateEnabled: !!savedEntryId, disabledReason: "لم يُحفظ القيد بعد", onClick: () => { handleDuplicate(); } },
+    delete: { stateEnabled: !!savedEntryId && !locked, disabledReason: entryStatus === "posted" ? "فك الترحيل أولًا" : "لم يُحفظ القيد بعد", onClick: () => { handleDelete(); } },
+    first: { stateEnabled: navList.length > 0 && navIdx !== 0, disabledReason: "هذا أول قيد", onClick: () => navTo(0) },
+    previous: { stateEnabled: navList.length > 0 && navIdx !== 0, disabledReason: "هذا أول قيد", onClick: () => navTo(navIdx <= 0 ? navList.length - 1 : navIdx - 1) },
+    next: { stateEnabled: navList.length > 0 && navIdx !== navList.length - 1, disabledReason: "هذا آخر قيد", onClick: () => navTo(navIdx === -1 ? 0 : navIdx + 1) },
+    last: { stateEnabled: navList.length > 0 && navIdx !== navList.length - 1, disabledReason: "هذا آخر قيد", onClick: () => navTo(navList.length - 1) },
+    approve: { stateEnabled: entryStatus === "unposted" && !isDirty && !postMutation.isPending, disabledReason: isDirty ? "احفظ التعديلات أولًا" : "القيد ليس جاهزًا للترحيل", onClick: () => { if (savedEntryId) postMutation.mutate({ id: savedEntryId }); } },
+    cancel: { stateEnabled: entryStatus === "posted" && entryType !== "auto" && !unpostMutation.isPending, disabledReason: entryType === "auto" ? "قيد مستند: يُفك ترحيله مع مستنده" : "القيد غير مرحّل", onClick: () => { if (savedEntryId && confirm(`فك ترحيل القيد ${savedEntryNumber}؟`)) unpostMutation.mutate({ id: savedEntryId }); } },
+    preview: { onClick: () => { handlePrint(); } },
+    print: { onClick: () => { handlePrint(); } },
+    exit: { onClick: close },
+  };
+  const tools = [
+    { id: "reverse", label: "عكس القيد", enabled: !!savedEntryId, disabledReason: "لم يُحفظ القيد بعد", onClick: () => { handleReverse(); } },
+    { id: "post", label: "ترحيل القيد", enabled: !!actions.approve?.stateEnabled, onClick: actions.approve?.onClick },
+    { id: "unpost", label: "فك ترحيل القيد", enabled: !!actions.cancel?.stateEnabled, onClick: actions.cancel?.onClick },
+  ];
+
   return (
-    <div className="space-y-2" dir="rtl">
-
-      {/* ── Professional Toolbar ── */}
-      <div className="flex items-center gap-0.5 bg-muted/40 border border-border/60 rounded-lg px-2 py-1.5 flex-wrap">
-
-        {/* Group: New / Save */}
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-emerald-50 hover:text-emerald-700"
-          onClick={() => confirmIfDirty(handleNew)} title="F3">
-          <Plus className="w-3.5 h-3.5" /> جديد
-        </Button>
-        <Button variant="ghost" size="sm"
-          className={`h-7 text-xs gap-1 px-2 ${balanced ? "hover:bg-emerald-50 hover:text-emerald-700" : "opacity-50"}`}
-          disabled={!balanced || createMutation.isPending || entryStatus === "posted" || entryStatus === "cancelled"}
-          onClick={handleSave} title="Ctrl+S">
-          <Check className="w-3.5 h-3.5" /> حفظ
-        </Button>
-
-        <div className="w-px h-5 bg-border/60 mx-1" />
-
-        {/* Group: Duplicate / Reverse */}
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-sky-50 hover:text-sky-700"
-          onClick={handleDuplicate} title="Ctrl+D" disabled={!savedEntryId}>
-          <Copy className="w-3.5 h-3.5" /> نسخة مماثلة
-        </Button>
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-purple-50 hover:text-purple-700"
-          onClick={handleReverse} title="Ctrl+R" disabled={!savedEntryId}>
-          <RefreshCw className="w-3.5 h-3.5" /> عكس القيد
-        </Button>
-
-        <div className="w-px h-5 bg-border/60 mx-1" />
-
-        {printing && savedEntryId && <DocumentPrintWindow doc={{ kind: "journal", id: savedEntryId }} onClose={() => setPrinting(false)} fallback={<PlainPrint print={printPlain} onDone={() => setPrinting(false)} />} />}
-        {/* Group: Print / PDF */}
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-slate-100"
-          onClick={handlePrint} title="Ctrl+P">
-          <Printer className="w-3.5 h-3.5" /> طباعة
-        </Button>
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-slate-100"
-          onClick={handlePrint}>
-          <FileDown className="w-3.5 h-3.5" /> PDF
-        </Button>
-
-        <div className="w-px h-5 bg-border/60 mx-1" />
-
-        {/* Group: Posting (a generated entry is posted and unposted with its document) */}
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2"
-          disabled={entryStatus !== "unposted" || isDirty || postMutation.isPending}
-          title={isDirty ? "احفظ التعديلات أولاً" : undefined}
-          onClick={() => savedEntryId && postMutation.mutate({ id: savedEntryId })}>
-          <Check className="w-3.5 h-3.5" /> ترحيل
-        </Button>
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2"
-          disabled={entryStatus !== "posted" || entryType === "auto" || unpostMutation.isPending}
-          onClick={() => { if (savedEntryId && confirm(`فك ترحيل القيد ${savedEntryNumber}؟`)) unpostMutation.mutate({ id: savedEntryId }); }}>
-          <RefreshCw className="w-3.5 h-3.5" /> فك الترحيل
-        </Button>
-
-        <div className="w-px h-5 bg-border/60 mx-1" />
-
-        {/* Group: Delete */}
-        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2 hover:bg-rose-50 hover:text-rose-700"
-          onClick={handleDelete} disabled={!savedEntryId || entryStatus === "cancelled" || entryStatus === "posted"}
-          title={entryStatus === "posted" ? "فك الترحيل أولاً" : undefined}>
-          <Trash2 className="w-3.5 h-3.5" /> حذف
-        </Button>
-
-        <div className="w-px h-5 bg-border/60 mx-1" />
-
-        {/* Group: Navigation */}
-        <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
-          disabled={navList.length === 0}
-          onClick={() => { if (isJournalEmpty()) navigateTo(0); else recordNavigation.requestTransition(() => navigateTo(0)); }}
-          title="أول قيد">
-          <span className="text-[10px] font-mono">|◀</span>
-        </Button>
-        <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
-          disabled={navIdx === 0 || navList.length === 0}
-          onClick={() => {
-            const idx = navIdx <= 0 ? navList.length - 1 : navIdx - 1;
-            if (isJournalEmpty()) navigateTo(idx);
-            else recordNavigation.requestTransition(() => navigateTo(idx));
-          }}
-          title="السابق">
-          <ChevronRight className="w-3.5 h-3.5" />
-        </Button>
-        <span className="text-[10px] text-muted-foreground px-1 min-w-[48px] text-center">
-          {navIdx >= 0 ? `${navIdx + 1}/${navList.length}` : `—/${navList.length}`}
-        </span>
-        <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
-          disabled={navIdx === navList.length - 1 || navList.length === 0}
-          onClick={() => {
-            const idx = navIdx === -1 ? 0 : navIdx + 1;
-            if (isJournalEmpty()) navigateTo(idx);
-            else recordNavigation.requestTransition(() => navigateTo(idx));
-          }}
-          title="التالي">
-          <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
-        </Button>
-        <Button variant="ghost" size="sm" className="h-7 text-xs px-1.5 hover:bg-muted"
-          disabled={navList.length === 0}
-          onClick={() => {
-            if (isJournalEmpty()) navigateTo(navList.length - 1);
-            else recordNavigation.requestTransition(() => navigateTo(navList.length - 1));
-          }}
-          title="آخر قيد">
-          <span className="text-[10px] font-mono">▶|</span>
-        </Button>
-
-        {/* Status + Entry Number */}
-        <div className="mr-auto flex items-center gap-2">
-          {savedEntryNumber && (
-            <span className="text-[11px] font-mono text-muted-foreground bg-muted/60 px-2 py-0.5 rounded">
-              {savedEntryNumber}
-            </span>
-          )}
-          {statusBadge}
-        </div>
-      </div>
+    <Dialog open onOpenChange={open => { if (!open) close(); }}>
+      <DialogContent dir="rtl" showCloseButton={false} className="w-[1180px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[calc(100vw-32px)]">
+        <div className="flex h-[min(760px,calc(100vh-80px))] flex-col">
+          <DialogHeader className="shrink-0 border-b px-6 py-3 text-right">
+            <div className="flex items-center justify-between gap-4">
+              <FormTitle icon={BookText} title={<DialogTitle className="text-xl">{voucherType === "opening" ? "سند قيد افتتاحي" : "سند قيد"}{savedEntryNumber ? ` ${savedEntryNumber}` : ""}</DialogTitle>} hint={savedEntryId ? "تعديل القيد" : "قيد جديد"} />
+              <div className="flex shrink-0 items-center gap-2">{statusBadge}<Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="text-muted-foreground hover:text-foreground" onClick={close}><X className="h-4 w-4" /></Button></div>
+            </div>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-4">
+      {printing && savedEntryId && <DocumentPrintWindow doc={{ kind: "journal", id: savedEntryId }} onClose={() => setPrinting(false)} fallback={<PlainPrint print={printPlain} onDone={() => setPrinting(false)} />} />}
 
       {/* ── Header Fields ── */}
-      <Card className="border-border/60">
+      <Card data-ui="card" className="rounded-2xl border-border/60 !bg-muted/20 shadow-none">
         <CardContent className="p-3">
           {/* Row 1: قيد # (dropdown) | تاريخ التحرير */}
           {(() => {
@@ -1142,7 +1063,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
         onSelect={(id, name, nature) => { handleAccountSelect(pickerTarget, id, name, nature); setShowPicker(false); }}
       />
 
-      <Card className="border-border/60">
+      <Card data-ui="card" className="rounded-2xl border-border/60 !bg-muted/20 shadow-none">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
@@ -1269,7 +1190,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
               <Plus className="w-3 h-3" /> إضافة سطر
             </Button>
             <span className="text-[10px] text-muted-foreground hidden sm:block">
-              Tab/Enter: التالي · F2: بحث موسّع · Ctrl+S: حفظ · Ctrl+D: نسخة · F3: جديد
+              Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة
             </span>
           </div>
           <div className="flex items-center gap-4">
@@ -1285,17 +1206,14 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo }: { voucherTy
               <span className="text-muted-foreground">دائن:</span>
               <span className="font-bold text-rose-700">{totalCredit.toFixed(3)}</span>
             </div>
-            <Button size="sm"
-              className={`h-7 text-xs gap-1 ${balanced ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
-              disabled={!balanced || createMutation.isPending || entryStatus === "posted" || entryStatus === "cancelled"}
-              onClick={handleSave}>
-              <Check className="w-3 h-3" />
-              {createMutation.isPending ? "جاري الحفظ..." : "حفظ القيد"}
-            </Button>
           </div>
         </div>
       </Card>
-    </div>
+          </div>
+          <div className="shrink-0 overflow-x-auto border-t bg-muted/30 px-2 py-1.5"><UnifiedBottomToolbar compact actions={actions} tools={tools} activeAction={createMutation.isPending ? "save" : undefined} /></div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -4622,6 +4540,8 @@ const DirtyCtx = createContext<{
 
 // ─── Content Router ────────────────────────────────────────────────────────────
 function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (id: MenuId) => void }) {
+  /** The entry a row of the list asked for, for the window that opens next. */
+  const openedEntry = useRef<number | null>(null);
   const [ledgerCtx, setLedgerCtx] = useState<{ accountId: number; fromDate: string; toDate: string } | null>(null);
   const { setDirty, registerSave, registerDraftSave } = useContext(DirtyCtx);
 
@@ -4633,11 +4553,11 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
 
   switch (activeId) {
     case "overview":           return <AccountingOverview onSelect={onSelect} />;
-    case "journal-list":       return <JournalListPage onOpenEntry={() => {}} />;
+    case "journal-list":       return <JournalListPage onOpenEntry={id => { openedEntry.current = id; onSelect("new-journal"); }} />;
     case "receipt-voucher":    return <ReceiptVoucherPage />;
     case "payment-voucher":    return <PaymentVoucherPage />;
-    case "new-journal":        return <JournalEntryPage voucherType="journal" onNavigateTo={onSelect} />;
-    case "opening-entry":      return <JournalEntryPage voucherType="opening" onNavigateTo={onSelect} />;
+    case "new-journal":        return <><JournalListPage onOpenEntry={() => undefined} /><JournalEntryPage voucherType="journal" onNavigateTo={onSelect} openEntryId={openedEntry.current} onClose={() => { openedEntry.current = null; onSelect("journal-list"); }} /></>;
+    case "opening-entry":      return <><JournalListPage onOpenEntry={() => undefined} /><JournalEntryPage voucherType="opening" onNavigateTo={onSelect} onClose={() => onSelect("journal-list")} /></>;
     case "closing-entry":      return <ClosingEntryPage />;
     case "accounts-tree":      return <ChartOfAccountsPage />;
     case "own-accounts":       return <OwnAccountsSettings />;
@@ -4742,7 +4662,9 @@ export default function AccountingModule() {
 
 // ─── Tab Sub-Pages ─────────────────────────────────────────────────────────────
 function AccSubPage({ activeId }: { activeId: string }) {
-  return <div className="h-full overflow-auto p-5" dir="rtl"><AccountingContent activeId={activeId} onSelect={() => {}} /></div>;
+  // A tab of its own still moves between its list and its window (an entry opened from the list, and back).
+  const [shown, setShown] = useState(activeId as MenuId);
+  return <div className="h-full overflow-auto p-5" dir="rtl"><AccountingContent activeId={shown} onSelect={setShown} /></div>;
 }
 export function AccJournalTab()         { return <AccSubPage activeId="journal-list" />; }
 export function AccReceiptTab()         { return <AccSubPage activeId="receipt-voucher" />; }
