@@ -7,7 +7,8 @@ import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { OwnAccountsSettings } from "./OwnAccountsSettings";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
 import ModuleShell from "@/shared/components/ModuleShell";
-import { useState, useMemo, useRef, useCallback, useEffect, createContext, useContext } from "react";
+import { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, createContext, useContext } from "react";
+import { createPortal } from "react-dom";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import type { CSSProperties } from "react";
@@ -353,6 +354,31 @@ function SmartAccountInput({
   const [hi, setHi]   = useState(0);
   const wrapRef  = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef  = useRef<HTMLDivElement>(null);
+  /**
+   * Where the list shows: over the window it is in (or the page), not inside the table that scrolls,
+   * so no table cuts it. Below the box, or above it when there is no room below.
+   */
+  const [place, setPlace] = useState<{ host: HTMLElement; style: CSSProperties } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return; }
+    const measure = () => {
+      const box = inputRef.current; if (!box) return;
+      const dialog = box.closest<HTMLElement>('[role="dialog"]');
+      const host = dialog ?? document.body;
+      const base = dialog ? dialog.getBoundingClientRect() : { top: -window.scrollY, left: -window.scrollX, bottom: window.innerHeight - window.scrollY, width: document.documentElement.clientWidth };
+      const r = box.getBoundingClientRect(); const width = 320; const tall = 300;
+      const left = Math.max(4, Math.min(r.right - base.left - width, base.width - width - 4));
+      const below = base.bottom - r.bottom;
+      const style: CSSProperties = below >= tall || below >= r.top - base.top
+        ? { position: "absolute", left, top: r.bottom - base.top + 2, width }
+        : { position: "absolute", left, bottom: base.bottom - r.top + 2, width };
+      setPlace({ host, style });
+    };
+    measure();
+    window.addEventListener("scroll", measure, true); window.addEventListener("resize", measure);
+    return () => { window.removeEventListener("scroll", measure, true); window.removeEventListener("resize", measure); };
+  }, [open]);
 
   useEffect(() => { setQ(selected?.code ?? ""); }, [selected?.code]);
 
@@ -372,7 +398,7 @@ function SmartAccountInput({
 
   // Close on outside click
   useEffect(() => {
-    const handler = (e: MouseEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false); };
+    const handler = (e: MouseEvent) => { const t = e.target as Node; if (wrapRef.current && !wrapRef.current.contains(t) && !listRef.current?.contains(t)) setOpen(false); };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
@@ -420,8 +446,8 @@ function SmartAccountInput({
           ${selected ? "font-medium text-foreground" : "text-muted-foreground"}`}
       />
       {/* dropdown */}
-      {open && (
-        <div className="absolute top-full right-0 z-[9990] mt-0.5 w-80 bg-popover border border-border rounded-lg shadow-xl overflow-hidden" dir="rtl">
+      {open && place && createPortal(
+        <div ref={listRef} style={place.style} className="z-[10060] bg-popover border border-border rounded-lg shadow-xl overflow-hidden pointer-events-auto" dir="rtl">
           {!q.trim() && recentIds.length > 0 && (
             <div className="px-3 py-1 text-[10px] text-muted-foreground bg-muted/30 border-b border-border flex items-center gap-1">
               <RefreshCw className="w-2.5 h-2.5" /> آخر المستخدمة
@@ -449,7 +475,7 @@ function SmartAccountInput({
               </button>
             )}
           </div>
-        </div>
+        </div>, place.host
       )}
     </div>
   );
@@ -489,7 +515,7 @@ const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
   { key: "description", label: "شرح" },
   { key: "debit", label: "مدين", required: true },
   { key: "credit", label: "دائن", required: true },
-  { key: "tax", label: "الضريبة" },
+  { key: "tax", label: "VAT" },
   { key: "gross", label: "المبلغ شامل الضريبة" },
   { key: "currency", label: "عملة" },
   { key: "costCenter", label: "مركز التكلفة" },
@@ -501,7 +527,7 @@ const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
 /** The columns typed into: Tab and Enter go through them in the order they show. */
 const JOURNAL_TYPED: JCol[] = ["description", "debit", "credit", "gross", "transferRelation", "supplierTaxNumber", "supplierInvoiceNumber"];
 const JCOL_CLASS: Record<JCol, string> = {
-  account: "min-w-[220px]", description: "min-w-[150px]", debit: "w-28 text-center text-sky-700", credit: "w-28 text-center text-rose-700", tax: "w-32", gross: "w-32 text-center",
+  account: "min-w-[220px]", description: "min-w-[150px]", debit: "min-w-[110px] text-center text-sky-700", credit: "min-w-[110px] text-center text-rose-700", tax: "w-24", gross: "w-32 text-center",
   currency: "w-24", costCenter: "w-28", transferRelation: "w-28", supplierTaxNumber: "w-36", supplierInvoiceNumber: "w-32", supplierInvoiceDate: "w-36",
 };
 let jLineSeq = 0;
@@ -1069,8 +1095,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
 
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent dir="rtl" showCloseButton={false} className="w-[1180px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[calc(100vw-32px)]">
-        <div className="flex h-[min(760px,calc(100vh-80px))] flex-col">
+      <DialogContent dir="rtl" showCloseButton={false} className="w-[75vw] min-w-[min(900px,calc(100vw-32px))] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[calc(100vw-32px)]">
+        <div className="flex h-[75vh] min-h-[min(520px,calc(100vh-40px))] flex-col">
           <DialogHeader className="shrink-0 border-b px-6 py-3 text-right">
             <div className="flex items-center justify-between gap-4">
               <FormTitle icon={BookText} title={<DialogTitle className="text-xl">{voucherType === "opening" ? "سند قيد افتتاحي" : "سند قيد"}{savedEntryNumber ? ` ${savedEntryNumber}` : ""}</DialogTitle>} hint={savedEntryId ? "تعديل القيد" : "قيد جديد"} />
@@ -1083,20 +1109,21 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       {/* ── Header Fields ── */}
       <Card data-ui="card" className="gap-0 rounded-2xl border-border/60 !bg-muted/20 py-0 shadow-none">
         <CardContent className="space-y-2 px-4 py-3">
-          {/* Row 1: قيد # (dropdown) | تاريخ التحرير */}
+          {/* Row 1: قيد #, تاريخ التحرير, بناء على and its number — one row */}
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
           {(() => {
             const selBook = jeBooks.find(j => j.id === jeJournalId);
             const nextSerial = savedEntryNumber || (selBook
               ? `${selBook.numberPrefix}${selBook.includeYear ? `${new Date().getFullYear()}-` : ""}${String((selBook.currentSeq ?? 0) + (selBook.increment ?? 1)).padStart(selBook.numDigits ?? 4, '0')}`
               : nextNumberQuery.data || "...");
             return (
-              <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-x-6">
+              <div className="contents">
                 <div className="flex items-center gap-2">
-                  <Label className="w-20 shrink-0 text-xs text-muted-foreground">قيد #</Label>
+                  <Label className="w-14 shrink-0 text-xs text-muted-foreground">قيد #</Label>
                   <Select value={jeJournalId ? jeJournalId.toString() : "none"} onValueChange={v => setJeJournalId(v === "none" ? null : parseInt(v))} disabled={entryType === "auto" || (entryStatus !== "new" && entryStatus !== "draft")}>
-                    <SelectTrigger className="h-7 text-xs w-full font-mono">
+                    <SelectTrigger className="h-7 w-48 text-xs font-mono" title={jeJournalId && selBook ? `${nextSerial} — ${selBook.code} ${selBook.name}` : undefined}>
                       {jeJournalId && selBook
-                        ? <span className="font-mono text-xs">{nextSerial} — {selBook.code} {selBook.name}</span>
+                        ? <span className="truncate font-mono text-xs">{nextSerial} — {selBook.code} {selBook.name}</span>
                         : <span className="text-muted-foreground text-xs">اختر الدفتر...</span>
                       }
                     </SelectTrigger>
@@ -1111,25 +1138,17 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                   </Select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Label className="w-20 shrink-0 text-xs text-muted-foreground">تاريخ التحرير</Label>
+                  <Label className="shrink-0 text-xs text-muted-foreground">تاريخ التحرير</Label>
                   <DateSegmentInput value={entryDate} onChange={setEntryDate} standalone className="h-7 text-xs" disabled={entryType === "auto"} />
                 </div>
               </div>
             );
           })()}
 
-          {/* Row 2: شرح, across */}
-          <div className="flex items-center gap-2">
-              <Label className="w-20 shrink-0 text-xs text-muted-foreground">شرح</Label>
-              {entryType === "auto"
-                ? <Input value={description} readOnly className="h-7 text-xs bg-muted/20" />
-                : <Input value={description} onChange={e => setDescription(e.target.value)} className="h-7 text-xs" placeholder="وصف القيد..." />
-              }
-          </div>
           {/* Row 3: بناء على, its type and its number */}
-          <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-x-6">
-          <div className="flex items-center gap-2">
-            <Label className="w-20 shrink-0 text-xs text-muted-foreground">بناء على</Label>
+          <div className="contents">
+          <div className="flex min-w-[320px] flex-1 items-center gap-2">
+            <Label className="shrink-0 text-xs text-muted-foreground">بناء على</Label>
             <div className="w-44 shrink-0">
               {entryType === "auto"
                 ? <Input value={SOURCE_DOC_LABELS[sourceDocType] ?? sourceDocType} readOnly className="h-7 text-xs bg-amber-50/40 border-amber-200/60 text-amber-800" />
@@ -1167,6 +1186,15 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               }
             </div>
           </div>
+          </div>
+          </div>
+          {/* Row 2: شرح, its own row */}
+          <div className="flex items-center gap-2">
+              <Label className="w-14 shrink-0 text-xs text-muted-foreground">شرح</Label>
+              {entryType === "auto"
+                ? <Input value={description} readOnly className="h-7 text-xs bg-muted/20" />
+                : <Input value={description} onChange={e => setDescription(e.target.value)} className="h-7 text-xs" placeholder="وصف القيد..." />
+              }
           </div>
         </CardContent>
       </Card>
@@ -1237,10 +1265,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       ? <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">سطر ضريبة</span>
                       : (
                         <Select value={line.taxId || "none"} onValueChange={v => setLineTax(i, v === "none" ? "" : v)}>
-                          <SelectTrigger className="h-7 text-xs" aria-label={`الضريبة — السطر ${i + 1}`}><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-7 text-xs" aria-label={`VAT — السطر ${i + 1}`}><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="none">بدون ضريبة</SelectItem>
-                            {lineTaxes.map(t => <SelectItem key={t.id} value={String(t.id)}>{t.name} {Number(t.value)}%</SelectItem>)}
+                            <SelectItem value="none">—</SelectItem>
+                            {lineTaxes.map(t => <SelectItem key={t.id} value={String(t.id)} title={t.name}><bdi dir="ltr">{Number(t.value)}%</bdi></SelectItem>)}
                           </SelectContent>
                         </Select>
                       );
