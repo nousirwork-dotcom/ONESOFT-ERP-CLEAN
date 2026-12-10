@@ -16,8 +16,9 @@ const taxInput = z.object({
   isActive: z.boolean().default(true),
   notes: z.string().optional(),
   effectiveFrom: z.string().optional(),
-  /** Where its amount goes in a journal entry. */
+  /** Its account on purchases (input tax) and on sales (output tax) in a journal entry. */
   accountId: z.number().int().positive().nullable().optional(),
+  outputAccountId: z.number().int().positive().nullable().optional(),
 });
 
 async function assertCodeAvailable(orgId: number, code: string, excludeId?: number) {
@@ -83,6 +84,7 @@ export const taxDefinitionsRouter = router({
         notes: input.notes?.trim() || null,
         effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : null,
         accountId: input.accountId ?? null,
+        outputAccountId: input.outputAccountId ?? null,
       }).returning();
       return row;
     }),
@@ -108,6 +110,7 @@ export const taxDefinitionsRouter = router({
         notes: input.notes?.trim() || null,
         effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : null,
         accountId: input.accountId ?? null,
+        outputAccountId: input.outputAccountId ?? null,
         updatedAt: new Date(),
       }).where(and(eq(taxDefinitions.id, input.id), eq(taxDefinitions.orgId, ctx.user.orgId))).returning();
 

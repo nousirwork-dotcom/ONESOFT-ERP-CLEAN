@@ -352,6 +352,7 @@ function TaxesPage() {
     notes: string | null;
     effectiveFrom: Date | null;
     accountId: number | null;
+    outputAccountId: number | null;
     usage: { products: number; salesInvoices: number; purchaseInvoices: number };
   };
   const utils = trpc.useUtils();
@@ -365,11 +366,11 @@ function TaxesPage() {
     name: "", code: "", category: "tax" as "tax" | "withholding" | "fee",
     applicationScope: "products_sales" as "products_sales" | "other",
     valueType: "percentage" as const, value: "0",
-    isActive: true, notes: "", effectiveFrom: "", accountId: "",
+    isActive: true, notes: "", effectiveFrom: "", accountId: "", outputAccountId: "",
   });
   const resetForm = () => setForm({
     name: "", code: "", category: "tax", applicationScope: "products_sales", valueType: "percentage", value: "0",
-    isActive: true, notes: "", effectiveFrom: "", accountId: "",
+    isActive: true, notes: "", effectiveFrom: "", accountId: "", outputAccountId: "",
   });
   const savedForm = useSavedForm<typeof form>();
   const openCreate = () => { setEditing(null); resetForm(); setDialogOpen(true); };
@@ -382,6 +383,7 @@ function TaxesPage() {
       isActive: tax.isActive, notes: tax.notes ?? "",
       effectiveFrom: tax.effectiveFrom ? new Date(tax.effectiveFrom).toISOString().slice(0, 10) : "",
       accountId: tax.accountId ? String(tax.accountId) : "",
+      outputAccountId: tax.outputAccountId ? String(tax.outputAccountId) : "",
     };
     setForm(loaded);
     savedForm.mark(loaded);
@@ -405,7 +407,7 @@ function TaxesPage() {
   });
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    const payload = { ...form, code: form.code.trim().toUpperCase(), value: form.value.trim(), accountId: form.accountId ? Number(form.accountId) : null };
+    const payload = { ...form, code: form.code.trim().toUpperCase(), value: form.value.trim(), accountId: form.accountId ? Number(form.accountId) : null, outputAccountId: form.outputAccountId ? Number(form.outputAccountId) : null };
     if (editing) {
       if (savedForm.nothingToSave(form)) return;
       updateTax.mutate({ id: editing.id, ...payload }, { onSuccess: () => savedForm.mark(form) });
@@ -579,13 +581,22 @@ function TaxesPage() {
                       />
                     </div>
                   </div>
-                  <div className="mt-4 space-y-1.5">
-                    <Label htmlFor="tax-account">حساب الضريبة في القيود</Label>
-                    <select id="tax-account" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.accountId} onChange={e => setForm(f => ({ ...f, accountId: e.target.value }))}>
-                      <option value="">— بدون —</option>
-                      {taxAccounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
-                    </select>
-                    <p className="text-xs text-muted-foreground">يُختار تلقائيًا لسطر الضريبة في سند القيد عند اختيار هذه الضريبة على سطر.</p>
+                  <div className="mt-4 grid grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tax-account">حساب ضريبة المدخلات (المشتريات)</Label>
+                      <select id="tax-account" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.accountId} onChange={e => setForm(f => ({ ...f, accountId: e.target.value }))}>
+                        <option value="">— بدون —</option>
+                        {taxAccounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tax-output-account">حساب ضريبة المخرجات (المبيعات)</Label>
+                      <select id="tax-output-account" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.outputAccountId} onChange={e => setForm(f => ({ ...f, outputAccountId: e.target.value }))}>
+                        <option value="">— بدون —</option>
+                        {taxAccounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
+                      </select>
+                    </div>
+                    <p className="col-span-2 text-xs text-muted-foreground">في سند القيد: سطر مدين عليه الضريبة يأخذ حساب المدخلات، وسطر دائن يأخذ حساب المخرجات.</p>
                   </div>
                 </section>
 
