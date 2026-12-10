@@ -2,7 +2,7 @@ import { FormSection, FormTab, FormWindow, ListTable, type FormRecords } from "@
 import { printReport } from "@/modules/assets/pages/parts";
 import { buildVoucherHtml, escapeHtml } from "@/modules/accounting/lib/voucherHtml";
 import { menuSections } from "./AccountingMenu";
-import { ColumnChooser, columnDrag, useColumnLayout, type ColumnDef } from "@/shared/components/ColumnChooser";
+import { ColumnChooser, ColumnResizer, columnDrag, columnWidth, useColumnLayout, type ColumnDef } from "@/shared/components/ColumnChooser";
 import { lineTax, splitGross } from "@/shared/lib/lineTax";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
@@ -391,7 +391,7 @@ function SmartAccountInput({
         placeholder="كود أو اسم الحساب..."
         className={`h-7 w-full text-xs px-2 py-1 border border-input rounded-md bg-background
           focus:outline-none focus:ring-1 focus:ring-primary/40 focus:border-primary/60
-          ${selected ? "font-medium text-foreground" : "text-muted-foreground"}`}
+          ${selected ? `font-medium ${ENTRY_TEXT}` : "text-muted-foreground"}`}
       />
       {/* dropdown */}
       {open && place && createPortal(
@@ -456,6 +456,29 @@ const SOURCE_DOC_PAGE: Record<string, MenuId> = {
   payment_voucher:  "payment-voucher",
 };
 
+/** What is typed in an entry's lines: dark brown, apart from the labels and the computed amounts. */
+const ENTRY_TEXT = "text-[#5c3a1e]";
+
+/** An amount as it reads: thousands marked, two decimals (three when it has them). */
+const fmtAmount = (v: string | number) => { const n = typeof v === "number" ? v : parseFloat(v); return (typeof v === "string" && v.trim() === "") || isNaN(n) ? "" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 }); };
+/** What may be typed in an amount: digits and one point; the thousands marks go. */
+const cleanAmount = (v: string) => { const t = v.replace(/[^\d.]/g, ""); const at = t.indexOf("."); return at < 0 ? t : t.slice(0, at + 1) + t.slice(at + 1).replace(/\./g, ""); };
+/** An amount box: plain while it is typed in, with thousands and decimals otherwise. */
+function AmountInput({ value, onChange, inputRef, readOnly, className, ariaLabel, placeholder, onFocus, onKeyDown }: {
+  value: string; onChange: (v: string) => void; inputRef?: (el: HTMLInputElement | null) => void; readOnly?: boolean; className?: string; ariaLabel?: string; placeholder?: string;
+  onFocus?: () => void; onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  const [typing, setTyping] = useState(false);
+  return (
+    <Input ref={inputRef} type="text" inputMode="decimal" dir="ltr" aria-label={ariaLabel} placeholder={placeholder} readOnly={readOnly}
+      value={typing ? value : fmtAmount(value)}
+      onFocus={e => { setTyping(true); onFocus?.(); const el = e.target; requestAnimationFrame(() => el.select()); }}
+      onBlur={() => setTyping(false)}
+      onChange={e => { if (!readOnly) onChange(cleanAmount(e.target.value)); }}
+      onKeyDown={onKeyDown} className={className} />
+  );
+}
+
 /** The columns of a journal entry's lines: the user shows, hides and reorders them. */
 type JCol = "account" | "description" | "debit" | "credit" | "tax" | "gross" | "currency" | "costCenter" | "analytic" | "transferRelation" | "supplierTaxNumber" | "supplierInvoiceNumber" | "supplierInvoiceDate";
 const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
@@ -476,7 +499,7 @@ const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
 /** The columns typed into: Tab and Enter go through them in the order they show. */
 const JOURNAL_TYPED: JCol[] = ["description", "debit", "credit", "gross", "transferRelation", "supplierTaxNumber", "supplierInvoiceNumber"];
 const JCOL_CLASS: Record<JCol, string> = {
-  account: "min-w-[220px]", description: "min-w-[150px]", debit: "min-w-[110px] text-center text-sky-700", credit: "min-w-[110px] text-center text-rose-700", tax: "w-24", gross: "w-32 text-center",
+  account: "min-w-[220px]", description: "min-w-[300px]", debit: "min-w-[110px] text-center text-sky-700", credit: "min-w-[110px] text-center text-rose-700", tax: "w-24", gross: "w-32 text-center",
   currency: "w-24", costCenter: "w-28", analytic: "min-w-[150px]", transferRelation: "w-28", supplierTaxNumber: "w-36", supplierInvoiceNumber: "w-32", supplierInvoiceDate: "w-36",
 };
 let jLineSeq = 0;
@@ -744,6 +767,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     const acc = code?.accountId && !l.accountId ? ((accountsQuery.data ?? []) as TJAcc[]).find(a => a.id === code.accountId) : undefined;
     return { ...l, analyticCodeId: id, ...(acc ? { accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "" } : {}), ...(code?.costCenterId && !l.costCenterId ? { costCenterId: String(code.costCenterId) } : {}) };
   })));
+  /** An empty line above the one given, which then is marked and its account box takes the cursor. */
+  const insertAbove = useCallback((at: number) => {
+    const idx = Math.max(0, Math.min(at, lines.length));
+    setLines(prev => { const u = [...prev]; u.splice(idx, 0, emptyLine()); return u; });
+    setSelectedLineIdx(idx);
+    setTimeout(() => accountRefs.current.get(idx)?.focus(), 50);
+  }, [lines.length]);
   /** A tax line taken away takes the tax off its line. */
   const removeLine = useCallback((i: number) => setLines(prev => {
     const gone = prev[i]; if (!gone) return prev;
@@ -899,13 +929,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               <td style="text-align:center">${i + 1}</td>
               <td>${l.accountName}</td>
               <td>${l.description}</td>
-              <td style="text-align:center">${parseFloat(l.debit||"0")>0 ? parseFloat(l.debit||"0").toFixed(3) : ""}</td>
-              <td style="text-align:center">${parseFloat(l.credit||"0")>0 ? parseFloat(l.credit||"0").toFixed(3) : ""}</td>
+              <td style="text-align:center">${parseFloat(l.debit||"0")>0 ? fmtAmount(l.debit) : ""}</td>
+              <td style="text-align:center">${parseFloat(l.credit||"0")>0 ? fmtAmount(l.credit) : ""}</td>
             </tr>`).join("")}
           <tr style="background:#f5f5f5;font-weight:bold">
             <td colspan="3" style="text-align:right">الإجمالي</td>
-            <td style="text-align:center">${totalDebit.toFixed(3)}</td>
-            <td style="text-align:center">${totalCredit.toFixed(3)}</td>
+            <td style="text-align:center">${fmtAmount(totalDebit)}</td>
+            <td style="text-align:center">${fmtAmount(totalCredit)}</td>
           </tr>
         </tbody>
       </table>`;
@@ -922,10 +952,12 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       // F3, F10, Ctrl+D, Ctrl+K and Ctrl+P are the command bar's.
       if (e.key === "F2") { e.preventDefault(); setPickerTarget(selectedLineIdx); setShowPicker(true); }
       if (e.ctrlKey && e.code === "KeyS") { e.preventDefault(); handleSave(); }
+      // A box of a line did it already; elsewhere it goes above the marked line.
+      if (e.ctrlKey && e.key === "Insert" && !e.defaultPrevented) { e.preventDefault(); insertAbove(selectedLineIdx); }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [selectedLineIdx, handleSave, handleDuplicate, handlePrint, handleNew, confirmIfDirty]);
+  }, [selectedLineIdx, handleSave, handleDuplicate, handlePrint, handleNew, confirmIfDirty, insertAbove]);
 
   // ── Account select ─────────────────────────────────────────────────────────
   const handleAccountSelect = useCallback((lineIdx: number, id: string, name: string, nature: string) => {
@@ -945,6 +977,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       setLines(prev => { const u = [...prev]; u.splice(rowIdx + 1, 0, { ...copiedLine, key: newLineKey(), taxOf: "" }); return withTaxes(u); });
       setTimeout(() => accountRefs.current.get(rowIdx + 1)?.focus(), 50); return;
     }
+    if (e.ctrlKey && e.key === "Insert") { e.preventDefault(); insertAbove(rowIdx); return; }
     if (e.ctrlKey && e.key === "Delete") {
       e.preventDefault();
       if (lines.length > 2) { removeLine(rowIdx); setSelectedLineIdx(Math.max(0, rowIdx - 1)); }
@@ -977,7 +1010,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         (last ? cellRefs.current.get(`${rowIdx - 1}-${last}`) : accountRefs.current.get(rowIdx - 1))?.focus();
       }
     }
-  }, [lines, copiedLine, addLine, navKeys, removeLine, withTaxes]);
+  }, [lines, copiedLine, addLine, navKeys, removeLine, withTaxes, insertAbove]);
 
   // ── Status badge ───────────────────────────────────────────────────────────
   const statusBadge = useMemo(() => {
@@ -1183,8 +1216,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               <TableRow className="bg-muted/30">
                 <TableHead className="text-xs w-8 text-center">#</TableHead>
                 {cols.visible.map(k => (
-                  <TableHead key={k} {...columnDrag(cols, k)} className={`cursor-grab select-none text-xs active:cursor-grabbing ${JCOL_CLASS[k]}`}>
+                  <TableHead key={k} {...columnDrag(cols, k)} style={columnWidth(cols, k)} className={`relative cursor-grab select-none text-xs active:cursor-grabbing ${JCOL_CLASS[k]}`}>
                     {JOURNAL_COLUMNS.find(c => c.key === k)?.label}
+                    <ColumnResizer layout={cols} column={k} label={JOURNAL_COLUMNS.find(c => c.key === k)?.label ?? k} />
                   </TableHead>
                 ))}
                 <TableHead className="sticky left-0 z-10 w-8 bg-muted text-center"><ColumnChooser layout={cols} /></TableHead>
@@ -1201,7 +1235,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                   : hasDebit  ? "bg-sky-50/40 hover:bg-sky-50/60"
                   : hasCredit ? "bg-rose-50/30 hover:bg-rose-50/50"
                   : "hover:bg-muted/10";
-                const typed = (k: JCol, value: string, onChange: (v: string) => void, extra: { className?: string; placeholder?: string; readOnly?: boolean; numeric?: boolean; ltr?: boolean } = {}) => (
+                const typed = (k: JCol, value: string, onChange: (v: string) => void, extra: { className?: string; placeholder?: string; readOnly?: boolean; numeric?: boolean; ltr?: boolean } = {}) => extra.numeric ? (
+                  <AmountInput value={value} onChange={onChange} readOnly={extra.readOnly} placeholder={extra.placeholder}
+                    inputRef={el => { if (el) cellRefs.current.set(`${i}-${k}`, el); else cellRefs.current.delete(`${i}-${k}`); }}
+                    ariaLabel={`${JOURNAL_COLUMNS.find(c => c.key === k)?.label} — السطر ${i + 1}`}
+                    onFocus={() => setSelectedLineIdx(i)} onKeyDown={e => handleCellKeyDown(e, i, k)}
+                    className={`h-7 text-xs ${extra.readOnly ? "bg-muted/40 text-muted-foreground" : `font-medium ${ENTRY_TEXT}`} ${extra.className ?? ""}`} />
+                ) : (
                   <Input
                     ref={el => { if (el) cellRefs.current.set(`${i}-${k}`, el); else cellRefs.current.delete(`${i}-${k}`); }}
                     value={value} readOnly={extra.readOnly} aria-label={`${JOURNAL_COLUMNS.find(c => c.key === k)?.label} — السطر ${i + 1}`}
@@ -1209,7 +1249,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                     onChange={e => { if (!extra.readOnly) onChange(e.target.value); }}
                     onFocus={e => { setSelectedLineIdx(i); if (extra.numeric) e.target.select(); }}
                     onKeyDown={e => handleCellKeyDown(e, i, k)}
-                    className={`h-7 text-xs ${extra.readOnly ? "bg-muted/40 text-muted-foreground" : ""} ${extra.className ?? ""}`} placeholder={extra.placeholder}
+                    className={`h-7 text-xs ${extra.readOnly ? "bg-muted/40 text-muted-foreground" : ENTRY_TEXT} ${extra.className ?? ""}`} placeholder={extra.placeholder}
                   />
                 );
                 const cell = (k: JCol) => {
@@ -1279,7 +1319,14 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 };
                 return (
                   <TableRow key={line.key} className={rowColor} onClick={() => setSelectedLineIdx(i)}>
-                    <TableCell className="text-center text-xs text-muted-foreground">{i + 1}</TableCell>
+                    <TableCell
+                      role="rowheader" tabIndex={0} aria-selected={selectedLineIdx === i} aria-label={`السطر ${i + 1}${selectedLineIdx === i ? "، محدد" : ""}`}
+                      title="انقر لتحديد السطر، ثم Ctrl+Insert أو «إدراج سطر» لإضافة سطر فوقه"
+                      onClick={e => { e.stopPropagation(); setSelectedLineIdx(i); (e.currentTarget as HTMLElement).focus(); }}
+                      onKeyDown={e => { if (e.key === "Insert" || (e.ctrlKey && e.key === "Insert")) { e.preventDefault(); insertAbove(i); } else if (e.ctrlKey && e.key === "Delete" && lines.length > 2) { e.preventDefault(); removeLine(i); } }}
+                      className={`cursor-pointer select-none text-center text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${selectedLineIdx === i ? "bg-primary/15 font-bold text-primary" : "text-muted-foreground hover:bg-muted"}`}>
+                      <span className="inline-flex items-center gap-0.5">{selectedLineIdx === i && <span aria-hidden>◀</span>}{i + 1}</span>
+                    </TableCell>
                     {cols.visible.map(k => <TableCell key={k} className={k === "account" ? "min-w-[220px] py-1" : undefined}>{cell(k)}</TableCell>)}
                     <TableCell className="sticky left-0 z-10 bg-card">
                       {lines.length > 2 && (
@@ -1294,7 +1341,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 <TableCell />
                 {cols.visible.map(k => (
                   <TableCell key={k} className={k === "debit" ? "text-center text-sm font-bold text-sky-700" : k === "credit" ? "text-center text-sm font-bold text-rose-700" : "text-xs font-bold"}>
-                    {k === "debit" ? totalDebit.toFixed(3) : k === "credit" ? totalCredit.toFixed(3) : k === "account" ? "الإجمالي" : null}
+                    {k === "debit" ? fmtAmount(totalDebit) : k === "credit" ? fmtAmount(totalCredit) : k === "account" ? "الإجمالي" : null}
                   </TableCell>
                 ))}
                 <TableCell />
@@ -1309,22 +1356,25 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
             <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={addLine}>
               <Plus className="w-3 h-3" /> إضافة سطر
             </Button>
+            <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertAbove(selectedLineIdx)} title="سطر فارغ فوق السطر المحدد (Ctrl+Insert)">
+              <Plus className="w-3 h-3" /> إدراج سطر فوق {selectedLineIdx + 1}
+            </Button>
             <span className="text-[10px] text-muted-foreground hidden sm:block">
-              Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة · اسحب عنوان العمود لتغيير مكانه
+              Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة · Ctrl+Insert: سطر فوق الحالي · اسحب العنوان لتغيير مكانه، وطرفه لتغيير عرضه
             </span>
           </div>
           <div className="flex items-center gap-4">
             <div className="text-xs flex items-center gap-1">
               <span className="text-muted-foreground">مدين:</span>
-              <span className="font-bold text-sky-700">{totalDebit.toFixed(3)}</span>
+              <span className="font-bold text-sky-700" dir="ltr">{fmtAmount(totalDebit)}</span>
             </div>
             <div className="text-xs flex items-center gap-1">
               <span className="text-muted-foreground">الفرق:</span>
-              <span className={`font-bold ${diff < 0.001 ? "text-emerald-600" : "text-rose-600"}`}>{diff.toFixed(3)}</span>
+              <span className={`font-bold ${diff < 0.001 ? "text-emerald-600" : "text-rose-600"}`}>{fmtAmount(diff)}</span>
             </div>
             <div className="text-xs flex items-center gap-1">
               <span className="text-muted-foreground">دائن:</span>
-              <span className="font-bold text-rose-700">{totalCredit.toFixed(3)}</span>
+              <span className="font-bold text-rose-700" dir="ltr">{fmtAmount(totalCredit)}</span>
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { ArrowDown, ArrowUp, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/core/ui/popover";
 import { Checkbox } from "@/core/ui/checkbox";
@@ -14,10 +14,10 @@ export type ColumnDef<K extends string> = {
   hidden?: boolean;
 };
 
-type Saved<K extends string> = { order: K[]; hidden: K[] };
+type Saved<K extends string> = { order: K[]; hidden: K[]; /** Widths the user dragged, in pixels. */ widths?: Partial<Record<K, number>> };
 
 /**
- * The columns of a table as this user arranged them: which show, in what order.
+ * The columns of a table as this user arranged them: which show, in what order, how wide.
  * Kept per user and per table in this browser. A column added to the table later
  * takes its place from the table's own order, so a saved layout never hides it by mistake.
  */
@@ -40,7 +40,8 @@ export function useColumnLayout<K extends string>(table: string, columns: Column
       }
       const seen = new Set(saved.known ?? saved.order ?? []);
       const hidden = [...(saved.hidden ?? []).filter(k => known.has(k)), ...defaults.hidden.filter(k => !seen.has(k))];
-      return { order, hidden: hidden.filter(k => !columns.find(c => c.key === k)?.required) };
+      const widths = Object.fromEntries(Object.entries(saved.widths ?? {}).filter(([k, w]) => known.has(k as K) && typeof w === "number" && w >= MIN_WIDTH)) as Partial<Record<K, number>>;
+      return { order, hidden: hidden.filter(k => !columns.find(c => c.key === k)?.required), widths };
     } catch { return defaults; }
   }, [storageKey, columns, defaults]);
 
@@ -77,18 +78,64 @@ export function useColumnLayout<K extends string>(table: string, columns: Column
       [order[at], order[to]] = [order[to], order[at]];
       return { ...l, order };
     }),
+    /** A column's width as the user dragged it; undefined: as the table lays it out. */
+    width: (key: K) => layout.widths?.[key],
+    setWidth: (key: K, px: number | undefined) => change(l => {
+      const widths: Partial<Record<K, number>> = { ...(l.widths ?? {}) };
+      if (px === undefined) delete widths[key]; else widths[key] = Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, px)));
+      return { ...l, widths };
+    }),
     reset: () => change(() => defaults),
   };
 }
 
 export type ColumnLayout<K extends string> = ReturnType<typeof useColumnLayout<K>>;
 
+const MIN_WIDTH = 48, MAX_WIDTH = 800;
+/** While a column is being widened its head is not dragged to another place. */
+let resizing = false;
+
+/**
+ * The handle at a head cell's end (its left side, the tables being right to left): drag it to widen or
+ * narrow the column; a double click gives the column back its own width. Put it inside the cell, which
+ * must be position: relative.
+ */
+export function ColumnResizer<K extends string>({ layout, column, label }: { layout: ColumnLayout<K>; column: K; label: string }) {
+  const start = (e: PointerEvent<HTMLDivElement>) => {
+    e.preventDefault(); e.stopPropagation();
+    const cell = e.currentTarget.parentElement; if (!cell) return;
+    const from = e.clientX, was = cell.getBoundingClientRect().width;
+    const rtl = getComputedStyle(cell).direction === "rtl";
+    resizing = true; document.body.style.cursor = "col-resize";
+    const move = (ev: globalThis.PointerEvent) => layout.setWidth(column, was + (rtl ? from - ev.clientX : ev.clientX - from));
+    const end = () => { resizing = false; document.body.style.cursor = ""; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", end);
+  };
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const cell = e.currentTarget.parentElement; if (!cell) return;
+    const now = layout.width(column) ?? cell.getBoundingClientRect().width;
+    // Toward the end widens: left in right-to-left tables.
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); const rtl = getComputedStyle(cell).direction === "rtl"; layout.setWidth(column, now + ((e.key === "ArrowLeft") === rtl ? 16 : -16)); }
+  };
+  return (
+    <div role="separator" aria-orientation="vertical" aria-label={`عرض عمود ${label}`} tabIndex={0} title="اسحب لتغيير عرض العمود، ونقرتان للعرض الأصلي"
+      onPointerDown={start} onDoubleClick={e => { e.stopPropagation(); layout.setWidth(column, undefined); }} onKeyDown={keys} onClick={e => e.stopPropagation()} draggable={false}
+      className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none select-none hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none" />
+  );
+}
+
+/** A column's width for its head cell, when the user set one. */
+export function columnWidth<K extends string>(layout: ColumnLayout<K>, key: K) {
+  const w = layout.width(key);
+  return w ? { width: w, minWidth: w, maxWidth: w } : undefined;
+}
+
 /** What a table head cell needs to be dragged onto another one. */
 export function columnDrag<K extends string>(layout: ColumnLayout<K>, key: K) {
   return {
     draggable: true,
     title: "اسحب العنوان لتغيير مكان العمود",
-    onDragStart: (e: DragEvent) => { e.dataTransfer.setData("text/column", key); e.dataTransfer.effectAllowed = "move"; },
+    onDragStart: (e: DragEvent) => { if (resizing) { e.preventDefault(); return; } e.dataTransfer.setData("text/column", key); e.dataTransfer.effectAllowed = "move"; },
     onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes("text/column")) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } },
     onDrop: (e: DragEvent) => { const from = e.dataTransfer.getData("text/column") as K; if (from) { e.preventDefault(); layout.move(from, key); } },
   };
@@ -115,7 +162,7 @@ export function ColumnChooser<K extends string>({ layout }: { layout: ColumnLayo
             </li>
           ))}
         </ul>
-        <button type="button" onClick={layout.reset} className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><RotateCcw className="h-3 w-3" />الترتيب الافتراضي</button>
+        <button type="button" onClick={layout.reset} className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><RotateCcw className="h-3 w-3" />الترتيب والعرض الافتراضي</button>
       </PopoverContent>
     </Popover>
   );
