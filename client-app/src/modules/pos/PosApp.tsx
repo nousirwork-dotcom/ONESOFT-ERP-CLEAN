@@ -20,7 +20,7 @@ import { PosReports, REPORTS, type ReportTab } from "./PosReports";
 import PosTill from "./PosTill";
 import { Box, mayLeave, money, NavMenu, when, type MenuItem } from "./parts";
 
-const SECTIONS = { board: "لوحة البيانات", orders: "الطلبات", kitchen: "المطبخ", products: "المنتجات", reports: "التقارير", config: "التهيئة" };
+const SECTIONS = { board: "لوحة البيانات", orders: "الطلبات", sessions: "الجلسات", kitchen: "المطبخ", products: "المنتجات", reports: "التقارير", config: "التهيئة" };
 type Section = keyof typeof SECTIONS;
 const kept = { get: () => { try { return Number(sessionStorage.getItem("onesoft_pos_session")) || null; } catch { return null; } }, set: (id: number | null) => { if (id) sessionStorage.setItem("onesoft_pos_session", String(id)); else sessionStorage.removeItem("onesoft_pos_session"); } };
 const desk = (window as any).erpAPI as { setFullScreen?: (on: boolean) => void; onFullScreenChange?: (changed: (on: boolean) => void) => void } | undefined;
@@ -37,8 +37,8 @@ export default function PosApp() {
   const install = async () => { const { done, text } = await installPosApp(); (done ? toast.success : toast.info)(text, { duration: 8_000 }); };
   const open = (path: string, label: string) => openTab(path, label, iconForPath(path));
   const settings = mayOpen("/cfg/payment-methods"); const menus: Partial<Record<Section, MenuItem[]>> = {
-    reports: (Object.keys(REPORTS) as ReportTab[]).map(key => ({ label: REPORTS[key], on: section === "reports" && report === key, run: () => { if (go("reports")) setReport(key); } })),
-    config: [...([["registers", "نقاط البيع"], ["categories", "فئات نقطة البيع"], ["tables", "الطاولات"], ["notes", "نماذج الملاحظات"], ["cash", "العملات المعدنية والأوراق النقدية"]] as const).map(([key, label]) => ({ label, on: section === "config" && view === key, run: () => { if (go("config")) setView(key); } })), { label: "الجلسات", on: section === "reports" && report === "sessions", run: () => { if (go("reports")) setReport("sessions"); } }, ...[["/cfg/payment-methods", "وسائل الدفع"], ["/cfg/print-center", "مركز الطباعة"], ["/cfg/document-templates", "مصمم النماذج"], ["/cfg/messaging", "مركز الرسائل"]].filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))],
+    reports: (Object.keys(REPORTS) as ReportTab[]).filter(key => key !== "sessions").map(key => ({ label: REPORTS[key], on: section === "reports" && report === key, run: () => { if (go("reports")) setReport(key); } })),
+    config: [...([["registers", "نقاط البيع"], ["categories", "فئات نقطة البيع"], ["tables", "الطاولات"], ["notes", "نماذج الملاحظات"], ["cash", "العملات المعدنية والأوراق النقدية"]] as const).map(([key, label]) => ({ label, on: section === "config" && view === key, run: () => { if (go("config")) setView(key); } })), ...[["/cfg/payment-methods", "وسائل الدفع"], ["/cfg/print-center", "مركز الطباعة"], ["/cfg/document-templates", "مصمم النماذج"], ["/cfg/messaging", "مركز الرسائل"]].filter(([path]) => mayOpen(path)).map(([path, label]) => ({ label, run: () => open(path, label) }))],
   };
   if (session) return <PosTill key={session} sessionId={session} onHome={() => { sell(null); setSection("board"); }} open={open} />;
   return (
@@ -48,6 +48,7 @@ export default function PosApp() {
       <main className="flex-1 overflow-auto p-5">{/* A section once opened stays built, hidden while another shows: going back to it is instant. */}{([
           ["board", () => <Board sell={sell} configure={() => setSection("config")} />],
           ["orders", () => <PosOrders />],
+          ["sessions", () => <PosReports tab="sessions" onTab={() => undefined} only />],
           ["kitchen", () => <PosKitchen />],
           ["reports", () => <PosReports tab={report} onTab={setReport} />],
           ["config", () => <PosConfig view={view} onView={setView} />],
