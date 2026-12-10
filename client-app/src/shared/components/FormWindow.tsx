@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, useRef, useState, type ElementType, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
@@ -12,7 +12,10 @@ import { Input } from "@/core/ui/input";
  * fade nor zoom, so the swap is not seen as a close and an open.
  */
 let steppingTimer: ReturnType<typeof setTimeout> | undefined;
+/** The tab a window was on, so the next record opens on it too. */
+const lastTab = new Map<string, string>(); let steppedAt = 0;
 function stepping() {
+  steppedAt = Date.now();
   document.body.classList.add("form-stepping"); clearTimeout(steppingTimer);
   steppingTimer = setTimeout(() => document.body.classList.remove("form-stepping"), 800);
 }
@@ -30,6 +33,16 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
   onClose: () => void; onSubmit: () => void; children: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const tabs = Children.toArray(children).filter((c): c is ReactElement<FormTabProps> => isValidElement(c) && c.type === FormTab);
+  const tabsKey = tabs.map((t) => t.props.id).join("|");
+  const [tab, setTab] = useState(() => (Date.now() - steppedAt < 1500 && tabs.some((t) => t.props.id === lastTab.get(tabsKey)) ? lastTab.get(tabsKey)! : tabs[0]?.props.id ?? ""));
+  const choose = (id: string) => { setTab(id); lastTab.set(tabsKey, id); };
+  /** A required field left empty on a tab not in front: that tab comes forward, and the field is pointed out. */
+  const onInvalid = (e: FormEvent<HTMLFormElement>) => {
+    const panel = (e.target as HTMLElement).closest<HTMLElement>("[data-form-tab]"); const id = panel?.dataset.formTab;
+    if (!id || id === tab) return;
+    choose(id); setTimeout(() => form.current?.reportValidity(), 0);
+  };
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   // A record opened in this window starts clean.
@@ -61,8 +74,16 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
             </div>
           </DialogHeader>
           {/* Windows opened from this one submit their own form only. */}
-          <form ref={form} className="flex min-h-0 flex-1 flex-col" onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); e.stopPropagation(); if (saving || disabled) return; setDirty(false); onSubmit(); }}>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{children}</div>
+          <form ref={form} className="flex min-h-0 flex-1 flex-col" onInvalidCapture={onInvalid} onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); e.stopPropagation(); if (saving || disabled) return; setDirty(false); onSubmit(); }}>
+            {tabs.length > 0 && (
+              <div role="tablist" aria-label={title} className="flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b bg-muted/30 px-4 pt-2 [scrollbar-width:none]">
+                {tabs.map((t) => <button key={t.props.id} type="button" role="tab" id={`tab-${t.props.id}`} aria-selected={tab === t.props.id} aria-controls={`panel-${t.props.id}`}
+                  onClick={() => choose(t.props.id)} className={`-mb-px whitespace-nowrap rounded-t-lg border px-4 py-2 text-sm ${tab === t.props.id ? "border-border border-b-card bg-card font-semibold text-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{t.props.label}</button>)}
+              </div>
+            )}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{tabs.length > 0 ? tabs.map((t) => (
+              <div key={t.props.id} role="tabpanel" id={`panel-${t.props.id}`} aria-labelledby={`tab-${t.props.id}`} data-form-tab={t.props.id} hidden={tab !== t.props.id} className="space-y-4">{t.props.children}</div>
+            )) : children}</div>
             {footer && <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-2">{footer}</div>}
             <div className="shrink-0 overflow-x-auto border-t bg-muted/30 px-2 py-1.5" title={submitLabel === "حفظ" ? undefined : `حفظ: ${submitLabel}`}>
               <UnifiedBottomToolbar compact actions={actions} activeAction={saving ? "save" : undefined} />
@@ -75,6 +96,10 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
     </Dialog>
   );
 }
+
+type FormTabProps = { id: string; label: string; children: ReactNode };
+/** A tab of a form window: give the window several, each with its sections, in place of one long page. */
+export function FormTab(props: FormTabProps) { return <>{props.children}</>; }
 
 export const FormTitle = ({ icon: Icon, title, hint }: { icon: ElementType; title: ReactNode; hint?: string }) => (
   <div className="flex items-center gap-3">

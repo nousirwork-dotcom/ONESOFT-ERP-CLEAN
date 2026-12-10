@@ -3,7 +3,7 @@ import { Building2, FolderTree, Pencil, Plus, Printer, Search, Trash2 } from "lu
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { FormSection, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
+import { FormSection, FormTab, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 import { AccountSelect, Badge, BranchSelect, Card, CostCenterSelect, DateField, Field, FIELD, GroupSelect, KIND_NAMES, money, Page, printReport, today, type Asset, type Group } from "./parts";
 
@@ -102,52 +102,62 @@ export function AssetWindow({ id, records, onNew, onClose }: { id?: number; reco
   return (
     <FormWindow wide records={records} onNew={onNew} icon={Building2} title={form.id ? `ملف الأصل ${stored?.code ?? ""}` : "إضافة أصل ثابت"} hint={locked ? "للأصل مستندات مرحّلة: التكلفة والعمر والخردة تتغير بمستند خصائص أصل ثابت." : "يُسجَّل الأصل بتكلفته. قيد شرائه يكون من فاتورة المشتريات أو سند الصرف على حساب الأصل."} saving={save.isPending}
       onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الأصل"); save.mutate({ ...form, groupId: form.groupId }); }}>
-      <FormSection title="البيانات الرئيسية">
-        <Field label="رقم المجموعة"><GroupSelect value={form.groupId} onChange={pickGroupAndCode} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
-        <Field label="رقم الأصل" hint={!form.id && form.code && form.code === autoCode ? "الرقم التالي في تسلسل المجموعة، ويمكن تغييره" : "يُترك فارغًا ليُرقَّم تلقائيًا"}><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
-        <Field label="اسم 1"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
-        <Field label="اسم 2"><Input maxLength={200} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
-        <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
-      </FormSection>
-      <FormSection title="الحسابات ومراكز التكلفة" hint="الحساب الفارغ يؤخذ من المجموعة. وللأصل الجديد يُفتح عند الحفظ حسابه تحت حساب أصول مجموعته، فيصير حساب المجموعة تجميعيًا.">
-        <Field label="حساب الأصول"><AccountSelect label="حساب الأصول" value={form.assetAccountId} onChange={assetAccountId => set({ assetAccountId })} empty="من المجموعة" /></Field>
-        <Field label="م.ت الأصول"><CostCenterSelect value={form.costCenter} onChange={costCenter => set({ costCenter })} /></Field>
-        <Field label="حساب الاستهلاك"><AccountSelect label="حساب الاستهلاك" value={form.expenseAccountId} onChange={expenseAccountId => set({ expenseAccountId })} empty="من المجموعة" /></Field>
-        <Field label="م.ت المصروفات"><CostCenterSelect value={form.expenseCostCenter} onChange={expenseCostCenter => set({ expenseCostCenter })} /></Field>
-        <Field label="حساب مجمع الإهلاك"><AccountSelect label="حساب مجمع الإهلاك" value={form.accumulatedAccountId} onChange={accumulatedAccountId => set({ accumulatedAccountId })} empty="من المجموعة" /></Field>
-        <Field label="حساب الربح / الخسارة عند التخلص"><AccountSelect label="حساب الربح / الخسارة" value={form.resultAccountId} onChange={resultAccountId => set({ resultAccountId })} empty="من المجموعة" /></Field>
-      </FormSection>
-      <FormSection title="الإهلاك" hint="القسط الثابت باليوم من تاريخ بدء الإهلاك حتى نهاية العمر.">
-        <DateField label="تاريخ الشراء" disabled={locked} value={form.purchaseDate} onChange={purchaseDate => set({ purchaseDate, ...(form.startDate < purchaseDate ? { startDate: purchaseDate } : {}) })} />
-        <DateField label="تاريخ بدء الإهلاك" disabled={locked} value={form.startDate} onChange={startDate => set({ startDate })} />
-        {form.id && form.cost > 0 ? <Field label="التكلفة في الملف"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.cost || ""} onChange={e => set({ cost: Number(e.target.value) })} /></Field>
-          : <Field label="التكلفة ومجمع الإهلاك" hint="تُسجَّل بقيد أو سند صرف على حساب الأصل وتُحسب من الحفظ، والمجمع لأصل قديم بقيد افتتاحي. بعد أول مستند للأصل لا يتعدل قيدها ولا يُحذف ولا يُفك ترحيله إلا بعد حذف مستنداته"><p className="h-9 text-sm leading-9 text-muted-foreground">{form.id ? "من حسابات الأصل" : "بعد الحفظ، على حسابات الأصل"}</p></Field>}
-        <Field label="قيمة الأصل كخردة"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.salvage || ""} onChange={e => set({ salvage: Number(e.target.value) })} /></Field>
-        <Field label="العمر الافتراضي بالأشهر" hint={form.lifeMonths ? `إهلاك شهري تقريبي ${money((form.cost - form.salvage) / form.lifeMonths)}` : undefined}><Input type="number" required min={1} max={1200} dir="ltr" disabled={locked} value={form.lifeMonths || ""} onChange={e => set({ lifeMonths: Number(e.target.value) })} /></Field>
-        <Field label="طريقة الإهلاك" hint="وتتغير بعد ذلك بمستند خصائص أصل ثابت"><select aria-label="طريقة الإهلاك" className={FIELD} disabled={locked} value={form.method} onChange={e => set({ method: e.target.value as "straight" | "declining", rate: e.target.value === "declining" ? form.rate ?? Math.round(10000 / (form.lifeMonths / 12)) / 100 : null })}><option value="straight">القسط الثابت</option><option value="declining">القسط المتناقص</option></select></Field>
-        {form.method === "declining" && <Field label="نسبة الإهلاك السنوية %" hint="من القيمة الدفترية كل سنة"><Input type="number" min={0.01} max={100} step="0.01" dir="ltr" disabled={locked} value={form.rate ?? ""} onChange={e => set({ rate: e.target.value ? Number(e.target.value) : null })} /></Field>}
-      </FormSection>
-      <FormSection title="الشراء والعهدة">
-        <Field label="سند الشراء"><Input maxLength={100} value={form.purchaseRef} onChange={e => set({ purchaseRef: e.target.value })} /></Field>
-        <Field label="المورد"><Input maxLength={200} value={form.supplier} onChange={e => set({ supplier: e.target.value })} /></Field>
-        <Field label="رقم المصنع"><Input maxLength={100} dir="ltr" value={form.manufacturerNo} onChange={e => set({ manufacturerNo: e.target.value })} /></Field>
-        <Field label="رقم مسلسل"><Input maxLength={100} dir="ltr" value={form.serialNo} onChange={e => set({ serialNo: e.target.value })} /></Field>
-        <Field label="أمين العهدة"><Input maxLength={150} value={form.custodian} onChange={e => set({ custodian: e.target.value })} /></Field>
-        <Field label="الموقع"><Input maxLength={150} value={form.location} onChange={e => set({ location: e.target.value })} /></Field>
-      </FormSection>
-      <FormSection title="الضمان والتأمين والقيمة السوقية">
-        <OptionalDate label="تاريخ الضمان" value={form.warrantyDate} onChange={warrantyDate => set({ warrantyDate })} />
-        <Field label="شروط الضمان"><Input maxLength={300} value={form.warrantyTerms} onChange={e => set({ warrantyTerms: e.target.value })} /></Field>
-        <Field label="رقم وثيقة التأمين"><Input maxLength={100} dir="ltr" value={form.insurancePolicy} onChange={e => set({ insurancePolicy: e.target.value })} /></Field>
-        <OptionalDate label="انتهاء التأمين" value={form.insuranceExpiry} onChange={insuranceExpiry => set({ insuranceExpiry })} />
-        <Field label="القيمة السوقية"><Input type="number" min={0} step="0.01" dir="ltr" value={form.marketValue || ""} onChange={e => set({ marketValue: Number(e.target.value) })} /></Field>
-        <Field label="ملاحظات"><Input maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
-      </FormSection>
-      {stored && <FormSection title="الأرصدة والحركات">
-        <Field label="التكلفة الحالية"><b dir="ltr">{money(stored.standing.cost)}</b></Field><Field label="مجمع الإهلاك"><b dir="ltr">{money(stored.standing.accumulated)}</b></Field>
-        <Field label="القيمة الدفترية"><b dir="ltr">{money(stored.standing.bookValue)}</b></Field><Field label="آخر إهلاك حتى"><b>{stored.standing.depreciatedTo ?? "لم يُهلك بعد"}</b></Field>
-        {stored.history.length > 0 && <div className="col-span-2"><ListTable heads={["المستند", "النوع", "التاريخ", "الفترة", "المبلغ", "الحالة"]}>{stored.history.map(h => <tr key={`${h.id}`} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{KIND_NAMES[h.kind]}</td><td className="p-2">{h.date}</td><td className="p-2">{h.from ? `${h.from} - ${h.to}` : ""}</td><td className="p-2" dir="ltr">{money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div>}
-      </FormSection>}
+      <FormTab id="main" label="البيانات الأساسية">
+        <FormSection title="البيانات الرئيسية">
+          <Field label="رقم المجموعة"><GroupSelect value={form.groupId} onChange={pickGroupAndCode} empty="اختر المجموعة" onlyActive disabled={locked} /></Field>
+          <Field label="رقم الأصل" hint={!form.id && form.code && form.code === autoCode ? "الرقم التالي في تسلسل المجموعة، ويمكن تغييره" : "يُترك فارغًا ليُرقَّم تلقائيًا"}><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
+          <Field label="اسم 1"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
+          <Field label="اسم 2"><Input maxLength={200} value={form.name2} onChange={e => set({ name2: e.target.value })} /></Field>
+          <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
+        </FormSection>
+          <FormSection title="الإهلاك" hint="القسط الثابت باليوم من تاريخ بدء الإهلاك حتى نهاية العمر.">
+          <DateField label="تاريخ الشراء" disabled={locked} value={form.purchaseDate} onChange={purchaseDate => set({ purchaseDate, ...(form.startDate < purchaseDate ? { startDate: purchaseDate } : {}) })} />
+          <DateField label="تاريخ بدء الإهلاك" disabled={locked} value={form.startDate} onChange={startDate => set({ startDate })} />
+          {form.id && form.cost > 0 ? <Field label="التكلفة في الملف"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.cost || ""} onChange={e => set({ cost: Number(e.target.value) })} /></Field>
+            : <Field label="التكلفة ومجمع الإهلاك" hint="تُسجَّل بقيد أو سند صرف على حساب الأصل وتُحسب من الحفظ، والمجمع لأصل قديم بقيد افتتاحي. بعد أول مستند للأصل لا يتعدل قيدها ولا يُحذف ولا يُفك ترحيله إلا بعد حذف مستنداته"><p className="h-9 text-sm leading-9 text-muted-foreground">{form.id ? "من حسابات الأصل" : "بعد الحفظ، على حسابات الأصل"}</p></Field>}
+          <Field label="قيمة الأصل كخردة"><Input type="number" min={0} step="0.01" dir="ltr" disabled={locked} value={form.salvage || ""} onChange={e => set({ salvage: Number(e.target.value) })} /></Field>
+          <Field label="العمر الافتراضي بالأشهر" hint={form.lifeMonths ? `إهلاك شهري تقريبي ${money((form.cost - form.salvage) / form.lifeMonths)}` : undefined}><Input type="number" required min={1} max={1200} dir="ltr" disabled={locked} value={form.lifeMonths || ""} onChange={e => set({ lifeMonths: Number(e.target.value) })} /></Field>
+          <Field label="طريقة الإهلاك" hint="وتتغير بعد ذلك بمستند خصائص أصل ثابت"><select aria-label="طريقة الإهلاك" className={FIELD} disabled={locked} value={form.method} onChange={e => set({ method: e.target.value as "straight" | "declining", rate: e.target.value === "declining" ? form.rate ?? Math.round(10000 / (form.lifeMonths / 12)) / 100 : null })}><option value="straight">القسط الثابت</option><option value="declining">القسط المتناقص</option></select></Field>
+          {form.method === "declining" && <Field label="نسبة الإهلاك السنوية %" hint="من القيمة الدفترية كل سنة"><Input type="number" min={0.01} max={100} step="0.01" dir="ltr" disabled={locked} value={form.rate ?? ""} onChange={e => set({ rate: e.target.value ? Number(e.target.value) : null })} /></Field>}
+        </FormSection>
+        </FormTab>
+      <FormTab id="accounts" label="الحسابات">
+        <FormSection title="الحسابات ومراكز التكلفة" hint="الحساب الفارغ يؤخذ من المجموعة. وللأصل الجديد يُفتح عند الحفظ حسابه تحت حساب أصول مجموعته، فيصير حساب المجموعة تجميعيًا.">
+          <Field label="حساب الأصول"><AccountSelect label="حساب الأصول" value={form.assetAccountId} onChange={assetAccountId => set({ assetAccountId })} empty="من المجموعة" /></Field>
+          <Field label="م.ت الأصول"><CostCenterSelect value={form.costCenter} onChange={costCenter => set({ costCenter })} /></Field>
+          <Field label="حساب الاستهلاك"><AccountSelect label="حساب الاستهلاك" value={form.expenseAccountId} onChange={expenseAccountId => set({ expenseAccountId })} empty="من المجموعة" /></Field>
+          <Field label="م.ت المصروفات"><CostCenterSelect value={form.expenseCostCenter} onChange={expenseCostCenter => set({ expenseCostCenter })} /></Field>
+          <Field label="حساب مجمع الإهلاك"><AccountSelect label="حساب مجمع الإهلاك" value={form.accumulatedAccountId} onChange={accumulatedAccountId => set({ accumulatedAccountId })} empty="من المجموعة" /></Field>
+          <Field label="حساب الربح / الخسارة عند التخلص"><AccountSelect label="حساب الربح / الخسارة" value={form.resultAccountId} onChange={resultAccountId => set({ resultAccountId })} empty="من المجموعة" /></Field>
+        </FormSection>
+        </FormTab>
+      <FormTab id="details" label="التفاصيل">
+        <FormSection title="الشراء والعهدة">
+          <Field label="سند الشراء"><Input maxLength={100} value={form.purchaseRef} onChange={e => set({ purchaseRef: e.target.value })} /></Field>
+          <Field label="المورد"><Input maxLength={200} value={form.supplier} onChange={e => set({ supplier: e.target.value })} /></Field>
+          <Field label="رقم المصنع"><Input maxLength={100} dir="ltr" value={form.manufacturerNo} onChange={e => set({ manufacturerNo: e.target.value })} /></Field>
+          <Field label="رقم مسلسل"><Input maxLength={100} dir="ltr" value={form.serialNo} onChange={e => set({ serialNo: e.target.value })} /></Field>
+          <Field label="أمين العهدة"><Input maxLength={150} value={form.custodian} onChange={e => set({ custodian: e.target.value })} /></Field>
+          <Field label="الموقع"><Input maxLength={150} value={form.location} onChange={e => set({ location: e.target.value })} /></Field>
+        </FormSection>
+          <FormSection title="الضمان والتأمين والقيمة السوقية">
+          <OptionalDate label="تاريخ الضمان" value={form.warrantyDate} onChange={warrantyDate => set({ warrantyDate })} />
+          <Field label="شروط الضمان"><Input maxLength={300} value={form.warrantyTerms} onChange={e => set({ warrantyTerms: e.target.value })} /></Field>
+          <Field label="رقم وثيقة التأمين"><Input maxLength={100} dir="ltr" value={form.insurancePolicy} onChange={e => set({ insurancePolicy: e.target.value })} /></Field>
+          <OptionalDate label="انتهاء التأمين" value={form.insuranceExpiry} onChange={insuranceExpiry => set({ insuranceExpiry })} />
+          <Field label="القيمة السوقية"><Input type="number" min={0} step="0.01" dir="ltr" value={form.marketValue || ""} onChange={e => set({ marketValue: Number(e.target.value) })} /></Field>
+          <Field label="ملاحظات"><Input maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
+        </FormSection>
+        </FormTab>
+      {stored && (
+        <FormTab id="balances" label="الأرصدة والحركات">
+          <FormSection title="الأرصدة والحركات">
+            <Field label="التكلفة الحالية"><b dir="ltr">{money(stored.standing.cost)}</b></Field><Field label="مجمع الإهلاك"><b dir="ltr">{money(stored.standing.accumulated)}</b></Field>
+            <Field label="القيمة الدفترية"><b dir="ltr">{money(stored.standing.bookValue)}</b></Field><Field label="آخر إهلاك حتى"><b>{stored.standing.depreciatedTo ?? "لم يُهلك بعد"}</b></Field>
+            {stored.history.length > 0 && <div className="col-span-2"><ListTable heads={["المستند", "النوع", "التاريخ", "الفترة", "المبلغ", "الحالة"]}>{stored.history.map(h => <tr key={`${h.id}`} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{KIND_NAMES[h.kind]}</td><td className="p-2">{h.date}</td><td className="p-2">{h.from ? `${h.from} - ${h.to}` : ""}</td><td className="p-2" dir="ltr">{money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div>}
+          </FormSection>
+          </FormTab>
+        )}
     </FormWindow>
   );
 }

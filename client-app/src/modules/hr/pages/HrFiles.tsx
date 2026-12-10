@@ -3,7 +3,7 @@ import { Briefcase, FolderTree, Pencil, Plus, Printer, Search, Settings, Trash2,
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { FormPage, FormSection, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
+import { FormPage, FormSection, FormTab, FormWindow, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 import { AccountSelect, Badge, BranchSelect, Card, Field, FIELD, money, Page, printReport, today } from "@/modules/assets/pages/parts";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
@@ -95,39 +95,51 @@ export function EmployeeWindow({ id, records, onNew, onClose }: { id?: number; r
   const num = (key: "basic" | "housing" | "transport" | "otherAllowance", label: string) => <Field label={label}><Input type="number" min={0} step="0.01" dir="ltr" value={form[key] || ""} onChange={e => set({ [key]: Number(e.target.value) })} /></Field>;
   return (
     <FormWindow wide records={records} onNew={onNew} icon={UserRound} title={form.id ? `ملف الموظف ${stored?.code ?? ""}` : "إضافة موظف"} hint="بيانات الموظف وراتبه. السلف والإجازات والمكافآت والجزاءات بسنداتها." saving={save.isPending} onClose={onClose} onSubmit={() => { if (!form.groupId) return void toast.error("اختر مجموعة الموظف"); save.mutate({ ...form, groupId: form.groupId }); }}>
-      <FormSection title="البيانات الأساسية">
-        <Field label="رقم الموظف" hint="يُترك فارغًا ليُرقَّم تلقائيًا"><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
-        <Field label="الاسم"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
-        <Field label="الاسم بالإنجليزية"><Input maxLength={200} dir="ltr" value={form.nameEn} onChange={e => set({ nameEn: e.target.value })} /></Field>
-        <Field label="المجموعة"><HrGroupSelect value={form.groupId} onChange={groupId => set({ groupId })} empty="اختر المجموعة" /></Field>
-        <Field label="الوظيفة"><select aria-label="الوظيفة" className={FIELD} value={form.jobId ?? ""} onChange={e => set({ jobId: Number(e.target.value) || null })}><option value="">بدون</option>{jobs?.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}</select></Field>
-        <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
-      </FormSection>
-      <FormSection title="الهوية والتواصل">
-        <Field label="الجنسية"><Input maxLength={80} value={form.nationality} onChange={e => set({ nationality: e.target.value })} /></Field>
-        <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.isSaudi} onChange={e => set({ isSaudi: e.target.checked })} />سعودي الجنسية (لحساب التأمينات)</label>
-        <Field label="رقم الهوية / الإقامة"><Input maxLength={30} dir="ltr" value={form.idNumber} onChange={e => set({ idNumber: e.target.value })} /></Field>
-        <OptionalDate label="انتهاء الهوية / الإقامة" value={form.idExpiry} onChange={idExpiry => set({ idExpiry })} />
-        <Field label="رقم الجواز"><Input maxLength={30} dir="ltr" value={form.passport} onChange={e => set({ passport: e.target.value })} /></Field>
-        <OptionalDate label="انتهاء الجواز" value={form.passportExpiry} onChange={passportExpiry => set({ passportExpiry })} />
-        <Field label="الجوال"><Input maxLength={30} dir="ltr" value={form.phone} onChange={e => set({ phone: e.target.value })} /></Field>
-        <Field label="البريد"><Input maxLength={150} dir="ltr" value={form.email} onChange={e => set({ email: e.target.value })} /></Field>
-        <OptionalDate label="تاريخ الميلاد" value={form.birthDate} onChange={birthDate => set({ birthDate })} />
-      </FormSection>
-      <FormSection title="العقد والراتب" hint={`الراتب الشهري ${money(wage)}`}>
-        <DateBox label="تاريخ التعيين" value={form.hireDate} onChange={hireDate => set({ hireDate })} />
-        <OptionalDate label="نهاية العقد" value={form.contractEnd} onChange={contractEnd => set({ contractEnd })} />
-        {num("basic", "الراتب الأساسي")}{num("housing", "بدل السكن")}{num("transport", "بدل النقل")}{num("otherAllowance", "بدلات أخرى")}
-        <Field label="أيام الإجازة السنوية" hint="21 يومًا، و30 بعد خمس سنوات وفق النظام"><Input type="number" min={0} max={90} dir="ltr" value={form.annualLeaveDays} onChange={e => set({ annualLeaveDays: Number(e.target.value) })} /></Field>
-        <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.gosi} onChange={e => set({ gosi: e.target.checked })} />مشترك في التأمينات الاجتماعية</label>
-      </FormSection>
-      <FormSection title="الحساب والبنك" hint="حساب الموظف تُصرف عليه السلف والعهد بسند صرف أو قيد، وتُرد إليه أقساطها من الراتب.">
-        <Field label="حساب الموظف"><div className="flex gap-2"><div className="min-w-0 flex-1"><AccountSelect label="حساب الموظف" value={form.accountId} onChange={accountId => set({ accountId })} /></div>{form.id && !form.accountId && <Button type="button" variant="outline" className="h-9 shrink-0" disabled={makeAccount.isPending} onClick={() => makeAccount.mutate({ employeeId: form.id! })}>إنشاء حساب</Button>}</div></Field>
-        <Field label="البنك"><Input maxLength={100} value={form.bank} onChange={e => set({ bank: e.target.value })} /></Field>
-        <Field label="رقم الآيبان"><Input maxLength={40} dir="ltr" placeholder="SA0000000000000000000000" value={form.iban} onChange={e => set({ iban: e.target.value.replace(/\s/g, "").toUpperCase() })} /></Field>
-        <Field label="ملاحظات" wide><textarea className={`${FIELD} h-16 py-1`} maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
-      </FormSection>
-      {stored && stored.history.length > 0 && <FormSection title="السندات والرواتب"><div className="col-span-2"><ListTable heads={["السند", "النوع", "التاريخ", "الشهر", "المبلغ / الأيام", "الحالة"]}>{stored.history.map(h => <tr key={`${h.kind}${h.id}`} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{KIND_NAMES[h.kind]}{h.leaveType ? ` (${LEAVES[h.leaveType as keyof typeof LEAVES]})` : ""}</td><td className="p-2">{h.date}</td><td className="p-2">{h.month ?? ""}</td><td className="p-2" dir="ltr">{h.kind === "leave" ? `${h.days} يوم` : money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div></FormSection>}
+      <FormTab id="main" label="البيانات الأساسية">
+        <FormSection title="البيانات الأساسية">
+          <Field label="رقم الموظف" hint="يُترك فارغًا ليُرقَّم تلقائيًا"><Input maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></Field>
+          <Field label="الاسم"><Input required maxLength={200} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
+          <Field label="الاسم بالإنجليزية"><Input maxLength={200} dir="ltr" value={form.nameEn} onChange={e => set({ nameEn: e.target.value })} /></Field>
+          <Field label="المجموعة"><HrGroupSelect value={form.groupId} onChange={groupId => set({ groupId })} empty="اختر المجموعة" /></Field>
+          <Field label="الوظيفة"><select aria-label="الوظيفة" className={FIELD} value={form.jobId ?? ""} onChange={e => set({ jobId: Number(e.target.value) || null })}><option value="">بدون</option>{jobs?.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}</select></Field>
+          <Field label="الفرع"><BranchSelect value={form.warehouseId} onChange={warehouseId => set({ warehouseId })} empty="بدون فرع" /></Field>
+        </FormSection>
+        </FormTab>
+      <FormTab id="identity" label="الهوية والتواصل">
+        <FormSection title="الهوية والتواصل">
+          <Field label="الجنسية"><Input maxLength={80} value={form.nationality} onChange={e => set({ nationality: e.target.value })} /></Field>
+          <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.isSaudi} onChange={e => set({ isSaudi: e.target.checked })} />سعودي الجنسية (لحساب التأمينات)</label>
+          <Field label="رقم الهوية / الإقامة"><Input maxLength={30} dir="ltr" value={form.idNumber} onChange={e => set({ idNumber: e.target.value })} /></Field>
+          <OptionalDate label="انتهاء الهوية / الإقامة" value={form.idExpiry} onChange={idExpiry => set({ idExpiry })} />
+          <Field label="رقم الجواز"><Input maxLength={30} dir="ltr" value={form.passport} onChange={e => set({ passport: e.target.value })} /></Field>
+          <OptionalDate label="انتهاء الجواز" value={form.passportExpiry} onChange={passportExpiry => set({ passportExpiry })} />
+          <Field label="الجوال"><Input maxLength={30} dir="ltr" value={form.phone} onChange={e => set({ phone: e.target.value })} /></Field>
+          <Field label="البريد"><Input maxLength={150} dir="ltr" value={form.email} onChange={e => set({ email: e.target.value })} /></Field>
+          <OptionalDate label="تاريخ الميلاد" value={form.birthDate} onChange={birthDate => set({ birthDate })} />
+        </FormSection>
+        </FormTab>
+      <FormTab id="contract" label="العقد والراتب">
+        <FormSection title="العقد والراتب" hint={`الراتب الشهري ${money(wage)}`}>
+          <DateBox label="تاريخ التعيين" value={form.hireDate} onChange={hireDate => set({ hireDate })} />
+          <OptionalDate label="نهاية العقد" value={form.contractEnd} onChange={contractEnd => set({ contractEnd })} />
+          {num("basic", "الراتب الأساسي")}{num("housing", "بدل السكن")}{num("transport", "بدل النقل")}{num("otherAllowance", "بدلات أخرى")}
+          <Field label="أيام الإجازة السنوية" hint="21 يومًا، و30 بعد خمس سنوات وفق النظام"><Input type="number" min={0} max={90} dir="ltr" value={form.annualLeaveDays} onChange={e => set({ annualLeaveDays: Number(e.target.value) })} /></Field>
+          <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.gosi} onChange={e => set({ gosi: e.target.checked })} />مشترك في التأمينات الاجتماعية</label>
+        </FormSection>
+        </FormTab>
+      <FormTab id="account" label="الحساب والبنك">
+        <FormSection title="الحساب والبنك" hint="حساب الموظف تُصرف عليه السلف والعهد بسند صرف أو قيد، وتُرد إليه أقساطها من الراتب.">
+          <Field label="حساب الموظف"><div className="flex gap-2"><div className="min-w-0 flex-1"><AccountSelect label="حساب الموظف" value={form.accountId} onChange={accountId => set({ accountId })} /></div>{form.id && !form.accountId && <Button type="button" variant="outline" className="h-9 shrink-0" disabled={makeAccount.isPending} onClick={() => makeAccount.mutate({ employeeId: form.id! })}>إنشاء حساب</Button>}</div></Field>
+          <Field label="البنك"><Input maxLength={100} value={form.bank} onChange={e => set({ bank: e.target.value })} /></Field>
+          <Field label="رقم الآيبان"><Input maxLength={40} dir="ltr" placeholder="SA0000000000000000000000" value={form.iban} onChange={e => set({ iban: e.target.value.replace(/\s/g, "").toUpperCase() })} /></Field>
+          <Field label="ملاحظات" wide><textarea className={`${FIELD} h-16 py-1`} maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>
+        </FormSection>
+        </FormTab>
+      {stored && stored.history.length > 0 && (
+        <FormTab id="history" label="السندات والرواتب">
+          <FormSection title="السندات والرواتب"><div className="col-span-2"><ListTable heads={["السند", "النوع", "التاريخ", "الشهر", "المبلغ / الأيام", "الحالة"]}>{stored.history.map(h => <tr key={`${h.kind}${h.id}`} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{KIND_NAMES[h.kind]}{h.leaveType ? ` (${LEAVES[h.leaveType as keyof typeof LEAVES]})` : ""}</td><td className="p-2">{h.date}</td><td className="p-2">{h.month ?? ""}</td><td className="p-2" dir="ltr">{h.kind === "leave" ? `${h.days} يوم` : money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div></FormSection>
+          </FormTab>
+        )}
     </FormWindow>
   );
 }
