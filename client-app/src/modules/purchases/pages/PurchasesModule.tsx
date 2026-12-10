@@ -1,3 +1,4 @@
+import { menuSections } from "./PurchasesMenu";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { useState, useMemo, useCallback } from "react";
@@ -14,7 +15,7 @@ import PurchaseOrderPage from "./PurchaseOrderPage";
 import {
   ChevronDown, ChevronRight, ShoppingCart, FileText, Users,
   Plus, Search, Printer, X, Check, Trash2, Edit2, ArrowLeft,
-  Package, RotateCcw, ClipboardList, TrendingDown, DollarSign,
+    ClipboardList, TrendingDown, 
 } from "lucide-react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
@@ -35,40 +36,6 @@ import SupplierFormDialog from "@/shared/components/SupplierFormDialog";
 
 type MenuId = string;
 
-// ─── Menu Structure ────────────────────────────────────────────────────────────
-export const menuSections = [
-  {
-    id: "transactions-group",
-    label: "المعاملات",
-    icon: FileText,
-    children: [
-      { id: "purchase-invoices", label: "فاتورة مشتريات",  icon: FileText,       path: "/purchases/invoices" },
-      { id: "purchase-returns",  label: "مردود المشتريات", icon: RotateCcw,      path: "/purchases/returns" },
-      { id: "purchase-orders",   label: "امر شراء",        icon: ClipboardList,  path: "/purchases/orders" },
-    ],
-  },
-  {
-    id: "suppliers-group",
-    label: "الموردين",
-    icon: Users,
-    children: [
-      { id: "suppliers-list",      label: "إضافة مورد",           icon: Plus,        path: "/purchases/suppliers" },
-      { id: "supplier-groups",     label: "مجموعات الموردين",     icon: Users,       path: "/purchases/supplier-groups" },
-      { id: "supplier-balances",   label: "أرصدة الموردين",       icon: DollarSign,  path: "/purchases/supplier-balances" },
-      { id: "supplier-statement",  label: "كشف حساب المورد",      icon: FileText,    path: "/purchases/supplier-statement" },
-    ],
-  },
-  {
-    id: "purchase-reports",
-    label: "التقارير",
-    icon: TrendingDown,
-    children: [
-      { id: "rpt-by-supplier",    label: "تقارير الموردين",              icon: TrendingDown, path: "/purchases/rpt-supplier" },
-      { id: "rpt-totals",         label: "تقارير إجماليات المشتريات",    icon: ShoppingCart, path: "/purchases/rpt-totals" },
-      { id: "rpt-by-item",        label: "تقارير أصناف المشتريات",       icon: Package,      path: "/purchases/rpt-item" },
-    ],
-  },
-];
 
 
 // ─── Overview ─────────────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { toggleFull } from "./fullScreen";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { CountButton } from "./PosLists";
 import { Home, Maximize, MonitorDown, ShoppingCart } from "lucide-react";
@@ -23,9 +24,6 @@ import { Box, mayLeave, money, NavMenu, when, type MenuItem } from "./parts";
 const SECTIONS = { board: "لوحة البيانات", orders: "الطلبات", sessions: "الجلسات", kitchen: "المطبخ", products: "المنتجات", reports: "التقارير", config: "التهيئة" };
 type Section = keyof typeof SECTIONS;
 const kept = { get: () => { try { return Number(sessionStorage.getItem("onesoft_pos_session")) || null; } catch { return null; } }, set: (id: number | null) => { if (id) sessionStorage.setItem("onesoft_pos_session", String(id)); else sessionStorage.removeItem("onesoft_pos_session"); } };
-const desk = (window as any).erpAPI as { setFullScreen?: (on: boolean) => void; onFullScreenChange?: (changed: (on: boolean) => void) => void } | undefined;
-let full = false; desk?.onFullScreenChange?.(on => { full = on; });
-export const toggleFull = () => { if (desk?.setFullScreen) desk.setFullScreen(!full); else if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen(); };
 
 /** The point of sale, on a screen of its own: its board and menus, and the till. */
 export default function PosApp() {

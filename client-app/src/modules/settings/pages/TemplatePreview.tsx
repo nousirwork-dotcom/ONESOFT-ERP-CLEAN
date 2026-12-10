@@ -1,4 +1,4 @@
-import { buildVoucherHtml } from "@/modules/accounting/pages/AccountingModule";
+import { buildVoucherHtml } from "@/modules/accounting/lib/voucherHtml";
 import POSReceiptModal, { parsePosConfig } from "@/shared/components/POSReceiptModal";
 import { buildInvoiceHtml } from "@/shared/lib/buildInvoiceHtml";
 import { TemplateEngine } from "@/shared/lib/print/TemplateEngine";

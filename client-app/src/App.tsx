@@ -130,7 +130,7 @@ const _DevUpdatePreview = import.meta.env.DEV
   : null;
 
 // ─── خريطة المسارات إلى المكونات ──────────────────────────────────────────
-export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
+const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/":                     Dashboard,
   "/pos":                  PosApp,
   "/apps":                 AppsPage,
@@ -353,7 +353,7 @@ const ELECTRONIC_INVOICING_ZATCA_PATH = `${ELECTRONIC_INVOICING_CENTER_PATH}/zat
 
 // ─── مسارات لا تعرض شريط الأدوات الموحد ──────────────────────────────────
 // صفحات التنقل والأقسام الرئيسية فقط — أي مسار آخر يرث showToolbar=true
-export const NO_TOOLBAR_PATHS = new Set<string>([
+const NO_TOOLBAR_PATHS = new Set<string>([
   "/",                    // الشاشة الرئيسية
   "/sales-module",        // قسم المبيعات
   "/purchases-module",    // قسم المشتريات

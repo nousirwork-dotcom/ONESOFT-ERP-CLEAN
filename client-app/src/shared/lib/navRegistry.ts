@@ -8,15 +8,15 @@ import PosIcon from "@/shared/components/PosIcon";
 import { t } from "@/shared/lib/translations";
 import { canViewHelpServices, canViewHsScreen, HS_PATH_PERM } from "@/shared/lib/hsPermissions";
 
-import { menuSections as salesMenu } from "@/modules/sales/pages/SalesModule";
-import { menuSections as purchasesMenu } from "@/modules/purchases/pages/PurchasesModule";
-import { menuSections as inventoryMenu } from "@/modules/inventory/pages/InventoryModule";
-import { menuSections as manufacturingMenu } from "@/modules/manufacturing/pages/ManufacturingModule";
-import { menuSections as accountingMenu } from "@/modules/accounting/pages/AccountingModule";
-import { menuSections as hrMenu } from "@/modules/hr/pages/HRModule";
-import { menuSections as assetsMenu } from "@/modules/assets/pages/AssetsModule";
-import { menuSections as settingsMenu } from "@/modules/settings/pages/SettingsModule";
-import { menuSections as helpServicesMenu } from "@/modules/helpservices/pages/HelpServicesModule";
+import { menuSections as salesMenu } from "@/modules/sales/pages/SalesMenu";
+import { menuSections as purchasesMenu } from "@/modules/purchases/pages/PurchasesMenu";
+import { menuSections as inventoryMenu } from "@/modules/inventory/pages/InventoryMenu";
+import { menuSections as manufacturingMenu } from "@/modules/manufacturing/pages/ManufacturingMenu";
+import { menuSections as accountingMenu } from "@/modules/accounting/pages/AccountingMenu";
+import { menuSections as hrMenu } from "@/modules/hr/pages/HRMenu";
+import { menuSections as assetsMenu } from "@/modules/assets/pages/AssetsMenu";
+import { menuSections as settingsMenu } from "@/modules/settings/pages/SettingsMenu";
+import { menuSections as helpServicesMenu } from "@/modules/helpservices/pages/HelpServicesMenu";
 
 export type AppModule = {
   path: string;

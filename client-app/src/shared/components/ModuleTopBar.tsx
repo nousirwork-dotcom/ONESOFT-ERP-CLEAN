@@ -1,28 +1,18 @@
+import { useTopBarModule } from "@/shared/hooks/useTopBarModule";
 import { Fragment, type ElementType, type ReactNode } from "react";
 import { ChevronDown, Grid3x3 } from "lucide-react";
 import { useAuth } from "@/core/hooks/useAuth";
 import { useLang } from "@/core/contexts/LanguageContext";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
-import { useModuleTopBar } from "@/core/contexts/UiPrefsContext";
 import HoverMenu, { useHoverMenus } from "@/shared/components/HoverMenu";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/core/ui/dropdown-menu";
-import { moduleLabel, moduleOfPath, moduleSections } from "@/shared/lib/navRegistry";
+import { moduleLabel, moduleSections } from "@/shared/lib/navRegistry";
 
 /**
  * The horizontal module view: one coloured bar across the top, in place of the
  * page header, with the open screen's module and its branches. It stays while
  * screens open under it.
  */
-
-/** The module of the screen in front; null on the home page or when the bar is off. */
-export function useTopBarModule() {
-  const enabled = useModuleTopBar();
-  const { tabs, activeTabId, dashboardVisible } = useTabManager();
-  const tab = tabs.find((t) => t.id === activeTabId);
-  if (!enabled || dashboardVisible || !tab || tab.windowState === "minimized") return null;
-  const module = moduleOfPath(tab.path);
-  return module ? { module, path: tab.path } : null;
-}
 
 /** Sections beyond these go under «المزيد», so the bar never runs out of room. */
 const MAX_SECTIONS = 5;

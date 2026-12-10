@@ -1,3 +1,4 @@
+import { menuSections } from "./InventoryMenu";
 import { CombosForm } from "@/shared/components/ProductCombos";
 import { AttributesForm, VariantsList } from "@/shared/components/ProductAttributes";
 import ModuleShell from "@/shared/components/ModuleShell";
@@ -5,9 +6,9 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import {
-  ChevronDown, ChevronRight, FolderTree, Ruler, Layers, Tag, TrendingUp,
-  ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, ClipboardList, RefreshCw,
-  BarChart3, Settings, Building2, Warehouse, Package, FileText, AlertTriangle, CheckCircle2, TrendingDown, Gift
+  ChevronDown, ChevronRight, FolderTree,    
+      RefreshCw,
+   Settings, Building2, Warehouse, Package,  AlertTriangle, CheckCircle2, TrendingDown
 } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/ui/select";
@@ -28,72 +29,6 @@ import InventoryReports from "./InventoryReports";
 import Products from "./Products";
 
 
-type MenuChild = {
-  id: string;
-  label: string;
-  icon: React.ElementType;
-  path: string;
-};
-type MenuSection = {
-  id: string;
-  label: string;
-  icon: React.ElementType;
-  path?: string;
-  children?: MenuChild[];
-};
-
-export const menuSections: MenuSection[] = [
-  {
-    id: "products-section",
-    label: "الأصناف",
-    icon: Package,
-    children: [
-      { id: "products-list",    label: "دليل الأصناف",          icon: Package,   path: "/inv/products" },
-      { id: "units",            label: "وحدات الأصناف",          icon: Ruler,     path: "/inv/units" },
-      { id: "product-groups",   label: "مجموعات الأصناف",        icon: Layers,    path: "/inv/groups" },
-      { id: "categories",       label: "فئات الأصناف",            icon: Tag,       path: "/inv/categories" },
-      { id: "attributes",       label: "الخصائص",                 icon: Tag,       path: "/inv/attributes" },
-      { id: "variants",         label: "متغيرات الأصناف",          icon: Layers,    path: "/inv/variants" },
-      { id: "combos",           label: "خيارات التركيبات",         icon: Layers,    path: "/inv/combos" },
-      { id: "auto-pricing",     label: "تسعير الأصناف آلياً",     icon: TrendingUp,path: "/inv/pricing" },
-      { id: "free-products",    label: "الأصناف المجانية",         icon: Gift,      path: "/inv/free-products" },
-    ],
-  },
-  {
-    id: "vouchers-section",
-    label: "السندات",
-    icon: FileText,
-    children: [
-      { id: "transfer-voucher", label: "سند تحويل بين المخازن", icon: ArrowLeftRight, path: "/inv/transfer" },
-      { id: "receipt-voucher",  label: "سند توريد",              icon: ArrowDownCircle,path: "/inv/receipt" },
-      { id: "issue-voucher",    label: "سند صرف",                icon: ArrowUpCircle,  path: "/inv/issue" },
-    ],
-  },
-  {
-    id: "inventory-count",
-    label: "شاشة جرد المخزون",
-    icon: ClipboardList,
-    path: "/inv/count",
-  },
-  {
-    id: "invoice-ops",
-    label: "عمليات الفواتير",
-    icon: RefreshCw,
-    children: [
-      { id: "reinstate-invoices",  label: "إعادة تثبيت الفواتير",  icon: RefreshCw, path: "/inv/reinstate" },
-      { id: "regenerate-invoices", label: "إعادة توليد الفواتير",   icon: RefreshCw, path: "/inv/regenerate" },
-    ],
-  },
-  {
-    id: "reports-section",
-    label: "التقارير",
-    icon: BarChart3,
-    children: [
-      { id: "stock-reports",   label: "تقارير المخزون والأصناف", icon: BarChart3, path: "/inv/stock-reports" },
-      { id: "voucher-reports", label: "تقارير سندات المخزن",     icon: FileText,  path: "/inv/voucher-reports" },
-    ],
-  },
-];
 
 // ─── إعادة تثبيت الفواتير ──────────────────────────────────────────────────
 function ReinstateInvoices() {

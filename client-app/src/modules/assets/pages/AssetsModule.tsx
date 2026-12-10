@@ -1,5 +1,6 @@
+import { menuSections } from "./AssetsMenu";
 import { useState } from "react";
-import { BarChart3, Building2, ClipboardList, Eye, FileMinus, FilePen, FileText, FolderTree, Landmark, TrendingDown } from "lucide-react";
+import {  Building2,     FileText } from "lucide-react";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { trpc } from "@/shared/lib/trpc";
 import { AssetDocumentReports, AssetDocuments, AssetOpening } from "./AssetDocuments";
@@ -8,24 +9,6 @@ import { AssetGroups, AssetList } from "./AssetFiles";
 import { AssetReports } from "./AssetReports";
 import { Card, endOfLastMonth, money } from "./parts";
 
-/** Fixed assets: the data board first, then the transactions (files), documents, depreciation, balances, reports last. */
-export const menuSections = [
-  { id: "browse", label: "لوحة البيانات", icon: Eye, path: "/assets/browse" },
-  { id: "files", label: "المعاملات", icon: Building2, children: [
-    { id: "asset-files", label: "ملف الأصول الثابتة", icon: Building2, path: "/assets/list" },
-    { id: "asset-groups", label: "مجموعات الأصول الثابتة", icon: FolderTree, path: "/assets/categories" },
-    { id: "properties", startsGroup: true, label: "مستند خصائص أصل ثابت", icon: FilePen, path: "/assets/properties" },
-    { id: "disposal", label: "مستند تخلص من أصل ثابت", icon: FileMinus, path: "/assets/disposal" },
-    { id: "issue-depreciation", startsGroup: true, label: "إصدار مستندات الإهلاك", icon: TrendingDown, path: "/assets/depreciation" },
-  ] },
-  { id: "balances", label: "الأرصدة", icon: Landmark, children: [
-    { id: "opening", label: "الأرصدة الافتتاحية", icon: Landmark, path: "/assets/opening" },
-  ] },
-  { id: "reports", label: "التقارير", icon: BarChart3, children: [
-    { id: "asset-reports", label: "تقارير الأصول الثابتة", icon: BarChart3, path: "/assets/reports" },
-    { id: "document-reports", label: "تقارير مستندات الأصول الثابتة", icon: ClipboardList, path: "/assets/document-reports" },
-  ] },
-];
 
 /** The module's front page: where the assets stand, and what is due. */
 function Overview({ onSelect }: { onSelect: (id: string) => void }) {

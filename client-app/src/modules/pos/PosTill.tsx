@@ -15,7 +15,8 @@ import { DRAWER_PAGE, posTotals, type PosLine, type PosPrinter } from "@/shared/
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { printOut, printPaperHere, printWithoutServer, routeFor, sendTo, sendToPrinterOf, type PrintKind } from "@/shared/lib/print/directPrint";
 import { trpc, type RouterInputs, type RouterOutputs } from "@/shared/lib/trpc";
-import { CloseSession, toggleFull } from "./PosApp";
+import { CloseSession } from "./PosApp";
+import { toggleFull } from "./fullScreen";
 import { TillViewMenu, useTillView } from "./PosView";
 import { forgetLock, PosLock, useLock } from "./PosLock";
 import { PosOrders } from "./PosOrders";

@@ -3,7 +3,8 @@ import { AccountingIcon, AssetsIcon, DashboardIcon, HelpIcon, HrIcon, InventoryI
 import { mayOpen } from "@/shared/lib/rights";
 import { ApprovalsButton } from "@/shared/components/ApprovalState";
 import { AlertsButton } from "@/shared/components/AlertsButton";
-import ModuleTopBar, { useTopBarModule } from "@/shared/components/ModuleTopBar";
+import ModuleTopBar from "@/shared/components/ModuleTopBar";
+import { useTopBarModule } from "@/shared/hooks/useTopBarModule";
 import { Avatar, AvatarFallback } from "@/core/ui/avatar";
 import { Badge } from "@/core/ui/badge";
 import { Button } from "@/core/ui/button";

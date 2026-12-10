@@ -1,3 +1,5 @@
+import { buildVoucherHtml, escapeHtml } from "@/modules/accounting/lib/voucherHtml";
+import { menuSections } from "./AccountingMenu";
 import { ColumnChooser, columnDrag, useColumnLayout, type ColumnDef } from "@/shared/components/ColumnChooser";
 import { lineTax, splitGross } from "@/shared/lib/lineTax";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
@@ -21,7 +23,7 @@ import {
   type AccountForExport, type TBExportRow, type TBExportTotals,
 } from "@/shared/utils/chartOfAccountsExport";
 import {
-  ChevronDown, ChevronRight, BookOpen, FileText, BarChart3,
+  ChevronDown, ChevronRight, BookOpen, FileText, 
   ClipboardList, Plus, Search, DollarSign, ArrowRight,
   TrendingUp, TrendingDown, Scale, Wallet, Building,
   Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText,
@@ -29,7 +31,7 @@ import {
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
   Eye, Copy, PowerOff, PlusCircle, MoreVertical, AlertTriangle, Save,
-  ExternalLink, Zap, PackageCheck, Layers,
+  ExternalLink, Zap,  
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
 import { Button } from "@/core/ui/button";
@@ -64,61 +66,6 @@ import {
 
 type MenuId = string;
 
-// ─── Menu Structure ────────────────────────────────────────────────────────────
-export const menuSections = [
-  {
-    id: "journal",
-    label: "اليومية العامة",
-    icon: FileText,
-    children: [
-      { id: "journal-list",    label: "القيود اليومية",    icon: ClipboardList,   path: "/accounting/journal" },
-      { id: "receipt-voucher", label: "سند قبض",           icon: ArrowDownCircle, path: "/accounting/receipt" },
-      { id: "payment-voucher", label: "سند صرف",           icon: ArrowUpCircle,   path: "/accounting/payment" },
-      { id: "new-journal",     label: "سند قيد",           icon: FileText,        path: "/accounting/new-journal" },
-      { id: "opening-entry",   label: "سند قيد افتتاحي",  icon: Plus,            path: "/accounting/opening" },
-      { id: "closing-entry",   label: "القيد الختامي",    icon: FileText,        path: "/accounting/closing" },
-    ],
-  },
-  {
-    id: "chart-of-accounts",
-    label: "دليل الحسابات",
-    icon: BookOpen,
-    children: [
-      { id: "accounts-tree",  label: "شجرة الحسابات",    icon: BookOpen,  path: "/accounting/accounts" },
-      { id: "account-ledger", label: "كشف حساب أستاذ",   icon: FileText,  path: "/accounting/ledger" },
-      { id: "own-accounts",   label: "حسابات الملفات",   icon: BookOpen,  path: "/accounting/own-accounts" },
-    ],
-  },
-  {
-    id: "cost-centers",
-    label: "مراكز التكلفة",
-    icon: Building,
-    children: [
-      { id: "cost-centers-list", label: "مراكز التكلفة",  icon: Building, path: "/accounting/cost-centers" },
-      { id: "cost-allocation",   label: "توزيع التكاليف", icon: Scale,    path: "/accounting/cost-allocation" },
-    ],
-  },
-  {
-    id: "financial-reports",
-    label: "التقارير المالية",
-    icon: BarChart3,
-    children: [
-      { id: "trial-balance",    label: "ميزان مراجعة الأستاذ العام", icon: Scale,    path: "/accounting/trial-balance" },
-      { id: "income-statement", label: "قائمة الدخل", icon: TrendingUp,path: "/accounting/income-statement" },
-      { id: "balance-sheet",    label: "الميزانية العمومية",          icon: BarChart3, path: "/accounting/balance-sheet" },
-      { id: "cash-flow",        label: "قائمة التدفقات النقدية",      icon: Wallet,    path: "/accounting/cash-flow" },
-    ],
-  },
-  {
-    id: "posting-ops",
-    label: "الترحيل المحاسبي والمخزني",
-    icon: PackageCheck,
-    children: [
-      { id: "posting-center",     label: "مركز الترحيل",                     icon: Layers, path: "/accounting/posting-center" },
-      { id: "approvals",          label: "الاعتمادات",                       icon: Check, path: "/accounting/approvals" },
-    ],
-  },
-];
 
 
 // ─── Overview ─────────────────────────────────────────────────────────────────
@@ -1360,79 +1307,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   );
 }
 
-const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function PlainPrint({ print, onDone }: { print: () => void; onDone: () => void }) {
   useEffect(() => { print(); onDone(); }, []);
   return null;
-}
-
-// ─── Voucher Print Helper ─────────────────────────────────────────────────────
-export function buildVoucherHtml(v: {
-  voucherNumber: string;
-  voucherDate: string | Date;
-  party: string;
-  amount: string | number;
-  paymentMethod: string;
-  description?: string;
-  notes?: string;
-  voucherType: "receipt" | "payment";
-}, orgName?: string, templateCfg?: { primaryColor?: string } | null, foot: PrintStamp = {}) {
-  const isReceipt = v.voucherType === "receipt";
-  const defaultColor = isReceipt ? "#16A34A" : "#DC2626";
-  const color     = templateCfg?.primaryColor ?? defaultColor;
-  const titleAr   = isReceipt ? "سند قبض" : "سند صرف";
-  const titleEn   = isReceipt ? "RECEIPT VOUCHER" : "PAYMENT VOUCHER";
-  const partyLabel = isReceipt ? "استُلم من / Received From" : "صُرف لـ / Paid To";
-  const amt       = parseFloat(String(v.amount) || "0");
-  const fmtAmt    = amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-  const dateStr   = fmtDate(v.voucherDate);
-  const pmLabels: Record<string, string> = { cash: "نقدي / Cash", check: "شيك / Cheque", transfer: "تحويل / Transfer", card: "بطاقة / Card" };
-  const pmLabel = pmLabels[v.paymentMethod] ?? v.paymentMethod;
-
-  return `<!DOCTYPE html><html dir="rtl" lang="ar">
-<head><meta charset="UTF-8"><title>${titleAr}</title>
-<style>
-  body{font-family:'Cairo',Tahoma,Arial,sans-serif;margin:0;padding:24px;background:#fff;color:#222;font-size:13px}
-  .header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid ${color};padding-bottom:12px;margin-bottom:16px}
-  .title{font-size:22px;font-weight:bold;color:${color}}
-  .title-en{font-size:13px;color:${color};opacity:.8}
-  .org{font-size:12px;color:#555;text-align:left}
-  .row{display:flex;gap:16px;margin-bottom:10px}
-  .field{flex:1;border:1px solid #ddd;border-radius:4px;padding:6px 10px}
-  .field label{font-size:10px;color:#888;display:block;margin-bottom:2px}
-  .field .val{font-size:13px;font-weight:600}
-  .amount-box{border:2px solid ${color};border-radius:8px;padding:16px 24px;text-align:center;margin:20px 0}
-  .amount-label{font-size:11px;color:#666;margin-bottom:4px}
-  .amount-val{font-size:28px;font-weight:bold;color:${color}}
-  .sigs{display:flex;gap:32px;margin-top:40px;align-items:flex-end}
-  .sig{flex:1;text-align:center;border-top:1px solid #999;padding-top:6px;font-size:11px;color:#666}
-  @media print{body{padding:12px}@page{margin:10mm;size:A4}}
-</style></head><body>
-<div class="header">
-  <div><div class="title">${titleAr}</div><div class="title-en">${titleEn}</div></div>
-  <div class="org">${escapeHtml(orgName)}<br/><span style="font-size:11px;color:#888">${escapeHtml(v.voucherNumber)}</span></div>
-</div>
-<div class="row">
-  <div class="field"><label>رقم السند / Voucher No.</label><div class="val">${escapeHtml(v.voucherNumber)}</div></div>
-  <div class="field"><label>التاريخ / Date</label><div class="val">${dateStr}</div></div>
-  <div class="field"><label>طريقة الدفع / Payment Method</label><div class="val">${escapeHtml(pmLabel)}</div></div>
-</div>
-<div class="row">
-  <div class="field" style="flex:2"><label>${partyLabel}</label><div class="val">${escapeHtml(v.party || "—")}</div></div>
-</div>
-${v.description ? `<div class="row"><div class="field" style="flex:2"><label>البيان / Description</label><div class="val">${escapeHtml(v.description)}</div></div></div>` : ""}
-${v.notes ? `<div class="row"><div class="field" style="flex:2"><label>ملاحظات / Notes</label><div class="val">${escapeHtml(v.notes)}</div></div></div>` : ""}
-<div class="amount-box">
-  <div class="amount-label">المبلغ / Amount</div>
-  <div class="amount-val">${fmtAmt}</div>
-</div>
-<div class="sigs">
-  <div class="sig">المستلم / Receiver</div>
-  ${foot.signs?.length ? "" : `<div class="sig">المحاسب / Accountant</div><div class="sig">المدير / Manager</div>`}
-</div>
-${footHtml(foot)}
-</body></html>`;
 }
 
 // ─── VoucherPrintModal ─────────────────────────────────────────────────────────
