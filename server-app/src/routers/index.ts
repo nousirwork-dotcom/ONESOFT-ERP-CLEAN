@@ -42,6 +42,7 @@ import { customersRouter }          from './customers.js';
 import { suppliersRouter }          from './suppliers.js';
 import { productsRouter, categoriesRouter, productGroupsRouter } from './products.js';
 import { attributesRouter } from './attributes.js';
+import { combosRouter } from './combos.js';
 import { accountsRouter, costCentersRouter }                     from './accounts.js';
 import { journalRouter }            from './journal.js';
 import { warehousesRouter }         from './warehouses.js';
@@ -118,6 +119,7 @@ const baseConfig = {
   dashboard:           dashboardRouter,
   products:            productsRouter,
   attributes:          attributesRouter,
+  combos:              combosRouter,
   categories:          categoriesRouter,
   productGroups:       productGroupsRouter,
   customers:           customersRouter,

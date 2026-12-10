@@ -115,7 +115,8 @@ export const isSettingShown = (setting: Setting, values: PosSettings): boolean =
 
 // ── Sums ──────────────────────────────────────────────────────────────────────
 
-export type PosLine = { productId: number; name: string; code: string; unit: string; quantity: number; /** Without tax. */ price: number; discount: number; tax: number; free?: boolean; note?: string };
+export type PosLine = { productId: number; name: string; code: string; unit: string; quantity: number; /** Without tax. */ price: number; discount: number; tax: number; free?: boolean; note?: string;
+  /** A combo: the products chosen in it, each with its share of the price. */ parts?: Array<{ productId: number; name: string; code: string; unit: string; share: number }> };
 const cents = (value: number) => Math.round((value + Number.EPSILON * (value < 0 ? -1 : 1)) * 100) / 100;
 /** As the invoice counts them: the discount, then the tax, line by line. */
 export function posTotals(lines: Array<Pick<PosLine, "quantity" | "price" | "discount" | "tax">>) {

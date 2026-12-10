@@ -314,7 +314,7 @@ const CHANGES: Record<string, Rule> = {
   inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
   journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
   discounts: 'discounts', loyalty: 'loyalty', 'sales.requestDiscount': 'anyone', 'salesInvoices.requestDiscount': 'anyone', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts',
-  products: 'products', attributes: 'products', 'attributes.variant': 'anyone', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
+  products: 'products', attributes: 'products', 'attributes.variant': 'anyone', combos: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',
   alerts: 'settings', documentJournals: 'settings', 'documentJournals.nextNumber': 'anyone', documentTemplates: 'settings', documentTypes: 'settings', fieldDictionary: 'settings',
   paymentMethods: 'settings', taxDefinitions: 'settings', currencies: 'settings', qrSettings: 'settings', postingDefinitions: 'settings', zatca: 'settings',

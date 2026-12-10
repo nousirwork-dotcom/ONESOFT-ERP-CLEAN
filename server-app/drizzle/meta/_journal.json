@@ -1037,6 +1037,13 @@
       "when": 1787209000000,
       "tag": "0148_product_attributes",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1787209100000,
+      "tag": "0149_combos",
+      "breakpoints": true
     }
   ]
 }

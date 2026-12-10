@@ -11,11 +11,26 @@ import { discountsOffline } from '../services/discounts.js';
 import { reportCashiers, salesReport, salesReportInput } from '../services/posSalesReport.js';
 import { findByScan } from '../services/posScan.js';
 import { optionsOf } from './attributes.js';
+import { combosOf } from './combos.js';
 import { assertPosCategory } from './products.js';
 import type { salesRouter } from './sales.js';
 
 const id = z.number().int().positive(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const n = (value: unknown) => Number(value ?? 0);
-const line = z.object({ productId: id, name: z.string().max(500), code: z.string().max(100).default(''), unit: z.string().max(100).default(''), quantity: z.number().positive().max(1_000_000), price: z.number().min(0).max(1e9), discount: z.number().min(0).max(100), tax: z.number().min(0).max(100), free: z.boolean().optional(), own: z.boolean().optional(), note: z.string().max(200).optional() });
+const line = z.object({ productId: id, name: z.string().max(500), code: z.string().max(100).default(''), unit: z.string().max(100).default(''), quantity: z.number().positive().max(1_000_000), price: z.number().min(0).max(1e9), discount: z.number().min(0).max(100), tax: z.number().min(0).max(100), free: z.boolean().optional(), own: z.boolean().optional(), note: z.string().max(200).optional(),
+  /** A combo: the products chosen in it, each with its share of the line's price. */
+  parts: z.array(z.object({ productId: id, name: z.string().max(500), code: z.string().max(100).default(''), unit: z.string().max(100).default(''), share: z.number().min(0).max(1) })).min(1).max(20).optional() });
+/**
+ * The invoice's lines: a combo is its own line at nothing, then a line for each product chosen in it with its share
+ * of the price. They carry the combo's tax, quantity and discount, so the invoice comes to the same total.
+ */
+function invoiceLines(lines: Array<z.infer<typeof line>>) {
+  return lines.flatMap((l) => {
+    if (!l.parts?.length) return [l];
+    const shares = l.parts.reduce((sum, p) => sum + p.share, 0); if (Math.abs(shares - 1) > 0.001) throw refuse(`حصص التركيبة ${l.name} غير صحيحة`);
+    let left = l.price; const parts = l.parts.map((p, i) => { const price = i === l.parts!.length - 1 ? Math.round(left * 10000) / 10000 : Math.round(l.price * p.share * 10000) / 10000; left -= price; return { ...l, parts: undefined, productId: p.productId, name: p.name, code: p.code, unit: p.unit, price }; });
+    return [{ ...l, parts: undefined, price: 0 }, ...parts];
+  });
+}
 const order = z.object({ uuid: z.uuid(), sessionId: id, lines: z.array(line).min(1, 'الطلب فارغ').max(500), customerId: id.nullable(), orderType: z.string().max(50).default(''), orderPlace: z.enum(Object.keys(ORDER_PLACES) as [keyof typeof ORDER_PLACES, ...Array<keyof typeof ORDER_PLACES>]).or(z.literal('')).default(''), kitchenNote: z.string().max(500).default(''), internalNote: z.string().max(500).default(''), name: z.string().max(100).default(''), tableId: id.nullable().default(null), /** As this till last saw it; 0 before it was ever kept. */ rev: z.number().int().min(0).default(0),
   extra: z.object({ /** Printed on the invoice. */ note: z.string().max(500).default(''), coupon: z.string().max(40).default(''), points: z.number().int().min(0).default(0), guests: z.number().int().min(0).max(1000).default(0) }).default({ note: '', coupon: '', points: 0, guests: 0 }) });
 const cartOf = (o: Pick<z.infer<typeof order>, 'lines' | 'customerId' | 'extra'>) => ({ lines: o.lines, customerId: o.customerId, extra: o.extra });
@@ -134,8 +149,12 @@ export const posRouter = router({
     const { rows: products } = await db.execute(sql`SELECT p.id, p.code, p.barcode, p.name, p.unit, p.picture_at, p.variant_of, p.variant_values, ${posCategory} AS group_id, p.item_type, COALESCE(NULLIF(p.branch_prices ->> ${String(register.warehouseId)}, '')::numeric, p.sale_price, 0) AS price, COALESCE(t.value, 0) AS tax, (SELECT sum(v.quantity + v.unposted_quantity) FROM inventory v WHERE v.product_id = p.id AND v.warehouse_id = ${register.warehouseId}) AS stock FROM products p LEFT JOIN tax_definitions t ON t.id = p.tax_id AND t.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active AND p.pos_visible ORDER BY p.name`);
     const { rows: groups } = await db.execute(sql`SELECT g.id, g.name, g.color, g.picture_at FROM pos_categories g WHERE g.org_id = ${orgId} ORDER BY g.sort, g.id`); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
     // A product's attributes (a variant takes its template's choices that make no variant), and a variant its template and values.
-    const options = await optionsOf(db, orgId);
-    return { register: { id: register.id, name: register.name, warehouseId: register.warehouseId, returns: !!register.returnJournalId, settings: register.settings }, products: products.map((p) => ({ id: n(p.id), code: String(p.code ?? ''), barcode: String(p.barcode ?? ''), name: String(p.name), image: pictureUrl('product', n(p.id), p.picture_at), unit: String(p.unit ?? ''), groupId: p.group_id ? n(p.group_id) : null, price: n(p.price), tax: n(p.tax), stock: p.item_type === 'service' ? null : n(p.stock), options: options.get(n(p.variant_of ?? p.id)) ?? [], variantOf: p.variant_of ? n(p.variant_of) : null, variantValues: ((p.variant_values as number[] | null) ?? []).map(Number) })), groups: groups.map((g) => ({ id: n(g.id), name: String(g.name), color: g.color ? String(g.color) : null, image: pictureUrl('category', n(g.id), g.picture_at) })), methods: methods.map((m) => ({ code: String(m.code), name: String(m.name_ar) })) };
+    const options = await optionsOf(db, orgId); const combos = await combosOf(db, orgId);
+    // A combo's products, at this branch's price, though the till may not show them.
+    const inCombos = [...new Set([...combos.values()].flat().flatMap((g) => g.items.map((i) => i.productId)))];
+    const { rows: parts } = inCombos.length ? await db.execute(sql`SELECT p.id, p.code, p.unit, COALESCE(NULLIF(p.branch_prices ->> ${String(register.warehouseId)}, '')::numeric, p.sale_price, 0) AS price FROM products p WHERE p.org_id = ${orgId} AND p.id = ANY(${`{${inCombos.join(',')}}`}::int[])`) : { rows: [] };
+    const partOf = new Map(parts.map((p) => [n(p.id), { code: String(p.code ?? ''), unit: String(p.unit ?? ''), price: n(p.price) }] as const));
+    return { register: { id: register.id, name: register.name, warehouseId: register.warehouseId, returns: !!register.returnJournalId, settings: register.settings }, products: products.map((p) => ({ id: n(p.id), code: String(p.code ?? ''), barcode: String(p.barcode ?? ''), name: String(p.name), image: pictureUrl('product', n(p.id), p.picture_at), unit: String(p.unit ?? ''), groupId: p.group_id ? n(p.group_id) : null, price: n(p.price), tax: n(p.tax), stock: p.item_type === 'service' ? null : n(p.stock), options: options.get(n(p.variant_of ?? p.id)) ?? [], variantOf: p.variant_of ? n(p.variant_of) : null, variantValues: ((p.variant_values as number[] | null) ?? []).map(Number), combo: (combos.get(n(p.id)) ?? []).map((g) => ({ id: g.id, name: g.name, items: g.items.filter((i) => partOf.has(i.productId)).map((i) => ({ ...i, ...partOf.get(i.productId)! })) })) })), groups: groups.map((g) => ({ id: n(g.id), name: String(g.name), color: g.color ? String(g.color) : null, image: pictureUrl('category', n(g.id), g.picture_at) })), methods: methods.map((m) => ({ code: String(m.code), name: String(m.name_ar) })) };
   }),
   /** The discount rules, for the till to go on by itself when the connection drops. */
   offers: protectedProcedure.query(({ ctx }) => discountsOffline(ctx.user, dayHere())),
@@ -218,7 +237,7 @@ export const posRouter = router({
     const create = async () => (await sales(ctx)).salesInvoices.create({
       invoiceNumber: '', draftNumber: input.uuid, invoiceType: 'sale', invoiceDate: day, customerId: input.customerId ?? undefined, customerName: customer ? String(customer.name) : 'عميل نقدي', customerTaxNumber: customer?.tax_number ? String(customer.tax_number) : undefined, warehouseId: register.warehouseId, journalId: register.journalId, couponCode: input.extra.coupon || undefined, redeemPoints: input.extra.points || undefined, notes: [input.extra.note, late && `بيع دون اتصال ${late.at.toLocaleString('en-GB')}، إيصال ${late.receipt}${late.cashier ? `، ${late.cashier}` : ''}`].filter(Boolean).join('\n') || undefined,
       subtotal: totals.subtotal.toFixed(2), discountAmount: totals.discount.toFixed(2), taxAmount: totals.tax.toFixed(2), total: totals.total.toFixed(2), paidAmount: (totals.total - account).toFixed(2), remainingAmount: account.toFixed(2), paymentMethod: account >= totals.total && account > 0 ? 'credit' : 'cash', paymentBreakdown: input.payments, status: account ? 'confirmed' : 'paid',
-      items: input.lines.map((l, sortOrder) => ({ productId: l.productId, productCode: l.code, productName: l.name, unit: l.unit, quantity: String(l.quantity), unitPrice: String(l.price), discountPercent: String(l.discount), discountAmount: (l.quantity * l.price * l.discount / 100).toFixed(4), isFree: l.free || undefined, total: '0', sortOrder })),
+      items: invoiceLines(input.lines).map((l, sortOrder) => ({ productId: l.productId, productCode: l.code, productName: l.name, unit: l.unit, quantity: String(l.quantity), unitPrice: String(l.price), discountPercent: String(l.discount), discountAmount: (l.quantity * l.price * l.discount / 100).toFixed(4), isFree: l.free || undefined, total: '0', sortOrder })),
     }); const saved = await saveOrder(ctx.user, { ...input, tableId, lateDay: late && day, total: totals.total, cart: cartOf(input) }, () => (late ? asLateSale(create) : create()));
     void mailByAmount(register, input.sessionId).catch((error) => console.error('[pos] report:', error));
     // The sale stands even when the kitchen could not be told.
