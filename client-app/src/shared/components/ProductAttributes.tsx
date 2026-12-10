@@ -84,3 +84,16 @@ export function ProductAttributes({ productId, readOnly }: { productId: number; 
     </fieldset>
   );
 }
+
+/** «متغيرات الأصناف»: every variant made from the attributes, by its template. */
+export function VariantsList() {
+  const { data = [], isLoading } = trpc.attributes.variants.useQuery(); const [search, setSearch] = useState("");
+  const words = search.trim().toLowerCase(); const shown = words ? data.filter(v => [v.name, v.code, v.barcode, v.template].some(x => x.toLowerCase().includes(words))) : data;
+  return <div className="mx-auto max-w-5xl space-y-4">
+    <div><h2 className="text-lg font-semibold">متغيرات الأصناف</h2><p className="text-sm text-muted-foreground">كل توليفة من خصائص المتغيرات صنف مستقل بكوده وباركوده وسعره ورصيده. تُنشأ من كارت الصنف الأصلي أو عند أول بيع أو شراء، وتُعدَّل من دليل الأصناف.</p></div>
+    <Input aria-label="بحث" placeholder="بحث بالاسم أو الكود أو الباركود أو الصنف الأصلي" className="h-10 max-w-md" value={search} onChange={e => setSearch(e.target.value)} />
+    <div data-ui="list" className="overflow-x-auto rounded-xl border bg-card"><table className="w-full text-sm"><thead className="bg-muted/40"><tr data-ui="grid-head">{["الصنف الأصلي", "الكود", "المتغيّر", "الباركود", "السعر", "الرصيد"].map(h => <th key={h} className="p-2 text-right">{h}</th>)}</tr></thead>
+      <tbody className="[&>tr:nth-child(even)]:bg-gray-100/70">{isLoading ? <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">جاري التحميل...</td></tr> : shown.length === 0 ? <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">{data.length ? "لا نتائج" : "لا توجد متغيرات بعد. أضف خاصية تُنشئ متغيرات إلى صنف من كارته."}</td></tr>
+        : shown.map(v => <tr key={v.id} className="border-t"><td className="p-2">{v.template}</td><td className="p-2 font-mono">{v.code}</td><td className="p-2 font-medium">{v.name}</td><td className="p-2" dir="ltr">{v.barcode || "-"}</td><td className="p-2" dir="ltr">{v.price.toFixed(2)}</td><td className={`p-2 ${v.stock < 0 ? "text-destructive" : ""}`} dir="ltr">{v.stock}</td></tr>)}</tbody></table></div>
+  </div>;
+}

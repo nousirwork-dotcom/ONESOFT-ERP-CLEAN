@@ -155,6 +155,9 @@ export const attributesRouter = router({
     for (const [sort, l] of input.lines.entries()) await tx.execute(sql`INSERT INTO product_attribute_lines (org_id, product_id, attribute_id, required, value_ids, sort) VALUES (${orgId}, ${input.productId}, ${l.attributeId}, ${l.required}, ${`{${l.valueIds.join(',')}}`}::int[], ${sort})`);
     return { made: await makeInstant(tx, orgId, input.productId) };
   })),
+  /** «متغيرات الأصناف»: every variant, with its template, code, barcode, price and stock. */
+  variants: protectedProcedure.query(async ({ ctx }) => (await rows(db, sql`SELECT p.id, p.code, p.name, p.barcode, p.sale_price, t.name AS template, t.code AS template_code, (SELECT sum(i.quantity) FROM inventory i WHERE i.product_id = p.id) AS stock
+    FROM products p JOIN products t ON t.id = p.variant_of WHERE p.org_id = ${ctx.user.orgId} ORDER BY t.name, p.code`)).map((p) => ({ id: n(p.id), code: String(p.code ?? ''), name: String(p.name), barcode: String(p.barcode ?? ''), price: n(p.sale_price), template: String(p.template), templateCode: String(p.template_code ?? ''), stock: n(p.stock) }))),
   /** The variant for the values chosen: found, or made now (a template whose variants are made when first sold or bought). */
   variant: protectedProcedure.input(z.object({ productId: id, valueIds: z.array(id).min(1).max(20) })).mutation(({ ctx, input }) => db.transaction(async (tx) => variantFor(tx, ctx.user.orgId, input.productId, input.valueIds))),
 });

@@ -1,3 +1,4 @@
+import { AttributesForm, VariantsList } from "@/shared/components/ProductAttributes";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState } from "react";
 import { useLocation } from "wouter";
@@ -50,6 +51,8 @@ export const menuSections: MenuSection[] = [
       { id: "units",            label: "وحدات الأصناف",          icon: Ruler,     path: "/inv/units" },
       { id: "product-groups",   label: "مجموعات الأصناف",        icon: Layers,    path: "/inv/groups" },
       { id: "categories",       label: "فئات الأصناف",            icon: Tag,       path: "/inv/categories" },
+      { id: "attributes",       label: "الخصائص",                 icon: Tag,       path: "/inv/attributes" },
+      { id: "variants",         label: "متغيرات الأصناف",          icon: Layers,    path: "/inv/variants" },
       { id: "auto-pricing",     label: "تسعير الأصناف آلياً",     icon: TrendingUp,path: "/inv/pricing" },
       { id: "free-products",    label: "الأصناف المجانية",         icon: Gift,      path: "/inv/free-products" },
     ],
@@ -136,6 +139,8 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "units": return <Units />;
     case "product-groups": return <ProductGroups />;
     case "categories": return <CategoryTree />;
+    case "attributes": return <AttributesForm />;
+    case "variants": return <VariantsList />;
     case "auto-pricing": return <AutoPricing />;
     case "free-products": return <FreeProducts />;
     case "transfer-voucher": return <StockVouchers initialTab="transfer" />;
@@ -180,6 +185,8 @@ export function InvProductsTab()       { return <InvSubPage activeId="products-l
 export function InvUnitsTab()          { return <InvSubPage activeId="units" />; }
 export function InvGroupsTab()         { return <InvSubPage activeId="product-groups" />; }
 export function InvCategoriesTab()     { return <InvSubPage activeId="categories" />; }
+export function InvAttributesTab()     { return <InvSubPage activeId="attributes" />; }
+export function InvVariantsTab()       { return <InvSubPage activeId="variants" />; }
 export function InvPricingTab()        { return <InvSubPage activeId="auto-pricing" />; }
 export function InvFreeProductsTab()   { return <InvSubPage activeId="free-products" />; }
 export function InvTransferTab()       { return <InvSubPage activeId="transfer-voucher" />; }

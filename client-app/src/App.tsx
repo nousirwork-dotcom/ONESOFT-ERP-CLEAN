@@ -52,7 +52,7 @@ import AssetsModule, {
   AssetsDepreciationDocTab, AssetsOpeningTab, AssetsBrowseTab, AssetsReportsTab, AssetsDocumentReportsTab,
 } from "@/modules/assets/pages/AssetsModule";
 import InventoryModule, {
-  InvProductsTab, InvUnitsTab, InvGroupsTab, InvCategoriesTab,
+  InvProductsTab, InvUnitsTab, InvGroupsTab, InvCategoriesTab, InvAttributesTab, InvVariantsTab,
   InvPricingTab, InvFreeProductsTab, InvTransferTab, InvReceiptTab, InvIssueTab,
   InvCountTab, InvStockReportsTab, InvVoucherReportsTab, InvReinstateTab, InvRegenerateTab,
 } from "@/modules/inventory/pages/InventoryModule";
@@ -272,6 +272,8 @@ export const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/inv/categories":      InvCategoriesTab,
   "/inv/pricing":         InvPricingTab,
   "/inv/free-products":   InvFreeProductsTab,
+  "/inv/attributes":      InvAttributesTab,
+  "/inv/variants":        InvVariantsTab,
   "/inv/transfer":        InvTransferTab,
   "/inv/receipt":         InvReceiptTab,
   "/inv/issue":           InvIssueTab,
