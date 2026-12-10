@@ -1,4 +1,5 @@
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
+import { forDocuments } from "@/shared/lib/documentProducts";
 import PosIcon from "@/shared/components/PosIcon";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect } from "react";
@@ -516,7 +517,7 @@ function SalesInvoicePage() {
   const [items, setItems] = useState<{ id: number; name: string; qty: number; price: number; discount: number }[]>([]);
   const [search, setSearch] = useState("");
   const [invoiceFormDate, setInvoiceFormDate] = useState(new Date().toISOString().split("T")[0]);
-  const { data: products } = trpc.products.list.useQuery({ search });
+  const { data: products } = trpc.products.list.useQuery({ search }, { select: forDocuments });
 
   const addItem = (p: any) => {
     setItems(prev => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertNoTemplates } from '../lib/variants.js';
 import { eq, and, desc, like, or, inArray, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -725,6 +726,7 @@ export const salesRouter = router({
           });
           throw e;
         }
+        await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
         if (items.length > 0) {
           await tx.insert(salesInvoiceItems).values(
             items.map((item, idx) => ({
@@ -1091,6 +1093,7 @@ export const salesRouter = router({
         }).where(and(eq(salesInvoices.id, id), eq(salesInvoices.orgId, ctx.user.orgId)));
         if (items) {
           await tx.delete(salesInvoiceItems).where(eq(salesInvoiceItems.invoiceId, id));
+          await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
           if (items.length > 0) {
             await tx.insert(salesInvoiceItems).values(
               items.map((item, idx) => ({

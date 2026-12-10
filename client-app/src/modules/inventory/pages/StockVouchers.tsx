@@ -1,4 +1,5 @@
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
+import { forDocuments } from "@/shared/lib/documentProducts";
 import { useRef, useState } from "react";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
@@ -53,7 +54,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
   const { data: vouchers = [], isLoading, error } = trpc.stockVouchers.list.useQuery({ type });
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
-  const { data: products = [] } = trpc.products.list.useQuery();
+  const { data: products = [] } = trpc.products.list.useQuery(undefined, { select: forDocuments });
   const [creating, setCreatingOnly] = useState(false);
   const [editing, setEditing] = useState<EditedVoucher | undefined>();
   const setCreating = (open: boolean) => { setEditing(undefined); setCreatingOnly(open); };

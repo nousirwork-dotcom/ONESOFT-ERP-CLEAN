@@ -1,4 +1,5 @@
 import ModuleShell from "@/shared/components/ModuleShell";
+import { forDocuments } from "@/shared/lib/documentProducts";
 import { useState, useMemo, useCallback } from "react";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
@@ -502,7 +503,7 @@ type InvoiceType = "invoice" | "return" | "order";
 
 function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
   const suppliersQuery = trpc.suppliers.list.useQuery();
-  const productsQuery = trpc.products.list.useQuery();
+  const productsQuery = trpc.products.list.useQuery(undefined, { select: forDocuments });
   const listQuery = trpc.purchases.list.useQuery({ invoiceType });
   const createMutation = trpc.purchases.create.useMutation({
     onSuccess: () => {

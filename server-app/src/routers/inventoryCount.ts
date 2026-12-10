@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertNoTemplates } from '../lib/variants.js';
 import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
@@ -86,6 +87,7 @@ export const inventoryCountRouter = router({
       const count = await lockDraft(tx, orgId, input.countId);
       const product = await tx.query.products.findFirst({ where: and(eq(products.id, input.productId), eq(products.orgId, orgId)) });
       if (!product) throw new Error('الصنف غير موجود');
+      await assertNoTemplates(tx, orgId, [product.id]);
       const same = and(eq(inventoryCountItems.countId, count.id), eq(inventoryCountItems.productId, product.id));
       if (await tx.query.inventoryCountItems.findFirst({ where: same })) throw new Error('الصنف موجود في الجرد بالفعل');
       const stock = await tx.query.inventory.findFirst({

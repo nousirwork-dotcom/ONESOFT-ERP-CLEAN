@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertNoTemplates } from '../lib/variants.js';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
@@ -407,6 +408,7 @@ export const purchasesRouter = router({
           invoiceDate: new Date(invoiceData.invoiceDate),
           ...(dueDate ? { dueDate: new Date(dueDate) } : {}),
         }).returning();
+        await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
         if (items.length > 0) {
           await tx.insert(purchaseInvoiceItems).values(
             items.map((item, idx) => ({
@@ -498,6 +500,7 @@ export const purchasesRouter = router({
         }).where(and(eq(purchaseInvoices.id, id), eq(purchaseInvoices.orgId, ctx.user.orgId)));
         if (items) {
           await tx.delete(purchaseInvoiceItems).where(eq(purchaseInvoiceItems.invoiceId, id));
+          await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
           if (items.length > 0) {
             await tx.insert(purchaseInvoiceItems).values(
               items.map((item, idx) => ({

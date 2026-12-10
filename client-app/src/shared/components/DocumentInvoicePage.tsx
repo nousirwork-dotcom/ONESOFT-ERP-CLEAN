@@ -2,6 +2,7 @@
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
+import { forDocuments } from "@/shared/lib/documentProducts";
 import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
@@ -394,7 +395,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
     retry: 2,
     refetchOnMount: "always",
   });
-  const productsQuery   = trpc.products.list.useQuery({});
+  const productsQuery   = trpc.products.list.useQuery({}, { select: forDocuments });
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
   const journalsQuery   = trpc.documentJournals.list.useQuery({ docType: config.journalDocType });

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { forDocuments } from "@/shared/lib/documentProducts";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
@@ -21,7 +22,7 @@ export default function InventoryCount() {
   const utils = trpc.useUtils();
   const { data: counts = [], isLoading, error } = trpc.inventoryCount.list.useQuery();
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
-  const { data: products = [] } = trpc.products.list.useQuery();
+  const { data: products = [] } = trpc.products.list.useQuery(undefined, { select: forDocuments });
   const [creating, setCreating] = useState(false);
   const [warehouseId, setWarehouseId] = useState("");
   const [notes, setNotes] = useState("");

@@ -7,6 +7,7 @@
  * - تنقل Tab/Enter بين خلايا الجدول
  * - بحث الأصناف بالاسم أو الكود
  */
+import { forDocuments } from "@/shared/lib/documentProducts";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
@@ -362,7 +363,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── Queries ───────────────────────────────────────────────────────────────
   const customersQuery   = trpc.customers.list.useQuery();
   const warehousesQuery  = trpc.warehouses.list.useQuery();
-  const productsQuery    = trpc.products.list.useQuery();
+  const productsQuery    = trpc.products.list.useQuery(undefined, { select: forDocuments });
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
   const journalsQuery    = trpc.documentJournals.list.useQuery({ docType: "sales_invoice" });

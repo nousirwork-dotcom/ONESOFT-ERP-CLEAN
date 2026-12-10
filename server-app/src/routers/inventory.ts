@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertNoTemplates } from '../lib/variants.js';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { stockVouchers, stockVoucherItems, products, documentJournals, warehouses } from '../schema.js';
@@ -214,6 +215,7 @@ export const stockVouchersRouter = router({
           ? await tx.update(stockVouchers).set(values).where(eq(stockVouchers.id, replaced.id)).returning()
           : await tx.insert(stockVouchers).values({ ...values, orgId: ctx.user.orgId, userId: ctx.user.id }).returning();
 
+        await assertNoTemplates(tx, ctx.user.orgId, validatedItems.map((item: { productId?: number | null }) => item.productId));
         const savedItems = await tx.insert(stockVoucherItems).values(
           validatedItems.map((item, i) => ({ ...item, voucherId: v.id, orgId: ctx.user.orgId, sortOrder: i })),
         ).returning();

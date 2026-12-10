@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isTemplate } from '../lib/variants.js';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -108,10 +109,14 @@ export const productsRouter = router({
       if (input?.categoryId) {
         conditions.push(eq(products.groupId, input.categoryId));
       }
-      return db.query.products.findMany({
+      const list = await db.query.products.findMany({
         where: and(...conditions),
         orderBy: (p, { asc }) => [asc(p.name)],
       });
+      // A template (its attributes make variants) is not picked on a document: its variants are.
+      const { rows: templates } = await db.execute(sql`SELECT p.id FROM products p WHERE p.org_id = ${ctx.user.orgId} AND ${isTemplate(sql`p.id`)}`);
+      const ids = new Set(templates.map((t) => Number(t.id)));
+      return list.map((p) => ({ ...p, isTemplate: ids.has(p.id) }));
     }),
 
   search: protectedProcedure
