@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertAssetsFree } from '../services/fixedAssets.js';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -90,7 +91,7 @@ export const journalRouter = router({
       const isDraft = status === 'draft';
       const entry = await db.transaction(async (tx) => {
         const replaced = replacedId ? await lockManualEntry(tx, orgId, replacedId) : null;
-        if (replaced) await assertMayReplace(ctx.user, 'journal_entry', replaced.userId);
+        if (replaced) { await assertMayReplace(ctx.user, 'journal_entry', replaced.userId); await assertAssetsFree(tx as never, orgId, { table: 'entry', id: replaced.id }); }
         await assertOpenDays(tx, orgId, replaced?.entryDate, entryDate);
         await assertFiscalDay(tx, orgId, entryDate);
         if (replaced && replaced.status !== 'draft' && replaced.status !== 'unposted') {
@@ -156,6 +157,7 @@ export const journalRouter = router({
     .mutation(({ ctx, input }) => db.transaction(async (tx) => {
       const entry = await lockManualEntry(tx, ctx.user.orgId, input.id);
       if (entry.status === 'posted') throw new Error('لا يمكن حذف قيد مرحَّل — يجب فك الترحيل أولاً');
+      await assertAssetsFree(tx as never, ctx.user.orgId, { table: 'entry', id: entry.id });
       await assertOpenDays(tx, ctx.user.orgId, entry.entryDate);
       await removeLiveEffect(tx, ctx.user.orgId, 'journal_entry', entry.id);
       await dropApproval(tx, ctx.user.orgId, 'entry', entry.id);

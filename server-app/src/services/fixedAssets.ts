@@ -227,3 +227,21 @@ export async function unpostDocument(user: { id: number; orgId: number }, id: nu
     return { success: true };
   });
 }
+
+/**
+ * An entry or a voucher that names a fixed asset's own account (its cost, or its accumulated
+ * depreciation) is part of what the asset's documents were worked out from: once the asset has a
+ * depreciation, properties or disposal document, the entry cannot be changed, deleted or unposted
+ * until those documents are taken away.
+ */
+export async function assertAssetsFree(client: DbClient, orgId: number, source: { table: 'entry' | 'receipt' | 'payment'; id: number }) {
+  const accounts = source.table === 'entry'
+    ? sql`SELECT account_id FROM journal_entry_lines WHERE entry_id = ${source.id} UNION SELECT account_id FROM pending_account_movements WHERE org_id = ${orgId} AND source_doc_type = 'journal_entry' AND source_doc_id = ${source.id}`
+    : sql`SELECT unnest(ARRAY[account_id, contra_account_id]) FROM ${sql.raw(source.table === 'receipt' ? 'receipt_vouchers' : 'payment_vouchers')} WHERE id = ${source.id} AND org_id = ${orgId}`;
+  const held = await rowsOf(client, sql`SELECT a.code, a.name, string_agg(DISTINCT d.number, '، ' ORDER BY d.number) AS documents
+    FROM fixed_assets a JOIN asset_document_lines l ON l.asset_id = a.id JOIN asset_documents d ON d.id = l.document_id
+    WHERE a.org_id = ${orgId} AND (a.asset_account_id IN (${accounts}) OR a.accumulated_account_id IN (${accounts}))
+      AND NOT EXISTS (SELECT 1 FROM asset_groups g WHERE g.org_id = a.org_id AND (g.asset_account_id IN (a.asset_account_id, a.accumulated_account_id) OR g.accumulated_account_id IN (a.asset_account_id, a.accumulated_account_id)))
+    GROUP BY a.id, a.code, a.name ORDER BY a.code`);
+  if (held.length) throw refuse(`على هذا المستند حساب الأصل ${held.map((a) => `${String(a.code)} ${String(a.name)}`).join('، ')}، وللأصل مستندات: ${held.map((a) => String(a.documents)).join('، ')}. لا يتغير ولا يُحذف ولا يُفك ترحيله قبل حذف مستندات الأصل`, 'CONFLICT');
+}

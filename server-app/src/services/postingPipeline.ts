@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { assertAssetsFree } from './fixedAssets.js';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import type { DbClient } from './PostingEngine.js';
@@ -385,6 +386,8 @@ export async function documentsOfRun(orgId: number, runId: string, action: 'post
 }
 
 export async function unpostDocument(user: PostingUser, table: PostingTable, id: number, reason?: string, runId?: string) {
+  // Before anything else: an entry on an asset with documents stays as it is.
+  if (table === 'entry' || table === 'receipt' || table === 'payment') await assertAssetsFree(db as unknown as DbClient, user.orgId, { table, id });
   const doc = await loadDocument(db, user.orgId, table, id);
   if (!doc) throw new Error('المستند غير موجود');
   const entry = { user, table, doc, action: 'unpost' as const, trigger: runId ? 'periodic' as const : 'manual' as const, runId };

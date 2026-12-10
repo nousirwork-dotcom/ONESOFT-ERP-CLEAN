@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertAssetsFree } from '../services/fixedAssets.js';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { vouchers, receiptVouchers, paymentVouchers, documentJournals, customers, suppliers } from '../schema.js';
@@ -126,6 +127,7 @@ async function replacedVoucher(tx: DbClient, user: PermissionUser, source: Vouch
   if (!id) return null;
   const voucher = await lockVoucher(tx, source, user.orgId, id);
   if (voucher.isPosted) throw new Error('لا يمكن تعديل سند مرحَّل — يجب فك الترحيل أولاً');
+  await assertAssetsFree(tx, user.orgId, { table: source === 'receipt_voucher' ? 'receipt' : 'payment', id: voucher.id });
   await assertOpenDays(tx, user.orgId, voucher.voucherDate);
   await assertMayReplace(user, source, voucher.userId);
   if (source === 'receipt_voucher' && (await cardCharge(tx, id)).length) throw new Error('السند شحن كارت هدية، فلا يتعدل. احذفه واشحن من جديد');
@@ -157,6 +159,7 @@ const voucherActions = (source: VoucherSource, engineTable: 'receipt' | 'payment
     .mutation(({ ctx, input }) => db.transaction(async (tx) => {
       const voucher = await lockVoucher(tx, source, ctx.user.orgId, input.id);
       if (voucher.isPosted) throw new Error('لا يمكن حذف سند مرحَّل — يجب فك الترحيل أولاً');
+      await assertAssetsFree(tx, ctx.user.orgId, { table: engineTable, id: voucher.id });
       await assertOpenDays(tx, ctx.user.orgId, voucher.voucherDate);
       if (source === 'receipt_voucher') {
         // Deleting takes the charge off the card, which must still have it.

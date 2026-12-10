@@ -1614,6 +1614,9 @@ async function main() {
       const prop = await caller.fixedAssets.saveDocument({ kind: 'properties', date: '2030-01-31', journalId: propBook, description: '', lines: [{ assetId: lap, newMethod: 'declining', newRate: 20, note: '' }] } as any);
       await caller.fixedAssets.post({ id: prop.id });
       assert((await caller.fixedAssets.document({ id: prop.id })).number.startsWith('AP'), 'a properties document numbered by its book');
+      // The entry that bought it holds while the asset has documents: no unposting, no deleting.
+      const bought = Number((await q(client, "SELECT id FROM journal_entries WHERE org_id = $1 AND reference = 'L'", [orgId])).rows[0].id);
+      await refused(() => caller.journal.unpost({ id: bought }), 'مستندات الأصل', 'the buying entry of an asset with documents');
       const due = (await caller.fixedAssets.dueDepreciation({ to: '2030-12-31', assetIds: [lap] }))[0];
       assert(due && Math.abs(due.amount - Math.round(3000 * 20 * 334 / 36500 * 100) / 100) < 0.02, 'declining: a yearly fifth of the book value: ' + JSON.stringify(due));
       await refused(() => own.open({ kind: 'customer', id: nour.id }).then((r) => { if (r.created) throw new Error('opened twice'); throw new Error('ok-once'); }), 'ok-once', 'an account opens once');
