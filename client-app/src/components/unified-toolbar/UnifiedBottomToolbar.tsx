@@ -92,7 +92,6 @@ export function UnifiedBottomToolbar({
 
     const rect = toolsButtonRef.current.getBoundingClientRect();
     const menuWidth = 220;
-    const estimatedMenuHeight = 320;
     const screenGap = 8;
 
     const left = Math.min(
@@ -100,17 +99,14 @@ export function UnifiedBottomToolbar({
       Math.max(screenGap, rect.right - menuWidth),
     );
 
-    let top = rect.top - estimatedMenuHeight - screenGap;
-    if (top < screenGap) {
-      top = rect.bottom + screenGap;
-    }
-
-    setMenuStyle({
-      position: "fixed",
-      top,
-      left,
-      width: menuWidth,
-      zIndex: 100_000,
+    // Right above its button, whatever its height (its bottom at the button's top); below it only
+    // when there is less room above than below. It scrolls when it is taller than the room it has.
+    const above = rect.top - screenGap * 2;
+    const below = window.innerHeight - rect.bottom - screenGap * 2;
+    setMenuStyle(above >= Math.min(240, below) ? {
+      position: "fixed", bottom: window.innerHeight - rect.top + screenGap, left, width: menuWidth, maxHeight: above, overflowY: "auto", zIndex: 100_000,
+    } : {
+      position: "fixed", top: rect.bottom + screenGap, left, width: menuWidth, maxHeight: below, overflowY: "auto", zIndex: 100_000,
     });
   }, [toolsOpen]);
 

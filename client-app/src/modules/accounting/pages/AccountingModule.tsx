@@ -506,6 +506,57 @@ let jLineSeq = 0;
 /** A line's own name, that its tax line points to. */
 const newLineKey = () => `n${Date.now().toString(36)}${(jLineSeq++).toString(36)}`;
 
+const RELATION_NAMES: Record<string, string> = { source: "المستند الأصلي", generated: "ناتج عن هذا القيد", generated_by: "ولّد هذا القيد" };
+/** Document kinds an entry may be linked to, by name. */
+const RELATED_DOC_NAMES: Record<string, string> = { journal_entry: "سند قيد", fixed_asset: "مستند أصول ثابتة", stock_receipt: "سند توريد مخزني", stock_issue: "سند صرف مخزني", sales_cogs: "تكلفة مبيعات", payroll: "مسير رواتب" };
+const ENTRY_STATUS_NAMES: Record<string, string> = { draft: "مسودة", unposted: "غير مرحّل", posted: "مرحّل", cancelled: "ملغي" };
+type EntryRelation = { documentType: string; documentId: number | null; documentNumber: string | null; relationType: string; date: string | Date | null };
+
+/** «مستندات مرتبطة» and «نشاط المستخدمين» of a saved entry, in a window over it. */
+function EntryToolWindow({ kind, entryId, entryNumber, onClose, onOpen }: { kind: "related" | "activity"; entryId: number; entryNumber: string; onClose: () => void; onOpen: (row: EntryRelation) => void }) {
+  const related = trpc.documentTools.journalEntryRelations.useQuery({ documentId: entryId }, { enabled: kind === "related" });
+  const activity = trpc.documentTools.journalEntryActivity.useQuery({ documentId: entryId }, { enabled: kind === "activity" });
+  const day = (d: string | Date | null) => d ? String(typeof d === "string" ? d : d.toISOString()).slice(0, 10) : "-";
+  const loading = kind === "related" ? related.isLoading : activity.isLoading;
+  // A failed request says so; it is never shown as «nothing there».
+  const failed = (kind === "related" ? related.error : activity.error)?.message;
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent dir="rtl" className="max-w-2xl rounded-2xl p-0">
+        <DialogHeader className="border-b px-4 py-2 text-right"><DialogTitle className="text-base">{kind === "related" ? "مستندات مرتبطة" : "نشاط المستخدمين"} — {entryNumber}</DialogTitle></DialogHeader>
+        <div className="max-h-[60vh] overflow-y-auto p-4">
+          {loading ? <p className="py-6 text-center text-sm text-muted-foreground">جارٍ التحميل...</p>
+            : failed ? <p role="alert" className="py-6 text-center text-sm text-destructive">تعذّر جلب البيانات: {failed}</p>
+            : kind === "related" ? (
+            <ListTable heads={["نوع المستند", "رقم المستند", "التاريخ", "العلاقة", ""]} empty={!related.data?.rows.length && "لا توجد مستندات مرتبطة بهذا القيد."}>
+              {(related.data?.rows ?? []).map((r, i) => (
+                <tr key={i} className="border-t">
+                  <td className="p-2">{RELATED_DOC_NAMES[r.documentType] ?? SOURCE_DOC_LABELS[r.documentType] ?? r.documentType}</td>
+                  <td className="p-2 font-mono" dir="ltr">{r.documentNumber ?? r.documentId ?? "-"}</td>
+                  <td className="p-2" dir="ltr">{day(r.date)}</td>
+                  <td className="p-2">{RELATION_NAMES[r.relationType] ?? r.relationType}</td>
+                  <td className="p-2"><Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpen(r)}>فتح</Button></td>
+                </tr>
+              ))}
+            </ListTable>
+          ) : (
+            <ListTable heads={["المستخدم", "العملية", "التاريخ", "الوقت", "الحالة الآن"]} empty={!activity.data?.rows.length && "لا يوجد نشاط مسجل."}>
+              {(activity.data?.rows ?? []).map((r, i) => { const at = r.at ? new Date(r.at) : null; return (
+                <tr key={i} className="border-t">
+                  <td className="p-2">{r.user ?? "-"}</td><td className="p-2">إنشاء القيد</td>
+                  <td className="p-2" dir="ltr">{at ? at.toISOString().slice(0, 10) : "-"}</td>
+                  <td className="p-2" dir="ltr">{at ? at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "-"}</td>
+                  <td className="p-2">{ENTRY_STATUS_NAMES[r.status] ?? r.status}</td>
+                </tr>
+              ); })}
+            </ListTable>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** The journal entry, as a window over the screen: the entry's head, its lines, the totals, and the command bar below. */
 function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, onClose }: { voucherType?: string; onNavigateTo?: (id: MenuId) => void; /** An entry to show as the window opens. */ openEntryId?: number | null; onClose?: () => void }) {
   const DRAFT_KEY = JE_DRAFT_PREFIX + voucherType;
@@ -1074,6 +1125,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const close = () => confirmIfDirty(() => (onClose ? onClose() : onNavigateTo?.("journal-list")));
   const navTo = (idx: number) => { if (isJournalEmpty()) navigateTo(idx); else recordNavigation.requestTransition(() => navigateTo(idx)); };
   const locked = entryStatus === "posted" || entryStatus === "cancelled";
+  const [toolWindow, setToolWindow] = useState<"related" | "activity" | null>(null);
   const actions: ToolbarActionMap = {
     save: { stateEnabled: balanced && !locked && !createMutation.isPending, loading: createMutation.isPending, disabledReason: locked ? "القيد مرحّل: فك الترحيل أولًا" : "القيد غير متوازن", onClick: () => { handleSave(); } },
     draft: { stateEnabled: !locked, disabledReason: "القيد مرحّل", onClick: () => { handleSaveDraft(); } },
@@ -1090,10 +1142,16 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     print: { onClick: () => { handlePrint(); } },
     exit: { onClick: close },
   };
+  // The bar's tools, as on every document.
+  const unsaved = "لم يُحفظ القيد بعد";
   const tools = [
-    { id: "reverse", label: "عكس القيد", enabled: !!savedEntryId, disabledReason: "لم يُحفظ القيد بعد", onClick: () => { handleReverse(); } },
-    { id: "post", label: "ترحيل القيد", enabled: !!actions.approve?.stateEnabled, onClick: actions.approve?.onClick },
-    { id: "unpost", label: "فك ترحيل القيد", enabled: !!actions.cancel?.stateEnabled, onClick: actions.cancel?.onClick },
+    { id: "reverse", label: "عكس القيد", enabled: !!savedEntryId, disabledReason: unsaved, onClick: () => { handleReverse(); } },
+    { id: "post", label: "ترحيل القيد", enabled: !!actions.approve?.stateEnabled, disabledReason: actions.approve?.disabledReason, onClick: actions.approve?.onClick },
+    { id: "unpost", label: "إلغاء ترحيل القيد", enabled: !!actions.cancel?.stateEnabled, disabledReason: actions.cancel?.disabledReason, onClick: actions.cancel?.onClick },
+    { id: "suspend", label: "تعليق ترحيل القيد", enabled: false, disabledReason: "القيد يُرحَّل أو يُحفظ مسودة؛ لا تعليق له" },
+    { id: "related", label: "مستندات مرتبطة", separatorBefore: true, enabled: !!savedEntryId, disabledReason: unsaved, onClick: () => setToolWindow("related") },
+    { id: "activity", label: "نشاط المستخدمين", enabled: !!savedEntryId, disabledReason: unsaved, onClick: () => setToolWindow("activity") },
+    { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "المرفقات لم تُفعَّل بعد في البرنامج" },
   ];
 
   return (
@@ -1111,11 +1169,18 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               <div className="flex shrink-0 items-center gap-2">{statusBadge}<Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={close}><X className="h-4 w-4" /></Button></div>
             </div>
           </DialogHeader>
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-5 py-4">
+      {toolWindow && savedEntryId && <EntryToolWindow kind={toolWindow} entryId={savedEntryId} entryNumber={savedEntryNumber}
+        onClose={() => setToolWindow(null)}
+        onOpen={row => {
+          setToolWindow(null);
+          if (row.documentType === "journal_entry" && row.documentId) { const at = navList.findIndex(e => e.id === row.documentId); if (at >= 0) navTo(at); return; }
+          const page = SOURCE_DOC_PAGE[row.documentType]; if (page && onNavigateTo) onNavigateTo(page); else toast.info(`المستند: ${row.documentNumber ?? row.documentId ?? ""}`);
+        }} />}
       {printing && savedEntryId && <DocumentPrintWindow doc={{ kind: "journal", id: savedEntryId }} onClose={() => setPrinting(false)} fallback={<PlainPrint print={printPlain} onDone={() => setPrinting(false)} />} />}
 
       {/* ── Header Fields ── */}
-      <Card data-ui="card" className="gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
+      <Card data-ui="card" className="shrink-0 gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
         <CardContent className="space-y-2 px-4 py-3">
           {/* Row 1: قيد #, تاريخ التحرير, بناء على and its number — one row */}
           <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
@@ -1159,7 +1224,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
             <Label className="shrink-0 text-xs text-muted-foreground">بناء على</Label>
             <div className="w-44 shrink-0">
               {entryType === "auto"
-                ? <Input value={SOURCE_DOC_LABELS[sourceDocType] ?? sourceDocType} readOnly className="h-7 text-xs bg-amber-50/40 border-amber-200/60 text-amber-800" />
+                ? <Input value={SOURCE_DOC_LABELS[sourceDocType] ?? RELATED_DOC_NAMES[sourceDocType] ?? sourceDocType} readOnly className="h-7 text-xs bg-amber-50/40 border-amber-200/60 text-amber-800" />
                 : <Select value={basedOnDocType || "none"} onValueChange={v => setBasedOnDocType(v === "none" ? "" : v)}>
                     <SelectTrigger className="h-7 text-xs w-full">
                       <SelectValue placeholder="نوع المستند..." />
@@ -1216,10 +1281,10 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         onSelect={(id, name, nature) => { handleAccountSelect(pickerTarget, id, name, nature); setShowPicker(false); }}
       />
 
-      <Card data-ui="card" className="gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
-        <div className="overflow-x-auto bg-white">
-          <Table className="h-[290px]">
-            <TableHeader>
+      <Card data-ui="card" className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
+        <div className="min-h-[180px] flex-1 overflow-auto bg-white">
+          <table data-slot="table" className="h-full w-full caption-bottom border-collapse text-[13px]">
+            <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-[#EBE7DF]">
               <TableRow className="bg-muted/30">
                 <TableHead className="text-xs w-8 text-center">#</TableHead>
                 {cols.visible.map(k => (
@@ -1349,24 +1414,12 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               {/* The free height goes here: the sheet keeps room for about five lines; the totals are in the boxes under it. */}
               <TableRow aria-hidden className="h-full border-0 hover:bg-transparent"><TableCell className="bg-muted p-0" /><TableCell colSpan={cols.visible.length + 1} className="p-0" /></TableRow>
             </TableBody>
-          </Table>
+          </table>
         </div>
 
         {/* Footer */}
-        {/* Under the totals, as Aswaq's: debit, credit and the difference, each in its box. */}
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-border px-3 py-2" role="group" aria-label="إجماليات القيد">
-          {([
-            ["إجمالي مدين", fmtAmount(totalDebit), "text-sky-700"],
-            ["إجمالي دائن", fmtAmount(totalCredit), "text-rose-700"],
-            ["الفرق", fmtAmount(diff), diff < 0.001 ? "text-emerald-600" : "text-rose-600"],
-          ] as const).map(([label, value, tone]) => (
-            <label key={label} className="flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground">{label}</span>
-              <output dir="ltr" className={`flex h-7 w-36 items-center justify-end rounded-md border border-input bg-white px-2 text-sm font-bold ${tone}`}>{value}</output>
-            </label>
-          ))}
-        </div>
-        <div className="p-3 flex items-center justify-between border-t border-border bg-muted/10 flex-wrap gap-2">
+        {/* Under the lines: the line buttons, and the totals in their boxes, on one row. */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-3 py-2">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={addLine}>
               <Plus className="w-3 h-3" /> إضافة سطر
@@ -1374,9 +1427,18 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
             <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertAbove(selectedLineIdx)} title="سطر فارغ فوق السطر المحدد (Ctrl+Insert)">
               <Plus className="w-3 h-3" /> إدراج سطر فوق {selectedLineIdx + 1}
             </Button>
-            <span className="text-[10px] text-muted-foreground hidden sm:block">
-              Tab/Enter: التالي · F2: بحث الحسابات · Ctrl+S أو F10: حفظ · F3: جديد · Ctrl+K: نسخة · Ctrl+Insert: سطر فوق الحالي · اسحب العنوان لتغيير مكانه، وطرفه لتغيير عرضه
-            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2" role="group" aria-label="إجماليات القيد">
+            {([
+              ["إجمالي مدين", fmtAmount(totalDebit), "text-sky-700"],
+              ["إجمالي دائن", fmtAmount(totalCredit), "text-rose-700"],
+              ["الفرق", fmtAmount(diff), diff < 0.001 ? "text-emerald-600" : "text-rose-600"],
+            ] as const).map(([label, value, tone]) => (
+              <label key={label} className="flex items-center gap-2 text-xs">
+                <span className="text-muted-foreground">{label}</span>
+                <output dir="ltr" className={`flex h-7 w-36 items-center justify-end rounded-md border border-input bg-white px-2 text-sm font-bold ${tone}`}>{value}</output>
+              </label>
+            ))}
           </div>
         </div>
       </Card>
