@@ -1108,11 +1108,11 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               <div className="flex shrink-0 items-center gap-2">{statusBadge}<Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={close}><X className="h-4 w-4" /></Button></div>
             </div>
           </DialogHeader>
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
       {printing && savedEntryId && <DocumentPrintWindow doc={{ kind: "journal", id: savedEntryId }} onClose={() => setPrinting(false)} fallback={<PlainPrint print={printPlain} onDone={() => setPrinting(false)} />} />}
 
       {/* ── Header Fields ── */}
-      <Card data-ui="card" className="gap-0 rounded-none border-0 !bg-transparent py-0 shadow-none">
+      <Card data-ui="card" className="gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
         <CardContent className="space-y-2 px-4 py-3">
           {/* Row 1: قيد #, تاريخ التحرير, بناء على and its number — one row */}
           <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
@@ -1213,7 +1213,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         onSelect={(id, name, nature) => { handleAccountSelect(pickerTarget, id, name, nature); setShowPicker(false); }}
       />
 
-      <Card data-ui="card" className="gap-0 rounded-none border-0 !bg-transparent py-0 shadow-none">
+      <Card data-ui="card" className="gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
         <div className="overflow-x-auto bg-white">
           <Table className="h-[290px]">
             <TableHeader>
