@@ -130,7 +130,7 @@ function EntryPreview({ id }: { id: number }) {
 
 /** A kind of document: its list, and a new one. */
 /** A kind of asset document: its list, and its window. `embedded` shows the list inside another screen, without its own page and heading. */
-export function AssetDocuments({ kind, embedded }: { kind: DocKind; embedded?: boolean }) {
+export function AssetDocuments({ kind, embedded, issue }: { kind: DocKind; embedded?: boolean; /** A button beside «مستند جديد», such as issuing depreciation. */ issue?: ReactNode }) {
   const utils = trpc.useUtils(); const { data, isLoading } = trpc.fixedAssets.documents.useQuery({ kind }); const [open, setOpen] = useState<Draft | null>(null);
   const remove = trpc.fixedAssets.removeDocument.useMutation({ onSuccess: () => { toast.success("تم حذف المستند"); void utils.fixedAssets.invalidate(); }, onError: failed });
   const load = async (id: number) => { const d = await utils.fixedAssets.document.fetch({ id }); setOpen({ ...d, lines: d.lines.map(l => ({ ...l })) }); };
@@ -140,7 +140,7 @@ export function AssetDocuments({ kind, embedded }: { kind: DocKind; embedded?: b
     <Frame>
       {open && <DocumentWindow key={`${open.id ?? "new"}`} start={open} records={{ ids: (data ?? []).map(d => d.id), onOpen: id => void load(id) }} onNew={() => setOpen(blank())} onClose={() => setOpen(null)} />}
       {embedded ? <div className="flex items-center justify-end"><Button type="button" variant="outline" size="sm" onClick={() => setOpen(blank())}><Plus className="ml-1 h-4 w-4" />مستند إهلاك يدوي</Button></div>
-        : <><div className="flex items-center justify-between"><h1 className="!text-xl font-bold">{KIND_NAMES[kind]}</h1><Button onClick={() => setOpen(blank())}><Plus className="ml-1 h-4 w-4" />مستند جديد</Button></div>
+        : <><div className="flex items-center justify-between"><h1 className="!text-xl font-bold">{KIND_NAMES[kind]}</h1><div className="flex gap-2">{issue}<Button variant={issue ? "outline" : "default"} onClick={() => setOpen(blank())}><Plus className="ml-1 h-4 w-4" />{issue ? "مستند إهلاك يدوي" : "مستند جديد"}</Button></div></div>
       <p className="text-sm text-muted-foreground">{HINTS[kind]}</p></>}
       <ListTable heads={["الرقم", "التاريخ", "البيان", "الفرع", "الأصول", kind === "disposal" ? "الثمن" : "المبلغ", "القيد", "الحالة", ""]} empty={!data?.length && (isLoading ? "جاري التحميل..." : "لا توجد مستندات بعد")}>
         {data?.map(d => <tr key={d.id} className="cursor-pointer border-t hover:bg-muted/40" onDoubleClick={() => void load(d.id)}>

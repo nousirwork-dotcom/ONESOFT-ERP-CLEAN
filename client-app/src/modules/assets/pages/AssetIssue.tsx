@@ -3,19 +3,25 @@ import { CalendarClock } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { FormSection, FormTitle, ListTable } from "@/shared/components/FormWindow";
+import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 import { AssetDocuments } from "./AssetDocuments";
 import { Badge, BranchSelect, DateField, endOfLastMonth, Field, FIELD, GroupSelect, money } from "./parts";
 
 type Issued = RouterOutputs["fixedAssets"]["issueDepreciation"]["issued"];
 
-/**
- * «إصدار مستندات الإهلاك», laid out as the asset file is: a document for each month up to the date,
- * with every asset due in it, from the day after its last depreciation. Issuing again never takes
- * the same days twice. A month with more assets than a document holds has more documents.
- */
+/** «إصدار مستندات الإهلاك»: the depreciation documents, and «إصدار مستند إهلاك» opening the issuing window. */
 export function IssueDepreciation() {
+  const [issuing, setIssuing] = useState(false);
+  return <>{issuing && <IssueWindow onClose={() => setIssuing(false)} />}<AssetDocuments kind="depreciation" issue={<Button type="button" onClick={() => setIssuing(true)}><CalendarClock className="ml-1 h-4 w-4" />إصدار مستند إهلاك</Button>} /></>;
+}
+
+/**
+ * The issuing window, as the asset file's: a document for each month up to the date, with every asset
+ * due in it, from the day after its last depreciation. Issuing again never takes the same days twice.
+ * A month with more assets than a document holds has more documents.
+ */
+function IssueWindow({ onClose }: { onClose: () => void }) {
   const utils = trpc.useUtils();
   const [to, setTo] = useState(endOfLastMonth()); const [book, setBook] = useState<number | null>(null); const [note, setNote] = useState(""); const [post, setPost] = useState(true);
   const [group, setGroup] = useState<number | null>(null); const [branch, setBranch] = useState<number | null>(null);
@@ -34,9 +40,8 @@ export function IssueDepreciation() {
   const run = () => { setIssued(null); issue.mutate({ to, groupId: group ?? undefined, warehouseId: branch ?? undefined, fromCode, toCode, fromAccount, toAccount, journalId: chosen, size, post, description: note }); };
 
   return (
-    <div dir="rtl" className="mx-auto w-full max-w-5xl overflow-clip rounded-2xl border border-border bg-card shadow-lg">
-      <div className="border-b px-6 py-4"><FormTitle icon={CalendarClock} title={<h2 className="text-xl font-semibold leading-none">إصدار مستندات الإهلاك</h2>} hint="مستند لكل شهر حتى التاريخ، بكل الأصول المستحقة فيه، من اليوم التالي لآخر إهلاك لكل أصل. تكرار الإصدار لا يُهلك نفس الأيام مرتين." /></div>
-      <div className="space-y-4 px-6 py-5">
+    <FormWindow wide icon={CalendarClock} title="إصدار مستندات الإهلاك" hint="مستند لكل شهر حتى التاريخ، بكل الأصول المستحقة فيه، من اليوم التالي لآخر إهلاك لكل أصل. تكرار الإصدار لا يُهلك نفس الأيام مرتين." saving={issue.isPending} disabled={!list.length} submitLabel={post ? "إصدار وترحيل" : "إصدار مسودة"} onClose={onClose} onSubmit={run}
+      footer={<><Button type="button" disabled={!list.length || issue.isPending} onClick={run}>{issue.isPending ? "جاري الإصدار..." : post ? "إصدار وترحيل" : "إصدار مسودة"}</Button><span className="text-sm text-muted-foreground">{list.length} أصل على {months} شهر، الإجمالي <b dir="ltr">{money(total)}</b></span></>}>
         <FormSection title="بيانات الإصدار">
           <Field label="دفتر المستندات" hint={books && !books.length ? "أنشئ دفترًا لمستند الإهلاك من الإعدادات ← دفاتر المستندات" : undefined}><select aria-label="دفتر المستندات" className={FIELD} value={chosen ?? ""} onChange={e => setBook(Number(e.target.value) || null)}><option value="">الدفتر الافتراضي</option>{books?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <DateField label="الإهلاك حتى تاريخ" value={to} onChange={setTo} />
@@ -49,7 +54,7 @@ export function IssueDepreciation() {
           <Field label="من كود أصل"><Input dir="ltr" maxLength={30} value={fromCode} onChange={e => setFromCode(e.target.value.trim())} /></Field><Field label="إلى كود أصل"><Input dir="ltr" maxLength={30} value={toCode} onChange={e => setToCode(e.target.value.trim())} /></Field>
           <Field label="من حساب" hint="كود حساب الأصل"><Input dir="ltr" maxLength={30} value={fromAccount} onChange={e => setFromAccount(e.target.value.trim())} /></Field><Field label="إلى حساب"><Input dir="ltr" maxLength={30} value={toAccount} onChange={e => setToAccount(e.target.value.trim())} /></Field>
         </FormSection>
-        <FormSection title="الأصول المستحقة" hint={`${list.length} أصل على ${months} شهر، الإجمالي ${money(total)}. آلات الإنتاج تُهلك من «مستندات الإهلاك الصادرة» ← «مستند إهلاك يدوي»، بإدخال ساعات تشغيلها.`}>
+        <FormSection title="الأصول المستحقة" hint="آلات الإنتاج تُهلك بـ«مستند إهلاك يدوي» تُدخل فيه ساعات تشغيلها.">
           <div className="col-span-2"><ListTable heads={["الأصل", "القيمة الدفترية", "من", "إلى", "الإهلاك"]} empty={!list.length && (isFetching ? "جاري الحساب..." : "لا يوجد إهلاك مستحق حتى هذا التاريخ")}>
             {list.map(d => <tr key={d.assetId} className="border-t"><td className="p-2"><b className="font-mono">{d.code}</b> {d.name}</td><td className="p-2" dir="ltr">{money(d.bookValue)}</td><td className="p-2">{d.from}</td><td className="p-2">{d.to}</td><td className="p-2 font-semibold" dir="ltr">{money(d.amount)}</td></tr>)}
           </ListTable></div>
@@ -59,12 +64,6 @@ export function IssueDepreciation() {
             {issued.flatMap(d => d.lines.map(l => <tr key={`${d.id}-${l.code}`} className="border-t"><td className="p-2 font-mono">{l.code}</td><td className="p-2">{l.name}</td><td className="p-2" dir="ltr">{money(l.amount)}</td><td className="p-2 font-mono">{d.number}</td><td className="p-2"><Badge tone={d.posted ? "ok" : "draft"}>{d.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>))}
           </ListTable></div>
         </FormSection>}
-        <FormSection title="مستندات الإهلاك الصادرة" hint="افتح المستند لعرضه أو فك ترحيله. ولآلة إنتاج: «مستند إهلاك يدوي» تُدخل فيه ساعات تشغيلها."><AssetDocuments kind="depreciation" embedded /></FormSection>
-      </div>
-      <div className="sticky bottom-0 flex items-center gap-2 border-t bg-card px-6 py-3">
-        <Button type="button" disabled={!list.length || issue.isPending} onClick={run}>{issue.isPending ? "جاري الإصدار..." : post ? "إصدار وترحيل" : "إصدار مسودة"}</Button>
-        <span className="text-sm text-muted-foreground">{list.length} أصل، <b dir="ltr">{money(total)}</b></span>
-      </div>
-    </div>
+    </FormWindow>
   );
 }
