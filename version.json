@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0146_asset_usage",
+  "schemaVersion": "0147_pos_notes_cash",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

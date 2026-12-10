@@ -125,3 +125,12 @@ export function posTotals(lines: Array<Pick<PosLine, "quantity" | "price" | "dis
   const total = cents(gross - off + tax); const parts = { discount: cents(off), tax: cents(tax) };
   return { subtotal: cents(total - parts.tax + parts.discount), ...parts, total };
 }
+
+// ── The organization's lists ─────────────────────────────────────────────────
+
+/** Ready notes the cashier picks instead of typing, until the organization sets its own. */
+export const USUAL_NOTES = ["انتظار", "للتقديم", "مستعجل", "بدون صوص", "بدون بصل", "حار"];
+/** The Saudi riyal's banknotes and coins, until the organization sets its own. */
+export const USUAL_DENOMINATIONS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+/** A note picked from the ready ones, added to what is written. */
+export const withNote = (text: string, note: string) => (text.trim() ? `${text.trim()}، ${note}` : note);

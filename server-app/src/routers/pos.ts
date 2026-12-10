@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { ORDER_PLACES, posTotals, readPosSettings, shortcutClash } from '../../../client-app/src/shared/lib/posSettings.js';
+import { ORDER_PLACES, posTotals, readPosSettings, shortcutClash, USUAL_DENOMINATIONS, USUAL_NOTES } from '../../../client-app/src/shared/lib/posSettings.js';
 import { db } from '../db.js';
 import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
@@ -238,6 +238,24 @@ export const posRouter = router({
     const { rows } = await db.execute(sql`SELECT o.uuid, o.state, o.total, o.order_type, o.internal_note, o.at, o.session_id, o.name AS held_name, r.name AS register, u.name AS cashier, i.id AS invoice_id, i.invoice_number, i.invoice_type, i.customer_name, i.total AS invoice_total, i.payment_breakdown FROM pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id LEFT JOIN users u ON u.id = o.user_id LEFT JOIN sales_invoices i ON i.id = o.invoice_id
       WHERE o.org_id = ${ctx.user.orgId} AND o.state <> 'paying' ${input.invoiceIds?.length ? sql`AND o.invoice_id IN (${sql.join(input.invoiceIds.map((x) => sql`${x}`), sql`, `)})` : sql``} ${branches.length ? sql`AND r.warehouse_id IN (${sql.join(branches.map((b) => sql`${b}`), sql`, `)})` : sql``} ${input.invoiceIds?.length ? sql`` : sql`${input.registerId ? sql`AND r.id = ${input.registerId}` : sql``} ${input.sessionId ? sql`AND s.id = ${input.sessionId}` : sql``} ${input.from ? sql`AND o.day >= ${input.from}::date` : sql``} ${input.to ? sql`AND o.day <= ${input.to}::date` : sql``} ${input.state ? sql`AND o.state = ${input.state}` : sql``}`} ${!input.invoiceIds?.length && input.search.trim() ? sql`AND (i.invoice_number ILIKE ${like} OR i.customer_name ILIKE ${like} OR o.name ILIKE ${like})` : sql``} ORDER BY o.at DESC LIMIT 500`);
     return rows.map((o) => ({ uuid: String(o.uuid), state: String(o.state) as 'paid' | 'held' | 'cancelled', invoiceId: o.invoice_id ? n(o.invoice_id) : null, number: String(o.invoice_number ?? o.held_name ?? ''), isReturn: o.invoice_type === 'return', customer: String(o.customer_name ?? ''), register: String(o.register), cashier: String(o.cashier ?? ''), sessionId: n(o.session_id), orderType: String(o.order_type), note: String(o.internal_note), at: new Date(o.at as string), total: o.invoice_total === null ? n(o.total) : n(o.invoice_total) * (o.invoice_type === 'return' ? -1 : 1), methods: Object.keys((o.payment_breakdown ?? {}) as object) }));
+  }),
+  /** The organization's ready notes and the banknotes and coins its drawers are counted by. */
+  lists: protectedProcedure.query(async ({ ctx }) => {
+    const { rows: [row] } = await db.execute(sql`SELECT notes, denominations FROM pos_lists WHERE org_id = ${ctx.user.orgId}`);
+    const notes = Array.isArray(row?.notes) ? (row.notes as unknown[]).map(String) : USUAL_NOTES;
+    const denominations = Array.isArray(row?.denominations) ? (row.denominations as unknown[]).map(Number).filter((v) => v > 0) : USUAL_DENOMINATIONS;
+    return { notes, denominations: [...denominations].sort((a, b) => a - b) };
+  }),
+  saveLists: protectedProcedure.input(z.object({
+    notes: z.array(z.string().trim().min(1, 'اكتب نص الملاحظة').max(100)).max(100).optional(),
+    denominations: z.array(z.number().positive('الفئة أكبر من صفر').max(1_000_000)).max(50).optional(),
+  })).mutation(async ({ ctx, input }) => {
+    if (input.notes && new Set(input.notes).size !== input.notes.length) throw refuse('توجد ملاحظة مكررة');
+    const values = input.denominations?.map((v) => Math.round(v * 100) / 100); if (values && new Set(values).size !== values.length) throw refuse('توجد فئة مكررة');
+    const notes = input.notes ? JSON.stringify(input.notes) : null; const cash = values ? JSON.stringify(values) : null;
+    await db.execute(sql`INSERT INTO pos_lists (org_id, notes, denominations) VALUES (${ctx.user.orgId}, ${notes}::jsonb, ${cash}::jsonb)
+      ON CONFLICT (org_id) DO UPDATE SET notes = COALESCE(${notes}::jsonb, pos_lists.notes), denominations = COALESCE(${cash}::jsonb, pos_lists.denominations), updated_at = now()`);
+    return { success: true };
   }),
   /** The paid sales a scanned receipt or invoice QR, invoice number or product barcode points to. */
   scan: protectedProcedure.input(z.object({ code: z.string().max(4000) })).query(async ({ ctx, input }) => findByScan(ctx.user.orgId, (await rightsOf(ctx.user)).branches, input.code)),

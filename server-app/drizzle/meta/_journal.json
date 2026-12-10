@@ -1023,6 +1023,13 @@
       "when": 1787208800000,
       "tag": "0146_asset_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1787208900000,
+      "tag": "0147_pos_notes_cash",
+      "breakpoints": true
     }
   ]
 }
