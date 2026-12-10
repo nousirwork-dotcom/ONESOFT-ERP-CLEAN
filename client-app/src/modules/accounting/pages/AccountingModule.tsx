@@ -6,7 +6,6 @@ import { ColumnChooser, columnDrag, useColumnLayout, type ColumnDef } from "@/sh
 import { lineTax, splitGross } from "@/shared/lib/lineTax";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
-import { FormTitle } from "@/shared/components/FormWindow";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { OwnAccountsSettings } from "./OwnAccountsSettings";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
@@ -28,7 +27,7 @@ import {
   ChevronDown, ChevronRight, BookOpen, FileText, 
   ClipboardList, Plus, Search, DollarSign, ArrowRight,
   TrendingUp, TrendingDown, Scale, Wallet, Building,
-  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText,
+  Printer, Download, X, Check, RefreshCw, Edit2, Trash2, BookText, Tags,
   ArrowUpCircle, ArrowDownCircle, Upload, AlertCircle,
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
@@ -458,7 +457,7 @@ const SOURCE_DOC_PAGE: Record<string, MenuId> = {
 };
 
 /** The columns of a journal entry's lines: the user shows, hides and reorders them. */
-type JCol = "account" | "description" | "debit" | "credit" | "tax" | "gross" | "currency" | "costCenter" | "transferRelation" | "supplierTaxNumber" | "supplierInvoiceNumber" | "supplierInvoiceDate";
+type JCol = "account" | "description" | "debit" | "credit" | "tax" | "gross" | "currency" | "costCenter" | "analytic" | "transferRelation" | "supplierTaxNumber" | "supplierInvoiceNumber" | "supplierInvoiceDate";
 const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
   { key: "account", label: "الحساب", required: true },
   { key: "description", label: "شرح" },
@@ -468,6 +467,7 @@ const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
   { key: "gross", label: "المبلغ شامل الضريبة" },
   { key: "currency", label: "عملة" },
   { key: "costCenter", label: "مركز التكلفة" },
+  { key: "analytic", label: "الكود التحليلي" },
   { key: "transferRelation", label: "علاقة التحويل" },
   { key: "supplierTaxNumber", label: "الرقم الضريبي للمورد", hidden: true },
   { key: "supplierInvoiceNumber", label: "رقم فاتورة المورد", hidden: true },
@@ -477,7 +477,7 @@ const JOURNAL_COLUMNS: ColumnDef<JCol>[] = [
 const JOURNAL_TYPED: JCol[] = ["description", "debit", "credit", "gross", "transferRelation", "supplierTaxNumber", "supplierInvoiceNumber"];
 const JCOL_CLASS: Record<JCol, string> = {
   account: "min-w-[220px]", description: "min-w-[150px]", debit: "min-w-[110px] text-center text-sky-700", credit: "min-w-[110px] text-center text-rose-700", tax: "w-24", gross: "w-32 text-center",
-  currency: "w-24", costCenter: "w-28", transferRelation: "w-28", supplierTaxNumber: "w-36", supplierInvoiceNumber: "w-32", supplierInvoiceDate: "w-36",
+  currency: "w-24", costCenter: "w-28", analytic: "min-w-[150px]", transferRelation: "w-28", supplierTaxNumber: "w-36", supplierInvoiceNumber: "w-32", supplierInvoiceDate: "w-36",
 };
 let jLineSeq = 0;
 /** A line's own name, that its tax line points to. */
@@ -495,6 +495,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const accountsQuery    = trpc.accounts.list.useQuery();
   const costCentersQuery = trpc.costCenters.list.useQuery();
   const taxesQuery       = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
+  const analyticQuery    = trpc.analyticCodes.list.useQuery(undefined, { staleTime: 60000 });
+  /** The analytic codes a line may carry: those that may be used. */
+  const usableCodes = useMemo(() => (analyticQuery.data ?? []).filter(c => c.usable).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true })), [analyticQuery.data]);
   /** The taxes a line may carry: percentages. */
   const lineTaxes = useMemo(() => (taxesQuery.data ?? []).filter(t => t.category === "tax" && t.valueType === "percentage"), [taxesQuery.data]);
   const journalListQuery = trpc.journal.list.useQuery();
@@ -549,7 +552,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
 
   const emptyLine = () => ({ key: newLineKey(), accountId: "", accountName: "", description: "", debit: "", credit: "", costCenterId: "", transferRelation: "", currency: "SAR", nature: "",
     /** The line's tax, and on a tax line the line it is the tax of. */ taxId: "", taxOf: "", /** The amount with tax as typed. */ gross: "",
-    supplierTaxNumber: "", supplierInvoiceNumber: "", supplierInvoiceDate: "" });
+    supplierTaxNumber: "", supplierInvoiceNumber: "", supplierInvoiceDate: "",
+    /** What the movement is for (الكود التحليلي). */ analyticCodeId: "" });
   type JLine = ReturnType<typeof emptyLine>;
 
   // ── Saved entry tracking ───────────────────────────────────────────────────
@@ -616,6 +620,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
           supplierTaxNumber: l.supplierTaxNumber ?? "",
           supplierInvoiceNumber: l.supplierInvoiceNumber ?? "",
           supplierInvoiceDate: l.supplierInvoiceDate ?? "",
+          analyticCodeId: l.analyticCodeId ? String(l.analyticCodeId) : "",
           accountId: l.accountId?.toString() ?? "",
           accountName: l.accountName ?? "",
           description: l.description ?? "",
@@ -642,7 +647,9 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   }, [navList]);
 
   // ── Auto-draft ─────────────────────────────────────────────────────────────
+  // An unsaved new entry comes back as it was left, quietly; never over an entry opened from the list.
   useEffect(() => {
+    if (openEntryId) return;
     try {
       const draft = localStorage.getItem(DRAFT_KEY);
       if (draft) {
@@ -653,7 +660,6 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
           setEntryDate(d.entryDate ?? new Date().toISOString().split("T")[0]);
           setBasedOn(d.basedOn ?? "");
           setEntryStatus("draft");
-          toast.info("تم استرجاع مسودة القيد");
         }
       }
     } catch {}
@@ -702,7 +708,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       const base = old ?? { ...emptyLine(), taxOf: l.key, accountId: acc ? String(acc.id) : "", accountName: acc?.name ?? "", nature: acc?.nature ?? "",
         description: `${tax.name.startsWith("ضريبة") ? tax.name : `ضريبة ${tax.name}`}${l.description ? ` — ${l.description}` : ""}`, currency: l.currency, costCenterId: l.costCenterId };
       out.push({ ...base, debit: debit > 0 ? amount.toFixed(2) : "", credit: debit > 0 ? "" : amount.toFixed(2),
-        supplierTaxNumber: l.supplierTaxNumber, supplierInvoiceNumber: l.supplierInvoiceNumber, supplierInvoiceDate: l.supplierInvoiceDate });
+        supplierTaxNumber: l.supplierTaxNumber, supplierInvoiceNumber: l.supplierInvoiceNumber, supplierInvoiceDate: l.supplierInvoiceDate, analyticCodeId: l.analyticCodeId });
     }
     return out;
   }, [accountsQuery.data, lineTaxes]);
@@ -731,6 +737,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     const taxLine = lines.find(t => t.taxOf === l.key);
     return (amount + (parseFloat(taxLine?.debit ?? "") || parseFloat(taxLine?.credit ?? "") || 0)).toFixed(2);
   };
+  /** A line's analytic code; the code's account and cost centre fill the line where it has none. */
+  const setLineAnalytic = (i: number, id: string) => setLines(prev => withTaxes(prev.map((l, idx) => {
+    if (idx !== i) return l;
+    const code = usableCodes.find(c => String(c.id) === id);
+    const acc = code?.accountId && !l.accountId ? ((accountsQuery.data ?? []) as TJAcc[]).find(a => a.id === code.accountId) : undefined;
+    return { ...l, analyticCodeId: id, ...(acc ? { accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "" } : {}), ...(code?.costCenterId && !l.costCenterId ? { costCenterId: String(code.costCenterId) } : {}) };
+  })));
   /** A tax line taken away takes the tax off its line. */
   const removeLine = useCallback((i: number) => setLines(prev => {
     const gone = prev[i]; if (!gone) return prev;
@@ -794,6 +807,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
           // A tax goes with its line only when its tax line goes too.
           taxId: l.taxId && kept.some(t => t.taxOf === l.key) ? Number(l.taxId) : undefined,
           taxOf: l.taxOf ? order.get(l.taxOf) : undefined,
+          analyticCodeId: l.analyticCodeId ? Number(l.analyticCodeId) : undefined,
         }));
       })(),
     });
@@ -1046,10 +1060,15 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <DialogContent dir="rtl" showCloseButton={false} className="w-[75vw] min-w-[min(900px,calc(100vw-32px))] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[calc(100vw-32px)]">
         <div className="flex h-[75vh] min-h-[min(520px,calc(100vh-40px))] flex-col">
-          <DialogHeader className="shrink-0 border-b px-6 py-3 text-right">
+          <DialogHeader className="shrink-0 border-b px-4 py-1.5 text-right">
             <div className="flex items-center justify-between gap-4">
-              <FormTitle icon={BookText} title={<DialogTitle className="text-xl">{voucherType === "opening" ? "سند قيد افتتاحي" : "سند قيد"}{savedEntryNumber ? ` ${savedEntryNumber}` : ""}</DialogTitle>} hint={savedEntryId ? "تعديل القيد" : "قيد جديد"} />
-              <div className="flex shrink-0 items-center gap-2">{statusBadge}<Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="text-muted-foreground hover:text-foreground" onClick={close}><X className="h-4 w-4" /></Button></div>
+              {/* A thin head: the icon, the entry and its number on one line. */}
+              <div className="flex items-center gap-2">
+                <BookText className="h-4 w-4 text-primary" aria-hidden />
+                <DialogTitle className="text-base font-bold">{voucherType === "opening" ? "سند قيد افتتاحي" : "سند قيد"}{savedEntryNumber ? ` ${savedEntryNumber}` : ""}</DialogTitle>
+                <span className="text-xs text-muted-foreground">{savedEntryId ? "تعديل القيد" : "قيد جديد"}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">{statusBadge}<Button type="button" variant="ghost" size="icon" aria-label="إغلاق" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={close}><X className="h-4 w-4" /></Button></div>
             </div>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-4">
@@ -1240,6 +1259,15 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                           {costCentersQuery.data?.map(c => (
                             <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
                           ))}
+                        </SelectContent>
+                      </Select>
+                    );
+                    case "analytic": return (
+                      <Select value={line.analyticCodeId || "none"} onValueChange={v => setLineAnalytic(i, v === "none" ? "" : v)} disabled={isTax}>
+                        <SelectTrigger className="h-7 text-xs" aria-label={`الكود التحليلي — السطر ${i + 1}`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">—</SelectItem>
+                          {usableCodes.map(c => <SelectItem key={c.id} value={String(c.id)}>{c.code} - {c.name}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     );
@@ -2005,7 +2033,7 @@ function PaymentVoucherPage() {
 }
 
 // ─── Journal List (دفتر اليومية) ──────────────────────────────────────────────
-function JournalListPage({ onOpenEntry }: { onOpenEntry?: (id: number) => void }) {
+function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) => void; /** «إضافة قيد»: the entry window, empty. */ onNew?: () => void }) {
   const listQuery = trpc.journal.list.useQuery(undefined);
   const [search, setSearch] = useState("");
   const filtered = listQuery.data?.filter(e =>
@@ -2023,9 +2051,10 @@ function JournalListPage({ onOpenEntry }: { onOpenEntry?: (id: number) => void }
             <Search className="absolute right-2 top-1.5 w-3 h-3 text-muted-foreground" />
             <Input value={search} onChange={e => setSearch(e.target.value)} className="h-7 text-xs pr-7 w-48" placeholder="بحث..." />
           </div>
-          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => listQuery.refetch()}>
+          <Button variant="outline" size="sm" className="h-7 text-xs" aria-label="تحديث" onClick={() => listQuery.refetch()}>
             <RefreshCw className="w-3 h-3" />
           </Button>
+          {onNew && <Button size="sm" className="h-7 gap-1 text-xs" onClick={onNew}><Plus className="h-3 w-3" /> إضافة قيد</Button>}
         </div>
       </div>
       <Card className="border-border/60">
@@ -3750,6 +3779,144 @@ function CostCentersPage() {
   );
 }
 
+// ─── Analytic codes (الأكواد التحليلية) ─────────────────────────────────────────
+type AnalyticRow = { id: number; code: string; name: string; name2: string | null; parentId: number | null; level: number; usable: boolean; accountId: number | null; costCenterId: number | null; notes: string | null };
+type AnalyticForm = { id?: number; code: string; name: string; name2: string; parentId: number | null; usable: boolean; accountId: number | null; costCenterId: number | null; notes: string };
+const NEW_ANALYTIC = (parent?: AnalyticRow): AnalyticForm => ({ code: "", name: "", name2: "", parentId: parent?.id ?? null, usable: true, accountId: parent?.accountId ?? null, costCenterId: parent?.costCenterId ?? null, notes: "" });
+const analyticForm = (c: AnalyticRow): AnalyticForm => ({ id: c.id, code: c.code, name: c.name, name2: c.name2 ?? "", parentId: c.parentId, usable: c.usable, accountId: c.accountId, costCenterId: c.costCenterId, notes: c.notes ?? "" });
+const analyticTree = (all: AnalyticRow[]) => { const out: AnalyticRow[] = []; const walk = (parent: number | null) => all.filter(c => c.parentId === parent).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true })).forEach(c => { out.push(c); walk(c.id); }); walk(null); return out.concat(all.filter(c => !out.includes(c))); };
+const SOURCE_NAMES: Record<string, string> = { sales_invoice: "فاتورة مبيعات", purchase_invoice: "فاتورة مشتريات", receipt_voucher: "سند قبض", payment_voucher: "سند صرف", sales_return: "مردود مبيعات", purchase_return: "مردود مشتريات", fixed_asset: "مستند أصول" };
+
+/** The documents a code and those under it were used on, as Aswaq's card lists them. */
+function AnalyticMovement({ id }: { id: number }) {
+  const { data, isLoading } = trpc.analyticCodes.movement.useQuery({ id });
+  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (isLoading) return <p className="py-4 text-center text-sm text-muted-foreground">جارٍ التحميل...</p>;
+  if (!data?.rows.length) return <p className="py-4 text-center text-sm text-muted-foreground">لم يُستخدم هذا الكود في أي مستند بعد.</p>;
+  const debit = data.rows.reduce((s, r) => s + r.debit, 0), credit = data.rows.reduce((s, r) => s + r.credit, 0);
+  return (
+    <ListTable heads={["نوع المستند", "رقم المستند", "تاريخ التحرير", "المصدر", "مرحّل", "مدين", "دائن"]}>
+      {data.rows.map(r => (
+        <tr key={r.id} className="border-t">
+          <td className="p-2">{r.kind === "auto" ? "قيد آلي" : "سند قيد"}</td>
+          <td className="p-2 font-mono" dir="ltr">{r.number}</td>
+          <td className="p-2" dir="ltr">{String(r.date).slice(0, 10)}</td>
+          <td className="p-2">{r.source ? `${SOURCE_NAMES[r.source] ?? r.source}${r.sourceNumber ? ` ${r.sourceNumber}` : ""}` : "-"}</td>
+          <td className="p-2">{r.status === "posted" ? "نعم" : "لا"}</td>
+          <td className="p-2 text-left" dir="ltr">{fmt(r.debit)}</td>
+          <td className="p-2 text-left" dir="ltr">{fmt(r.credit)}</td>
+        </tr>
+      ))}
+      <tr className="border-t-2 bg-muted/60 font-bold"><td className="p-2" colSpan={5}>الإجمالي{data.codes > 1 ? ` (${data.codes} أكواد)` : ""}، الصافي {fmt(debit - credit)}</td><td className="p-2 text-left" dir="ltr">{fmt(debit)}</td><td className="p-2 text-left" dir="ltr">{fmt(credit)}</td></tr>
+    </ListTable>
+  );
+}
+
+/** The analytic code's card, as Aswaq's: its description; where it sits and whether lines may carry it; its account and cost centre; the documents it is on. */
+function AnalyticWindow({ start, all, onClose }: { start: AnalyticForm; all: AnalyticRow[]; onClose: () => void }) {
+  const utils = trpc.useUtils();
+  const [form, setForm] = useState(start); const set = (values: Partial<AnalyticForm>) => setForm(now => ({ ...now, ...values }));
+  const { data: accounts } = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 });
+  const { data: centres } = trpc.costCenters.list.useQuery(undefined, { staleTime: 60_000 });
+  const save = trpc.analyticCodes.save.useMutation({
+    onSuccess: async row => { toast.success(form.id ? "تم حفظ الكود التحليلي" : "تمت إضافة الكود التحليلي"); await utils.analyticCodes.list.invalidate(); setForm(analyticForm(row as AnalyticRow)); },
+    onError: e => toast.error(e.message),
+  });
+  const remove = trpc.analyticCodes.delete.useMutation({
+    onSuccess: async () => { toast.success("تم حذف الكود التحليلي"); await utils.analyticCodes.list.invalidate(); onClose(); },
+    onError: e => toast.error(e.message),
+  });
+  const tree = analyticTree(all);
+  const own = new Set<number>(); if (form.id) { own.add(form.id); for (const c of tree) if (c.parentId && own.has(c.parentId)) own.add(c.id); }
+  const parent = all.find(c => c.id === form.parentId);
+  const postable = (accounts ?? []).filter(a => !a.isParent).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
+  const records: FormRecords = { ids: tree.map(c => c.id), current: form.id ?? null, onOpen: id => { const c = all.find(x => x.id === id); if (c) setForm(analyticForm(c)); } };
+  return (
+    <FormWindow wide icon={Tags} title={form.id ? `الكود التحليلي ${form.code}` : "إضافة كود تحليلي"} hint="لتجميع حركة مشروع أو عقد أو أصل عبر كل الحسابات ومراكز التكلفة."
+      saving={save.isPending} records={records} onNew={() => setForm(NEW_ANALYTIC())} onDuplicate={form.id ? () => setForm({ ...form, id: undefined, code: "" }) : undefined}
+      onDelete={form.id ? () => { if (confirm(`حذف الكود التحليلي ${form.code} - ${form.name}؟`)) remove.mutate({ id: form.id! }); } : undefined}
+      onClose={onClose} onSubmit={() => save.mutate(form)}>
+      <FormSection title="مواصفات">
+        <CenterField label="مسلسل"><Input required maxLength={30} dir="ltr" value={form.code} onChange={e => set({ code: e.target.value })} /></CenterField>
+        <CenterField label="إسم 1"><Input required maxLength={255} value={form.name} onChange={e => set({ name: e.target.value })} /></CenterField>
+        <CenterField label="إسم 2" wide><Input maxLength={255} value={form.name2} onChange={e => set({ name2: e.target.value })} /></CenterField>
+      </FormSection>
+      <FormSection title="متغيرات">
+        <CenterField label="يصب في">
+          <select aria-label="يصب في" className={CENTER_FIELD} value={form.parentId ?? ""} onChange={e => set({ parentId: Number(e.target.value) || null })}>
+            <option value="">لا شيء (أعلى الشجرة)</option>
+            {tree.filter(c => !own.has(c.id)).map(c => <option key={c.id} value={c.id}>{" ".repeat((c.level - 1) * 3)}{c.code} - {c.name}</option>)}
+          </select>
+        </CenterField>
+        <CenterField label="مستوى"><b className="h-9 leading-9">{parent ? parent.level + 1 : 1}</b></CenterField>
+        <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.usable} onChange={e => set({ usable: e.target.checked })} />يمكن استخدامه على سطور القيود</label>
+      </FormSection>
+      <FormSection title="حساب" hint="اختياريان: يملآن سطر القيد عند اختيار الكود إن كانا فارغين.">
+        <CenterField label="كود الحساب">
+          <select aria-label="كود الحساب" className={CENTER_FIELD} value={form.accountId ?? ""} onChange={e => set({ accountId: Number(e.target.value) || null })}>
+            <option value="">بدون</option>{postable.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
+          </select>
+        </CenterField>
+        <CenterField label="كود مركز التكلفة">
+          <select aria-label="كود مركز التكلفة" className={CENTER_FIELD} value={form.costCenterId ?? ""} onChange={e => set({ costCenterId: Number(e.target.value) || null })}>
+            <option value="">بدون</option>{(centres ?? []).map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+          </select>
+        </CenterField>
+      </FormSection>
+      <FormSection title="المستندات">
+        <div className="md:col-span-2">{form.id ? <AnalyticMovement id={form.id} /> : <p className="py-4 text-center text-sm text-muted-foreground">تظهر المستندات بعد حفظ الكود.</p>}</div>
+      </FormSection>
+    </FormWindow>
+  );
+}
+
+function AnalyticCodesPage() {
+  const listQuery = trpc.analyticCodes.list.useQuery();
+  const utils = trpc.useUtils();
+  const [editing, setEditing] = useState<AnalyticForm | null>(null);
+  const [search, setSearch] = useState("");
+  const remove = trpc.analyticCodes.delete.useMutation({
+    onSuccess: async () => { toast.success("تم حذف الكود التحليلي"); await utils.analyticCodes.list.invalidate(); },
+    onError: e => toast.error(e.message),
+  });
+  const all = (listQuery.data ?? []) as AnalyticRow[];
+  const tree = analyticTree(all);
+  const byId = new Map(all.map(c => [c.id, c]));
+  const q = search.trim().toLowerCase();
+  const shown = q ? tree.filter(c => [c.code, c.name, c.name2].some(v => v?.toLowerCase().includes(q))) : tree;
+  return (
+    <div className="space-y-3" dir="rtl">
+      {editing && <AnalyticWindow start={editing} all={all} onClose={() => setEditing(null)} />}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-bold"><Tags className="h-4 w-4 text-primary" /> الأكواد التحليلية</h3>
+        <div className="flex items-center gap-2">
+          <div className="relative"><Search className="pointer-events-none absolute right-2 top-2 h-4 w-4 text-muted-foreground" /><Input aria-label="بحث في الأكواد التحليلية" value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث بالمسلسل أو الاسم..." className="h-8 w-64 pr-8 text-xs" /></div>
+          <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setEditing(NEW_ANALYTIC())}><Plus className="h-3.5 w-3.5" /> إضافة كود تحليلي</Button>
+        </div>
+      </div>
+      <ListTable heads={["مسلسل", "إسم 1", "إسم 2", "يصب في", "المستوى", "يُستخدم", ""]}
+        empty={listQuery.isLoading ? "جارٍ التحميل..." : !shown.length && (q ? "لا توجد أكواد مطابقة للبحث" : "لا توجد أكواد تحليلية. أضف كودًا لكل مشروع أو عقد تريد متابعة حركته وربحيته.")}>
+        {shown.map(c => (
+          <tr key={c.id} className="cursor-pointer border-t hover:bg-primary/5" onClick={() => setEditing(analyticForm(c))}>
+            <td className="p-2 font-mono text-primary" dir="ltr">{c.code}</td>
+            <td className="p-2 font-semibold" style={{ paddingRight: `${0.5 + (c.level - 1) * 1.25}rem` }}>{c.level > 1 && <span className="text-muted-foreground">↳ </span>}{c.name}</td>
+            <td className="p-2 text-muted-foreground">{c.name2 || "-"}</td>
+            <td className="p-2 font-mono" dir="ltr">{c.parentId ? byId.get(c.parentId)?.code ?? "-" : "-"}</td>
+            <td className="p-2">{c.level}</td>
+            <td className="p-2">{c.usable ? "نعم" : <span className="text-muted-foreground">للتجميع</span>}</td>
+            <td className="p-2" onClick={e => e.stopPropagation()}>
+              <div className="flex gap-1">
+                <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`كود تحت ${c.name}`} title="إضافة كود يصب فيه" onClick={() => setEditing(NEW_ANALYTIC(c))}><Plus className="h-3.5 w-3.5" /></Button>
+                <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label={`حذف ${c.name}`} title="حذف" disabled={remove.isPending} onClick={() => { if (confirm(`حذف الكود التحليلي ${c.code} - ${c.name}؟`)) remove.mutate({ id: c.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>
+              </div>
+            </td>
+          </tr>
+        ))}
+      </ListTable>
+    </div>
+  );
+}
+
 // ─── Cost Allocation (توزيع التكاليف) ─────────────────────────────────────────
 function CostAllocationPage() {
   const costCentersQuery = trpc.costCenters.list.useQuery();
@@ -4574,7 +4741,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
 
   switch (activeId) {
     case "overview":           return <AccountingOverview onSelect={onSelect} />;
-    case "journal-list":       return <JournalListPage onOpenEntry={id => { openedEntry.current = id; onSelect("new-journal"); }} />;
+    case "journal-list":       return <JournalListPage onOpenEntry={id => { openedEntry.current = id; onSelect("new-journal"); }} onNew={() => { openedEntry.current = null; onSelect("new-journal"); }} />;
     case "receipt-voucher":    return <ReceiptVoucherPage />;
     case "payment-voucher":    return <PaymentVoucherPage />;
     case "new-journal":        return <><JournalListPage onOpenEntry={() => undefined} /><JournalEntryPage voucherType="journal" onNavigateTo={onSelect} openEntryId={openedEntry.current} onClose={() => { openedEntry.current = null; onSelect("journal-list"); }} /></>;
@@ -4590,6 +4757,7 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
       />
     );
     case "cost-centers-list":  return <CostCentersPage />;
+    case "analytic-codes":     return <AnalyticCodesPage />;
     case "cost-allocation":    return <CostAllocationPage />;
     case "trial-balance":      return (
       <TrialBalancePage
@@ -4697,6 +4865,7 @@ export function AccAccountsTab()        { return <AccSubPage activeId="accounts-
 export function AccLedgerTab()          { return <AccSubPage activeId="account-ledger" />; }
 export function AccOwnAccountsTab()     { return <AccSubPage activeId="own-accounts" />; }
 export function AccCostCentersTab()     { return <AccSubPage activeId="cost-centers-list" />; }
+export function AccAnalyticCodesTab()   { return <AccSubPage activeId="analytic-codes" />; }
 export function AccCostAllocationTab()  { return <AccSubPage activeId="cost-allocation" />; }
 export function AccTrialBalanceTab()    { return <AccSubPage activeId="trial-balance" />; }
 export function AccIncomeTab()          { return <AccSubPage activeId="income-statement" />; }

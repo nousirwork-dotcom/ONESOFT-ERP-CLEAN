@@ -3,7 +3,7 @@ import { assertAssetsFree } from '../services/fixedAssets.js';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals, taxDefinitions } from '../schema.js';
+import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals, taxDefinitions, analyticCodes } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
 import { assertOpenDays, KIND_BOOK_TYPES, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
@@ -33,6 +33,18 @@ async function assertLineTaxes(orgId: number, lines: TaxedLine[]) {
   }
   for (const t of lines) if (t.taxOf != null && !taxed.some(l => l.sortOrder === t.taxOf))
     throw new TRPCError({ code: 'BAD_REQUEST', message: `سطر الضريبة ${t.sortOrder} لا يتبع سطرًا عليه ضريبة` });
+}
+
+/** A line's analytic code: this company's, standing, and one that may be used on lines. */
+async function assertAnalyticCodes(orgId: number, lines: Array<{ analyticCodeId?: number }>) {
+  const ids = [...new Set(lines.map(l => l.analyticCodeId).filter((id): id is number => !!id))];
+  if (!ids.length) return;
+  const found = await db.query.analyticCodes.findMany({ where: and(eq(analyticCodes.orgId, orgId), inArray(analyticCodes.id, ids)) });
+  for (const id of ids) {
+    const c = found.find(x => x.id === id);
+    if (!c || !c.isActive) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الكود التحليلي المختار غير موجود' });
+    if (!c.usable) throw new TRPCError({ code: 'BAD_REQUEST', message: `الكود التحليلي «${c.code} - ${c.name}» للتجميع فقط ولا يُستخدم على السطور` });
+  }
 }
 
 export const journalRouter = router({
@@ -85,6 +97,7 @@ export const journalRouter = router({
         supplierInvoiceDate:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         taxId:       z.number().int().positive().optional(),
         taxOf:       z.number().int().optional(),
+        analyticCodeId: z.number().int().positive().optional(),
       })),
     }))
     .mutation(async ({ ctx, input }) => {
@@ -98,6 +111,7 @@ export const journalRouter = router({
 
       // 1-b) A line's tax: its own line, of the right amount, on the same side, and never taxed again.
       await assertLineTaxes(ctx.user.orgId, lines);
+      await assertAnalyticCodes(ctx.user.orgId, lines);
 
       // 2) التحقق من سلامة الحسابات
       const accountIds = lines.map(l => l.accountId).filter((id): id is number => !!id);

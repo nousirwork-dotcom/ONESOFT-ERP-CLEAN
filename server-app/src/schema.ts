@@ -690,6 +690,8 @@ export const journalEntryLines = pgTable('journal_entry_lines', {
   taxId: integer('tax_id').references(() => taxDefinitions.id, { onDelete: 'set null' }),
   /** On a tax line: the sort order of the line it is the tax of. */
   taxOf: integer('tax_of'),
+  /** What the movement is for: a project, a contract... (الكود التحليلي). */
+  analyticCodeId: integer('analytic_code_id'),
 });
 
 // ─── Vouchers ─────────────────────────────────────────────────────────────────
@@ -1120,6 +1122,25 @@ export const documentTemplates = pgTable('document_templates', {
 export type DocumentTemplate = typeof documentTemplates.$inferSelect;
 
 // ─── Cost Centers (مراكز التكلفة) ─────────────────────────────────────────────
+/** Analytic codes (الأكواد التحليلية): what a movement is for, across accounts and cost centres. A tree. */
+export const analyticCodes = pgTable('analytic_codes', {
+  id:           serial('id').primaryKey(),
+  orgId:        integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  code:         varchar('code', { length: 30 }).notNull(),
+  name:         varchar('name', { length: 255 }).notNull(),
+  name2:        varchar('name2', { length: 255 }),
+  parentId:     integer('parent_id'),
+  level:        integer('level').notNull().default(1),
+  /** Put on entry lines (يمكن استخدامه); one that only gathers others is not. */
+  usable:       boolean('usable').notNull().default(true),
+  accountId:    integer('account_id'),
+  costCenterId: integer('cost_center_id'),
+  notes:        text('notes'),
+  isActive:     boolean('is_active').notNull().default(true),
+  createdAt:    timestamp('created_at').notNull().defaultNow(),
+  updatedAt:    timestamp('updated_at').notNull().defaultNow(),
+});
+
 export const costCenters = pgTable('cost_centers', {
   id:         serial('id').primaryKey(),
   orgId:      integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),

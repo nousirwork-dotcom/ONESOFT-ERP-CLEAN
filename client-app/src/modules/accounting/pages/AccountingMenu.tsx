@@ -1,5 +1,5 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
-import { FileText, ClipboardList, ArrowDownCircle, ArrowUpCircle, Plus, BookOpen, Building, Scale, BarChart3, TrendingUp, Wallet, PackageCheck, Layers, Check } from "lucide-react";
+import { FileText, ClipboardList, ArrowDownCircle, ArrowUpCircle, Plus, BookOpen, Building, Scale, BarChart3, TrendingUp, Wallet, PackageCheck, Layers, Check, Tags } from "lucide-react";
 
 // ─── Menu Structure ────────────────────────────────────────────────────────────
 export const menuSections = [
@@ -33,6 +33,7 @@ export const menuSections = [
     children: [
       { id: "cost-centers-list", label: "مراكز التكلفة",  icon: Building, path: "/accounting/cost-centers" },
       { id: "cost-allocation",   label: "توزيع التكاليف", icon: Scale,    path: "/accounting/cost-allocation" },
+      { id: "analytic-codes",    label: "الأكواد التحليلية", icon: Tags,  path: "/accounting/analytic-codes" },
     ],
   },
   {

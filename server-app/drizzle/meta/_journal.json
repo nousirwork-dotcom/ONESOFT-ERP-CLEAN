@@ -1065,6 +1065,13 @@
       "when": 1787209400000,
       "tag": "0152_cost_center_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1787209500000,
+      "tag": "0153_analytic_codes",
+      "breakpoints": true
     }
   ]
 }
