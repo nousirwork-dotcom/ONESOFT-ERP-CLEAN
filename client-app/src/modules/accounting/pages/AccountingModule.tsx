@@ -10,7 +10,7 @@ import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { OwnAccountsSettings } from "./OwnAccountsSettings";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
 import ModuleShell from "@/shared/components/ModuleShell";
-import { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, createContext, useContext } from "react";
+import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
@@ -144,6 +144,7 @@ type TJAcc = {
   nature: string | null; allowPosting: boolean | null;
   isParent: boolean | null; level: number | null;
   accountType: string | null;
+  parentId?: number | null;
 };
 
 const RECENT_KEY = "onesoft_recent_accs";
@@ -169,7 +170,7 @@ function useOwners() {
 /** The accounts that match what was typed: codes first, then names and owners. */
 function matchAccounts(list: TJAcc[], q: string, owners: Map<number, Owner>, limit: number) {
   const sq = normalizeAr(q.trim()); const ck = codeKey(q);
-  const byCode = ck ? list.filter(a => codeKey(a.code).startsWith(ck)) : [];
+  const byCode = ck ? list.filter(a => { const o = owners.get(Number(a.id)); return codeKey(a.code).startsWith(ck) || (!!o?.code && codeKey(o.code).startsWith(ck)); }) : [];
   const rest = list.filter(a => !byCode.includes(a)).filter(a => {
     const o = owners.get(Number(a.id));
     return (ck && codeKey(a.code).includes(ck)) || normalizeAr(a.name).includes(sq) || (!!o && [o.name, o.code, o.phone, o.tax].some(v => v && normalizeAr(v).includes(sq)));
@@ -177,6 +178,12 @@ function matchAccounts(list: TJAcc[], q: string, owners: Map<number, Owner>, lim
   return [...byCode, ...rest].slice(0, limit);
 }
 const OWNER_TONE: Record<Owner["kind"], string> = { customer: "bg-sky-50 text-sky-700", supplier: "bg-amber-50 text-amber-800", employee: "bg-emerald-50 text-emerald-700", asset: "bg-violet-50 text-violet-700" };
+type SearchScope = "all" | "accounts" | Owner["kind"];
+/** The search list's filters: everything, the chart, customers, suppliers, assets, staff receivables. */
+const SEARCH_SCOPES: Array<[SearchScope, string]> = [["all", "الكل"], ["accounts", "الدليل"], ["customer", "عميل"], ["supplier", "مورد"], ["asset", "أصل"], ["employee", "ذمم"]];
+/** Search results are grouped in this order, each under its heading. */
+const KIND_ORDER = ["account", "customer", "supplier", "employee", "asset"] as const;
+const KIND_HEADS: Record<string, string> = { account: "الحسابات", customer: "العملاء", supplier: "الموردون", employee: "الموظفون", asset: "الأصول" };
 const OwnerBadge = ({ owner }: { owner?: Owner }) => owner ? <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${OWNER_TONE[owner.kind]}`}>{owner.label}</span> : null;
 
 const typeLabel = (t: string | null) =>
@@ -315,7 +322,7 @@ function SmartAccountInput({
       const dialog = box.closest<HTMLElement>('[role="dialog"]');
       const host = dialog ?? document.body;
       const base = dialog ? dialog.getBoundingClientRect() : { top: -window.scrollY, left: -window.scrollX, bottom: window.innerHeight - window.scrollY, width: document.documentElement.clientWidth };
-      const r = box.getBoundingClientRect(); const width = 320; const tall = 300;
+      const r = box.getBoundingClientRect(); const width = 380; const tall = 300;
       const left = Math.max(4, Math.min(r.right - base.left - width, base.width - width - 4));
       const below = base.bottom - r.bottom;
       const style: CSSProperties = below >= tall || below >= r.top - base.top
@@ -330,8 +337,11 @@ function SmartAccountInput({
 
   useEffect(() => { setQ(selected?.code ?? ""); }, [selected?.code]);
 
-  const postable = useMemo(() => accounts.filter(a => a.allowPosting === true && !a.isParent), [accounts]);
   const owners = useOwners();
+  /** What the list shows: everything, the chart's own accounts, or one kind of party. */
+  const [scope, setScope] = useState<SearchScope>("all");
+  const postable = useMemo(() => accounts.filter(a => a.allowPosting === true && !a.isParent)
+    .filter(a => { if (scope === "all") return true; const o = owners.get(Number(a.id)); return scope === "accounts" ? !o : o?.kind === scope; }), [accounts, owners, scope]);
 
   const filtered = useMemo(() => {
     if (!q.trim()) {
@@ -339,8 +349,15 @@ function SmartAccountInput({
       const rest   = postable.filter(a => !recentIds.includes(a.id.toString())).slice(0, 20);
       return [...recent, ...rest];
     }
-    return matchAccounts(postable, q, owners, 30);
+    const found = matchAccounts(postable, q, owners, 60);
+    const rank = (a: TJAcc) => KIND_ORDER.indexOf(owners.get(Number(a.id))?.kind ?? "account");
+    // A party's accounts side by side, by its own code; plain accounts as they matched.
+    const partyCode = (a: TJAcc) => owners.get(Number(a.id))?.code ?? "";
+    return found.map((a, i) => [a, i] as const).sort((x, y) => rank(x[0]) - rank(y[0])
+      || (rank(x[0]) > 0 ? partyCode(x[0]).localeCompare(partyCode(y[0]), "en", { numeric: true }) || x[0].code.localeCompare(y[0].code, "en", { numeric: true }) : 0)
+      || x[1] - y[1]).map(([a]) => a);
   }, [q, postable, recentIds, owners]);
+  const byId = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
 
   useEffect(() => { setHi(0); }, [filtered]);
 
@@ -396,6 +413,14 @@ function SmartAccountInput({
       {/* dropdown */}
       {open && place && createPortal(
         <div ref={listRef} style={place.style} className="z-[10060] bg-popover border border-border rounded-lg shadow-xl overflow-hidden pointer-events-auto" dir="rtl">
+          {/* Narrow the list to one kind; the cursor stays in the box. */}
+          <div role="radiogroup" aria-label="نطاق البحث" className="flex flex-wrap gap-1 border-b border-border bg-muted/20 px-2 py-1.5">
+            {SEARCH_SCOPES.map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={scope === id}
+                onMouseDown={e => { e.preventDefault(); setScope(id); setHi(0); }}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${scope === id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-muted-foreground hover:bg-muted"}`}>{label}</button>
+            ))}
+          </div>
           {!q.trim() && recentIds.length > 0 && (
             <div className="px-3 py-1 text-[10px] text-muted-foreground bg-muted/30 border-b border-border flex items-center gap-1">
               <RefreshCw className="w-2.5 h-2.5" /> آخر المستخدمة
@@ -403,16 +428,28 @@ function SmartAccountInput({
           )}
           <div className="overflow-y-auto max-h-52">
             {filtered.length === 0 && <div className="text-xs text-center text-muted-foreground py-4">لا توجد نتائج</div>}
-            {filtered.map((a, idx) => (
-              <button key={a.id} onMouseDown={() => pick(a)}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors
-                  ${idx === hi ? "bg-primary/10" : "hover:bg-accent/50"}`}
-              >
-                <span dir="ltr" className="font-mono text-[11px] text-muted-foreground w-20 text-right shrink-0">{a.code}</span>
-                <span className="flex-1 text-right truncate">{a.name}</span>
-                <OwnerBadge owner={owners.get(Number(a.id))} />
-              </button>
-            ))}
+            {filtered.map((a, idx) => {
+              const o = owners.get(Number(a.id));
+              const kind = o?.kind ?? "account";
+              const prev = idx > 0 ? owners.get(Number(filtered[idx - 1].id))?.kind ?? "account" : null;
+              const parent = a.parentId ? byId.get(a.parentId) : undefined;
+              return (
+                <Fragment key={a.id}>
+                  {/* While searching, each kind under its heading. */}
+                  {q.trim() && kind !== prev && <div className="sticky top-0 z-10 border-y border-border bg-muted/60 px-3 py-0.5 text-[10px] font-semibold text-muted-foreground">{KIND_HEADS[kind]}</div>}
+                  <button onMouseDown={() => pick(a)}
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${idx === hi ? "bg-primary/10" : "hover:bg-accent/50"}`}>
+                    <span dir="ltr" className="w-20 shrink-0 text-right font-mono text-[11px] text-muted-foreground">{o?.code || a.code}</span>
+                    <span className="min-w-0 flex-1 text-right">
+                      <span className="block truncate">{o?.name || a.name}</span>
+                      {/* A party's account: the account it sits under. */}
+                      {o && parent && <span className="block truncate text-[10px] text-muted-foreground">← {parent.name} · <bdi dir="ltr">{a.code}</bdi></span>}
+                    </span>
+                    <OwnerBadge owner={o} />
+                  </button>
+                </Fragment>
+              );
+            })}
           </div>
           <div className="px-3 py-1.5 border-t border-border bg-muted/20 flex items-center justify-between">
             <span className="text-[10px] text-muted-foreground">↑↓ تنقل · Enter اختيار</span>
