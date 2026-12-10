@@ -1,6 +1,7 @@
+import { AssetSchedule } from "./AssetReports";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { Fragment, useState, type ReactNode } from "react";
-import { CheckCircle2, FileText, Pencil, Plus, Printer, Trash2, Undo2, X } from "lucide-react";
+import { CalendarRange, CheckCircle2, FileText, Pencil, Plus, Printer, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -22,18 +23,17 @@ const HINTS: Record<DocKind, string> = {
 const METHODS: Record<string, string> = { straight: "القسط الثابت", declining: "القسط المتناقص" };
 const BASES: Record<string, string> = { day: "باليوم", month: "بالشهر", usage: "بساعات التشغيل" };
 
-/** Where an asset stands before a properties document changes it: its last depreciation, what is due up to the document's date, and what was added to its cost. */
-function AssetFacts({ asset, due, date, documentId }: { asset: Asset; due?: { from: string; to: string; amount: number }; date: string; documentId?: number }) {
-  const { data } = trpc.fixedAssets.get.useQuery({ id: asset.id }, { staleTime: 30_000 });
-  const added = (data?.history ?? []).filter(h => h.kind === "properties" && h.amount !== 0 && h.id !== documentId);
-  const facts: Array<[string, ReactNode]> = [
-    ["آخر إهلاك حتى", asset.depreciatedTo ? <bdi dir="ltr">{asset.depreciatedTo}</bdi> : "لم يُهلك بعد"], ["مجمع الإهلاك", <span dir="ltr">{money(asset.accumulated)}</span>], ["القيمة الدفترية", <span dir="ltr">{money(asset.bookValue)}</span>],
-    ["المستحق حتى تاريخ المستند", due ? <><bdi>{money(due.amount)}</bdi><span className="font-normal text-muted-foreground"> من <bdi dir="ltr">{due.from}</bdi> إلى <bdi dir="ltr">{due.to}</bdi></span></> : "لا شيء"],
-  ];
-  return <tr className="bg-slate-100/80 text-xs dark:bg-white/5"><td colSpan={9} className="px-2 pb-2">
-    <div className="flex flex-wrap gap-x-5 gap-y-1">{facts.map(([k, v]) => <span key={k}><span className="text-muted-foreground">{k}: </span><b className="font-semibold">{v}</b></span>)}</div>
-    {added.length > 0 && <div className="mt-1"><span className="text-muted-foreground">الإضافات على التكلفة: </span>{added.map(h => <span key={h.id} className="me-3 inline-block"><span className="font-mono">{h.number}</span> في <bdi dir="ltr">{h.date}</bdi>{h.additionLife ? ` (مستقل ${h.additionLife} شهر)` : ""} <b dir="ltr" className={h.amount > 0 ? "text-emerald-700" : "text-red-700"}>{h.amount > 0 ? "+" : ""}{money(h.amount)}</b>{!h.posted && <span className="text-amber-700"> (مسودة)</span>}</span>)}</div>}
-  </td></tr>;
+/** «جدول إهلاك الأصل» from a document: one of its assets, in full. */
+function ScheduleWindow({ assets, assetId, onPick, onClose }: { assets: Asset[]; assetId: number; onPick: (id: number) => void; onClose: () => void }) {
+  const asset = assets.find(a => a.id === assetId);
+  return <div role="dialog" aria-modal="true" aria-label="جدول إهلاك الأصل" dir="rtl" className="fixed inset-0 z-[9500] flex items-center justify-center bg-black/40 p-4" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <div className="flex max-h-full w-full max-w-4xl flex-col rounded-2xl bg-card shadow-2xl">
+      <div className="flex items-center gap-3 border-b px-5 py-3"><h2 className="flex-1 font-semibold">جدول إهلاك الأصل</h2>
+        {assets.length > 1 && <select aria-label="الأصل" className={`${FIELD} !w-72`} value={assetId} onChange={e => onPick(Number(e.target.value))}>{assets.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>}
+        <Button type="button" size="icon" variant="ghost" aria-label="إغلاق" autoFocus onClick={onClose}><X className="h-5 w-5" /></Button></div>
+      <div className="flex-1 overflow-auto p-5">{asset ? <><p className="mb-3 font-semibold"><span className="font-mono">{asset.code}</span> {asset.name}</p><AssetSchedule asset={asset} /></> : <p className="text-sm text-muted-foreground">الأصل غير موجود.</p>}</div>
+    </div>
+  </div>;
 }
 
 /** One document: its head, its assets, and what it does once posted. */
@@ -44,7 +44,7 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
   const refresh = async () => { await utils.fixedAssets.invalidate(); };
   const save = trpc.fixedAssets.saveDocument.useMutation({ onError: failed });
   const post = trpc.fixedAssets.post.useMutation({ onError: failed }); const unpost = trpc.fixedAssets.unpost.useMutation({ onError: failed });
-  const [adding, setAdding] = useState("");
+  const [adding, setAdding] = useState(""); const [viewing, setViewing] = useState<number | null>(null);
   const free = (assets ?? []).filter(a => !a.disposedOn && !doc.lines.some(l => l.assetId === a.id));
   /** An asset's line; a properties document starts from what the asset is now, to be changed where it changes. */
   const lineFor = (a: Asset): Line => ({ assetId: a.id, code: a.code, name: a.name, amount: doc.kind === "disposal" ? a.bookValue : 0, newLifeMonths: null, newSalvage: null, note: "",
@@ -91,12 +91,12 @@ function DocumentWindow({ start, records, onNew, onClose }: { start: Draft; reco
         <Field label="البيان" wide><Input maxLength={500} disabled={locked} value={doc.description} onChange={e => set({ description: e.target.value })} /></Field>
       </FormSection>
       <div className="space-y-2">
-        {!locked && <div className="flex flex-wrap items-center gap-2"><select aria-label="إضافة أصل" className={`${FIELD} !w-80`} value={adding} onChange={e => add(Number(e.target.value))}><option value="">إضافة أصل...</option>{free.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>{doc.kind === "depreciation" && free.length > 0 && <Button type="button" variant="outline" size="sm" onClick={addAllDue}>كل الأصول</Button>}</div>}
+        {(!locked || doc.lines.length > 0) && <div className="flex flex-wrap items-center gap-2">{!locked && <select aria-label="إضافة أصل" className={`${FIELD} !w-80`} value={adding} onChange={e => add(Number(e.target.value))}><option value="">إضافة أصل...</option>{free.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>}{!locked && doc.kind === "depreciation" && free.length > 0 && <Button type="button" variant="outline" size="sm" onClick={addAllDue}>كل الأصول</Button>}<Button type="button" variant="outline" size="sm" disabled={!doc.lines.length} onClick={() => setViewing(doc.lines[doc.lines.length - 1]?.assetId ?? null)}><CalendarRange className="h-4 w-4" />جدول إهلاك الأصل</Button></div>}
+        {viewing && <ScheduleWindow assets={(assets ?? []).filter(a => doc.lines.some(l => l.assetId === a.id))} assetId={viewing} onPick={setViewing} onClose={() => setViewing(null)} />}
         <ListTable heads={doc.kind === "properties" ? ["الأصل", "طريقة الإهلاك", "حساب الإهلاك", "النسبة السنوية %", "العمر الافتراضي (شهر)", "تاريخ بداية الإهلاك", "قيمة الأصل كخردة", "تغيير التكلفة (+/-)", "ملاحظة", ""] : doc.kind === "depreciation" ? ["الأصل", "من", "إلى", "ساعات التشغيل", "الإهلاك", ""] : ["الأصل", "القيمة الدفترية", "ملاحظة", ""]} empty={!doc.lines.length && "أضف الأصول التي يخصها المستند."}>
           {doc.lines.map((l, i) => { const d = due?.find(x => x.assetId === l.assetId); const a = assets?.find(x => x.id === l.assetId); const changes = doc.kind === "properties"; return (<Fragment key={l.assetId}>
-            {changes && <tr className="border-t bg-slate-100/80 text-xs dark:bg-white/5"><td className="p-2 align-top" rowSpan={3}><b className="font-mono">{l.code}</b> {l.name}<span className="mt-1 block text-[11px] font-normal text-muted-foreground">الصف الأول الحالي، والثاني التغيير</span></td>
+            {changes && <tr className="border-t bg-slate-100/80 text-xs dark:bg-white/5"><td className="p-2 align-top" rowSpan={2}><b className="font-mono">{l.code}</b> {l.name}<span className="mt-1 block text-[11px] font-normal text-muted-foreground">الصف الأول الحالي، والثاني التغيير</span></td>
               {a ? [METHODS[a.method], BASES[a.basis], a.method === "declining" ? `${a.rate}%` : "-", a.lifeMonths, a.startDate, money(a.salvage), money(a.cost)].map((v, k) => <td key={k} className="p-2 text-slate-600 dark:text-slate-300" dir={k >= 2 ? "ltr" : undefined}>{v}</td>) : <td colSpan={7} />}<td colSpan={2} className="p-2 text-[11px] text-muted-foreground">الحالي</td></tr>}
-            {changes && a && <AssetFacts asset={a} due={d} date={doc.date} documentId={doc.id} />}
             <tr className={changes ? "" : "border-t"}>{!changes && <td className="p-2"><b className="font-mono">{l.code}</b> {l.name}</td>}
               {doc.kind === "properties" && <><td className="p-2"><select aria-label={`طريقة إهلاك ${l.code}`} className="h-8 w-32 rounded-md border border-input bg-background px-1.5 text-xs" disabled={locked} value={l.newMethod ?? ""} onChange={e => line(i, { newMethod: (e.target.value || null) as Line["newMethod"] })}><option value="">بدون تغيير</option><option value="straight">القسط الثابت</option><option value="declining">القسط المتناقص</option></select></td><td className="p-2"><select aria-label={`حساب إهلاك ${l.code}`} className="h-8 w-28 rounded-md border border-input bg-background px-1.5 text-xs" disabled={locked} value={l.newBasis ?? ""} onChange={e => line(i, { newBasis: (e.target.value || null) as Line["newBasis"] })}><option value="">بدون تغيير</option><option value="day">باليوم</option><option value="month">بالشهر</option><option value="usage">بساعات التشغيل</option></select></td><td className="p-2"><Input type="number" min={0.01} max={100} step="0.01" dir="ltr" className="h-8 w-24" disabled={locked} placeholder="بدون تغيير" value={l.newRate ?? ""} onChange={e => line(i, { newRate: e.target.value ? Number(e.target.value) : null })} /></td><td className="p-2"><Input type="number" min={1} max={1200} dir="ltr" className="h-8" disabled={locked} placeholder="بدون تغيير" value={l.newLifeMonths ?? ""} onChange={e => line(i, { newLifeMonths: e.target.value ? Number(e.target.value) : null })} /></td><td className="p-2"><div className="w-36"><DateSegmentInput value={l.newStartDate ?? ""} onChange={v => line(i, { newStartDate: v || null })} standalone disabled={locked} className="!h-8 w-full text-xs" /></div></td><td className="p-2"><Input type="number" min={0} step="0.01" dir="ltr" className="h-8" disabled={locked} placeholder="بدون تغيير" value={l.newSalvage ?? ""} onChange={e => line(i, { newSalvage: e.target.value === "" ? null : Number(e.target.value) })} /></td><td className="min-w-32 p-2"><Input type="number" step="0.01" dir="ltr" className="h-8" disabled={locked} placeholder="بدون" aria-label={`تغيير تكلفة ${l.code}`} value={l.amount || ""} onChange={e => line(i, { amount: Number(e.target.value) })} />{l.amount > 0 && <label className="mt-1 block text-[11px] text-muted-foreground">إهلاك الإضافة<select aria-label={`إهلاك إضافة ${l.code}`} className="mt-0.5 h-7 w-full rounded-md border border-input bg-background px-1 text-xs" disabled={locked} value={l.additionLifeMonths ? "own" : "with"} onChange={e => line(i, { additionLifeMonths: e.target.value === "own" ? l.additionLifeMonths || 12 : null })}><option value="with">مع الأصل</option><option value="own">مستقل بعمر</option></select>{!!l.additionLifeMonths && <Input type="number" min={1} max={1200} dir="ltr" className="mt-0.5 h-7 text-xs" disabled={locked} aria-label={`عمر إضافة ${l.code} بالشهور`} placeholder="شهر" value={l.additionLifeMonths} onChange={e => line(i, { additionLifeMonths: Math.max(1, Math.min(1200, Math.trunc(Number(e.target.value) || 1))) })} />}</label>}</td><td className="p-2"><Input className="h-8" maxLength={300} disabled={locked} value={l.note} onChange={e => line(i, { note: e.target.value })} /></td></>}
               {doc.kind === "depreciation" && <><td className="p-2">{locked ? l.from : d?.from ?? "-"}</td><td className="p-2">{locked ? l.to : d?.to ?? "-"}</td>

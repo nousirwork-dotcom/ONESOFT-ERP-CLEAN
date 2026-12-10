@@ -3,7 +3,7 @@ import { Printer } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { ListTable } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
-import { BranchSelect, Card, DateField, Field, FIELD, GroupSelect, money, Page, printReport, today, type Asset } from "./parts";
+import { Badge, BranchSelect, Card, DateField, Field, FIELD, GroupSelect, money, Page, printReport, today, type Asset } from "./parts";
 
 /**
  * «تقارير الأصول الثابتة»: the register on a day, by group; the movement of a
@@ -25,6 +25,17 @@ function scheduleOf(a: Asset) {
     accumulated += amount; rows.push({ from, to, amount, accumulated, book: a.cost - accumulated }); from = addDay(to, 1);
   }
   return rows;
+}
+
+/** An asset's depreciation in full: where it stands, the depreciation documents it had, and the rest of its life a month a line. */
+export function AssetSchedule({ asset }: { asset: Asset }) {
+  const { data } = trpc.fixedAssets.get.useQuery({ id: asset.id }, { staleTime: 30_000 }); const schedule = scheduleOf(asset);
+  const past = (data?.history ?? []).filter(h => h.kind === "depreciation");
+  return <div className="space-y-4">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">{([["التكلفة", money(asset.cost)], ["مجمع الإهلاك", money(asset.accumulated)], ["القيمة الدفترية", money(asset.bookValue)], ["آخر إهلاك حتى", asset.depreciatedTo ?? "لم يُهلك بعد"], ["نهاية العمر", asset.endOfLife]] as const).map(([label, value]) => <Card key={label} className="!p-3"><p className="text-xs text-muted-foreground">{label}</p><b className="block text-lg" dir="ltr">{value}</b></Card>)}</div>
+    {past.length > 0 && <div><h3 className="mb-1 text-sm font-semibold">الإهلاك الذي تم</h3><ListTable heads={["المستند", "من", "إلى", "الإهلاك", "الحالة"]}>{past.map(h => <tr key={h.id} className="border-t"><td className="p-2 font-mono">{h.number}</td><td className="p-2">{h.from}</td><td className="p-2">{h.to}</td><td className="p-2" dir="ltr">{money(h.amount)}</td><td className="p-2"><Badge tone={h.posted ? "ok" : "draft"}>{h.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>)}</ListTable></div>}
+    <div><h3 className="mb-1 text-sm font-semibold">الإهلاك المتبقي حتى نهاية العمر</h3><ListTable heads={["من", "إلى", "الإهلاك", "المجمع", "القيمة الدفترية"]} empty={!schedule.length && "الأصل مُهلك بالكامل"}>{schedule.map(r => <tr key={r.from} className="border-t"><td className="p-2">{r.from}</td><td className="p-2">{r.to}</td><td className="p-2" dir="ltr">{money(r.amount)}</td><td className="p-2" dir="ltr">{money(r.accumulated)}</td><td className="p-2" dir="ltr">{money(r.book)}</td></tr>)}</ListTable></div>
+  </div>;
 }
 
 export function AssetReports() {
@@ -79,10 +90,7 @@ export function AssetReports() {
         {movement.length > 0 && <tr className="border-t-2 bg-muted font-bold"><td className="p-2">الإجمالي</td>{(["openCost", "added", "disposedCost", "closeCost", "openWear", "wear", "disposedWear", "closeWear", "book"] as const).map(k => <td key={k} className="p-2" dir="ltr">{money(movement.reduce((s, g) => s + g[k], 0))}</td>)}</tr>}
       </ListTable>}
 
-      {report === "schedule" && (asset ? <>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{([["التكلفة", money(asset.cost)], ["مجمع الإهلاك الآن", money(asset.accumulated)], ["القيمة الدفترية", money(asset.bookValue)], ["نهاية العمر", asset.endOfLife]] as const).map(([label, value]) => <Card key={label} className="!p-3"><p className="text-xs text-muted-foreground">{label}</p><b className="text-lg" dir="ltr">{value}</b></Card>)}</div>
-        <ListTable heads={["من", "إلى", "الإهلاك", "المجمع", "القيمة الدفترية"]} empty={!schedule.length && "الأصل مُهلك بالكامل"}>{schedule.map(r => <tr key={r.from} className="border-t"><td className="p-2">{r.from}</td><td className="p-2">{r.to}</td><td className="p-2" dir="ltr">{money(r.amount)}</td><td className="p-2" dir="ltr">{money(r.accumulated)}</td><td className="p-2" dir="ltr">{money(r.book)}</td></tr>)}</ListTable>
-      </> : <p className="p-8 text-center text-sm text-muted-foreground">اختر أصلًا لعرض جدول إهلاكه حتى نهاية عمره.</p>)}
+      {report === "schedule" && (asset ? <><AssetSchedule asset={asset} /></> : <p className="p-8 text-center text-sm text-muted-foreground">اختر أصلًا لعرض جدول إهلاكه حتى نهاية عمره.</p>)}
     </Page>
   );
 }
