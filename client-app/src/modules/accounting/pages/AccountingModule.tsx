@@ -1091,6 +1091,13 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       if (lines.length > 1) { removeLine(rowIdx); setSelectedLineIdx(Math.max(0, rowIdx - 1)); }
       return;
     }
+    // ↑ and ↓: the same box in the line above or below (the account box keeps its arrows for its list).
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && col !== "account" && !e.ctrlKey && !e.altKey) {
+      const to = rowIdx + (e.key === "ArrowUp" ? -1 : 1);
+      const box = to >= 0 && to < lines.length ? cellRefs.current.get(`${to}-${col}`) : undefined;
+      if (box) { e.preventDefault(); setSelectedLineIdx(to); box.focus(); box.select?.(); }
+      return;
+    }
     // Tab and Enter: the account, then the typed columns in the order they show.
     const at = col === "account" ? -1 : navKeys.indexOf(col);
     if ((e.key === "Tab" && !e.shiftKey) || e.key === "Enter") {

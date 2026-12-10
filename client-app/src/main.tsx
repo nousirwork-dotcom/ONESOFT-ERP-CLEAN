@@ -15,7 +15,14 @@ applyTopBar();
 import { applyUiStyle, deviceUiStyle } from "@/shared/lib/uiStyle";
 applyUiStyle(deviceUiStyle());
 
-// A list (<select>) has no arrow: a right click opens it, anywhere in the program.
+// A list (<select>) has no arrow and opens on a right click, anywhere in the program; a left click
+// only puts the cursor on it (the keyboard still opens it).
+document.addEventListener("mousedown", (event) => {
+  const list = (event.target as HTMLElement | null)?.closest?.("select");
+  if (!list || list.disabled || event.button !== 0) return;
+  event.preventDefault();
+  list.focus();
+}, true);
 document.addEventListener("contextmenu", (event) => {
   const list = (event.target as HTMLElement | null)?.closest?.("select");
   if (!list || list.disabled) return;

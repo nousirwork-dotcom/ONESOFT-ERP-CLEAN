@@ -28,11 +28,21 @@ const SelectTrigger = React.forwardRef<
     size?: "sm" | "default";
     hideArrow?: boolean;
   }
->(({ className, size = "default", hideArrow: _hideArrow, children, onContextMenu, ...props }, ref) => {
+>(({ className, size = "default", hideArrow: _hideArrow, children, onContextMenu, onPointerDown, onClick, ...props }, ref) => {
   return (
     <SelectPrimitive.Trigger
       ref={ref}
-      // No arrow: a right click opens the list too (as the keyboard does), everywhere in the program.
+      // A left click only puts the cursor here; the list opens on a right click (or the keyboard), everywhere.
+      onPointerDown={(e) => {
+        onPointerDown?.(e);
+        if (e.button === 0 && e.pointerType === "mouse") { e.preventDefault(); e.currentTarget.focus(); }
+      }}
+      // Radix opens on a click as well: a click of the mouse (detail > 0) does not; one of the keyboard does.
+      onClick={(e) => {
+        onClick?.(e);
+        if (e.detail > 0) e.preventDefault();
+      }}
+      // No arrow: a right click opens the list, as the keyboard does.
       onContextMenu={(e) => {
         onContextMenu?.(e);
         if (e.defaultPrevented || props.disabled) return;
