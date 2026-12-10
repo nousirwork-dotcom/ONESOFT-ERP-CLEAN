@@ -576,7 +576,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const emptyLine = () => ({ key: newLineKey(), accountId: "", accountName: "", description: "", debit: "", credit: "", costCenterId: "", transferRelation: "", currency: "SAR", nature: "",
     /** The line's tax, and on a tax line the line it is the tax of. */ taxId: "", taxOf: "", /** The amount with tax as typed. */ gross: "",
     supplierTaxNumber: "", supplierInvoiceNumber: "", supplierInvoiceDate: "",
-    /** What the movement is for (الكود التحليلي). */ analyticCodeId: "" });
+    /** What the movement is for (الكود التحليلي). */ analyticCodeId: "",
+    /** On a tax line: its description written by hand, no longer its line's. */ descEdited: "" });
   type JLine = ReturnType<typeof emptyLine>;
   /** A new entry opens on one line; a line shows as it is added (Enter at the end of the last line, or «إضافة سطر»). */
   const freshLines = () => [emptyLine()];
@@ -646,6 +647,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
           supplierInvoiceNumber: l.supplierInvoiceNumber ?? "",
           supplierInvoiceDate: l.supplierInvoiceDate ?? "",
           analyticCodeId: l.analyticCodeId ? String(l.analyticCodeId) : "",
+          descEdited: l.taxOf != null ? "1" : "",
           accountId: l.accountId?.toString() ?? "",
           accountName: l.accountName ?? "",
           description: l.description ?? "",
@@ -723,7 +725,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       if (!amount) continue;
       const acc = taxAccountOf(tax, debit > 0, l.accountId);
       const base = old ?? { ...emptyLine(), taxOf: l.key, currency: l.currency, costCenterId: l.costCenterId };
-      const description = l.description.trim() ? `ضريبة — ${l.description.trim()}` : (tax.name.startsWith("ضريبة") ? tax.name : `ضريبة ${tax.name}`);
+      // Its line's description, until one is written for it by hand.
+      const description = old?.descEdited ? old.description : l.description.trim() ? `ضريبة — ${l.description.trim()}` : (tax.name.startsWith("ضريبة") ? tax.name : `ضريبة ${tax.name}`);
       // The tax's account, whichever side the line is on; one picked by hand only when the tax has none.
       out.push({ ...base, description, ...(acc ? { accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "" } : {}), debit: debit > 0 ? amount.toFixed(2) : "", credit: debit > 0 ? "" : amount.toFixed(2),
         supplierTaxNumber: l.supplierTaxNumber, supplierInvoiceNumber: l.supplierInvoiceNumber, supplierInvoiceDate: l.supplierInvoiceDate, analyticCodeId: l.analyticCodeId });
@@ -732,7 +735,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   }, [lineTaxes, taxAccountOf]);
 
   const updateLine = useCallback((i: number, field: string, value: string) =>
-    setLines(prev => withTaxes(prev.map((l, idx) => idx !== i ? l : { ...l, [field]: value, ...(field === "debit" || field === "credit" ? { gross: "" } : {}) }))), [withTaxes]);
+    setLines(prev => withTaxes(prev.map((l, idx) => idx !== i ? l : { ...l, [field]: value, ...(field === "debit" || field === "credit" ? { gross: "" } : {}), ...(field === "description" && l.taxOf ? { descEdited: "1" } : {}) }))), [withTaxes]);
 
 /**
    * A line's amount with its tax in it: what the accountant writes in debit or credit when a tax is chosen.
@@ -1273,7 +1276,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                         inputRef={el => { if (el) accountRefs.current.set(i, el); else accountRefs.current.delete(i); }}
                       />
                     ); }
-                    case "description": return typed(k, line.description, v => updateLine(i, "description", v), { placeholder: "البيان...", readOnly: isTax });
+                    case "description": return typed(k, line.description, v => updateLine(i, "description", v), { placeholder: "البيان..." });
                     case "debit": return typed(k, line.debit, v => setAmount(i, "debit", v), { numeric: true, readOnly: isTax, className: "text-center bg-sky-50/30 focus:bg-white" });
                     case "credit": return typed(k, line.credit, v => setAmount(i, "credit", v), { numeric: true, readOnly: isTax, className: "text-center bg-rose-50/30 focus:bg-white" });
                     case "tax": return isTax
