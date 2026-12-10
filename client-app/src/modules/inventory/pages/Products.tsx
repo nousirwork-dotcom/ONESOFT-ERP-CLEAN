@@ -589,6 +589,7 @@ export function ProductCard({
     { id: "prices", label: "الأسعار" },
     { id: "costs", label: "التكاليف" },
     { id: "qty", label: "كميات" },
+    { id: "attributes", label: "الخصائص والمتغيرات" },
     { id: "stats", label: "إحصائيات" },
   ].filter(tab => !hides(({ extra: "prod_extra", prices: "prod_prices", costs: "prod_cost", qty: "prod_qty", stats: "prod_stats" } as Record<string, string>)[tab.id] ?? ""));
 
@@ -767,7 +768,7 @@ export function ProductCard({
         <div className="product-card-content flex-1 overflow-y-auto p-4">
 
         {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} negative={form.negativeStock} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
-        {activeTab === "main" && (productId ? <ProductAttributes productId={productId} readOnly={readOnly} /> : <fieldset className="mb-2 rounded border border-slate-200 p-3 text-xs dark:border-slate-700"><legend className="px-1 font-semibold">الخصائص والمتغيرات</legend><p className="text-muted-foreground">احفظ الصنف أولًا، ثم أضف خصائصه (مثل الإضافات أو المقاس واللون) من هنا.</p></fieldset>)}
+        {activeTab === "attributes" && (productId ? <ProductAttributes productId={productId} readOnly={readOnly} /> : <fieldset className="mb-2 rounded border border-slate-200 p-3 text-xs dark:border-slate-700"><legend className="px-1 font-semibold">الخصائص والمتغيرات</legend><p className="text-muted-foreground">احفظ الصنف أولًا، ثم أضف خصائصه (مثل الإضافات أو المقاس واللون) من هنا.</p></fieldset>)}
         {/* ===== التبويب 1: النافذة الرئيسية ===== */}
         {activeTab === "main" && (
           <div className="space-y-0 border border-[#BEBEBE] dark:border-slate-600 rounded overflow-hidden text-sm">
