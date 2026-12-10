@@ -264,6 +264,29 @@ async function holdSale(tx: DbClient, user: PermissionUser & { name?: string | n
   });
 }
 
+/**
+ * An invoice that leaves a debt (paid on credit, or with something still owing) names its customer: a debt on
+ * «عميل نقدي» has nobody to collect it from. Quotations and orders move no money; drafts are not final.
+ */
+async function assertCustomerForCredit(orgId: number, sale: { status?: string | null; invoiceType?: string | null; paymentMethod?: string | null; remainingAmount?: string | number | null; paymentBreakdown?: Record<string, number> | null; customerId?: number | null; journalId?: number | null }) {
+  if (sale.status === 'draft' || sale.invoiceType === 'quote' || sale.invoiceType === 'order' || sale.customerId) return;
+  // On the customer's account (آجل) in the payment too, as the posting reads it.
+  const onAccount = ['ACCOUNT', 'ACCOUNT_AMOUNT', 'CUSTOMER_RECEIVABLE'].reduce((s, k) => s + Number(sale.paymentBreakdown?.[k] ?? 0), 0);
+  const owing = sale.paymentMethod === 'credit' || Number(sale.remainingAmount ?? 0) > 0.005 || onAccount > 0.005;
+  if (owing) throw new TRPCError({ code: 'BAD_REQUEST', message: 'البيع الآجل أو بمبلغ متبقٍّ يتطلب اختيار العميل؛ لا يُسجَّل دين على «عميل نقدي»' });
+  // A book may require a customer on every invoice.
+  if (sale.journalId) {
+    const book = await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, sale.journalId), eq(documentJournals.orgId, orgId)) });
+    if (book?.requireCustomer) throw new TRPCError({ code: 'BAD_REQUEST', message: `دفتر «${book.name}» لا يحفظ فاتورة بدون عميل؛ اختر العميل` });
+  }
+}
+/** A due date is not before the invoice's own date. */
+function assertDueDate(invoiceDate?: string | Date | null, dueDate?: string | Date | null) {
+  if (!invoiceDate || !dueDate) return;
+  const a = String(invoiceDate instanceof Date ? invoiceDate.toISOString() : invoiceDate).slice(0, 10), b = String(dueDate instanceof Date ? dueDate.toISOString() : dueDate).slice(0, 10);
+  if (b < a) throw new TRPCError({ code: 'BAD_REQUEST', message: `تاريخ الدفع ${b} قبل تاريخ الفاتورة ${a}` });
+}
+
 export const salesRouter = router({
   // قائمة الفواتير/عروض الأسعار
   list: protectedProcedure
@@ -539,6 +562,8 @@ export const salesRouter = router({
       });
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       const isDraft = invoiceData.status === 'draft';
+      await assertCustomerForCredit(orgId, invoiceData);
+      assertDueDate(invoiceData.invoiceDate, dueDate);
       if (!isDraft) await assertSalesJournalUnitCanBeUsed(orgId, invoiceData.journalId);
       if (!isDraft && ['credit_note', 'debit_note'].includes(invoiceData.invoiceType)) {
         if (!invoiceData.basedOnNumber?.trim() && !invoiceData.sourceDocumentId) {
@@ -921,6 +946,14 @@ export const salesRouter = router({
         ? rest.sourceDocumentId
         : existing?.sourceDocumentId ?? undefined;
       if (!isNowDraft) await assertSalesJournalUnitCanBeUsed(ctx.user.orgId, finalJournalId);
+      // The invoice as it will stand: what is sent over what was saved.
+      await assertCustomerForCredit(ctx.user.orgId, {
+        status: rest.status ?? existing?.status, invoiceType: rest.invoiceType ?? existing?.invoiceType,
+        paymentMethod: rest.paymentMethod ?? existing?.paymentMethod, remainingAmount: rest.remainingAmount ?? existing?.remainingAmount,
+        paymentBreakdown: rest.paymentBreakdown ?? (existing?.paymentBreakdown as Record<string, number> | null | undefined),
+        customerId: rest.customerId !== undefined ? rest.customerId : existing?.customerId, journalId: finalJournalId,
+      });
+      assertDueDate(invoiceDate ?? existing?.invoiceDate, existing?.dueDate);
       await assertJournalAccess(ctx.user, finalJournalId);
       await assertWarehouseAccess(ctx.user, finalWarehouseId);
       const finalSale = existing && { ...existing, ...rest, invoiceDate: invoiceDate ?? existing.invoiceDate, warehouseId: finalWarehouseId, sourceDocumentId: finalSourceDocId };

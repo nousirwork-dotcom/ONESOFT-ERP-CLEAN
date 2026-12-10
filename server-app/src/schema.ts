@@ -949,6 +949,8 @@ export const documentJournals = pgTable('document_journals', {
   orgId:         integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
   // نوع المستند المرتبط
   docType:       varchar('doc_type', { length: 30 }).notNull(),
+  /** A sales book's invoices name a customer (none: «عميل نقدي» is refused). */
+  requireCustomer: boolean('require_customer').notNull().default(true),
   // مثال: 'sales_invoice' | 'purchase_invoice' | 'receipt_voucher' | 'payment_voucher'
   //        | 'stock_transfer' | 'stock_receipt' | 'stock_issue' | 'inventory_count'
   code:          varchar('code', { length: 30 }).notNull(),   // مثال: SLS-BR1

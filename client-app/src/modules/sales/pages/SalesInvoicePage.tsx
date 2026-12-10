@@ -28,6 +28,9 @@ import type { CommandHandlers, ScreenState } from "@/components/unified-toolbar/
 import { navOrder, useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 type ERPMode = "view" | "new" | "edit" | "search";
 
+/** Payment codes that leave the amount on the customer's account (آجل): owed, not paid (server: PostingEngine). */
+const ON_ACCOUNT_CODES = ["ACCOUNT", "ACCOUNT_AMOUNT", "CUSTOMER_RECEIVABLE"];
+
 function localDateValue(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -556,7 +559,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const applyLoadedSalesInvoice = useCallback((inv: any) => {
     setInvoiceNumber(inv.invoiceNumber);
     setInvoiceDate(inv.invoiceDate ? localDateValue(new Date(inv.invoiceDate)) : "");
-    setDueDate(inv.dueDate ? new Date(inv.dueDate).toISOString().split("T")[0] : "");
+    setDueDate(inv.dueDate ? localDateValue(new Date(inv.dueDate)) : "");
     setCustomerId(inv.customerId ?? null);
     setCustomerName(inv.customerName ?? "");
     setCustomerCode(inv.customerId ? ((customersQuery.data ?? []).find(c => c.id === inv.customerId)?.code ?? "") : "");
@@ -1373,9 +1376,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── Save For Payment (حفظ الفاتورة من شاشة الدفع) ────────────────────────
   // يُستخدم payload المُعدّ مسبقاً من handleSave؛ التحقق من البيانات تم قبل فتح النافذة.
   const saveForPayment = useCallback(async (breakdown: Record<string, number>, giftCard?: string): Promise<number | null> => {
-    const paid = Object.values(breakdown).reduce((s, v) => s + v, 0);
+    // On the customer's account (آجل) is owed, not paid: the invoice says so, as the posting does.
+    const onAccount = ON_ACCOUNT_CODES.reduce((s, k) => s + (breakdown[k] ?? 0), 0);
+    if (onAccount > 0.005 && !customerId) { toast.error("الدفع على حساب العميل (آجل) يتطلب اختيار العميل"); return null; }
+    const paid = Math.max(0, Object.values(breakdown).reduce((s, v) => s + v, 0) - onAccount);
     const remaining = Math.max(0, netTotal - paid);
-    const isFullPaid = paid >= netTotal - 0.005;
+    const isFullPaid = remaining <= 0.005;
+    const payMethodNow = onAccount > 0.005 ? "credit" : "cash";
 
     // ── مسار المسودة: حوّل المسودة وسجّل الدفع معاً داخل transaction واحدة ──────
     if (draftIdToFinalizeRef.current !== null) {
@@ -1389,7 +1396,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           ...(payload as any),
           paidAmount: paid.toFixed(4),
           remainingAmount: remaining.toFixed(4),
-          paymentMethod: "cash" as any,
+          paymentMethod: payMethodNow as any,
           status: (isFullPaid ? "paid" : "confirmed") as any,
           paymentBreakdown: breakdown,
           giftCard,
@@ -1418,11 +1425,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         ...payload,
         paidAmount: paid.toFixed(4),
         remainingAmount: remaining.toFixed(4),
-        paymentMethod: "cash" as any,
+        paymentMethod: payMethodNow as any,
         status: (isFullPaid ? "paid" : "confirmed") as any,
         paymentBreakdown: breakdown,
         giftCard,
       });
+      // Saved: the screen shows it as it stands, not as the draft it was.
+      setInvoiceStatus(isFullPaid ? "paid" : "confirmed");
       return data.id ?? null;
     } catch (error) {
       skipSaveToast.current = false;
@@ -1431,7 +1440,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       toast.error(`فشل حفظ الفاتورة: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
-  }, [updateMutation, createMutation, netTotal]);
+  }, [updateMutation, createMutation, netTotal, customerId]);
 
   // ── التحقق من أن الفاتورة الجديدة لا تحتوي على أي بيانات مُدخلة ──────────────
   const isInvoiceEmpty = useCallback(() => {
@@ -1561,7 +1570,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setBasedOnNum('');
     setBasedOnTrigger('');
     setNotes("");
-    setDueDate(new Date().toISOString().split("T")[0]);
+    setDueDate(localDateValue());
     setSellerUserId(currentUser?.id ?? null);
     setPaidAmountOverride("");
     money.choose("", true);
@@ -2804,9 +2813,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           <div className="flex gap-4">
             <span>
               نوع السند:&nbsp;
-              <strong style={{ color: paymentType === "cash" ? "#16A34A" : "#B45309" }}>
-                {paymentType === "cash" ? "نقدًا — سيُحفظ بحالة مدفوع" : "آجل — يمكن المدفوع الجزئي"}
-              </strong>
+              {/* What was paid decides: an amount on the customer's account is credit, whatever the type said. */}
+              {(() => { const owed = paymentType !== "cash" || ON_ACCOUNT_CODES.some(k => (paymentBreakdown[k] ?? 0) > 0.005); return (
+                <strong style={{ color: owed ? "#B45309" : "#16A34A" }}>
+                  {owed ? "آجل — يمكن المدفوع الجزئي" : "نقدًا — سيُحفظ بحالة مدفوع"}
+                </strong>
+              ); })()}
             </span>
             <span>الأصناف: <strong style={{ color: "#D19C05" }}>{lines.filter(l => l.productName).length}</strong></span>
           </div>

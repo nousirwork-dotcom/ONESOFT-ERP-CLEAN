@@ -76,6 +76,8 @@ const journalInputShape = {
   discountAccountId:z.number().nullable().optional(),
   defaultCurrency:  z.string().optional(), // the branch's currency when left out
   defaultPayMethod: z.string().default('cash'),
+  /** Its invoices name a customer («عميل نقدي» refused). */
+  requireCustomer:  z.boolean().default(true),
   allowedUserGroup: z.string().nullable().optional(),
   allowedUserId:    z.number().nullable().optional(),
   printTemplate:    z.string().nullable().optional(),

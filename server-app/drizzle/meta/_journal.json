@@ -1107,6 +1107,13 @@
       "when": 1787210000000,
       "tag": "0158_production_absorption_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1787210100000,
+      "tag": "0159_journal_require_customer",
+      "breakpoints": true
     }
   ]
 }

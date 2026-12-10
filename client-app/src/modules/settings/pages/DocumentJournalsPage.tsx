@@ -48,6 +48,7 @@ type JournalForm = {
   trackQuantity: boolean; noTax: boolean; salesmanStats: boolean;
   itemStats: boolean; customerSupplierStats: boolean;
   preventNegativeInventory: boolean; requireNote: boolean;
+  /** The book saves no invoice without a customer. */ requireCustomer: boolean;
   preventEditIfLinked: boolean; requireCustomerCode: boolean; requireEmployeeCode: boolean;
   showWarehouseCol: boolean; showUnitCol: boolean; autoCalcPrices: boolean;
   editItemNames: boolean; editServiceNames: boolean;
@@ -110,7 +111,7 @@ const EMPTY: JournalForm = {
   printPageSize: "A4", thermalPrint: false, thermalWidth: "80mm",
   trackQuantity: false, noTax: false, salesmanStats: false,
   itemStats: false, customerSupplierStats: false,
-  preventNegativeInventory: false, requireNote: false,
+  preventNegativeInventory: false, requireNote: false, requireCustomer: true,
   preventEditIfLinked: false, requireCustomerCode: false, requireEmployeeCode: false,
   showWarehouseCol: true, showUnitCol: true, autoCalcPrices: false,
   editItemNames: false, editServiceNames: false,
@@ -716,6 +717,7 @@ function dbToForm(j: DBJournal): JournalForm {
     customerSupplierStats: oc.customerSupplierStats ?? false,
     preventNegativeInventory: oc.preventNegativeInventory ?? false,
     requireNote:         oc.requireNote         ?? false,
+    requireCustomer:     (j as any).requireCustomer ?? true,
     preventEditIfLinked: oc.preventEditIfLinked ?? false,
     requireCustomerCode: oc.requireCustomerCode ?? false,
     requireEmployeeCode: oc.requireEmployeeCode ?? false,
@@ -1033,6 +1035,7 @@ export default function DocumentJournalsPage() {
       taxAccountId:      form.taxAccountId      ? parseInt(form.taxAccountId)      : null,
       discountAccountId: form.discountAccountId ? parseInt(form.discountAccountId) : null,
       allowUnpost:       form.allowUnpost,
+      requireCustomer:   form.requireCustomer,
       allowEditAfterPost:form.allowEditAfterPost,
       issuanceConfig:    (form.issuanceJournalType || form.issuanceJournalBookId || form.issuanceInventoryDocType || form.issuanceInventoryDocBookId) ? {
         journalEntryType: form.issuanceJournalType      || null,
@@ -2011,6 +2014,7 @@ export default function DocumentJournalsPage() {
                   {/* صف الخيارات الثاني */}
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     <CB label="إمنع الصرف بدون رصيد مخزني" checked={form.preventNegativeInventory} onChange={v => set("preventNegativeInventory", v)} />
+                    <CB label="لا تُحفظ فاتورة بدون عميل"     checked={form.requireCustomer}         onChange={v => set("requireCustomer", v)} />
                     <CB label="يجب إدخال الملاحظة"           checked={form.requireNote}             onChange={v => set("requireNote", v)} />
                     <CB label="منع التعديل إذا كانت مرتبطة"  checked={form.preventEditIfLinked}     onChange={v => set("preventEditIfLinked", v)} />
                     <CB label="يجب إدخال كود العميل أو المورد" checked={form.requireCustomerCode}   onChange={v => set("requireCustomerCode", v)} />
