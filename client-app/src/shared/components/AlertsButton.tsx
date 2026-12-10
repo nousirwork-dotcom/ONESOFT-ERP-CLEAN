@@ -14,7 +14,7 @@ const KINDS = {
   credit: ["حد الائتمان", "/sales/customer-balances", "أرصدة العملاء"],
   stock: ["نقص المخزون", "/inv/stock-reports", "تقارير المخزون"],
   expiry: ["انتهاء الصلاحية", "/inv/stock-reports", "تقارير المخزون"],
-  depreciation: ["إهلاك الأصول", "/assets/depreciation-doc", "مستند إهلاك أصول ثابتة"],
+  depreciation: ["إهلاك الأصول", "/assets/depreciation", "إصدار مستندات الإهلاك"],
   payroll: ["مسير الرواتب", "/hr/payroll", "مسير الرواتب"],
 } as const;
 const SEEN = "onesoft_alerts_seen";

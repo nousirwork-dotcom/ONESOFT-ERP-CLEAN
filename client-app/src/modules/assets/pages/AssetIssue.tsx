@@ -5,6 +5,7 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { FormSection, FormTitle, ListTable } from "@/shared/components/FormWindow";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
+import { AssetDocuments } from "./AssetDocuments";
 import { Badge, BranchSelect, DateField, endOfLastMonth, Field, FIELD, GroupSelect, money } from "./parts";
 
 type Issued = RouterOutputs["fixedAssets"]["issueDepreciation"]["issued"];
@@ -48,7 +49,7 @@ export function IssueDepreciation() {
           <Field label="من كود أصل"><Input dir="ltr" maxLength={30} value={fromCode} onChange={e => setFromCode(e.target.value.trim())} /></Field><Field label="إلى كود أصل"><Input dir="ltr" maxLength={30} value={toCode} onChange={e => setToCode(e.target.value.trim())} /></Field>
           <Field label="من حساب" hint="كود حساب الأصل"><Input dir="ltr" maxLength={30} value={fromAccount} onChange={e => setFromAccount(e.target.value.trim())} /></Field><Field label="إلى حساب"><Input dir="ltr" maxLength={30} value={toAccount} onChange={e => setToAccount(e.target.value.trim())} /></Field>
         </FormSection>
-        <FormSection title="الأصول المستحقة" hint={`${list.length} أصل على ${months} شهر، الإجمالي ${money(total)}. آلات الإنتاج تُهلك بمستند إهلاك تُدخل فيه ساعات تشغيلها.`}>
+        <FormSection title="الأصول المستحقة" hint={`${list.length} أصل على ${months} شهر، الإجمالي ${money(total)}. آلات الإنتاج تُهلك من «مستندات الإهلاك الصادرة» ← «مستند إهلاك يدوي»، بإدخال ساعات تشغيلها.`}>
           <div className="col-span-2"><ListTable heads={["الأصل", "القيمة الدفترية", "من", "إلى", "الإهلاك"]} empty={!list.length && (isFetching ? "جاري الحساب..." : "لا يوجد إهلاك مستحق حتى هذا التاريخ")}>
             {list.map(d => <tr key={d.assetId} className="border-t"><td className="p-2"><b className="font-mono">{d.code}</b> {d.name}</td><td className="p-2" dir="ltr">{money(d.bookValue)}</td><td className="p-2">{d.from}</td><td className="p-2">{d.to}</td><td className="p-2 font-semibold" dir="ltr">{money(d.amount)}</td></tr>)}
           </ListTable></div>
@@ -58,6 +59,7 @@ export function IssueDepreciation() {
             {issued.flatMap(d => d.lines.map(l => <tr key={`${d.id}-${l.code}`} className="border-t"><td className="p-2 font-mono">{l.code}</td><td className="p-2">{l.name}</td><td className="p-2" dir="ltr">{money(l.amount)}</td><td className="p-2 font-mono">{d.number}</td><td className="p-2"><Badge tone={d.posted ? "ok" : "draft"}>{d.posted ? "مرحّل" : "مسودة"}</Badge></td></tr>))}
           </ListTable></div>
         </FormSection>}
+        <FormSection title="مستندات الإهلاك الصادرة" hint="افتح المستند لعرضه أو فك ترحيله. ولآلة إنتاج: «مستند إهلاك يدوي» تُدخل فيه ساعات تشغيلها."><AssetDocuments kind="depreciation" embedded /></FormSection>
       </div>
       <div className="sticky bottom-0 flex items-center gap-2 border-t bg-card px-6 py-3">
         <Button type="button" disabled={!list.length || issue.isPending} onClick={run}>{issue.isPending ? "جاري الإصدار..." : post ? "إصدار وترحيل" : "إصدار مسودة"}</Button>

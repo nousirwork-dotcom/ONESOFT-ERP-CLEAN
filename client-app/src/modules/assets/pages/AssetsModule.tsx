@@ -17,7 +17,6 @@ export const menuSections = [
     { id: "properties", startsGroup: true, label: "مستند خصائص أصل ثابت", icon: FilePen, path: "/assets/properties" },
     { id: "disposal", label: "مستند تخلص من أصل ثابت", icon: FileMinus, path: "/assets/disposal" },
     { id: "issue-depreciation", startsGroup: true, label: "إصدار مستندات الإهلاك", icon: TrendingDown, path: "/assets/depreciation" },
-    { id: "depreciation-doc", label: "مستند إهلاك أصول ثابتة", icon: FileText, path: "/assets/depreciation-doc" },
   ] },
   { id: "balances", label: "الأرصدة", icon: Landmark, children: [
     { id: "opening", label: "الأرصدة الافتتاحية", icon: Landmark, path: "/assets/opening" },
