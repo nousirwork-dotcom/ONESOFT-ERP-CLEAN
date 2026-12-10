@@ -1339,7 +1339,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
               {/* The free height goes here, so the totals stay at the bottom of the sheet. */}
               <TableRow aria-hidden className="h-full border-0 hover:bg-transparent"><TableCell className="bg-muted p-0" /><TableCell colSpan={cols.visible.length + 1} className="p-0" /></TableRow>
               <TableRow className="h-9 border-t-2 bg-muted/30 font-bold">
-                <TableCell className="bg-muted" />
+                <TableCell />
                 {cols.visible.map(k => (
                   <TableCell key={k} className={k === "debit" ? "text-center text-sm font-bold text-sky-700" : k === "credit" ? "text-center text-sm font-bold text-rose-700" : "text-xs font-bold"}>
                     {k === "debit" ? fmtAmount(totalDebit) : k === "credit" ? fmtAmount(totalCredit) : k === "account" ? "الإجمالي" : null}
