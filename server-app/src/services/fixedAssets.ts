@@ -18,6 +18,7 @@ import { assertCenter, assertOpenDays } from './postingPipeline.js';
  * in the asset's life, so a change of cost or life carries on from where the
  * asset stands. The last period of an asset's life takes all that is left.
  *
+ * A production machine counts instead the hours it worked, which each depreciation document gives.
  * It counts the days (the usual way: January has 31 of them, February 28), or the months, when
  * the asset says so: then each month takes the same share whatever its days, and a part of a month
  * its part of that month's days.
@@ -62,7 +63,8 @@ export function lifeEnd(start: string, months: number) {
 export type Standing = {
   id: number; code: string; name: string; groupId: number; warehouseId: number | null; status: string; startDate: string; purchaseDate: string;
   /** Straight-line, or declining by `rate` percent of the book value a year. */ method: 'straight' | 'declining'; rate: number;
-  /** What it counts: the days, or the months alike. */ basis: 'day' | 'month';
+  /** What it counts: the days, the months alike, or (a production machine) the hours it worked. */ basis: 'day' | 'month' | 'usage';
+  /** A machine's normal and most working hours a day. */ usageRate: number; usageMax: number;
   cost: number; salvage: number; lifeMonths: number; accumulated: number; bookValue: number;
   /** The last day depreciated, by any document (draft or posted), or before the program. */
   depreciatedTo: string | null; endOfLife: string; disposedOn: string | null;
@@ -86,7 +88,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
   const counted = opts.withDrafts ? sql`d.id <> ${opts.except ?? 0}` : sql`d.status = 'posted'`;
   const only = opts.ids ? sql`AND a.id = ANY(${`{${opts.ids.join(',') || 0}}`}::int[])` : sql``;
   const rows = await rowsOf(client, sql`
-    SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, to_char(COALESCE((SELECT l.new_start_date FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_start_date IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.start_date), 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
+    SELECT a.id, a.code, a.name, a.group_id, a.warehouse_id, a.status, a.usage_rate, a.usage_max, to_char(COALESCE((SELECT l.new_start_date FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_start_date IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.start_date), 'YYYY-MM-DD') AS start_date, to_char(a.purchase_date, 'YYYY-MM-DD') AS purchase_date,
       a.cost + ${ledger('asset_account_id')} + COALESCE((SELECT sum(l.amount) FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date), 0) AS cost,
       COALESCE((SELECT l.new_method FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_method IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.method) AS method,
       COALESCE((SELECT l.new_basis FROM asset_document_lines l JOIN asset_documents d ON d.id = l.document_id WHERE l.asset_id = a.id AND d.kind = 'properties' AND d.status = 'posted' AND d.doc_date <= ${asOf}::date AND l.new_basis IS NOT NULL ORDER BY d.doc_date DESC, d.id DESC LIMIT 1), a.basis) AS basis,
@@ -102,7 +104,7 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
     const cost = n(r.cost); const accumulated = n(r.accumulated); const disposed = r.disposed_on ? String(r.disposed_on) : null;
     return {
       id: n(r.id), code: String(r.code), name: String(r.name), groupId: n(r.group_id), warehouseId: r.warehouse_id ? n(r.warehouse_id) : null, status: String(r.status),
-      method: r.method === 'declining' ? 'declining' : 'straight', rate: n(r.rate), basis: r.basis === 'month' ? 'month' : 'day',
+      method: r.method === 'declining' ? 'declining' : 'straight', rate: n(r.rate), basis: r.basis === 'month' || r.basis === 'usage' ? r.basis : 'day', usageRate: n(r.usage_rate), usageMax: n(r.usage_max),
       startDate: String(r.start_date), purchaseDate: String(r.purchase_date), cost: cents(cost), salvage: cents(n(r.salvage)), lifeMonths: n(r.life_months),
       accumulated: cents(accumulated), bookValue: disposed ? 0 : cents(cost - accumulated), depreciatedTo: r.depreciated_to ? String(r.depreciated_to) : null,
       endOfLife: lifeEnd(String(r.start_date), n(r.life_months)), disposedOn: disposed,
@@ -111,12 +113,22 @@ export async function standing(client: DbClient, orgId: number, opts: { ids?: nu
 }
 
 /** One asset's depreciation from the day after it was last depreciated up to `to`; null when there is none. */
-export function depreciationOf(asset: Standing, to: string): { from: string; to: string; amount: number } | null {
+export type Usage = { /** The hours it would work in the period at its normal rate. */ normal: number; /** The most it can work in it. */ most: number; /** What is left to depreciate, over the normal hours left in its life. */ left: number; normalLeft: number; /** The period ends its life: it takes all that is left. */ last: boolean };
+/**
+ * A machine (counted by its hours) takes `left × hours ÷ the normal hours left in its life`: as many
+ * hours as it worked, at what an hour is worth now. With no hours given it is due for the period, at 0.
+ */
+export function depreciationOf(asset: Standing, to: string, hours?: number | null): { from: string; to: string; amount: number; usage?: Usage } | null {
   if (asset.status === 'disposed' || asset.disposedOn) return null;
   const from = asset.depreciatedTo && asset.depreciatedTo >= asset.startDate ? addDays(asset.depreciatedTo, 1) : asset.startDate;
   const until = to < asset.endOfLife ? to : asset.endOfLife;
   const left = cents(asset.cost - asset.salvage - asset.accumulated);
   if (until < from || left <= 0) return null;
+  if (asset.basis === 'usage') {
+    const days = daysBetween(from, until); const normalLeft = asset.usageRate * daysBetween(from, asset.endOfLife); const last = until === asset.endOfLife;
+    const amount = last ? left : !hours || normalLeft <= 0 ? 0 : Math.min(left, cents((left * hours) / normalLeft));
+    return { from, to: until, amount, usage: { normal: cents(asset.usageRate * days), most: cents((asset.usageMax || 24) * days), left, normalLeft, last } };
+  }
   // Declining: the yearly rate of what the asset is worth, by the day, never below its salvage.
   const span = asset.basis === 'month' ? monthsBetween : daysBetween; const year = asset.basis === 'month' ? 12 : 365;
   const share = asset.method === 'declining' && asset.rate > 0 ? Math.min(left, cents(((asset.cost - asset.accumulated) * asset.rate * span(from, until)) / (100 * year))) : null;

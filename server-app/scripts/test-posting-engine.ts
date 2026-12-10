@@ -1481,6 +1481,23 @@ async function main() {
       await refused(() => fa.removeAsset({ id: van.id }), 'المستند', 'an asset in a document stays');
       await refused(() => fa.removeGroup({ id: group.id }), 'أصول', 'a group with assets stays');
       await fa.removeDocument({ id: vanYear.id });
+      // A production machine, worn down by the hours it worked: 8 hours a day over a year are 2,920 hours.
+      await refused(() => fa.saveAsset({ ...base, name: 'No rate', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 100, salvage: 0, lifeMonths: 12, basis: 'usage' }), 'معدل عمل', 'a machine without its rate');
+      const loom = await fa.saveAsset({ ...base, name: 'Loom', purchaseDate: '2030-01-01', startDate: '2030-01-01', cost: 12000, salvage: 0, lifeMonths: 12, basis: 'usage', usageRate: 8, usageMax: 10 });
+      await refused(() => fa.issueDepreciation({ to: '2030-01-31', post: false, fromCode: loom.code, toCode: loom.code }), 'آلة إنتاج', 'the monthly run leaves machines to a document with their hours');
+      const loomDoc = (hours: number | null, date: string) => ({ kind: 'depreciation' as const, date, warehouseId, description: '', counterAccountId: null, proceeds: 0, lines: [{ assetId: loom.id, amount: 0, newLifeMonths: null, newSalvage: null, hours, note: '' }] });
+      await refused(() => fa.saveDocument(loomDoc(null, '2030-01-31')), 'ساعات تشغيل', 'a machine needs its hours');
+      await refused(() => fa.saveDocument(loomDoc(311, '2030-01-31')), 'أقصى', 'no more than its most hours (10 a day)');
+      const jan = await fa.saveDocument(loomDoc(200, '2030-01-31')); await fa.post({ id: jan.id });
+      const loomNow = async () => (await fa.list({})).find((a) => a.id === loom.id)!;
+      assert(near((await loomNow()).accumulated, 821.92), 'January: 200 of 2,920 hours: ' + (await loomNow()).accumulated);
+      const feb = await fa.saveDocument(loomDoc(0, '2030-02-28')); await fa.post({ id: feb.id });
+      const stopped = await loomNow(); assert(near(stopped.accumulated, 821.92) && stopped.depreciatedTo === '2030-02-28', 'February stopped: nothing, the month covered: ' + JSON.stringify(stopped));
+      const mar = await fa.dueDepreciation({ to: '2030-03-31', assetIds: [loom.id] });
+      assert(mar[0].usage?.normal === 248 && near(mar[0].usage!.normalLeft, 8 * 306), 'March: 248 normal hours, 2,448 left: ' + JSON.stringify(mar[0].usage));
+      const march = await fa.saveDocument(loomDoc(300, '2030-03-31')); await fa.post({ id: march.id });
+      assert(near((await loomNow()).accumulated, 821.92 + 1369.86), 'March: what is left over the hours left: ' + (await loomNow()).accumulated);
+      for (const d of [march, feb, jan]) { await fa.unpost({ id: d.id, reason: 'test' }); await fa.removeDocument({ id: d.id }); }
     }
     pass('fixed assets: groups, file, opening balances, depreciation, changes, disposal');
 
