@@ -155,6 +155,7 @@ export function UnifiedBottomToolbar({
   return (
     <div
       dir="rtl"
+      data-ui="toolbar"
       className={`${styles.toolbarOuter} ${compact ? styles.compact : ""} ${className}`}
       aria-label="شريط أوامر الشاشة"
     >

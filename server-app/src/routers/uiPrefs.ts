@@ -10,6 +10,8 @@ import { eq, and, sql } from 'drizzle-orm';
 // (لا يستطيع المستخدم الكتابة على تفضيلات مستخدم آخر).
 
 const LAYOUT_MODES = ['vertical', 'horizontal', 'apps'] as const;
+/** The visual styles of the screens: the present look, and four others. */
+const UI_STYLES = ['current', 'flat', 'soft3d', 'cards', 'classic'] as const;
 
 const uiPrefsSchema = z.object({
   layoutMode: z.enum(LAYOUT_MODES).optional(),
@@ -25,10 +27,12 @@ const uiPrefsSchema = z.object({
     ts: z.number(),
   })).max(20).optional(),
   modalAlertSound: z.boolean().optional(),
+  uiStyle: z.enum(UI_STYLES).optional(),
 });
 
 const userKey = (userId: number) => `ui_prefs.user.${userId}`;
 const ORG_DEFAULT_KEY = 'ui.default_layout_mode';
+const ORG_STYLE_KEY = 'ui.default_style';
 
 async function readSetting(orgId: number, key: string): Promise<unknown> {
   const rows = await db.select().from(appSettings)
@@ -51,9 +55,10 @@ async function writeSetting(orgId: number, key: string, value: unknown): Promise
 export const uiPrefsRouter = router({
 
   get: protectedProcedure.query(async ({ ctx }) => {
-    const [prefs, orgDefault] = await Promise.all([
+    const [prefs, orgDefault, orgStyle] = await Promise.all([
       readSetting(ctx.user.orgId, userKey(ctx.user.id)),
       readSetting(ctx.user.orgId, ORG_DEFAULT_KEY),
+      readSetting(ctx.user.orgId, ORG_STYLE_KEY),
     ]);
     const parsed = uiPrefsSchema.safeParse(prefs ?? {});
     return {
@@ -61,6 +66,7 @@ export const uiPrefsRouter = router({
       orgDefaultLayoutMode: LAYOUT_MODES.includes(orgDefault as any)
         ? (orgDefault as typeof LAYOUT_MODES[number])
         : null,
+      orgDefaultUiStyle: UI_STYLES.includes(orgStyle as any) ? (orgStyle as typeof UI_STYLES[number]) : null,
     };
   }),
 
@@ -84,6 +90,17 @@ export const uiPrefsRouter = router({
         });
       }
       await writeSetting(ctx.user.orgId, ORG_DEFAULT_KEY, input.layoutMode);
+      return { success: true };
+    }),
+
+  /** The organization's style for users who chose none. */
+  setOrgDefaultStyle: protectedProcedure
+    .input(z.object({ uiStyle: z.enum(UI_STYLES) }))
+    .mutation(async ({ input, ctx }) => {
+      if (ctx.user.role !== 'admin' && ctx.user.role !== 'superadmin') {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'تحديد النمط البصري الافتراضي متاح لمديري النظام فقط' });
+      }
+      await writeSetting(ctx.user.orgId, ORG_STYLE_KEY, input.uiStyle);
       return { success: true };
     }),
 });

@@ -1828,6 +1828,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     <div
       ref={workRootRef}
       onKeyDownCapture={handleWorkKeyDown}
+       data-ui="screen"
        className={`${styles.screenContainer} erp-standard-ui relative flex flex-col h-full text-[#1a1a1a] select-none`}
        style={{ fontFamily: "var(--app-font-family)", fontSize: "var(--app-font-size-field-value)", background: "var(--background)" }}
       dir="rtl"
@@ -1838,7 +1839,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       <div className="flex-1 flex flex-col overflow-hidden" style={{ maxWidth: 1400, marginInline: "auto", width: "100%" }}>
 
       {/* ── Header Form ─────────────────────────────────────────────────── */}
-      <div className="border-b border-[#b0a89a] px-3 pt-2 pb-2" style={{ background: "#FFFFFF", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
+      <div data-ui="header" className="border-b border-[#b0a89a] px-3 pt-2 pb-2" style={{ background: "#FFFFFF", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
         {/* ثوابت مشتركة لجميع الحقول — ارتفاع موحد 26px + عرض label موحد */}
         <div className={styles.formGrid} style={{ columnGap: 10, rowGap: 5, alignItems: "center" }}>
 
@@ -2273,12 +2274,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>
 
       {/* ── Main Tab Bar ─────────────────────────────────────────────────── */}
-      <div style={{ display: "flex", gap: 0, borderBottom: "1px solid #b0a89a", background: "#F2F0EC", padding: "0 10px" }}>
+      <div data-ui="tabs" style={{ display: "flex", gap: 0, borderBottom: "1px solid #b0a89a", background: "#F2F0EC", padding: "0 10px" }}>
         {[
           { id: "invoice", label: "📋 بيانات الفاتورة" },
           { id: "zatca",   label: "🏛️ الهيئة (ZATCA)", disabled: !currentInvId },
         ].map(t => (
-          <button key={t.id} data-f={t.id === "zatca" ? "inv_zatca" : undefined} onClick={() => !t.disabled && setActiveMainTab(t.id as "invoice" | "zatca")}
+          <button key={t.id} data-ui="tab" aria-selected={activeMainTab === t.id} data-f={t.id === "zatca" ? "inv_zatca" : undefined} onClick={() => !t.disabled && setActiveMainTab(t.id as "invoice" | "zatca")}
             style={{ height: "var(--work-btn-h, 30px)", padding: "0 14px", border: "none", borderBottom: activeMainTab === t.id ? "2px solid #D19C05" : "2px solid transparent", background: "transparent", color: activeMainTab === t.id ? "#D19C05" : t.disabled ? "#bbb" : "#4a4a4a", fontWeight: activeMainTab === t.id ? 800 : 600, fontSize: "11px", cursor: t.disabled ? "not-allowed" : "pointer", fontFamily: "'Cairo', Tahoma, Arial, sans-serif", marginBottom: -1 }}>
             {t.label}
             {t.id === "zatca" && currentInvId && zatcaQuery.data?.zatcaStatus === "cleared" && (
@@ -2391,7 +2392,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       )}
 
       {/* ── Lines Table ─────────────────────────────────────────────────── */}
-      {activeMainTab === "invoice" && <div className="flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col">
+      {activeMainTab === "invoice" && <div data-ui="grid" className="flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col">
 
       {/* جدول السطور (يمين) */}
       <div className="flex-1 overflow-auto bg-white">
@@ -2399,7 +2400,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup />
           <thead className="sticky top-0 z-10">
-            <tr style={{ background: "#DAD271", color: "#4A3800" }}>
+            <tr data-ui="grid-head" style={{ background: "#DAD271", color: "#4A3800" }}>
               <th className="inv-th text-center">#</th>
               <th className="inv-th">رقم الصنف</th>
               <th className="inv-th">اسم الصنف</th>
@@ -2630,11 +2631,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
       {/* ── لوحة الإجماليات (يسار) ──────────────────────────────────────── */}
       <div
+        data-ui="summary"
         className="border-r border-[#b0a89a] overflow-y-auto flex-shrink-0"
         style={{ width: "320px", minWidth: "320px", background: "#F4F1EC" }}
       >
         {/* عنوان اللوحة — ثابت دائماً في الأعلى */}
         <div
+          data-ui="summary-title"
           className="px-3 py-2 text-[11px] font-bold text-white text-center sticky top-0 z-10"
           style={{ background: "linear-gradient(to bottom, #D19C05, #B88904)" }}
         >
@@ -2690,6 +2693,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
           {/* الإجمالي شامل الضريبة */}
           <div
+            data-ui="summary-total"
             className="flex items-center justify-between py-2.5 px-2 rounded-md mt-1"
             style={{ background: "#D19C05", color: "#fff" }}
           >
@@ -2708,6 +2712,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               void handleSave();
             }}
             disabled={netTotal <= 0}
+            data-ui="pay"
             className="w-full py-2.5 rounded-md text-[13px] font-bold text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
               background: netTotal <= 0
@@ -2792,7 +2797,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>{/* end flex wrapper */}
 
       {/* ── Totals Bar (مبسّط) ──────────────────────────────────────────── */}
-      <div style={{ background: "#E8E4DC", borderTop: "1px solid #b0a89a" }}>
+      <div data-ui="status" style={{ background: "#E8E4DC", borderTop: "1px solid #b0a89a" }}>
         {/* Status + Shortcuts row */}
         <div className="flex items-center justify-between px-3 py-1" style={{ fontSize: "10px", color: "#666" }}>
           <div className="flex gap-4">

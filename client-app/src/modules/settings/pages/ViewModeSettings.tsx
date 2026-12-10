@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/core/ui/card';
 import { Check, LayoutPanelLeft, PanelTop, Volume2 } from 'lucide-react';
 import { setTopBarLook, topBarLook, type TopBarLook } from '@/shared/lib/topBar';
+import { UI_STYLES, type UiStyle } from '@/shared/lib/uiStyle';
 import { Switch } from '@/core/ui/switch';
 import { useAuth } from '@/core/hooks/useAuth';
 import { ModuleLayoutToggle } from '@/shared/components/ModuleShell';
@@ -129,6 +130,9 @@ export default function ViewModeSettings() {
           </div>
         </div>
 
+        {/* ── النمط البصري للواجهات ─────────────────────────────────────────── */}
+        <UiStyleChoice />
+
         {/* ── شكل الشريط العلوي ─────────────────────────────────────────────── */}
         <TopBarChoice />
 
@@ -184,6 +188,42 @@ function TopBarChoice() {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** A small picture of each style: a header, a field, a button, a table head, a total. */
+const STYLE_SAMPLE: Record<UiStyle, { page: string; card: React.CSSProperties; field: React.CSSProperties; button: React.CSSProperties; head: React.CSSProperties; total: React.CSSProperties }> = {
+  current: { page: "#ECE6DA", card: { background: "#fff", borderRadius: 4 }, field: { background: "#fff", border: "1px solid #b0a89a", borderRadius: 3 }, button: { background: "#fff", border: "1px solid #b0a89a", borderRadius: 3 }, head: { background: "#DAD271" }, total: { background: "#D19C05", borderRadius: 4 } },
+  flat: { page: "#f6f7f9", card: { background: "#fff", borderRadius: 6, border: "1px solid #e5e7eb" }, field: { background: "#f3f4f6", borderRadius: 6 }, button: { background: "#e8f1f5", borderRadius: 6 }, head: { background: "#fff", borderBottom: "1px solid #e5e7eb" }, total: { background: "#f3f4f6", borderRadius: 6 } },
+  soft3d: { page: "#ece6da", card: { background: "linear-gradient(#fffdf9,#f1ebdf)", borderRadius: 8, boxShadow: "0 2px 0 #cdbfa6, 0 4px 8px rgba(60,45,20,.2)" }, field: { background: "#fdfbf7", borderRadius: 6, boxShadow: "inset 0 2px 3px rgba(60,45,20,.2)" }, button: { background: "linear-gradient(#fffdf8,#efe7d8)", borderRadius: 6, boxShadow: "0 2px 0 #cdbfa6" }, head: { background: "linear-gradient(#fbf4e4,#e9dcc0)" }, total: { background: "linear-gradient(#e7b520,#b98a05)", borderRadius: 6, boxShadow: "0 2px 0 #94700a" } },
+  cards: { page: "#eef1f6", card: { background: "#fff", borderRadius: 10, boxShadow: "0 4px 12px rgba(15,23,42,.1)" }, field: { background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 7 }, button: { background: "#e6f4ef", borderRadius: 7 }, head: { background: "#f6f8fb" }, total: { background: "linear-gradient(135deg,#0B4D66,#127A63)", borderRadius: 8 } },
+  classic: { page: "#d4d0c8", card: { background: "#ece9d8", boxShadow: "inset -1px -1px 0 #404040, inset 1px 1px 0 #fff" }, field: { background: "#fff", boxShadow: "inset 1px 1px 0 #808080, inset -1px -1px 0 #fff" }, button: { background: "#ece9d8", boxShadow: "inset -1px -1px 0 #404040, inset 1px 1px 0 #fff" }, head: { background: "#ece9d8", boxShadow: "inset -1px -1px 0 #808080, inset 1px 1px 0 #fff" }, total: { background: "#000080" } },
+};
+
+/** «النمط البصري للواجهات»: the user's own style, shown at once; and, for an administrator, the organization's. */
+function UiStyleChoice() {
+  const { uiStyle, setUiStyle, effectiveUiStyle, orgDefaultUiStyle, setOrgDefaultUiStyle } = useUiPrefs();
+  const { user } = useAuth(); const admin = user?.role === 'admin' || user?.role === 'superadmin';
+  return (
+    <div className="border-t border-border pt-3">
+      <div className="mb-2"><p className="text-xs font-semibold">النمط البصري للواجهات</p><p className="mt-0.5 text-[11px] text-muted-foreground">مستقل عن طريقة عرض القوائم، ويُحفظ لحسابك ويظهر فورًا دون إعادة تشغيل{uiStyle ? "" : " — تتبع الآن نمط المنشأة"}</p></div>
+      <div role="radiogroup" aria-label="النمط البصري للواجهات" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {UI_STYLES.map(({ id, label, hint }) => { const k = STYLE_SAMPLE[id]; return (
+          <button key={id} type="button" role="radio" aria-checked={effectiveUiStyle === id} onClick={() => setUiStyle(id)}
+            className={`rounded-xl border p-2 text-right transition-colors ${effectiveUiStyle === id ? "border-primary ring-2 ring-primary/30" : "border-border hover:bg-muted"}`}>
+            <div aria-hidden className="space-y-1.5 rounded-lg p-2" style={{ background: k.page }}>
+              <div className="flex gap-1.5 p-1.5" style={k.card}><div className="h-3 flex-1" style={k.field} /><div className="h-3 w-6" style={k.button} /></div>
+              <div className="overflow-hidden" style={{ ...k.card, padding: 0 }}><div className="h-2.5" style={k.head} /><div className="h-2 border-t border-black/5 bg-white/70" /><div className="h-2 border-t border-black/5 bg-white/70" /></div>
+              <div className="h-3 w-2/3" style={k.total} />
+            </div>
+            <p className="mt-2 text-xs font-semibold">{label}{id === "current" ? " (الافتراضي)" : ""}</p><p className="text-[11px] text-muted-foreground">{hint}</p>
+          </button>
+        ); })}
+      </div>
+      {uiStyle && <button type="button" className="mt-2 text-[11px] text-primary hover:underline" onClick={() => setUiStyle(null)}>اتباع نمط المنشأة</button>}
+      {admin && <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[11px] text-muted-foreground">النمط الافتراضي للمنشأة (لمن لم يختر نمطًا):</span>
+        {UI_STYLES.map(({ id, label }) => <button key={id} type="button" aria-pressed={(orgDefaultUiStyle ?? "current") === id} onClick={() => setOrgDefaultUiStyle(id)} className={`rounded-full border px-3 py-1 text-[11px] ${(orgDefaultUiStyle ?? "current") === id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted"}`}>{label}</button>)}</div>}
     </div>
   );
 }

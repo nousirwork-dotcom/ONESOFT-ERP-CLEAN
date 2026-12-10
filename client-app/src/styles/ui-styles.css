@@ -1,0 +1,224 @@
+/* ════════════════════════════════════════════════════════════════════════════
+   OneSoft ERP — the visual styles of the screens (UI Theme Engine)
+
+   The root carries data-ui-style; with none, the program keeps its present look.
+   The screens name their parts — data-ui="window", "window-title", "header", "tabs",
+   "grid", "grid-head", "summary", "summary-title", "summary-total", "pay", "status",
+   "toolbar" — and every style dresses those parts here, from its own tokens.
+   Nothing here moves a field or changes what a control does.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+/* ── The tokens each style sets ─────────────────────────────────────────────── */
+html[data-ui-style] {
+  --ui-page: var(--background);
+  --ui-surface: #ffffff;
+  --ui-surface-2: #f7f5f1;
+  --ui-line: #e2ddd4;
+  --ui-text: #1f2937;
+  --ui-muted: #6b7280;
+  --ui-accent: #0B4D66;
+  --ui-accent-2: #127A63;
+  --ui-gold: #D19C05;
+  --ui-radius: 8px;
+  --ui-field-bg: #ffffff;
+  --ui-field-line: #d6d0c4;
+  --ui-field-shadow: none;
+  --ui-field-focus: 0 0 0 2px rgb(11 77 102 / 0.25);
+  --ui-raised: none;
+  --ui-pressed: none;
+  --ui-card-shadow: none;
+  --ui-gap: 0px;
+  --ui-row-pad: 7px;
+}
+
+/* ════════ 1. Modern Flat — مسطح عصري ════════
+   One quiet surface, thin lines, flat controls; no shadow anywhere. */
+html[data-ui-style="flat"] {
+  --ui-page: #f6f7f9; --ui-surface: #ffffff; --ui-surface-2: #f3f4f6; --ui-line: #e5e7eb;
+  --ui-text: #111827; --ui-muted: #6b7280; --ui-radius: 8px;
+  --ui-field-bg: #f3f4f6; --ui-field-line: transparent; --ui-field-focus: 0 0 0 2px #0B4D66;
+  --ui-row-pad: 9px;
+}
+html[data-ui-style="flat"] [data-ui="window"] { border-radius: 12px !important; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08) !important; border: 1px solid var(--ui-line) !important; }
+html[data-ui-style="flat"] [data-ui="window-title"] > * { background: #ffffff !important; color: var(--ui-text) !important; border-bottom: 1px solid var(--ui-line); }
+html[data-ui-style="flat"] [data-ui="window-title"] * { color: var(--ui-text) !important; }
+html[data-ui-style="flat"] [data-ui="screen"] { background: var(--ui-page) !important; }
+html[data-ui-style="flat"] [data-ui="header"] { background: var(--ui-surface) !important; box-shadow: none !important; border-bottom: 1px solid var(--ui-line) !important; padding-block: 12px !important; }
+html[data-ui-style="flat"] [data-ui="screen"] input,
+html[data-ui-style="flat"] [data-ui="screen"] select,
+html[data-ui-style="flat"] [data-ui="screen"] textarea { background: var(--ui-field-bg) !important; border: 1px solid var(--ui-field-line) !important; border-radius: var(--ui-radius) !important; box-shadow: none !important; }
+html[data-ui-style="flat"] [data-ui="screen"] input:focus,
+html[data-ui-style="flat"] [data-ui="screen"] select:focus { background: #fff !important; box-shadow: var(--ui-field-focus) !important; outline: none; }
+html[data-ui-style="flat"] [data-ui="header"] button { border-radius: var(--ui-radius) !important; box-shadow: none !important; background-image: none !important; }
+html[data-ui-style="flat"] [data-ui="tabs"] { background: var(--ui-surface) !important; border-bottom: 1px solid var(--ui-line) !important; padding-inline: 16px !important; gap: 18px !important; }
+html[data-ui-style="flat"] [data-ui="tab"] { font-weight: 600; color: var(--ui-muted) !important; }
+html[data-ui-style="flat"] [data-ui="tab"][aria-selected="true"] { color: var(--ui-accent) !important; border-bottom: 2px solid var(--ui-accent) !important; }
+html[data-ui-style="flat"] [data-ui="grid"] { border: 0 !important; }
+html[data-ui-style="flat"] [data-ui="grid"] > div { background: var(--ui-surface) !important; }
+html[data-ui-style="flat"] [data-ui="grid-head"] { background: var(--ui-surface) !important; color: var(--ui-muted) !important; }
+html[data-ui-style="flat"] [data-ui="grid-head"] th { border: 0 !important; border-bottom: 1px solid var(--ui-line) !important; font-weight: 600 !important; }
+html[data-ui-style="flat"] [data-ui="grid"] td { border-inline: 0 !important; border-bottom: 1px solid #f0f1f3 !important; padding-block: var(--ui-row-pad) !important; }
+html[data-ui-style="flat"] [data-ui="grid"] tbody tr:hover td { background: #f9fafb !important; }
+html[data-ui-style="flat"] [data-ui="summary"] { background: var(--ui-surface) !important; border-color: var(--ui-line) !important; }
+html[data-ui-style="flat"] [data-ui="summary-title"] { background: var(--ui-surface) !important; color: var(--ui-text) !important; border-bottom: 1px solid var(--ui-line); font-size: 13px !important; }
+html[data-ui-style="flat"] [data-ui="summary-total"] { background: var(--ui-surface-2) !important; color: var(--ui-text) !important; border-radius: var(--ui-radius) !important; }
+html[data-ui-style="flat"] [data-ui="pay"]:not(:disabled) { background: var(--ui-accent) !important; border-radius: var(--ui-radius) !important; box-shadow: none !important; }
+html[data-ui-style="flat"] [data-ui="status"] { background: var(--ui-surface) !important; border-color: var(--ui-line) !important; }
+html[data-ui-style="flat"] [data-ui="window-footer"] { background: var(--ui-surface) !important; border-top: 1px solid var(--ui-line); }
+html[data-ui-style="flat"] [data-ui="toolbar"] { background: var(--ui-surface) !important; }
+html[data-ui-style="flat"] [data-ui="toolbar"] > div { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html[data-ui-style="flat"] [data-ui="toolbar"] button { background: transparent !important; border: 1px solid transparent !important; border-radius: 8px !important; box-shadow: none !important; }
+html[data-ui-style="flat"] [data-ui="toolbar"] button:hover:not(:disabled) { background: var(--ui-surface-2) !important; }
+html[data-ui-style="flat"] [data-ui="toolbar"] button[data-tone="primary"] { color: var(--ui-accent) !important; background: #e8f1f5 !important; }
+
+/* ════════ 2. Soft 3D — مجسم ناعم ════════
+   The till's way: raised buttons that sink when pressed, fields set into the surface,
+   framed windows with soft shadows, a raised gold summary. */
+html[data-ui-style="soft3d"] {
+  --ui-page: #ece6da; --ui-surface: #fbf8f2; --ui-surface-2: #f1ebdf; --ui-line: #d8ccb6;
+  --ui-edge: #cdbfa6; --ui-deep: #b5a586; --ui-shade: rgb(60 45 20 / 0.22);
+  --ui-radius: 10px;
+  --ui-field-bg: #fdfbf7; --ui-field-line: #d6c9b1; --ui-field-shadow: inset 0 2px 4px rgb(60 45 20 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.8);
+  --ui-field-focus: inset 0 2px 4px rgb(60 45 20 / 0.16), 0 0 0 2px rgb(209 156 5 / 0.45);
+  --ui-raised: 0 3px 0 var(--ui-edge), 0 6px 10px var(--ui-shade);
+  --ui-pressed: 0 0 0 var(--ui-edge), inset 0 2px 4px var(--ui-shade);
+  --ui-row-pad: 8px;
+}
+html[data-ui-style="soft3d"] [data-ui="window"] { border-radius: 16px !important; border: 1px solid var(--ui-edge) !important; box-shadow: 0 2px 0 #fff inset, 0 18px 40px rgb(60 45 20 / 0.35), 0 4px 0 var(--ui-deep) !important; overflow: hidden; }
+html[data-ui-style="soft3d"] [data-ui="window-title"] > * { background: linear-gradient(180deg, #23608a, #133f63) !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 2px 4px rgb(0 0 0 / 0.25); }
+html[data-ui-style="soft3d"] [data-ui="screen"] { background: var(--ui-page) !important; }
+html[data-ui-style="soft3d"] [data-ui="header"] { background: linear-gradient(180deg, #fffdf9, var(--ui-surface-2)) !important; border-bottom: 1px solid var(--ui-edge) !important; box-shadow: inset 0 -2px 4px rgb(60 45 20 / 0.08) !important; }
+html[data-ui-style="soft3d"] [data-ui="screen"] input,
+html[data-ui-style="soft3d"] [data-ui="screen"] select,
+html[data-ui-style="soft3d"] [data-ui="screen"] textarea { background: var(--ui-field-bg) !important; border: 1px solid var(--ui-field-line) !important; border-radius: 9px !important; box-shadow: var(--ui-field-shadow) !important; }
+html[data-ui-style="soft3d"] [data-ui="screen"] input:focus,
+html[data-ui-style="soft3d"] [data-ui="screen"] select:focus { box-shadow: var(--ui-field-focus) !important; outline: none; }
+html[data-ui-style="soft3d"] [data-ui="grid"] td input { box-shadow: none !important; border-color: transparent !important; background: transparent !important; }
+html[data-ui-style="soft3d"] [data-ui="header"] button,
+html[data-ui-style="soft3d"] [data-ui="tab"] { border-radius: 9px !important; box-shadow: var(--ui-raised) !important; transition: transform 60ms, box-shadow 60ms; }
+html[data-ui-style="soft3d"] [data-ui="header"] button:active:not(:disabled),
+html[data-ui-style="soft3d"] [data-ui="tab"]:active { transform: translateY(3px); box-shadow: var(--ui-pressed) !important; }
+html[data-ui-style="soft3d"] [data-ui="tabs"] { background: var(--ui-page) !important; border-bottom: 1px solid var(--ui-edge) !important; padding: 8px 12px 10px !important; gap: 8px !important; }
+html[data-ui-style="soft3d"] [data-ui="tab"] { background: linear-gradient(180deg, #fffdf8, #efe7d9) !important; border: 1px solid var(--ui-edge) !important; height: 32px !important; }
+html[data-ui-style="soft3d"] [data-ui="tab"][aria-selected="true"] { background: linear-gradient(180deg, #ffe7a3, #f2b733) !important; color: #4a3500 !important; border-color: #c99512 !important; box-shadow: 0 3px 0 #a97c06, 0 6px 10px var(--ui-shade) !important; }
+html[data-ui-style="soft3d"] [data-ui="grid"] { margin: 10px 12px !important; border: 1px solid var(--ui-edge) !important; border-radius: 12px !important; overflow: hidden; box-shadow: inset 0 2px 6px rgb(60 45 20 / 0.12), 0 1px 0 #fff !important; }
+html[data-ui-style="soft3d"] [data-ui="grid-head"] { background: linear-gradient(180deg, #fbf4e4, #e9dcc0) !important; color: #4a3800 !important; box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgb(60 45 20 / 0.15); }
+html[data-ui-style="soft3d"] [data-ui="grid-head"] th { border-color: #d7c7a5 !important; }
+html[data-ui-style="soft3d"] [data-ui="grid"] td { padding-block: var(--ui-row-pad) !important; }
+html[data-ui-style="soft3d"] [data-ui="grid"] tbody tr:nth-child(even) td { background: #fbf8f1; }
+html[data-ui-style="soft3d"] [data-ui="summary"] { background: var(--ui-page) !important; border-color: var(--ui-edge) !important; padding: 10px !important; }
+html[data-ui-style="soft3d"] [data-ui="summary"] > div:nth-child(2) { background: var(--ui-surface); border: 1px solid var(--ui-edge); border-radius: 0 0 14px 14px; box-shadow: 0 3px 0 var(--ui-edge), 0 8px 14px var(--ui-shade); }
+html[data-ui-style="soft3d"] [data-ui="summary-title"] { border-radius: 14px 14px 0 0; font-size: 14px !important; padding-block: 10px !important; background: linear-gradient(180deg, #e0ad1c, #b88904) !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35); text-shadow: 0 1px 1px rgb(0 0 0 / 0.25); position: relative !important; }
+html[data-ui-style="soft3d"] [data-ui="summary-total"] { background: linear-gradient(180deg, #e7b520, #b98a05) !important; border-radius: 12px !important; padding-block: 12px !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 3px 0 #94700a, 0 8px 14px var(--ui-shade); text-shadow: 0 1px 1px rgb(0 0 0 / 0.3); }
+html[data-ui-style="soft3d"] [data-ui="pay"]:not(:disabled) { border-radius: 14px !important; padding-block: 12px !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 4px 0 #7d5d02, 0 10px 16px var(--ui-shade) !important; transition: transform 60ms, box-shadow 60ms; }
+html[data-ui-style="soft3d"] [data-ui="pay"]:active:not(:disabled) { transform: translateY(4px); box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.3) !important; }
+html[data-ui-style="soft3d"] [data-ui="status"] { background: var(--ui-page) !important; border-color: var(--ui-edge) !important; }
+html[data-ui-style="soft3d"] [data-ui="window-footer"] { background: var(--ui-page) !important; box-shadow: inset 0 3px 6px rgb(60 45 20 / 0.12); }
+html[data-ui-style="soft3d"] [data-ui="toolbar"] { background: transparent !important; padding: 6px 8px 8px !important; }
+html[data-ui-style="soft3d"] [data-ui="toolbar"] > div { background: linear-gradient(180deg, #f7f1e5, #e8dfcd) !important; border: 1px solid var(--ui-edge) !important; border-radius: 14px !important; box-shadow: inset 0 1px 0 #fff, 0 3px 0 var(--ui-edge), 0 8px 16px var(--ui-shade) !important; padding: 6px !important; }
+html[data-ui-style="soft3d"] [data-ui="toolbar"] button { background: linear-gradient(180deg, #fffdf8, #efe7d8) !important; border: 1px solid var(--ui-edge) !important; border-radius: 10px !important; box-shadow: 0 3px 0 var(--ui-edge), 0 5px 8px rgb(60 45 20 / 0.16) !important; transition: transform 60ms, box-shadow 60ms; }
+html[data-ui-style="soft3d"] [data-ui="toolbar"] button:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 0 2px 4px var(--ui-shade) !important; }
+html[data-ui-style="soft3d"] [data-ui="toolbar"] button[data-tone="primary"] { background: linear-gradient(180deg, #eaf3fb, #cfe1f1) !important; border-color: #9fbcd6 !important; box-shadow: 0 3px 0 #8fb0cf, 0 5px 8px rgb(20 60 100 / 0.2) !important; }
+html[data-ui-style="soft3d"] [data-ui="toolbar"] button:disabled { box-shadow: 0 2px 0 #ddd3c2 !important; opacity: .7; }
+
+/* ════════ 3. Floating Cards — بطاقات عائمة ════════
+   The screen comes apart into cards on a cool ground: the document's data, its lines,
+   the totals and the toolbar each float on their own, round and softly shadowed. */
+html[data-ui-style="cards"] {
+  --ui-page: #eef1f6; --ui-surface: #ffffff; --ui-surface-2: #f6f8fb; --ui-line: #e3e8ef;
+  --ui-text: #0f172a; --ui-muted: #64748b; --ui-radius: 12px;
+  --ui-field-bg: #f8fafc; --ui-field-line: #e2e8f0; --ui-field-focus: 0 0 0 3px rgb(18 122 99 / 0.25);
+  --ui-card-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.08);
+  --ui-gap: 12px; --ui-row-pad: 10px;
+}
+html[data-ui-style="cards"] [data-ui="window"] { border-radius: 20px !important; box-shadow: 0 24px 60px rgb(15 23 42 / 0.25) !important; border: 0 !important; overflow: hidden; }
+html[data-ui-style="cards"] [data-ui="window-title"] > * { background: linear-gradient(90deg, #0B4D66, #127A63) !important; }
+html[data-ui-style="cards"] [data-ui="screen"] { background: var(--ui-page) !important; }
+html[data-ui-style="cards"] [data-ui="header"] { margin: var(--ui-gap) var(--ui-gap) 0 !important; background: var(--ui-surface) !important; border: 0 !important; border-radius: 16px !important; box-shadow: var(--ui-card-shadow) !important; padding: 14px 16px !important; }
+html[data-ui-style="cards"] [data-ui="screen"] input,
+html[data-ui-style="cards"] [data-ui="screen"] select,
+html[data-ui-style="cards"] [data-ui="screen"] textarea { background: var(--ui-field-bg) !important; border: 1px solid var(--ui-field-line) !important; border-radius: 10px !important; box-shadow: none !important; }
+html[data-ui-style="cards"] [data-ui="screen"] input:focus,
+html[data-ui-style="cards"] [data-ui="screen"] select:focus { background: #fff !important; box-shadow: var(--ui-field-focus) !important; outline: none; }
+html[data-ui-style="cards"] [data-ui="grid"] td input { background: transparent !important; border-color: transparent !important; }
+html[data-ui-style="cards"] [data-ui="header"] button { border-radius: 10px !important; }
+html[data-ui-style="cards"] [data-ui="tabs"] { background: transparent !important; border: 0 !important; margin: var(--ui-gap) var(--ui-gap) 0 !important; padding: 4px !important; gap: 4px !important; align-self: flex-start; border-radius: 999px; background: #e2e8f0 !important; }
+html[data-ui-style="cards"] [data-ui="tab"] { border: 0 !important; border-radius: 999px !important; height: 30px !important; color: var(--ui-muted) !important; }
+html[data-ui-style="cards"] [data-ui="tab"][aria-selected="true"] { background: #fff !important; color: var(--ui-text) !important; box-shadow: 0 1px 3px rgb(15 23 42 / 0.15); }
+html[data-ui-style="cards"] [data-ui="grid"] { margin: var(--ui-gap) !important; border: 0 !important; border-radius: 16px !important; overflow: hidden; box-shadow: var(--ui-card-shadow) !important; background: var(--ui-surface) !important; }
+html[data-ui-style="cards"] [data-ui="grid-head"] { background: var(--ui-surface-2) !important; color: var(--ui-muted) !important; }
+html[data-ui-style="cards"] [data-ui="grid-head"] th { border: 0 !important; border-bottom: 1px solid var(--ui-line) !important; font-weight: 600 !important; }
+html[data-ui-style="cards"] [data-ui="grid"] td { border-inline: 0 !important; border-bottom: 1px solid #f1f5f9 !important; padding-block: var(--ui-row-pad) !important; }
+html[data-ui-style="cards"] [data-ui="summary"] { background: transparent !important; border: 0 !important; padding: var(--ui-gap) !important; }
+html[data-ui-style="cards"] [data-ui="summary"] > div:nth-child(2) { background: var(--ui-surface); border-radius: 0 0 16px 16px; box-shadow: var(--ui-card-shadow); }
+html[data-ui-style="cards"] [data-ui="summary-title"] { background: var(--ui-surface) !important; color: var(--ui-text) !important; border-radius: 16px 16px 0 0; font-size: 14px !important; padding-block: 12px !important; border-bottom: 1px solid var(--ui-line); position: relative !important; }
+html[data-ui-style="cards"] [data-ui="summary-total"] { background: linear-gradient(135deg, #0B4D66, #127A63) !important; border-radius: 14px !important; padding: 14px 12px !important; box-shadow: 0 8px 18px rgb(11 77 102 / 0.3); }
+html[data-ui-style="cards"] [data-ui="pay"]:not(:disabled) { background: linear-gradient(135deg, #f2b733, #d19c05) !important; border-radius: 14px !important; padding-block: 13px !important; box-shadow: 0 8px 18px rgb(209 156 5 / 0.35) !important; }
+html[data-ui-style="cards"] [data-ui="status"] { background: transparent !important; border: 0 !important; }
+html[data-ui-style="cards"] [data-ui="window-footer"] { background: var(--ui-page) !important; }
+html[data-ui-style="cards"] [data-ui="toolbar"] { background: transparent !important; padding: 0 12px 12px !important; }
+html[data-ui-style="cards"] [data-ui="toolbar"] > div { background: var(--ui-surface) !important; border: 0 !important; border-radius: 18px !important; box-shadow: var(--ui-card-shadow) !important; padding: 6px !important; }
+html[data-ui-style="cards"] [data-ui="toolbar"] button { background: transparent !important; border: 0 !important; border-radius: 12px !important; box-shadow: none !important; }
+html[data-ui-style="cards"] [data-ui="toolbar"] button:hover:not(:disabled) { background: var(--ui-surface-2) !important; }
+html[data-ui-style="cards"] [data-ui="toolbar"] button[data-tone="primary"] { background: #e6f4ef !important; color: #127A63 !important; }
+
+/* ════════ 4. Classic Desktop — كلاسيكي محاسبي ════════
+   The accountant's desktop: square frames with bevelled edges, rectangular buttons,
+   a ruled grid with every cell lined, tight rows that show more lines at once. */
+html[data-ui-style="classic"] {
+  --ui-page: #d4d0c8; --ui-surface: #ece9d8; --ui-surface-2: #f5f3ea; --ui-line: #a0a0a0;
+  --ui-text: #000000; --ui-radius: 0px; --ui-row-pad: 2px;
+  --ui-bevel-out: inset -1px -1px 0 #404040, inset 1px 1px 0 #ffffff, inset -2px -2px 0 #808080, inset 2px 2px 0 #dfdfdf;
+  --ui-bevel-in: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #404040, inset -2px -2px 0 #dfdfdf;
+}
+html[data-ui-style="classic"] [data-ui="window"] { border-radius: 0 !important; border: 0 !important; box-shadow: var(--ui-bevel-out), 2px 2px 0 rgb(0 0 0 / 0.35) !important; background: var(--ui-surface) !important; padding: 3px; }
+html[data-ui-style="classic"] [data-ui="window-title"] > * { background: linear-gradient(90deg, #0a246a, #3a6ea5) !important; border-radius: 0 !important; height: 26px !important; }
+html[data-ui-style="classic"] [data-ui="screen"] { background: var(--ui-surface) !important; font-family: Tahoma, "Segoe UI", sans-serif; }
+html[data-ui-style="classic"] [data-ui="header"] { background: var(--ui-surface) !important; box-shadow: none !important; border-bottom: 2px groove #ffffff !important; padding: 4px 6px !important; }
+html[data-ui-style="classic"] [data-ui="header"] > div { row-gap: 2px !important; }
+html[data-ui-style="classic"] [data-ui="screen"] input,
+html[data-ui-style="classic"] [data-ui="screen"] select,
+html[data-ui-style="classic"] [data-ui="screen"] textarea { background: #ffffff !important; border: 0 !important; border-radius: 0 !important; box-shadow: var(--ui-bevel-in) !important; min-height: 22px !important; height: 22px; padding-block: 1px !important; }
+html[data-ui-style="classic"] [data-ui="screen"] input:focus,
+html[data-ui-style="classic"] [data-ui="screen"] select:focus { outline: 1px dotted #000 !important; outline-offset: -4px; }
+html[data-ui-style="classic"] [data-ui="grid"] td input { box-shadow: none !important; height: auto; }
+html[data-ui-style="classic"] [data-ui="header"] button { border-radius: 0 !important; border: 0 !important; background: var(--ui-surface) !important; color: #000 !important; box-shadow: var(--ui-bevel-out) !important; }
+html[data-ui-style="classic"] [data-ui="header"] button:active { box-shadow: var(--ui-bevel-in) !important; }
+html[data-ui-style="classic"] [data-ui="tabs"] { background: var(--ui-surface) !important; border-bottom: 1px solid #ffffff !important; padding: 4px 6px 0 !important; gap: 2px !important; box-shadow: inset 0 -1px 0 #808080; }
+html[data-ui-style="classic"] [data-ui="tab"] { border: 0 !important; border-radius: 3px 3px 0 0 !important; height: 24px !important; background: #dedbcd !important; box-shadow: inset 1px 1px 0 #fff, inset -1px 0 0 #808080 !important; color: #000 !important; }
+html[data-ui-style="classic"] [data-ui="tab"][aria-selected="true"] { background: var(--ui-surface) !important; height: 27px !important; margin-bottom: -1px; font-weight: 700; }
+html[data-ui-style="classic"] [data-ui="grid"] { margin: 4px !important; border: 0 !important; box-shadow: var(--ui-bevel-in) !important; padding: 2px; background: #fff !important; }
+html[data-ui-style="classic"] [data-ui="grid-head"] { background: var(--ui-surface) !important; color: #000 !important; }
+html[data-ui-style="classic"] [data-ui="grid-head"] th { border: 0 !important; box-shadow: var(--ui-bevel-out); font-weight: 400 !important; padding-block: 3px !important; height: 22px !important; }
+html[data-ui-style="classic"] [data-ui="grid"] td { border: 1px solid #c8c8c8 !important; padding-block: var(--ui-row-pad) !important; height: 22px !important; min-height: 22px !important; font-size: 12px !important; }
+html[data-ui-style="classic"] [data-ui="grid"] tbody tr:nth-child(even) td { background: #f7f7f2; }
+html[data-ui-style="classic"] [data-ui="summary"] { background: var(--ui-surface) !important; border: 0 !important; box-shadow: inset 1px 0 0 #808080, inset 2px 0 0 #fff; padding: 4px; }
+html[data-ui-style="classic"] [data-ui="summary"] > div:nth-child(2) { background: #fff; box-shadow: var(--ui-bevel-in); padding: 6px 8px !important; margin: 4px 0; }
+html[data-ui-style="classic"] [data-ui="summary"] > div:nth-child(2) > div { padding-block: 3px !important; border-color: #d8d8d8 !important; }
+html[data-ui-style="classic"] [data-ui="summary-title"] { background: linear-gradient(90deg, #0a246a, #3a6ea5) !important; border-radius: 0; position: relative !important; padding-block: 4px !important; }
+html[data-ui-style="classic"] [data-ui="summary-total"] { background: #000080 !important; border-radius: 0 !important; box-shadow: var(--ui-bevel-in); font-family: Tahoma, sans-serif; }
+html[data-ui-style="classic"] [data-ui="pay"]:not(:disabled) { background: var(--ui-surface) !important; color: #000 !important; border-radius: 0 !important; box-shadow: var(--ui-bevel-out) !important; padding-block: 6px !important; }
+html[data-ui-style="classic"] [data-ui="pay"]:active:not(:disabled) { box-shadow: var(--ui-bevel-in) !important; }
+html[data-ui-style="classic"] [data-ui="status"] { background: var(--ui-surface) !important; border-top: 0 !important; box-shadow: inset 0 1px 0 #808080, inset 0 2px 0 #fff; }
+html[data-ui-style="classic"] [data-ui="window-footer"] { background: var(--ui-surface) !important; }
+html[data-ui-style="classic"] [data-ui="toolbar"] { background: var(--ui-surface) !important; padding: 2px 4px 4px !important; }
+html[data-ui-style="classic"] [data-ui="toolbar"] > div { background: var(--ui-surface) !important; border: 0 !important; border-radius: 0 !important; box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #808080 !important; padding: 3px !important; }
+html[data-ui-style="classic"] [data-ui="toolbar"] button { background: var(--ui-surface) !important; border: 0 !important; border-radius: 0 !important; box-shadow: var(--ui-bevel-out) !important; color: #000 !important; }
+html[data-ui-style="classic"] [data-ui="toolbar"] button:active:not(:disabled) { box-shadow: var(--ui-bevel-in) !important; }
+html[data-ui-style="classic"] [data-ui="toolbar"] button:disabled { color: #8d8d8d !important; text-shadow: 1px 1px 0 #fff; }
+
+/* ── Pop-up windows follow the style too ────────────────────────────────────── */
+html[data-ui-style="flat"] [data-slot="dialog-content"] { border-radius: 14px !important; box-shadow: 0 10px 30px rgb(0 0 0 / 0.12) !important; border: 1px solid #e5e7eb !important; }
+html[data-ui-style="soft3d"] [data-slot="dialog-content"] { border-radius: 18px !important; border: 1px solid #cdbfa6 !important; box-shadow: 0 4px 0 #b5a586, 0 22px 50px rgb(60 45 20 / 0.35) !important; }
+html[data-ui-style="cards"] [data-slot="dialog-content"] { border-radius: 22px !important; border: 0 !important; box-shadow: 0 24px 60px rgb(15 23 42 / 0.25) !important; }
+html[data-ui-style="classic"] [data-slot="dialog-content"] { border-radius: 0 !important; border: 0 !important; box-shadow: inset -1px -1px 0 #404040, inset 1px 1px 0 #fff, inset -2px -2px 0 #808080, inset 2px 2px 0 #dfdfdf, 3px 3px 0 rgb(0 0 0 / 0.3) !important; background: #ece9d8 !important; }
+
+/* ── Inside a table a field is the cell itself: no box of its own ───────────── */
+html[data-ui-style="flat"] [data-ui="grid"] td input,
+html[data-ui-style="flat"] [data-ui="grid"] td select { background: transparent !important; border-color: transparent !important; }
+html[data-ui-style="flat"] [data-ui="grid"] td input:focus { background: #fff !important; box-shadow: inset 0 0 0 2px #0B4D66 !important; }
+/* Room for the lines: the cards and the framed grid keep their margins small. */
+html[data-ui-style="cards"] { --ui-gap: 8px; }
+html[data-ui-style="cards"] [data-ui="header"] { padding: 10px 14px !important; }
+html[data-ui-style="soft3d"] [data-ui="grid"] { margin: 6px 10px !important; }
+html[data-ui-style="soft3d"] [data-ui="tabs"] { padding: 6px 12px 6px !important; }

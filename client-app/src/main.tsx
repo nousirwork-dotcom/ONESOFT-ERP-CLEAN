@@ -12,6 +12,8 @@ import CustomerDisplay from "@/modules/pos/CustomerDisplay";
 import "./index.css";
 import { applyTopBar } from "@/shared/lib/topBar";
 applyTopBar();
+import { applyUiStyle, deviceUiStyle } from "@/shared/lib/uiStyle";
+applyUiStyle(deviceUiStyle());
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
 
 initArabicKeyboardShortcuts();

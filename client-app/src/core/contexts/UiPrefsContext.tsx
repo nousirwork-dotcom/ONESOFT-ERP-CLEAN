@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
+import { applyUiStyle, deviceUiStyle, type UiStyle } from "@/shared/lib/uiStyle";
 import { trpc } from "@/shared/lib/trpc";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 
@@ -49,6 +50,13 @@ type UiPrefsContextType = {
   setOrgDefaultLayoutMode: (m: LayoutMode) => void;
   modalAlertSound: boolean;
   setModalAlertSound: (v: boolean) => void;
+  /** The visual style the user chose, or null to follow the organization's. */
+  uiStyle: UiStyle | null;
+  setUiStyle: (s: UiStyle | null) => void;
+  /** What shows: the user's style, else the organization's, else the present look. */
+  effectiveUiStyle: UiStyle;
+  orgDefaultUiStyle: UiStyle | null;
+  setOrgDefaultUiStyle: (s: UiStyle) => void;
 };
 
 const UiPrefsContext = createContext<UiPrefsContextType | null>(null);
@@ -82,6 +90,9 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   const [recents, setRecents] = useState<RecentItem[]>([]);
   const [orgDefault, setOrgDefault] = useState<LayoutMode | null>(null);
   const [modalAlertSound, setModalAlertSoundState] = useState<boolean>(true);
+  const [uiStyle, setUiStyleState] = useState<UiStyle | null>(null);
+  const [orgStyle, setOrgStyle] = useState<UiStyle | null>(null);
+  const [deviceStyle] = useState<UiStyle>(deviceUiStyle);
 
   const { tabs } = useTabManager();
   const meQuery = trpc.auth.me.useQuery(undefined, { retry: false });
@@ -92,7 +103,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSave = useRef<Partial<{
     layoutMode: LayoutMode; moduleLayoutMode: LayoutMode; favorites: FavoriteItem[]; recents: RecentItem[];
-    modalAlertSound: boolean;
+    modalAlertSound: boolean; uiStyle: UiStyle;
   }> | null>(null);
   const knownTabIds = useRef<Set<string>>(new Set());
 
@@ -125,8 +136,10 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (serverApplied.current || !prefsQuery.data || !userId) return;
     serverApplied.current = true;
-    const { prefs, orgDefaultLayoutMode } = prefsQuery.data;
+    const { prefs, orgDefaultLayoutMode, orgDefaultUiStyle } = prefsQuery.data;
     setOrgDefault(orgDefaultLayoutMode ?? null);
+    setOrgStyle(orgDefaultUiStyle ?? null);
+    setUiStyleState(prefs.uiStyle ?? null);
 
     // طريقة العرض: تفضيل المستخدم ← وإلا افتراضي المنشأة ← وإلا القيمة المحلية المفصولة ← وإلا مركزية
     const resolved: LayoutMode =
@@ -171,7 +184,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   // ── حفظ مؤجَّل إلى الخادم ────────────────────────────────────────────────
   const scheduleSave = useCallback((payload: Partial<{
     layoutMode: LayoutMode; moduleLayoutMode: LayoutMode; favorites: FavoriteItem[]; recents: RecentItem[];
-    modalAlertSound: boolean;
+    modalAlertSound: boolean; uiStyle: UiStyle;
   }>) => {
     pendingSave.current = { ...(pendingSave.current ?? {}), ...payload };
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -243,6 +256,16 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
     scheduleSave({ modalAlertSound: v });
   }, [scheduleSave]);
 
+  // The style shows at once, from this device's last one, until the server says the user's.
+  const effectiveUiStyle: UiStyle = prefsQuery.data ? (uiStyle ?? orgStyle ?? "current") : deviceStyle;
+  useEffect(() => { applyUiStyle(effectiveUiStyle); }, [effectiveUiStyle]);
+  const setUiStyle = useCallback((s: UiStyle | null) => {
+    setUiStyleState(s);
+    if (s) scheduleSave({ uiStyle: s });
+  }, [scheduleSave]);
+  const orgStyleMutation = trpc.uiPrefs.setOrgDefaultStyle.useMutation({ onSuccess: () => void utils.uiPrefs.get.invalidate() });
+  const setOrgDefaultUiStyle = useCallback((s: UiStyle) => { setOrgStyle(s); orgStyleMutation.mutate({ uiStyle: s }); }, [orgStyleMutation]);
+
   return (
     <UiPrefsContext.Provider value={{
       layoutMode, setLayoutMode,
@@ -253,6 +276,8 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
       setOrgDefaultLayoutMode,
       modalAlertSound,
       setModalAlertSound,
+      uiStyle, setUiStyle, effectiveUiStyle,
+      orgDefaultUiStyle: orgStyle, setOrgDefaultUiStyle,
     }}>
       {children}
     </UiPrefsContext.Provider>

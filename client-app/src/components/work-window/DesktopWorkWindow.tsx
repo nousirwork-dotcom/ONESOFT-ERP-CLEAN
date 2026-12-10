@@ -432,6 +432,7 @@ export function DesktopWorkWindow({
       {/* ── إطار النافذة ── */}
       <div
         ref={windowRef}
+        data-ui="window"
         className={windowCls}
         data-preset={preset}
         data-placement={placement}
@@ -440,7 +441,7 @@ export function DesktopWorkWindow({
         onMouseDown={e => e.stopPropagation()}
       >
         {/* ── شريط العنوان — يغطي العرض بالكامل (دون تأثر بـ padding) ── */}
-        <div className={styles.titleBarWrapper}>
+        <div data-ui="window-title" className={styles.titleBarWrapper}>
           <WorkWindowTitleBar
             title={title}
             isMaximized={isMaximized}
@@ -457,7 +458,7 @@ export function DesktopWorkWindow({
               <div className={styles.content}>
                 {children}
               </div>
-              <div className={styles.footer}>
+              <div data-ui="window-footer" className={styles.footer}>
                 <WorkWindowToolbarFooter />
               </div>
             </ToolbarActionsProvider>
