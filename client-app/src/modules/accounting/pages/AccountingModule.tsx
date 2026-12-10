@@ -1323,7 +1323,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       title="انقر لتحديد السطر، ثم Ctrl+Insert أو «إدراج سطر» لإضافة سطر فوقه"
                       onClick={e => { e.stopPropagation(); setSelectedLineIdx(i); (e.currentTarget as HTMLElement).focus(); }}
                       onKeyDown={e => { if (e.key === "Insert" || (e.ctrlKey && e.key === "Insert")) { e.preventDefault(); insertAbove(i); } else if (e.ctrlKey && e.key === "Delete" && lines.length > 1) { e.preventDefault(); removeLine(i); } }}
-                      className={`cursor-pointer select-none text-center text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${selectedLineIdx === i ? "bg-primary/15 font-bold text-primary" : "text-muted-foreground hover:bg-muted"}`}>
+                      className={`cursor-pointer select-none text-center text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${selectedLineIdx === i ? "bg-primary/15 font-bold text-primary" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
                       <span className="inline-flex items-center gap-0.5">{selectedLineIdx === i && <span aria-hidden>◀</span>}{i + 1}</span>
                     </TableCell>
                     {cols.visible.map(k => <TableCell key={k} className={k === "account" ? "min-w-[220px] py-1" : undefined}>{cell(k)}</TableCell>)}
@@ -1337,8 +1337,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 );
               })}
               {/* The free height goes here, so the totals stay at the bottom of the sheet. */}
-              <TableRow aria-hidden className="h-full border-0 hover:bg-transparent"><TableCell colSpan={cols.visible.length + 2} className="p-0" /></TableRow>
-              <TableRow className="h-9 border-t-2 bg-muted/30 font-bold">
+              <TableRow aria-hidden className="h-full border-0 hover:bg-transparent"><TableCell className="bg-muted p-0" /><TableCell colSpan={cols.visible.length + 1} className="p-0" /></TableRow>
+              <TableRow className="h-9 border-t-2 bg-muted font-bold hover:bg-muted">
                 <TableCell />
                 {cols.visible.map(k => (
                   <TableCell key={k} className={k === "debit" ? "text-center text-sm font-bold text-sky-700" : k === "credit" ? "text-center text-sm font-bold text-rose-700" : "text-xs font-bold"}>
