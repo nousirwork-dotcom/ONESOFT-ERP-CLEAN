@@ -144,6 +144,23 @@
   display: block;
 }
 
+/* The dates (a segmented date control) as low as the other fields. */
+.purchase-field-control .classic-input {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding-block: 0 !important;
+  display: flex;
+  align-items: center;
+}
+.purchase-field-control .classic-input input {
+  min-height: 0 !important;
+  height: 22px !important;
+  padding-block: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
 .purchase-sales-like-totals {
   display: grid;
   grid-template-columns: minmax(280px, 1.4fr) minmax(180px, .8fr) minmax(280px, 1.4fr);

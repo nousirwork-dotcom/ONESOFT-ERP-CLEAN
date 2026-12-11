@@ -3,7 +3,7 @@
   width:           100%;
   max-width:       100%;
   min-width:       0;
-  padding:         5px 6px 6px 6px;  /* هامش جانبي 6px — مسافة علوية وسفلية كافية */
+  padding:         3px 6px 3px 6px;  /* هامش جانبي 6px — مسافة علوية وسفلية صغيرة */
   box-sizing:      border-box;
 
   background:      var(--tone-F8F5EF);     /* يندمج مع الـ Footer */
@@ -63,8 +63,8 @@
   width:          58px;
   min-width:      58px;
   flex:           0 0 auto;
-  height:         54px;
-  padding:        2px 3px;
+  height:         42px;
+  padding:        1px 3px;
 
   color:          #181818;
   background:     var(--tone-FCFAF5);         /* خلفية فاتحة لكل زر */
@@ -127,10 +127,10 @@
 
 /* ─── Icon ────────────────────────────────────────────────────────── */
 .toolbarIcon {
-  width:         18px;
-  height:        18px;
+  width:         16px;
+  height:        16px;
   flex:          0 0 auto;
-  margin-bottom: 1px;
+  margin-bottom: 0;
 }
 
 /* ─── Label ───────────────────────────────────────────────────────── */
@@ -143,7 +143,7 @@
   color:         #111111;
   font-size:     12px;
   font-weight:   800;
-  line-height:   15px;
+  line-height:   13px;
 
   text-align:    center;
   white-space:   nowrap;
@@ -158,9 +158,9 @@
   overflow:      visible;
 
   color:         #3e3934;
-  font-size:     9px;
+  font-size:     8px;
   font-weight:   700;
-  line-height:   12px;
+  line-height:   10px;
 
   text-align:    center;
   white-space:   nowrap;
