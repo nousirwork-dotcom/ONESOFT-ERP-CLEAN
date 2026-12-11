@@ -41,15 +41,15 @@ function ruled(): Design {
   p.put("logo", 10, 1, 60, 24).line(10, 27, 190, 0.5, "main").text(60, 29, 90, 9, "{title}", 15, { bold: true, align: "center", color: "main" }).text(60, 37, 90, 5, "{title_en}", 8.5, { align: "center", color: "#6b7280" });
   p.put("qr", 10, 43, 34, 32);
   p.pair(123, 44, 77, 7.5, "رقم المستند", "{number}").pair(46, 44, 75, 7.5, "نوع الدفع", "{payment}").pair(123, 52.5, 77, 7.5, "{party_label}", "{party}").pair(46, 52.5, 75, 7.5, "الرقم الضريبي", "{party_vat}").pair(123, 61, 77, 7.5, "الكود", "{party_code}").pair(46, 61, 75, 7.5, "التاريخ", "{date}").pair(46, 69.5, 154, 7.5, "العنوان", "{party_address}   {party_phone}", 0.18);
-  p.table(10, [["code", "رقم الصنف", "Item Code", 26], ["name", "البيان", "Description", 62, "right"], ["unit", "الوحدة", "Unit", 14], ["qty", "الكمية", "Qty", 18], ["price", "السعر", "Price", 23], ["tax", "الضريبة", "VAT", 20], ["total", "الإجمالي", "Total", 27]], { head: 11, row: 7, size: 8.5, headFill: "#f4f2ec", headColor: "main", rules: true });
+  p.table(10, [["code", "رقم الصنف", "Item Code", 26], ["name", "البيان", "Description", 62, "right"], ["unit", "الوحدة", "Unit", 14], ["qty", "الكمية", "Qty", 18], ["price", "السعر", "Price", 23], ["tax", "الضريبة", "VAT", 20], ["total", "الإجمالي", "Total", 27]], { head: 11, row: 7, size: 8.5, headFill: "#F2F2F2", headColor: "main", rules: true });
   p.on("footer").text(104, 3, 96, 14, "المبلغ كتابةً:\n{words}", 9, { border: 0.2, color: "#374151" }).text(104, 19, 96, 14, "ملاحظات: {notes}\nالفاتورة الأصلية: {origin}", 8.5, { top: true });
-  p.pair(10, 3, 90, 7.5, "الإجمالي قبل الخصم", "{subtotal}", 0.5).pair(10, 10.5, 90, 7.5, "الخصم", "{discount}", 0.5).pair(10, 18, 90, 7.5, "ضريبة القيمة المضافة", "{tax}", 0.5).box(10, 25.5, 90, 9, { fill: "#f4f2ec", border: 0.2, color: "#d6d1c4" }).text(55, 25.5, 45, 9, "الإجمالي النهائي", 10.5, { bold: true, color: "main" }).text(10, 25.5, 45, 9, "{total} {currency}", 11.5, { bold: true, color: "main" });
+  p.pair(10, 3, 90, 7.5, "الإجمالي قبل الخصم", "{subtotal}", 0.5).pair(10, 10.5, 90, 7.5, "الخصم", "{discount}", 0.5).pair(10, 18, 90, 7.5, "ضريبة القيمة المضافة", "{tax}", 0.5).box(10, 25.5, 90, 9, { fill: "#F2F2F2", border: 0.2, color: "#D1D1D1" }).text(55, 25.5, 45, 9, "الإجمالي النهائي", 10.5, { bold: true, color: "main" }).text(10, 25.5, 45, 9, "{total} {currency}", 11.5, { bold: true, color: "main" });
   p.text(140, 40, 50, 6, "المستلم", 9.5, { align: "center" }).text(80, 40, 50, 6, "البائع: {salesman}", 9.5, { align: "center" }).text(20, 40, 50, 6, "الختم", 9.5, { align: "center" }).line(140, 58, 50, 0.2).line(80, 58, 50, 0.2).line(20, 58, 50, 0.2).line(10, 63, 190, 0.3, "main").text(10, 64, 190, 6, CONTACT, 8, { align: "center", color: "#6b7280" });
   return { ...A4, font: "plex", color: "#4a5d6b", rows: 14, bands: { header: 80, columns: 11, line: 7, footer: 71 }, pieces: p.pieces };
 }
 /** The library's os9: the company in the middle between double gold rules, the two parties on cream, and the sums in a gold frame. */
 function gold(): Design {
-  const p = new Page(); const pale = "#e5d6b8"; const cream = "#fbf7ef"; const ink = "#8a6a2f"; const rules = (y: number) => p.line(7, y, 196, 0.25, "main").line(7, y + 0.9, 196, 0.25, "main");
+  const p = new Page(); const pale = "#e5d6b8"; const cream = "#F7F7F7"; const ink = "#8a6a2f"; const rules = (y: number) => p.line(7, y, 196, 0.25, "main").line(7, y + 0.9, 196, 0.25, "main");
   p.put("logo", 80, 0, 50, 18).text(45, 18, 120, 8, "{company}", 15, { bold: true, align: "center" }).text(45, 25.5, 120, 5, "{company_en}", 9.5, { align: "center", color: ink }); rules(32.5);
   p.text(45, 35, 120, 9, "{title}", 16, { bold: true, align: "center" }).text(45, 43.5, 120, 5, "{title_en}", 9, { bold: true, align: "center", color: ink });
   const cells = [["{number_label}", "{number}"], ["{date_label}", "{date}"], ["{supply_label}", "{supply}"], ["نوع السند  Payment", "{payment}"], ["تاريخ الاستحقاق  Due Date", "{due}"], ["{reference_label}", "{reference}"]];
@@ -127,13 +127,13 @@ function receipt(boxed: boolean): Design {
 
 /** Half a page: the company on cream, framed rows whose titles are on cream, and a box for each signature. */
 function voucher(): Design {
-  const p = new Page(); const cream = "#f7f6f2"; const rule = "#dad6ca"; const soft = "#6b7280"; const ink = "#374151";
-  p.box(10, 0, 190, 125, { border: 0.3, color: "#cfcabb" }).box(10.3, 0.3, 189.4, 27.7, { fill: cream, border: 0 }).text(110, 4, 85, 9, "{company}", 15, { bold: true, color: "main" }).text(110, 13, 85, 12, "سجل تجاري: {company_cr}\nالرقم الضريبي: {company_vat}", 8.5, { top: true, color: soft }).put("logo", 15, 3.5, 50, 21).line(10, 28, 190, 0.3, rule);
-  p.box(75, 32, 60, 12, { fill: "#f4f2ec", border: 0.2, color: rule }).text(75, 32, 60, 12, "{title}", 16, { bold: true, align: "center", color: "main" });
+  const p = new Page(); const cream = "#F6F6F6"; const rule = "#D6D6D6"; const soft = "#6b7280"; const ink = "#374151";
+  p.box(10, 0, 190, 125, { border: 0.3, color: "#CACACA" }).box(10.3, 0.3, 189.4, 27.7, { fill: cream, border: 0 }).text(110, 4, 85, 9, "{company}", 15, { bold: true, color: "main" }).text(110, 13, 85, 12, "سجل تجاري: {company_cr}\nالرقم الضريبي: {company_vat}", 8.5, { top: true, color: soft }).put("logo", 15, 3.5, 50, 21).line(10, 28, 190, 0.3, rule);
+  p.box(75, 32, 60, 12, { fill: "#F2F2F2", border: 0.2, color: rule }).text(75, 32, 60, 12, "{title}", 16, { bold: true, align: "center", color: "main" });
   const row = (x: number, y: number, w: number, h: number, head: number, label: string, value: string, size: number, more: More = {}) => { p.box(x + w - head, y, head, h, { fill: cream, border: 0 }).box(x, y, w, h, { border: 0.2, color: rule }).line(x + w - head, y, 0.2, h, rule).text(x + w - head, y, head, h, label, head > 30 ? 10 : 9, { color: soft, align: head > 30 ? "right" : "center" }); if (value) p.text(x, y, w - head, h, value, size, { bold: true, color: ink, ...more }); };
   row(140, 34, 55, 8, 18, "الرقم", "{number}", 10.5, { align: "center" }); row(15, 34, 55, 8, 18, "التاريخ", "{date}", 10.5, { align: "center" });
   row(15, 49, 180, 10, 42, "{party_label}", "{party}", 12); row(15, 59, 180, 10, 42, "مبلغ وقدره", "", 10);
-  p.box(106, 59.2, 46.8, 9.6, { fill: "#f4f2ec", border: 0 }).line(106, 59, 0.2, 10, rule).text(106, 59, 47, 10, "{amount} {currency}", 13, { bold: true, align: "center", color: "main" }).text(15, 59, 91, 10, "{words}", 9.5, { bold: true, color: ink });
+  p.box(106, 59.2, 46.8, 9.6, { fill: "#F2F2F2", border: 0 }).line(106, 59, 0.2, 10, rule).text(106, 59, 47, 10, "{amount} {currency}", 13, { bold: true, align: "center", color: "main" }).text(15, 59, 91, 10, "{words}", 9.5, { bold: true, color: ink });
   row(15, 69, 180, 10, 42, "وذلك عن", "{about}", 10.5); row(15, 79, 180, 10, 42, "طريقة الدفع", "", 10); p.text(85, 79, 68, 10, "{method}", 11, { bold: true, color: ink }).text(15, 79, 69, 10, "رقم الشيك: {check_no}", 10, { color: ink });
   ["المستلم", "المحاسب", "المدير"].forEach((who, i) => { const x = 137 - i * 61; p.box(x, 95, 58, 7, { fill: cream, border: 0 }).box(x, 95, 58, 25, { border: 0.2, color: rule }).line(x, 102, 58, 0.2, rule).text(x, 95, 58, 7, who, 9.5, { align: "center", color: soft }); });
   return { ...A4, font: "plex", color: "#4a5d6b", rows: 0, bands: { header: 127, columns: 0, line: 0, footer: 0 }, pieces: p.pieces };
@@ -142,14 +142,14 @@ function stock(): Design {
   const p = new Page();
   p.text(115, 1, 85, 9, "{company}", 15, { bold: true, color: "main" }).put("logo", 10, 0, 55, 22).line(10, 24, 190, 0.5, "main").text(60, 26, 90, 10, "{title}", 15, { bold: true, align: "center", color: "main" });
   p.pair(107, 39, 93, 8, "رقم السند", "{number}").pair(10, 39, 93, 8, "التاريخ", "{date}").pair(107, 48, 93, 8, "من", "{from}").pair(10, 48, 93, 8, "إلى", "{to}");
-  p.table(10, [["no", "م", "", 12], ["code", "كود الصنف", "", 32], ["name", "اسم الصنف", "", 76, "right"], ["lot", "التشغيلة", "", 28], ["unit", "الوحدة", "", 18], ["qty", "الكمية", "", 24]], { head: 9, row: 8, size: 9.5, headFill: "#f4f2ec", headColor: "main", rules: true });
+  p.table(10, [["no", "م", "", 12], ["code", "كود الصنف", "", 32], ["name", "اسم الصنف", "", 76, "right"], ["lot", "التشغيلة", "", 28], ["unit", "الوحدة", "", 18], ["qty", "الكمية", "", 24]], { head: 9, row: 8, size: 9.5, headFill: "#F2F2F2", headColor: "main", rules: true });
   p.on("footer").text(110, 3, 90, 7, "إجمالي الكميات: {quantity}", 10.5, { bold: true }).text(10, 3, 98, 14, "{notes}", 9, { top: true }).text(140, 20, 50, 6, "أمين المخزن", 10, { align: "center" }).text(80, 20, 50, 6, "المستلم", 10, { align: "center" }).text(20, 20, 50, 6, "المعتمد", 10, { align: "center" }).line(140, 38, 50, 0.2).line(80, 38, 50, 0.2).line(20, 38, 50, 0.2);
   return { ...A4, font: "plex", color: "#4a5d6b", rows: 14, bands: { header: 59, columns: 9, line: 8, footer: 40 }, pieces: p.pieces };
 }
 /** The company and title in the middle, the entry's data under them, and a ruled table with the two amounts under one heading. */
 function journal(): Design {
   const p = new Page();
-  const rule = "#cdd1d7"; const ink = "#374151"; const soft = "#6b7280"; const shade = "#f7f6f2";
+  const rule = "#cdd1d7"; const ink = "#374151"; const soft = "#6b7280"; const shade = "#F6F6F6";
   p.text(55, 0, 100, 8, "{company}", 14, { bold: true, align: "center", color: ink }).text(55, 8, 100, 8, "{title}", 12, { bold: true, align: "center", color: ink }).line(60, 17.5, 90, 0.3, rule).put("logo", 160, 0, 40, 17).text(10, 1, 45, 14, "{printed_at}\n{printed_by}", 8.5, { align: "left", top: true, color: "#6b7280" });
   // Four titled cells, then the description across the page.
   p.box(10, 21, 190, 6, { fill: shade, border: 0 }).box(10, 21, 190, 21.5, { border: 0.2, color: rule }).line(10, 27, 190, 0.2, rule).line(10, 34.5, 190, 0.2, rule);

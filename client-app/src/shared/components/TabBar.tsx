@@ -46,8 +46,8 @@ export default function TabBar() {
         display: "flex",
         alignItems: "stretch",
         height: 36,
-        background: "#EDE8DC",
-        borderBottom: "1px solid #D4CDC1",
+        background: "#E8E8E8",
+        borderBottom: "1px solid #CECECE",
         overflow: "hidden",
       }}
     >
@@ -78,11 +78,11 @@ export default function TabBar() {
                 cursor: "pointer", flexShrink: 0,
                 maxWidth: 200, minWidth: 90,
                 position: "relative",
-                borderLeft: "1px solid #CFC9BC",
+                borderLeft: "1px solid #C9C9C9",
                 background: isActive
                   ? "#FFFFFF"
                   : isHovered
-                  ? "#D9D3C7"
+                  ? "#D3D3D3"
                   : "transparent",
                 transition: "background 0.1s",
               }}
@@ -174,10 +174,10 @@ function ScrollArrow({ dir, onClick }: { dir: "left" | "right"; onClick: () => v
       style={{
         flexShrink: 0, width: 26,
         display: "flex", alignItems: "center", justifyContent: "center",
-        background: hovered ? "#D9D3C7" : "#EDE8DC",
+        background: hovered ? "#D3D3D3" : "#E8E8E8",
         border: "none",
-        borderLeft:  dir === "left"  ? "1px solid #D4CDC1" : "none",
-        borderRight: dir === "right" ? "1px solid #D4CDC1" : "none",
+        borderLeft:  dir === "left"  ? "1px solid #CECECE" : "none",
+        borderRight: dir === "right" ? "1px solid #CECECE" : "none",
         cursor: "pointer", color: "#6B7280",
         transition: "background 0.1s",
       }}

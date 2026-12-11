@@ -45,7 +45,7 @@ export default function PostingLogTab() {
           </thead>
           <tbody>
             {entries.map((e) => (
-              <tr key={e.id} className="border-t align-top" style={{ borderColor: "#F0EDE8", background: e.succeeded ? undefined : "#FEF2F2" }}>
+              <tr key={e.id} className="border-t align-top" style={{ borderColor: "#EDEDED", background: e.succeeded ? undefined : "#FEF2F2" }}>
                 <td className={`${cell} font-mono whitespace-nowrap`} dir="ltr">{new Date(e.at).toLocaleString("en-GB")}</td>
                 <td className={cell}>{e.userName}</td>
                 <td className={`${cell} whitespace-nowrap`}>{e.action === "unpost" ? `فك ترحيل ${TRIGGERS[e.trigger]}` : `ترحيل ${TRIGGERS[e.trigger]}`}</td>

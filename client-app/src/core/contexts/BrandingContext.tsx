@@ -25,15 +25,15 @@ export interface BrandingSettings {
 
 export const DEFAULT_BRANDING: BrandingSettings = {
   primary_color:              '#406B93',
-  secondary_color:            '#E4DFDA',
+  secondary_color:            '#E0E0E0',
   accent_color:               '#EEF3F7',
-  background_color:           '#ECE7DD',
+  background_color:           '#F0F0F0',
   card_background_color:      '#FFFFFF',
   text_color:                 '#2F2F2F',
   button_text_color:          '#FFFFFF',
   logo_url:                   null,
   login_background_type:      'gradient',
-  login_background_value:     'linear-gradient(145deg, #E8E0D4 0%, #D4CCC0 40%, #C8C0B4 100%)',
+  login_background_value:     'linear-gradient(145deg, #E1E1E1 0%, #CDCDCD 40%, #C1C1C1 100%)',
   border_radius:              8,
   font_size:                  13,
   sidebar_color:              '#132238',

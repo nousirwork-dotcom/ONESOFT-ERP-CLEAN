@@ -1,8 +1,8 @@
 :root {
   --purchase-window-header: #a98262;
   --purchase-window-header-dark: #805c40;
-  --purchase-page-bg: #f7f2e9;
-  --purchase-panel-bg: #fbf8f3;
+  --purchase-page-bg: #F2F2F2;
+  --purchase-panel-bg: #F8F8F8;
   --purchase-border: #d8c7b5;
   --purchase-table-header: #6f4d34;
   --purchase-text: #2d241e;
@@ -130,7 +130,7 @@
 
 .purchase-field-control input[readonly] {
   color: #3c2e24;
-  background: #f3eee7;
+  background: #EFEFEF;
 }
 
 .purchase-field-control input::placeholder,
@@ -175,7 +175,7 @@
   display: block;
   padding: 1px 5px;
   background: #fff;
-  border: 1px solid #e1d8cc;
+  border: 1px solid #D9D9D9;
   color: #2f2a26;
   font-size: 10px;
   font-weight: 700;

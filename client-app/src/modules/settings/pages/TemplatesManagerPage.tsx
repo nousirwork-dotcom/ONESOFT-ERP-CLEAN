@@ -178,14 +178,14 @@ function Panel({ title, icon, children, action }: {
   return (
     <div className="overflow-hidden" style={{ border: "1px solid #e8edf3", borderRadius: 8, boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
       <div className="px-3 py-1.5 flex items-center justify-between gap-2"
-        style={{ background: "linear-gradient(to left, #f0ece3, #e8e3d8)", borderBottom: "1px solid #d8d3c8" }}>
+        style={{ background: "linear-gradient(to left, #ECECEC, #E3E3E3)", borderBottom: "1px solid #D3D3D3" }}>
         <div className="flex items-center gap-1.5">
           {icon && <span className="text-indigo-600">{icon}</span>}
           <span className="font-semibold text-indigo-800 text-[12px]">{title}</span>
         </div>
         {action}
       </div>
-      <div className="px-3 py-2.5" style={{ background: "#FDFAF5" }}>{children}</div>
+      <div className="px-3 py-2.5" style={{ background: "#FAFAFA" }}>{children}</div>
     </div>
   );
 }
@@ -626,9 +626,9 @@ export default function TemplatesManagerPage() {
                         return (
                           <div key={t.id} onClick={() => openEdit(t)}
                             className="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all group"
-                            style={{ background: "#FDFAF5", border: "1px solid #E8E4DB" }}
-                            onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#4A6FA5"; el.style.background = "#F0EDE6"; }}
-                            onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#E8E4DB"; el.style.background = "#FDFAF5"; }}>
+                            style={{ background: "#FAFAFA", border: "1px solid #E4E4E4" }}
+                            onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#4A6FA5"; el.style.background = "#EDEDED"; }}
+                            onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#E4E4E4"; el.style.background = "#FAFAFA"; }}>
                             <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
                               style={{ background: hasDesign ? "#7C3AED18" : "#94A3B818", color: hasDesign ? "#7C3AED" : "#94A3B8" }}>
                               {hasDesign ? <Paintbrush className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
@@ -658,9 +658,9 @@ export default function TemplatesManagerPage() {
                       })}
                     <button onClick={openNew}
                       className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-[11px] text-slate-400 transition-colors"
-                      style={{ border: "2px dashed #D8D3C8" }}
+                      style={{ border: "2px dashed #D3D3D3" }}
                       onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#4A6FA5"; el.style.color = "#4A6FA5"; }}
-                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#D8D3C8"; el.style.color = ""; }}>
+                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#D3D3D3"; el.style.color = ""; }}>
                       <Plus className="w-4 h-4" />إضافة نموذج طباعة جديد
                     </button>
                   </div>

@@ -73,7 +73,7 @@ const { primary_color, secondary_color, accent_color, background_color, sidebar_
 const LOOKS = [
   look('ون سوفت', primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value),
   look('أخضر', '#2F7D5B', '#DCE8E1', '#ECF5F0', '#EEF3EF', '#17402F', 'linear-gradient(145deg, #E3EEE7 0%, #BFD8CA 100%)'),
-  look('نبيتي', '#8C3B4A', '#EADCDD', '#F8EEF0', '#F4EEEC', '#4A1C26', 'linear-gradient(145deg, #F3E6E4 0%, #DDBFC2 100%)'),
+  look('نبيتي', '#8C3B4A', '#EADCDD', '#F8EEF0', '#F0F0F0', '#4A1C26', 'linear-gradient(145deg, #F3E6E4 0%, #DDBFC2 100%)'),
   look('بنفسجي', '#6250A8', '#E2DEF0', '#F1EFF9', '#F0EFF5', '#2E2654', 'linear-gradient(145deg, #ECE9F6 0%, #C9C1E4 100%)'),
   look('رمادي', '#47525E', '#E1E4E8', '#EEF0F2', '#F1F2F4', '#262D36', 'linear-gradient(145deg, #EDEFF2 0%, #C9CED6 100%)'),
 ];
@@ -159,12 +159,12 @@ function LoginPreview({ s }: { s: BrandingSettings }) {
         padding: '14px 16px', width: '100%', display: 'flex', flexDirection: 'column', gap: 8,
       }}>
         <input readOnly placeholder="اسم المستخدم" style={{
-          background: s.background_color, border: `1px solid #D4CDC1`, borderRadius: r,
+          background: s.background_color, border: `1px solid #CECECE`, borderRadius: r,
           padding: '6px 10px', fontSize: s.font_size - 1, color: s.text_color,
           outline: 'none', width: '100%', boxSizing: 'border-box',
         }} />
         <input readOnly type="password" placeholder="كلمة المرور" style={{
-          background: s.background_color, border: `1px solid #D4CDC1`, borderRadius: r,
+          background: s.background_color, border: `1px solid #CECECE`, borderRadius: r,
           padding: '6px 10px', fontSize: s.font_size - 1, color: s.text_color,
           outline: 'none', width: '100%', boxSizing: 'border-box',
         }} />
@@ -461,7 +461,7 @@ export default function BrandingSettingsPage() {
                   <Input value={form.login_background_value} dir="ltr"
                     onChange={e => set('login_background_value', e.target.value)}
                     className="h-8 text-[11px] font-mono"
-                    placeholder="linear-gradient(145deg, #E8E0D4, #C8C0B4)" />
+                    placeholder="linear-gradient(145deg, #E1E1E1, #C1C1C1)" />
                 )}
               </div>
             </CardContent>

@@ -18,7 +18,7 @@ const Tint = ({ label, value, onChange }: { label: string; value: string; onChan
 const inside = (value: number, min: number, max: number) => value >= min && value <= max;
 
 export function GridWindow({ width, onDone, onClose }: { width: number; onDone: (grid: Grid) => void; onClose: () => void }) {
-  const [g, setG] = useState<Grid>({ rows: 3, cols: 3, width: Math.round(Math.min(width - 8, 190)), row: 8, head: true, fill: "#f4f2ec", line: 0.2, color: "#c3c7cd" }); const set = (values: Partial<Grid>) => setG(now => ({ ...now, ...values }));
+  const [g, setG] = useState<Grid>({ rows: 3, cols: 3, width: Math.round(Math.min(width - 8, 190)), row: 8, head: true, fill: "#F2F2F2", line: 0.2, color: "#c3c7cd" }); const set = (values: Partial<Grid>) => setG(now => ({ ...now, ...values }));
   const ready = Number.isInteger(g.rows) && inside(g.rows, 1, 20) && Number.isInteger(g.cols) && inside(g.cols, 1, 10) && inside(g.width, 10, width) && inside(g.row, 3, 60) && inside(g.line, 0, 3);
   return <Window title="إدراج جدول" done="إدراج" ready={ready} onDone={() => onDone(g)} onClose={onClose}>
     <div className="grid w-80 grid-cols-2 gap-3"><Num autoFocus label="عدد الصفوف" min={1} max={20} value={g.rows} onChange={rows => set({ rows })} /><Num label="عدد الأعمدة" min={1} max={10} value={g.cols} onChange={cols => set({ cols })} /><Num label="عرض الجدول (مم)" min={10} max={Math.floor(width)} value={g.width} onChange={value => set({ width: value })} /><Num label="ارتفاع الصف (مم)" min={3} max={60} step={0.5} value={g.row} onChange={row => set({ row })} /><Num label="سمك الخطوط (مم)" min={0} max={3} step={0.1} value={g.line} onChange={line => set({ line })} /><Tint label="لون الخطوط" value={g.color} onChange={color => set({ color })} />

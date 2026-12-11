@@ -61,7 +61,7 @@
   display:        grid;
   grid-template-rows: auto minmax(0, 1fr);
 
-  background:     #E6DED2;  /* يظهر في منطقة الـ padding كإطار داخلي */
+  background:     #DFDFDF;  /* يظهر في منطقة الـ padding كإطار داخلي */
   background-clip: padding-box; /* لا يمتد تحت الـ border الأزرق */
   border:         6px solid #BAC6D0;
   border-radius:  8px;
@@ -157,7 +157,7 @@
   overflow:        visible;
   padding:         6px 0 4px 0;
   border-top:      1px solid #E5E7EB;
-  background:      #FCFAF5;
+  background:      #FAFAFA;
 }
 
 /* ─── اهتزاز الاهتمام عند النقر خارج النافذة ─── */

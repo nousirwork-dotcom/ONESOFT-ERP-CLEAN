@@ -5,4 +5,4 @@
  * constant to match the new filename (without the .sql extension), then
  * run `pnpm migrate` so the live database is stamped with the new version.
  */
-export const REQUIRED_SCHEMA_VERSION = '0159_journal_require_customer';
+export const REQUIRED_SCHEMA_VERSION = '0160_neutral_grey_theme';

@@ -1341,7 +1341,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       <Card data-ui="card" className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-2xl border border-border !bg-muted/20 py-0 shadow-none">
         <div className="min-h-[180px] flex-1 overflow-auto bg-white">
           <table data-slot="table" className="h-full w-full caption-bottom border-collapse text-[13px]">
-            <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-[#EBE7DF]">
+            <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-[#E7E7E7]">
               <TableRow className="bg-muted/30">
                 <TableHead className="text-xs w-8 text-center">#</TableHead>
                 {cols.visible.map(k => (
@@ -4256,8 +4256,8 @@ function IncomeByCentrePage({ viewSwitch }: { viewSwitch?: React.ReactNode }) {
       {error ? <p role="alert" className="text-sm text-destructive">تعذّر إعداد التقرير: {error.message}</p> : (
         <div className="overflow-x-auto rounded-2xl border bg-white">
           <table className="w-full border-collapse text-[13px]">
-            <thead className="bg-[#EBE7DF]"><tr>
-              <th className="sticky right-0 bg-[#EBE7DF] p-2 text-right">البيان</th>
+            <thead className="bg-[#E7E7E7]"><tr>
+              <th className="sticky right-0 bg-[#E7E7E7] p-2 text-right">البيان</th>
               {cols.map(c => <th key={String(c.id)} className="min-w-[120px] p-2 text-center">{c.name}</th>)}
               <th className="min-w-[120px] p-2 text-center">الإجمالي</th>
             </tr></thead>
@@ -4281,7 +4281,7 @@ function IncomeByCentrePage({ viewSwitch }: { viewSwitch?: React.ReactNode }) {
                   ))}
                 </Fragment>
               ) : (
-                <tr key={sec.title} className={`border-t-2 ${sec.strong ? "bg-[#EBE7DF] font-bold" : "bg-muted/30 font-semibold"}`}>
+                <tr key={sec.title} className={`border-t-2 ${sec.strong ? "bg-[#E7E7E7] font-bold" : "bg-muted/30 font-semibold"}`}>
                   <td className="sticky right-0 bg-inherit p-2">{sec.title}</td>
                   {totals(sec.calc!).map((v, i) => <td key={i} className={`p-2 text-left ${v < 0 ? "text-rose-600" : ""}`} dir="ltr">{fmtAmount(v)}</td>)}
                   <td className="p-2 text-left" dir="ltr">{fmtAmount(totals(sec.calc!).reduce((s, v) => s + v, 0))}</td>
@@ -4700,7 +4700,7 @@ function TrialBalancePage({
       <div style={{ flex: 1, overflowY: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: fsBase }}>
           <thead>
-            <tr style={{ background: "#E8E4DA", color: "#1E2A1A", position: "sticky", top: 0, zIndex: 3, borderBottom: "1px solid #C8C3B8" }}>
+            <tr style={{ background: "#E4E4E4", color: "#1E2A1A", position: "sticky", top: 0, zIndex: 3, borderBottom: "1px solid #C3C3C3" }}>
               <th style={{ width: 28, padding: "7px 4px" }}></th>
               <th style={{ padding: "7px 10px", textAlign: "right", fontWeight: 600, width: 90, whiteSpace: "nowrap" }}>كود</th>
               <th style={{ padding: "7px 10px", textAlign: "right", fontWeight: 600 }}>اسم الحساب</th>
@@ -4720,7 +4720,7 @@ function TrialBalancePage({
               )}
             </tr>
             {tbMode === "full" && (
-              <tr style={{ background: "#F0EDE6", color: "#3A3228", position: "sticky", top: 38, zIndex: 3, borderBottom: "1px solid #C8C3B8" }}>
+              <tr style={{ background: "#EDEDED", color: "#3A3228", position: "sticky", top: 38, zIndex: 3, borderBottom: "1px solid #C3C3C3" }}>
                 <th colSpan={3}></th>
                 <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15 }}>مدين</th>
                 <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15, borderLeft: "1px solid #9CA3AF" }}>دائن</th>
@@ -4739,7 +4739,7 @@ function TrialBalancePage({
                 {search ? "لا توجد حسابات تطابق البحث" : "لا توجد بيانات للفترة المحددة — أضف قيوداً مرحّلة"}
               </td></tr>
             ) : flatRows.map(({ node: n, depth, hasChildren }, rowIdx) => {
-              const bg    = depth === 0 ? "#E8E4DA" : depth === 1 ? "#F0EDE6" : rowIdx % 2 === 0 ? "#fff" : "#E8E4DA";
+              const bg    = depth === 0 ? "#E4E4E4" : depth === 1 ? "#EDEDED" : rowIdx % 2 === 0 ? "#fff" : "#E4E4E4";
               const fw    = depth === 0 ? 700 : depth === 1 ? 700 : 600;
               const fs    = depth === 0 ? fsBase + 1 : fsBase;
               const indent = depth * 18;
@@ -4771,7 +4771,7 @@ function TrialBalancePage({
               return (
                 <tr key={n.accountId}
                   style={{ background: bg, borderBottom: `1px solid ${depth === 0 ? "#D1D5DB" : "#F3F4F6"}` }}
-                  onMouseEnter={e => (e.currentTarget.style.background = "#D8D4CA")}
+                  onMouseEnter={e => (e.currentTarget.style.background = "#D4D4D4")}
                   onMouseLeave={e => (e.currentTarget.style.background = bg)}
                 >
                   <td style={{ padding: "5px 4px", textAlign: "center" }}>
@@ -4821,7 +4821,7 @@ function TrialBalancePage({
             })}
           </tbody>
           <tfoot>
-            <tr style={{ background: "#E8E4DA", color: "#1E2A1A", position: "sticky", bottom: 0, zIndex: 2, borderTop: "1px solid #C8C3B8", fontWeight: 700 }}>
+            <tr style={{ background: "#E4E4E4", color: "#1E2A1A", position: "sticky", bottom: 0, zIndex: 2, borderTop: "1px solid #C3C3C3", fontWeight: 700 }}>
               <td colSpan={3} style={{ padding: "7px 12px", fontWeight: 700, fontSize: 12 }}>الإجمالي الكلي</td>
               {tbMode === "full" ? (
                 <>
@@ -5066,7 +5066,7 @@ function ProductionCostPage() {
       ) : error ? <p role="alert" className="text-sm text-destructive">تعذّر إعداد القائمة: {error.message}</p> : (
         <div className="overflow-x-auto rounded-2xl border bg-white">
           <table className="w-full border-collapse text-[13px]">
-            <thead className="bg-[#EBE7DF]"><tr>
+            <thead className="bg-[#E7E7E7]"><tr>
               <th className="p-2 text-right">البيان</th><th className="w-40 p-2 text-center">المبلغ</th>
               {quantity > 0 && <th className="w-32 p-2 text-center">لكل {unit}</th>}<th className="w-28 p-2 text-center">% من التكلفة</th>
             </tr></thead>
@@ -5074,7 +5074,7 @@ function ProductionCostPage() {
               {isLoading && <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">جارٍ الإعداد...</td></tr>}
               {(data?.lines ?? []).map(l => (
                 <Fragment key={l.key}>
-                  <tr className={`border-t ${l.strong ? "bg-[#EBE7DF] font-bold" : ""}`}>
+                  <tr className={`border-t ${l.strong ? "bg-[#E7E7E7] font-bold" : ""}`}>
                     <td className="p-2">
                       {!l.strong && l.items.length > 0
                         ? <button type="button" className="flex items-center gap-1 hover:text-primary" aria-expanded={!!open[l.key]} onClick={() => setOpen(o => ({ ...o, [l.key]: !o[l.key] }))}>{open[l.key] ? "▾" : "◂"} {l.title}</button>

@@ -601,7 +601,7 @@ export function ProductCard({
       {/* شريط التبويبات — نفس ألوان نافذة دفاتر المستندات */}
       <div
         className="product-tabs flex flex-wrap flex-shrink-0 overflow-x-auto"
-        style={{ background: "#F2F0EC", borderBottom: "1px solid #D8D3C8", paddingRight: 7 }}
+        style={{ background: "#F0F0F0", borderBottom: "1px solid #D3D3D3", paddingRight: 7 }}
       >
         {tabs.map((tab) => (
           <button
@@ -613,11 +613,11 @@ export function ProductCard({
               padding: "6px 12px 5px",
               fontSize: 10,
               fontWeight: activeTab === tab.id ? 700 : 500,
-              background: activeTab === tab.id ? "#F2F0EC" : "transparent",
+              background: activeTab === tab.id ? "#F0F0F0" : "transparent",
               color: activeTab === tab.id ? "#315f88" : "#62676c",
               border: "none",
-              borderLeft: "1px solid #D8D3C8",
-              borderBottom: activeTab === tab.id ? "2px solid #F2F0EC" : "2px solid transparent",
+              borderLeft: "1px solid #D3D3D3",
+              borderBottom: activeTab === tab.id ? "2px solid #F0F0F0" : "2px solid transparent",
               marginBottom: -1,
               cursor: "pointer",
             }}
@@ -657,7 +657,7 @@ export function ProductCard({
 
           {/* يمين: مواصفات — الكود، اسم 1، اسم 2 */}
           <div className="flex-1 border-l border-[#BEBEBE] dark:border-slate-600">
-            <div className="bg-[#EDE7DF] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
+            <div className="bg-[#E8E8E8] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
               <span className="text-xs font-semibold text-blue-800 dark:text-blue-300">مواصفات</span>
             </div>
             {/* الكود */}
@@ -666,7 +666,7 @@ export function ProductCard({
               const autoNum = selGroup?.autoNumbering ?? false;
               return (
                 <div className="flex border-b border-[#DEDCDA] dark:border-slate-700">
-                  <div className="w-24 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+                  <div className="w-24 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                     <span className="text-xs text-slate-600 dark:text-slate-400">الكود</span>
                   </div>
                   <div className="flex-1 px-1 py-0.5 relative">
@@ -690,7 +690,7 @@ export function ProductCard({
             })()}
             {/* اسم 1 */}
             <div className="flex border-b border-[#DEDCDA] dark:border-slate-700">
-              <div className="w-24 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+              <div className="w-24 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                 <span className="text-xs text-slate-600 dark:text-slate-400">إسم 1</span>
               </div>
               <div className="flex-1 px-1 py-0.5">
@@ -699,7 +699,7 @@ export function ProductCard({
             </div>
             {/* اسم 2 */}
             <div className="flex">
-              <div className="w-24 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+              <div className="w-24 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                 <span className="text-xs text-slate-600 dark:text-slate-400">إسم 2</span>
               </div>
               <div className="flex-1 px-1 py-0.5">
@@ -710,12 +710,12 @@ export function ProductCard({
 
           {/* يسار: نوع السجل، رقم المجموعة، الصنف الرئيسي */}
           <div className="w-72 shrink-0">
-            <div className="bg-[#EDE7DF] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
+            <div className="bg-[#E8E8E8] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
               <span className="text-xs font-semibold text-blue-800 dark:text-blue-300">نوع</span>
             </div>
             {/* نوع السجل */}
             <div className="flex border-b border-[#DEDCDA] dark:border-slate-700">
-              <div className="w-28 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+              <div className="w-28 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                 <span className="text-xs text-slate-600 dark:text-slate-400">نوع السجل</span>
               </div>
               <div className="flex-1 px-1 py-0.5">
@@ -733,7 +733,7 @@ export function ProductCard({
             </div>
             {/* رقم المجموعة */}
             <div className="flex border-b border-[#DEDCDA] dark:border-slate-700">
-              <div className="w-28 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+              <div className="w-28 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                 <span className="text-xs text-slate-600 dark:text-slate-400">رقم المجموعة</span>
               </div>
               <div className="flex-1 px-1 py-0.5">
@@ -754,7 +754,7 @@ export function ProductCard({
             </div>
             {/* الصنف الرئيسي */}
             <div className="flex">
-              <div className="w-28 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+              <div className="w-28 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                 <span className="text-xs text-slate-600 dark:text-slate-400">الصنف الرئيسي</span>
               </div>
               <div className="flex-1 px-1 py-0.5">
@@ -779,7 +779,7 @@ export function ProductCard({
             <div className="border-b border-[#BEBEBE] dark:border-slate-600">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-[#EDE7DF] dark:bg-slate-800 border-b border-[#BEBEBE] dark:border-slate-600">
+                  <tr className="bg-[#E8E8E8] dark:bg-slate-800 border-b border-[#BEBEBE] dark:border-slate-600">
                     <th className="text-center px-2 py-0.5 text-xs font-semibold text-slate-600 dark:text-slate-400 w-8 border-l border-[#BEBEBE] dark:border-slate-600">#</th>
                     <th className="text-right px-2 py-0.5 text-xs font-semibold text-slate-600 dark:text-slate-400 border-l border-[#BEBEBE] dark:border-slate-600">وحدة</th>
                     <th className="text-center px-2 py-0.5 text-xs font-semibold text-slate-600 dark:text-slate-400 w-28 border-l border-[#BEBEBE] dark:border-slate-600">م. تحويل</th>
@@ -791,7 +791,7 @@ export function ProductCard({
                   {unitRows.map((row, idx) => (
                     <tr key={idx} className="border-b border-[#DEDCDA] dark:border-slate-700">
                       {/* رقم */}
-                      <td className="text-center px-2 py-0.5 text-xs font-semibold text-slate-500 bg-[#F5F0E8] dark:bg-slate-800/50 border-l border-[#DEDCDA] dark:border-slate-700">
+                      <td className="text-center px-2 py-0.5 text-xs font-semibold text-slate-500 bg-[#F1F1F1] dark:bg-slate-800/50 border-l border-[#DEDCDA] dark:border-slate-700">
                         {idx + 1}
                       </td>
                       {/* اختيار الوحدة */}
@@ -889,7 +889,7 @@ export function ProductCard({
 
               {/* يمين: فئات — نظام ديناميكي مطابق للوحدات */}
               <div className="w-80 shrink-0 border-l border-slate-300 dark:border-slate-600 flex flex-col">
-                <div className="bg-[#EDE7DF] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
+                <div className="bg-[#E8E8E8] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
                   <span className="text-xs font-semibold text-blue-800 dark:text-blue-300">فئات</span>
                 </div>
                 <table className="w-full text-sm">
@@ -897,7 +897,7 @@ export function ProductCard({
                     {catRows.map((cat, idx) => (
                       <tr key={idx} className="border-b border-[#DEDCDA] dark:border-slate-700">
                         {/* رقم */}
-                        <td className="text-center px-2 py-0.5 text-xs font-semibold text-slate-500 bg-[#F5F0E8] dark:bg-slate-800/50 border-l border-[#DEDCDA] dark:border-slate-700 w-8">
+                        <td className="text-center px-2 py-0.5 text-xs font-semibold text-slate-500 bg-[#F1F1F1] dark:bg-slate-800/50 border-l border-[#DEDCDA] dark:border-slate-700 w-8">
                           {idx + 1}
                         </td>
                         {/* اختيار الفئة */}
@@ -980,7 +980,7 @@ export function ProductCard({
 
               {/* يسار: مواصفات تفصيلية */}
               <div className="flex-1">
-                <div className="bg-[#EDE7DF] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
+                <div className="bg-[#E8E8E8] dark:bg-blue-900/20 px-2 py-0.5 border-b border-[#BEBEBE] dark:border-slate-600 text-center">
                   <span className="text-xs font-semibold text-blue-800 dark:text-blue-300">مواصفات</span>
                 </div>
                 {[
@@ -992,7 +992,7 @@ export function ProductCard({
                   { label: "حجم", key: "itemSize", type: "text" },
                 ].map((r, i) => (
                   <div key={`${r.key}-${i}`} className={`flex ${i < 5 ? "border-b border-[#DEDCDA] dark:border-slate-700" : ""}`}>
-                    <div className="w-28 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+                    <div className="w-28 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                       <span className="text-xs text-slate-600 dark:text-slate-400">{r.label}</span>
                     </div>
                     <div className="flex-1 px-1 py-0.5">
@@ -1006,7 +1006,7 @@ export function ProductCard({
             {/* ── نوع الضريبة ── */}
             <div className="flex">
               <div className="flex-1 border-l border-slate-300 dark:border-slate-600 flex">
-                <div className="w-36 shrink-0 bg-[#F0EDE8] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
+                <div className="w-36 shrink-0 bg-[#EDEDED] dark:bg-slate-800 px-2 flex items-center border-l border-[#BEBEBE] dark:border-slate-700">
                   <span className="text-xs text-slate-600 dark:text-slate-400">نوع الضريبة</span>
                 </div>
                 <div className="flex-1 px-1 py-0.5">
@@ -1083,7 +1083,7 @@ export function ProductCard({
                 </div>
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="bg-[#F0EDE8] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
+                    <tr className="bg-[#EDEDED] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
                       <th className="text-center px-1 py-0.5 font-semibold text-slate-500 w-6 border-l border-[#DEDCDA] dark:border-slate-700">#</th>
                       <th className="text-right px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-400 border-l border-[#DEDCDA] dark:border-slate-700">وصف إضافي</th>
                       <th className="w-6"></th>
@@ -1092,7 +1092,7 @@ export function ProductCard({
                   <tbody>
                     {extRows.map((row, idx) => (
                       <tr key={idx} className="border-b border-[#DEDCDA] dark:border-slate-700">
-                        <td className="text-center px-1 py-0.5 font-semibold text-slate-500 bg-[#F5F0E8] dark:bg-slate-800/50 border-l border-[#DEDCDA] dark:border-slate-700 w-6">
+                        <td className="text-center px-1 py-0.5 font-semibold text-slate-500 bg-[#F1F1F1] dark:bg-slate-800/50 border-l border-[#DEDCDA] dark:border-slate-700 w-6">
                           {idx + 1}
                         </td>
                         {/* وصف إضافي */}
@@ -1194,12 +1194,12 @@ export function ProductCard({
             {productId && <ProductDiscount key={productId} productId={productId} readOnly={readOnly} />}
             {/* جدول الأسعار */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">جدول الأسعار</span>
               </div>
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-[#F0EDE8] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
+                  <tr className="bg-[#EDEDED] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
                     <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">نوع السعر</th>
                     <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-40">السعر</th>
                     <th className="text-center px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-24">يشمل ضريبة</th>
@@ -1242,7 +1242,7 @@ export function ProductCard({
 
             {/* أقل سعر بيع وقواعد التسعير */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">قواعد التسعير</span>
               </div>
               <div className="p-3 grid grid-cols-3 gap-3">
@@ -1277,7 +1277,7 @@ export function ProductCard({
             </div>
             {/* رأس: الموردين + آخر مشتريات */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center justify-between">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">بيانات الموردين</span>
                 {isEdit && costsData?.lastVoucherDate && (
                   <span className="text-xs text-slate-500">آخر مشتروات: {fmtDate(costsData.lastVoucherDate)}</span>
@@ -1304,7 +1304,7 @@ export function ProductCard({
 
             {/* جدول التكاليف — قراءة فقط لصنف موجود */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center gap-2">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">التكاليف</span>
                 {isEdit && (
                   <span className="text-xs text-blue-600 bg-blue-50 dark:bg-blue-900/20 px-1.5 py-0.5 rounded">محسوب آلياً من فواتير المشتريات</span>
@@ -1316,7 +1316,7 @@ export function ProductCard({
                 ) : (
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="bg-[#F0EDE8] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
+                      <tr className="bg-[#EDEDED] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
                         <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-8">#</th>
                         <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">نوع التكلفة</th>
                         <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-36">وحدة 1</th>
@@ -1363,7 +1363,7 @@ export function ProductCard({
             {/* شريط الإجماليات */}
             {isEdit && (
               <div className="border border-slate-200 dark:border-slate-700 rounded">
-                <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center justify-between">
+                <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">وحدة الكميات</span>
                   <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{form.unit || "قطعة"}</span>
                 </div>
@@ -1398,7 +1398,7 @@ export function ProductCard({
 
             {/* جدول الكميات حسب المخزن */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">الكميات حسب المخزن / الفرع</span>
               </div>
               {isEdit ? (
@@ -1407,7 +1407,7 @@ export function ProductCard({
                 ) : (
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="bg-[#F0EDE8] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
+                      <tr className="bg-[#EDEDED] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
                         <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-8">#</th>
                         <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">اسم المخزن</th>
                         <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-32">الكمية الآنية</th>
@@ -1456,7 +1456,7 @@ export function ProductCard({
 
             {/* حدود المخزون */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">حدود المخزون</span>
               </div>
               <div className="p-3 grid grid-cols-3 gap-3">
@@ -1478,7 +1478,7 @@ export function ProductCard({
         {activeTab === "stats" && (
           <div className="space-y-4">
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">الإحصائيات الشهرية</span>
               </div>
               <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-sm">
@@ -1487,7 +1487,7 @@ export function ProductCard({
               </div>
             </div>
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[#EBE7DF] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+              <div className="bg-[#E7E7E7] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">ملخص الحركة</span>
               </div>
               <div className="p-3 grid grid-cols-3 gap-3">
@@ -2185,7 +2185,7 @@ export default function Products() {
                   <div style={{ border: "1px solid #E5E7EB", borderRadius: 6, overflow: "hidden", maxHeight: 280, overflowY: "auto" }}>
                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "'Cairo', Tahoma, sans-serif" }}>
                       <thead>
-                        <tr style={{ background: "#EDE7DF", position: "sticky", top: 0 }}>
+                        <tr style={{ background: "#E8E8E8", position: "sticky", top: 0 }}>
                           {["#", "اسم الصنف", "الكود", "الوحدة", "سعر البيع", "سعر الشراء"].map(h => (
                             <th key={h} style={{ padding: "6px 10px", textAlign: "right", fontWeight: 700, color: "#1E3A5F", borderBottom: "1px solid #BEBEBE" }}>{h}</th>
                           ))}
@@ -2193,7 +2193,7 @@ export default function Products() {
                       </thead>
                       <tbody>
                         {importRows.slice(0, 100).map((r, i) => (
-                          <tr key={i} style={{ borderBottom: "1px solid #F0EDE8", background: i % 2 ? "#FAFAFA" : "#fff" }}>
+                          <tr key={i} style={{ borderBottom: "1px solid #EDEDED", background: i % 2 ? "#FAFAFA" : "#fff" }}>
                             <td style={{ padding: "5px 10px", color: "#888" }}>{i + 1}</td>
                             <td style={{ padding: "5px 10px", fontWeight: 600, color: "#1E3A5F" }}>{r.name}</td>
                             <td style={{ padding: "5px 10px", color: "#555" }}>{r.sku || "—"}</td>
@@ -2621,7 +2621,7 @@ export default function Products() {
               style={{
                 display: "flex", flexDirection: "column",
                 width: "100%", height: "100%",
-                background: "#E6DED2",
+                background: "#DFDFDF",
                 borderRadius: isMaximized ? 5 : 8,
                 overflow: "hidden",
                 border: "6px solid #BAC6D0",
@@ -2641,7 +2641,7 @@ export default function Products() {
                   justifyContent: "space-between",
                   height: 42,
                   background: "#2F5F8F",
-                  borderBottom: "1px solid #D2C9BC",
+                  borderBottom: "1px solid #CACACA",
                   padding: "0 12px",
                   userSelect: "none",
                   cursor: isMaximized ? "default" : "move",
@@ -2716,9 +2716,9 @@ export default function Products() {
                                 width: "100%", padding: "7px 12px",
                                 background: "none", border: "none", cursor: "pointer",
                                 textAlign: "right", color: "#2B2B2B", fontSize: 12,
-                                borderBottom: i < 2 ? "1px solid #F0EDE8" : "none",
+                                borderBottom: i < 2 ? "1px solid #EDEDED" : "none",
                               }}
-                              onMouseEnter={e => (e.currentTarget.style.background = "#F0EDE8")}
+                              onMouseEnter={e => (e.currentTarget.style.background = "#EDEDED")}
                               onMouseLeave={e => (e.currentTarget.style.background = "none")}
                             >
                               <span>{item.icon}</span>{item.label}
@@ -2840,7 +2840,7 @@ export default function Products() {
               {/* شريط الحالة الثابت — نفس تنسيق دفاتر المستندات */}
               <div style={{
                 minHeight: 29, padding: "3px 10px", color: "#68727b", fontSize: 10,
-                 background: "#F2F0EC", borderBottom: "1px solid #c7c8c8",
+                 background: "#F0F0F0", borderBottom: "1px solid #c7c8c8",
                 display: "flex", justifyContent: "space-between", alignItems: "center",
               }}>
                 <b>{editId ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}</b>
@@ -2855,7 +2855,7 @@ export default function Products() {
                   minHeight: 0,
                   minWidth: 0,
                   overflow: "hidden",
-                  background: "#F2F0EC",
+                  background: "#F0F0F0",
                 }}
               >
                 <ProductCard

@@ -471,7 +471,7 @@ export function exportTBToWord(
 <div style="text-align:center;margin-bottom:16px;"><h1>${esc(companyName)}</h1><h2>ميزان مراجعة الأستاذ العام</h2><p class="meta">الفترة: ${esc(period)} &nbsp;|&nbsp; طُبع: ${dateStr} &nbsp;|&nbsp; أعدّه: ${esc(userName)}</p><hr style="border-top:2px solid #2D5F85;margin:10px 0;"/></div>
 <table><thead>${tbMode === "full" ? fullHeaders : simpleHeaders}</thead>
 <tbody>${tableRows}</tbody>
-<tfoot><tr style="background:#E8E4DA;font-weight:700;"><td colspan="2" style="padding:5px 8px;border:1px solid #C8C3B8;">الإجمالي الكلي</td>${totalCells}</tr></tfoot>
+<tfoot><tr style="background:#E4E4E4;font-weight:700;"><td colspan="2" style="padding:5px 8px;border:1px solid #C3C3C3;">الإجمالي الكلي</td>${totalCells}</tr></tfoot>
 </table>
 <div class="footer">إجمالي عدد الحسابات: ${rows.length} &nbsp;|&nbsp; OneSoft ERP</div>
 </body></html>`;
@@ -540,8 +540,8 @@ table{width:100%;border-collapse:collapse;font-size:9.5pt;}
 .code{font-family:'Courier New',monospace;font-size:9pt;font-weight:700;color:#2D5F85;padding:3px 6px;border:1px solid #e2e8f0;white-space:nowrap;}
 .name{padding:3px 8px;border:1px solid #e2e8f0;min-width:140px;}
 .num{text-align:center;padding:3px 6px;border:1px solid #e2e8f0;white-space:nowrap;}
-.tot{background:#E8E4DA;font-weight:700;border-top:2px solid #C8C3B8;}
-.tot td{padding:5px 6px;border:1px solid #C8C3B8;}
+.tot{background:#E4E4E4;font-weight:700;border-top:2px solid #C3C3C3;}
+.tot td{padding:5px 6px;border:1px solid #C3C3C3;}
 .footer{margin-top:14px;text-align:center;font-size:8.5pt;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:8px;}
 .bar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px;background:white;padding:9px 18px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.15);border:1px solid #e2e8f0;}
 .btn{padding:7px 18px;border:none;border-radius:8px;cursor:pointer;font-size:11pt;font-family:Tahoma;font-weight:600;}
@@ -553,7 +553,7 @@ table{width:100%;border-collapse:collapse;font-size:9.5pt;}
 <table>
 <thead>${tbMode === "full" ? fullHead : simHead}</thead>
 <tbody>${tableRows}</tbody>
-<tfoot><tr class="tot"><td colspan="2" style="padding:5px 8px;border:1px solid #C8C3B8;">الإجمالي الكلي</td>${totalCells}</tr></tfoot>
+<tfoot><tr class="tot"><td colspan="2" style="padding:5px 8px;border:1px solid #C3C3C3;">الإجمالي الكلي</td>${totalCells}</tr></tfoot>
 </table>
 <div class="footer">عدد الحسابات: ${rows.length} &nbsp;•&nbsp; OneSoft ERP &nbsp;•&nbsp; ${esc(companyName)}</div>
 <div class="bar">
@@ -600,7 +600,7 @@ body{font-family:Tahoma,Arial,sans-serif;color:#1e293b;font-size:10.5pt;margin:2
 h1,h2,p{text-align:center;margin:4px 0;}h1{font-size:16pt;}h2{font-size:13pt;color:#2D5F85;}p{font-size:9pt;color:#64748b;margin-bottom:14px;}
 table{width:100%;border-collapse:collapse;}td,th{padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:right;}
 .n{text-align:left;direction:ltr;white-space:nowrap;width:130px;}small{color:#94a3b8;margin-right:8px;}
-.title td{font-weight:700;color:#2D5F85;padding-top:12px;}.total td{font-weight:700;}.result td{font-weight:700;background:#E8E4DA;border-top:2px solid #C8C3B8;}
+.title td{font-weight:700;color:#2D5F85;padding-top:12px;}.total td{font-weight:700;}.result td{font-weight:700;background:#E4E4E4;border-top:2px solid #C3C3C3;}
 button{display:block;margin:18px auto;padding:7px 22px;font:600 11pt Tahoma;}tr{break-inside:avoid;}@media print{button{display:none;}@page{size:A4;margin:1.5cm;}}
 </style></head><body><h1>${esc(companyName)}</h1><h2>${esc(title)}</h2><p>${esc(subtitle)}</p><table>
 ${compare ? `<tr><th></th>${compare.map(c => `<th class="n">${esc(c)}</th>`).join("")}</tr>` : ""}

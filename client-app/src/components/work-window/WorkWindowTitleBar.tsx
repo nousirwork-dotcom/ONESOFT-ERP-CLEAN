@@ -62,7 +62,7 @@ export function WorkWindowTitleBar({
         userSelect:      "none",
         cursor:          isMaximized ? "default" : "move",
         background:      "#2F5F8F",
-        borderBottom:    "1px solid #D2C9BC",
+        borderBottom:    "1px solid #CACACA",
         borderRadius:    "2px 2px 0 0", /* 8px إطار خارجي - 6px حافة = 2px داخلي */
       }}
     >

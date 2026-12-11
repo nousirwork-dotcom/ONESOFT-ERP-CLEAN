@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0159_journal_require_customer",
+  "schemaVersion": "0160_neutral_grey_theme",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

@@ -183,7 +183,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
         onMouseDown={event => event.stopPropagation()}
         className={`erp-standard-ui customer-form${isShaking ? " customer-modal-window-shake" : ""}`}
         dir="rtl"
-        style={{ width: 940, maxWidth: "98vw", height: 620, maxHeight: "calc(100vh - 24px)", minHeight: 620, background: "#f0ede8", border: "2px solid #315f88", boxShadow: "0 8px 28px rgba(20,35,50,.42)", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 5 }}
+        style={{ width: 940, maxWidth: "98vw", height: 620, maxHeight: "calc(100vh - 24px)", minHeight: 620, background: "#EDEDED", border: "2px solid #315f88", boxShadow: "0 8px 28px rgba(20,35,50,.42)", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 5 }}
       >
         <div style={{ background: "linear-gradient(180deg,#376d9c 0%,#28567f 100%)", minHeight: 31, padding: "4px 8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
           <span style={{ color: "white", fontWeight: 700, fontSize: 12 }}><Users size={15} style={{ verticalAlign: "middle", marginLeft: 6 }} />{title}</span>
@@ -288,8 +288,8 @@ function SupplierPanel({ title, note, children }: {
   children?: React.ReactNode;
 }) {
   return (
-    <div className="customer-section" style={{ border: "1px solid #c9c4bc", borderRadius: 4, overflow: "hidden", background: "#f0ede8", boxShadow: "0 1px 2px rgba(0,0,0,.06)" }}>
-      <div style={{ background: "#f0ede8", borderBottom: "1px solid #c9c4bc", padding: "0 10px", minHeight: 28, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+    <div className="customer-section" style={{ border: "1px solid #C5C5C5", borderRadius: 4, overflow: "hidden", background: "#EDEDED", boxShadow: "0 1px 2px rgba(0,0,0,.06)" }}>
+      <div style={{ background: "#EDEDED", borderBottom: "1px solid #C5C5C5", padding: "0 10px", minHeight: 28, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span className="customer-section-title" style={{ fontSize: 10, lineHeight: "28px", fontWeight: 800, color: "#3f4448" }}>{title}</span>
         {note && <span className="customer-section-note" style={{ fontSize: 9, color: "#777" }}>{note}</span>}
       </div>

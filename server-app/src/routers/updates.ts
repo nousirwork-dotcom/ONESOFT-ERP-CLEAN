@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0159_journal_require_customer',
+    schemaVersion: '0160_neutral_grey_theme',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

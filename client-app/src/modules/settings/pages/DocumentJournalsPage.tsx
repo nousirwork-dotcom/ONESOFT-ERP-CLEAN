@@ -1233,9 +1233,9 @@ export default function DocumentJournalsPage() {
 
       {/* ══ Type Sidebar ══ */}
       <div className="shrink-0 flex flex-col overflow-hidden"
-        style={{ width: 180, background: "#EBE7DE", borderLeft: "1px solid #ddd8ce" }}>
+        style={{ width: 180, background: "#E7E7E7", borderLeft: "1px solid #D8D8D8" }}>
         <div className="px-3 py-2 shrink-0"
-          style={{ borderBottom: "1px solid #d8d3c8", background: "#E4E0D6" }}>
+          style={{ borderBottom: "1px solid #D3D3D3", background: "#E0E0E0" }}>
           <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">نوع الدفتر</span>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -1305,7 +1305,7 @@ export default function DocumentJournalsPage() {
                 {typeJournals.map((j, idx) => (
                   <button key={j.id} onClick={() => recordNavigation.requestRecordNavigation(j.id)}
                     className="group flex flex-col items-start gap-1 p-3 rounded-lg text-right transition-all hover:shadow-md hover:border-indigo-200"
-                    style={{ background: "#FCFAF5", border: "1px solid #d8d3c8", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
+                    style={{ background: "#FAFAFA", border: "1px solid #D3D3D3", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
                     <div className="flex items-center gap-2 w-full">
                       <span className="text-[9px] font-bold text-slate-300">#{String(idx + 1).padStart(2, "0")}</span>
                       <span className="flex-1 text-[12px] font-semibold text-slate-700 truncate group-hover:text-indigo-700">
@@ -1359,7 +1359,7 @@ export default function DocumentJournalsPage() {
             )}
             {/* Form header */}
             <div className="flex items-center gap-2 px-4 py-2 shrink-0"
-              style={{ borderBottom: "1px solid #d8d3c8", background: "#F2F0EC" }}>
+              style={{ borderBottom: "1px solid #D3D3D3", background: "#F0F0F0" }}>
               <button onClick={() => safeNavigate(() => { setView("list"); setEditId(null); })}
                 className="w-5 h-5 flex items-center justify-center rounded-full bg-white border border-slate-200 shadow-sm text-slate-400 hover:text-indigo-600 hover:border-indigo-300 transition-colors">
                 <ArrowLeft className="w-2.5 h-2.5" />
@@ -1374,7 +1374,7 @@ export default function DocumentJournalsPage() {
             </div>
 
             {/* ── Tabs Bar ── */}
-            <div className="flex items-center gap-0 shrink-0" style={{ borderBottom: "1px solid #D8DCE2", background: "#F2F0EC" }} dir="rtl">
+            <div className="flex items-center gap-0 shrink-0" style={{ borderBottom: "1px solid #D8DCE2", background: "#F0F0F0" }} dir="rtl">
               {[
                 { id: "basic",             label: "البيانات الأساسية" },
                 { id: "payment-types",     label: "أنواع السندات" },
@@ -1876,7 +1876,7 @@ export default function DocumentJournalsPage() {
                     return (
                       <div
                         key={type.id}
-                        className="rounded-lg border border-[#ddd8ce] bg-[#F2F0EC] shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
+                        className="rounded-lg border border-[#D8D8D8] bg-[#F0F0F0] shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
                       >
                         <div className="grid grid-cols-5 gap-x-3 px-3 py-2 border-b border-[#b8aea3] text-center" dir="rtl">
                             <div className="min-w-0 text-center">
@@ -1911,7 +1911,7 @@ export default function DocumentJournalsPage() {
                             </div>
                         </div>
                         <div>
-                          <div className="px-3.5 py-2 border-b border-[#ddd8ce] bg-gradient-to-b from-[#F2F0EC] to-[#EDE9E2]">
+                          <div className="px-3.5 py-2 border-b border-[#D8D8D8] bg-gradient-to-b from-[#F0F0F0] to-[#E9E9E9]">
                             <span className="text-[13px] font-bold text-[#3A3030]">
                               الروابط المحاسبية{type.nameAr ? ` — ${type.nameAr}` : ""}
                             </span>

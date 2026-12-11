@@ -80,8 +80,8 @@ const Section = ({
     <div
       className="overflow-hidden"
       style={{
-        background: "#FDFAF5",
-        border: "1px solid #d8d3c8",
+        background: "#FAFAFA",
+        border: "1px solid #D3D3D3",
         borderRadius: c ? 5 : 8,
         boxShadow: "0 1px 3px rgba(0,0,0,0.05), 0 1px 2px rgba(0,0,0,0.03)",
       }}
@@ -89,8 +89,8 @@ const Section = ({
       <div
         className={`flex items-center justify-between ${c ? "px-2.5 py-0.5" : "px-5 py-3"}`}
         style={{
-          borderBottom: `1px solid #d8d3c8`,
-          background: c ? "#e8e3d8" : "linear-gradient(to left, #f0ece3, #e8e3d8)",
+          borderBottom: `1px solid #D3D3D3`,
+          background: c ? "#E3E3E3" : "linear-gradient(to left, #ECECEC, #E3E3E3)",
         }}
       >
         <span
@@ -168,10 +168,10 @@ const P = ({ title, children }: { title: string; children: React.ReactNode }) =>
   const c = useContext(Density) === "compact";
   return (
     <div className="overflow-hidden" style={{ border: "1px solid #d1d5db", borderRadius: 4 }}>
-      <div className={`${c ? "px-1.5 py-px" : "px-2.5 py-1"}`} style={{ background: "#e8e3d8", borderBottom: "1px solid #d8d3c8" }}>
+      <div className={`${c ? "px-1.5 py-px" : "px-2.5 py-1"}`} style={{ background: "#E3E3E3", borderBottom: "1px solid #D3D3D3" }}>
         <span className={`font-bold text-slate-700 ${c ? "text-[10px]" : "text-[11px]"}`}>{title}</span>
       </div>
-      <div className={`${c ? "px-1.5 py-1" : "px-3 py-2"}`} style={{ background: "#FDFAF5" }}>{children}</div>
+      <div className={`${c ? "px-1.5 py-1" : "px-3 py-2"}`} style={{ background: "#FAFAFA" }}>{children}</div>
     </div>
   );
 };
@@ -997,13 +997,13 @@ export default function Warehouses() {
       {/* Table card */}
       <div
         className="overflow-hidden"
-        style={{ background: "#FDFAF5", border: "1px solid #d8d3c8", borderRadius: 10, boxShadow: "0 1px 4px rgba(0,0,0,0.05)" }}
+        style={{ background: "#FAFAFA", border: "1px solid #D3D3D3", borderRadius: 10, boxShadow: "0 1px 4px rgba(0,0,0,0.05)" }}
       >
         <Table>
           <TableHeader>
             <TableRow
               className="hover:bg-transparent"
-              style={{ background: "linear-gradient(to left, #e8e3d8, #e2ddd3)", borderBottom: "1px solid #d8d3c8" }}
+              style={{ background: "linear-gradient(to left, #E3E3E3, #DDDDDD)", borderBottom: "1px solid #D3D3D3" }}
             >
               {["رقم", "إسم المخزن", "إسم 2", "الموقع", "ملحوظة", "الحالة", ""].map((h, i) => (
                 <TableHead
@@ -1044,8 +1044,8 @@ export default function Warehouses() {
                 key={w.id}
                 className="cursor-pointer transition-colors hover:bg-indigo-50/30"
                 style={{
-                  borderBottom: "1px solid #e8e3d8",
-                  background: idx % 2 === 0 ? "#FDFAF5" : "#F5F0E8",
+                  borderBottom: "1px solid #E3E3E3",
+                  background: idx % 2 === 0 ? "#FAFAFA" : "#F1F1F1",
                 }}
                 onClick={() => openEdit(w)}
               >

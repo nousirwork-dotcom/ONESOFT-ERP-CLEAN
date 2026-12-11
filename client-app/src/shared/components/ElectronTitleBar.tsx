@@ -59,8 +59,8 @@ export default function ElectronTitleBar() {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    background: 'var(--background, #F7F5F1)',
-    borderBottom: '1px solid var(--border, #E2DDD3)',
+    background: 'var(--background, #F5F5F5)',
+    borderBottom: '1px solid var(--border, #DDDDDD)',
     userSelect: 'none',
     WebkitAppRegion: 'drag',
   };

@@ -468,7 +468,7 @@ export default function RePurchasesPage() {
   th { background: #E8EEF4; border: 1px solid #B0B0B0; padding: 5px 8px; font-weight: 700; text-align: right; }
   td { border: 1px solid #B0B0B0; padding: 4px 8px; text-align: right; }
   tr:nth-child(even) { background: #FAFAFA; }
-  .totals-row { background: #F2F0EC !important; font-weight: 700; }
+  .totals-row { background: #F0F0F0 !important; font-weight: 700; }
   .dup-row { background: #FEF3C7 !important; }
   .footer { display: flex; justify-content: space-between; margin-top: 10px; font-size: 9pt; color: #666; border-top: 1px solid #ccc; padding-top: 6px; }
 </style></head><body>
@@ -842,7 +842,7 @@ ${rows.map((r: any, i: number) => {
                       const isDup = !!dupMap[r.id];
                       const calc = calcFromTotal(Number(r.total_value ?? 0), taxRate);
                       return (
-                        <tr key={r.id} style={{ borderBottom: "1px solid #F0F0F0", background: isEditing ? "#FFF9E6" : isDup ? C.dupBg : "white" }}>
+                        <tr key={r.id} style={{ borderBottom: "1px solid #F0F0F0", background: isEditing ? "#F9F9F9" : isDup ? C.dupBg : "white" }}>
                           <td style={{ padding: "6px 10px" }}>
                             <span style={{ fontFamily: "monospace", fontSize: 11, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#E0EAF4", color: C.primary }}>{r.sequence ?? "—"}</span>
                             {isDup && <span title={ar ? "فاتورة مكررة" : "Duplicate invoice"} style={{ marginRight: 4, color: C.warn, fontSize: 11 }}>⚠️</span>}
@@ -893,7 +893,7 @@ ${rows.map((r: any, i: number) => {
 
                     {/* New inline row */}
                     {inlineEditId === "new" ? (
-                      <tr style={{ borderBottom: "2px solid #D0D0D0", background: "#FFF9E6" }}>
+                      <tr style={{ borderBottom: "2px solid #D0D0D0", background: "#F9F9F9" }}>
                         <td style={{ padding: "6px 10px" }}><span style={{ fontFamily: "monospace", fontSize: 11, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#E0EAF4", color: C.primary }}>{rows.length + 1}</span></td>
                         <td style={{ padding: "4px 6px" }}><input value={inlineForm.supplierName} onChange={e => invProps.onChangeSupplierName(e.target.value)} onKeyDown={invProps.onKeyDown} className="w-full h-7 px-2 text-xs border rounded" style={{ borderColor: C.border }} placeholder={ar ? "اسم..." : "Name..."} autoFocus /></td>
                         <td style={{ padding: "4px 6px" }}><input value={inlineForm.supplierTaxId} onChange={e => invProps.onChangeTaxId(e.target.value)} onKeyDown={invProps.onKeyDown} className="w-full h-7 px-2 text-xs border rounded" style={{ borderColor: C.border }} placeholder={ar ? "الضريبي..." : "Tax..."} /></td>
@@ -940,7 +940,7 @@ ${rows.map((r: any, i: number) => {
         )}
 
         {/* Totals bar */}
-        <div className="shrink-0 px-4 py-2 border-t flex flex-wrap gap-4 items-center" style={{ background: "#F2F0EC", borderColor: C.border, fontSize: 12 }}>
+        <div className="shrink-0 px-4 py-2 border-t flex flex-wrap gap-4 items-center" style={{ background: "#F0F0F0", borderColor: C.border, fontSize: 12 }}>
           <span className="font-semibold text-foreground">{ar ? "الإجماليات" : "Totals"}:</span>
           <span>{ar ? "قبل الضريبة" : "Pre-Tax"}: <strong>{fmtN(totals.preTax)}</strong></span>
           <span>{ar ? "الضريبة" : "Tax"}: <strong>{fmtN(totals.tax)}</strong></span>
@@ -1207,7 +1207,7 @@ ${rows.map((r: any, i: number) => {
         </div>
       </div>
 
-      <div className="shrink-0 px-4 py-2 border-t flex flex-wrap gap-4 items-center" style={{ background: "#F2F0EC", borderColor: C.border, fontSize: 12 }}>
+      <div className="shrink-0 px-4 py-2 border-t flex flex-wrap gap-4 items-center" style={{ background: "#F0F0F0", borderColor: C.border, fontSize: 12 }}>
         <span className="font-semibold text-foreground">{ar ? "الإجماليات" : "Totals"}:</span>
         <span>{ar ? "البيانات" : "Statements"}: <strong>{stmtTotals.count}</strong></span>
         <span>{ar ? "قبل الضريبة" : "Pre-Tax"}: <strong>{fmtN(stmtTotals.preTax)}</strong></span>

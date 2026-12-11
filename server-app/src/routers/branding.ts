@@ -6,15 +6,16 @@ import { eq } from 'drizzle-orm';
 
 export const DEFAULT_BRANDING = {
   primary_color:              '#406B93',
-  secondary_color:            '#E4DFDA',
+  secondary_color:            '#E0E0E0',
   accent_color:               '#EEF3F7',
-  background_color:           '#ECE7DD',
+  /** Neutral light grey, as Nama's: the cream read differently on every screen. */
+  background_color:           '#F0F0F0',
   card_background_color:      '#FFFFFF',
   text_color:                 '#2F2F2F',
   button_text_color:          '#FFFFFF',
   logo_url:                   null as string | null,
   login_background_type:      'gradient' as 'gradient' | 'solid' | 'image',
-  login_background_value:     'linear-gradient(145deg, #E8E0D4 0%, #D4CCC0 40%, #C8C0B4 100%)',
+  login_background_value:     'linear-gradient(145deg, #E2E2E2 0%, #CFCFCF 40%, #C2C2C2 100%)',
   border_radius:              8,
   font_size:                  13,
   sidebar_color:              '#132238',

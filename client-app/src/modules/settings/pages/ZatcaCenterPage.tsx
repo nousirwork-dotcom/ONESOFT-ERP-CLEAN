@@ -893,7 +893,7 @@ function EnvSection() {
             )}
           </div>
         ))}
-        <div style={{ borderRadius: 10, padding: "16px 18px", border: "2px solid #fecaca", background: "#fff7f7", opacity: 0.8 }}>
+        <div style={{ borderRadius: 10, padding: "16px 18px", border: "2px solid #fecaca", background: "#F9F9F9", opacity: 0.8 }}>
           <div style={{ fontSize: 28, marginBottom: 6 }}>⛔</div>
           <div style={{ fontWeight: 800, fontSize: 14, color: "#b91c1c" }}>Production محجوبة</div>
           <div style={{ fontSize: 11, color: "#7f1d1d", marginTop: 4, lineHeight: 1.6 }}>

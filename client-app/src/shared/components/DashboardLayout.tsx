@@ -657,7 +657,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="flex flex-col h-screen overflow-hidden bg-background" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
         {!isPosWorkspaceActive && moduleBar}
-        <header className="app-topbar sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive || topBarModule ? 'none' : undefined }}>
+        <header className="app-topbar sticky top-0 z-20 border-b border-[#CECECE] dark:border-slate-700 bg-[#D5D5D5] dark:bg-slate-900" style={{ display: isPosWorkspaceActive || topBarModule ? 'none' : undefined }}>
           <div className="flex items-center gap-3 px-4 h-10" dir={dir}>
             <div className="flex items-center gap-2">
               <div className="app-logo w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center">
@@ -716,9 +716,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <>
       <div className="flex flex-col h-screen overflow-hidden bg-background" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
-        <header className="app-topbar sticky top-0 z-20 border-b border-[#D4CDC1] dark:border-slate-700 bg-[#DDD4C4] dark:bg-slate-900" style={{ display: isPosWorkspaceActive ? "none" : undefined }}>
+        <header className="app-topbar sticky top-0 z-20 border-b border-[#CECECE] dark:border-slate-700 bg-[#D5D5D5] dark:bg-slate-900" style={{ display: isPosWorkspaceActive ? "none" : undefined }}>
           {/* Row 1: Logo + User */}
-          <div className="flex items-center gap-3 px-4 h-10 border-b border-[#C8C1B8] dark:border-slate-700" dir={dir}>
+          <div className="flex items-center gap-3 px-4 h-10 border-b border-[#C2C2C2] dark:border-slate-700" dir={dir}>
             <div className="flex items-center gap-2">
               <div className="app-logo w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center">
                 <Store className="w-4 h-4 text-primary" />
@@ -855,7 +855,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <SidebarInset className="flex flex-col h-screen overflow-hidden" style={{ paddingTop: "var(--titlebar-h, 0px)" }}>
         {/* Top Bar */}
-        <header className="sticky top-0 z-10 flex items-center gap-3 px-4 h-10 border-b border-[#D4CDC1] bg-[#DDD4C4] dark:bg-slate-900 dark:border-slate-700" dir={dir} style={{ display: isPosWorkspaceActive || screenInFront ? 'none' : undefined }}>
+        <header className="sticky top-0 z-10 flex items-center gap-3 px-4 h-10 border-b border-[#CECECE] bg-[#D5D5D5] dark:bg-slate-900 dark:border-slate-700" dir={dir} style={{ display: isPosWorkspaceActive || screenInFront ? 'none' : undefined }}>
           <SidebarTrigger className="text-muted-foreground hover:text-foreground" />
           <div className="flex-1" />
           <div className="flex items-center gap-2">

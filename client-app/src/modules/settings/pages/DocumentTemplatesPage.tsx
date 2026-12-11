@@ -95,11 +95,11 @@ const FS = ({ value, onValueChange, children }: { value: string; onValueChange: 
 );
 const P = ({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) => (
   <div className="overflow-hidden" style={{ border: "1px solid #e8edf3", borderRadius: 6, boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
-    <div className="px-3 py-1.5 flex items-center justify-between" style={{ background: "linear-gradient(to left, #f0ece3, #e8e3d8)", borderBottom: "1px solid #d8d3c8" }}>
+    <div className="px-3 py-1.5 flex items-center justify-between" style={{ background: "linear-gradient(to left, #ECECEC, #E3E3E3)", borderBottom: "1px solid #D3D3D3" }}>
       <span className="font-semibold text-indigo-800 text-[12px]">{title}</span>
       {action}
     </div>
-    <div className="px-3 py-2.5" style={{ background: "#FDFAF5" }}>{children}</div>
+    <div className="px-3 py-2.5" style={{ background: "#FAFAFA" }}>{children}</div>
   </div>
 );
 const R = ({ label, lw = 110, children }: { label: string; lw?: number; children: React.ReactNode }) => (
@@ -340,7 +340,7 @@ export default function DocumentTemplatesPage() {
     <div className="flex h-full overflow-hidden" dir="rtl">
 
       {/* ── Sidebar ── */}
-      <div className="w-44 shrink-0 overflow-y-auto" style={{ background: "#E4E0D6", borderLeft: "1px solid #d8d3c8" }}>
+      <div className="w-44 shrink-0 overflow-y-auto" style={{ background: "#E0E0E0", borderLeft: "1px solid #D3D3D3" }}>
         <div className="px-3 py-2 border-b border-slate-200">
           <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">نماذج المستندات</span>
         </div>
