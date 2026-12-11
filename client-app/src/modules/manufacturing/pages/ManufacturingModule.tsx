@@ -63,12 +63,12 @@ function ManufacturingOverview({ onSelect }: { onSelect: (id: MenuId) => void })
           <CardContent>
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={productionData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="week" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} />
-                <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} />
-                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--card))", border: "1px solid hsl(var(--border))", color: "hsl(var(--foreground))" }} />
-                <Bar dataKey="planned" fill="hsl(var(--muted))"    name="المخطط"  radius={[4,4,0,0]} />
-                <Bar dataKey="actual"  fill="hsl(var(--primary))"  name="الفعلي"  radius={[4,4,0,0]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="week" tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
+                <YAxis tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
+                <Tooltip contentStyle={{ backgroundColor: "var(--card)", border: "1px solid var(--border)", color: "var(--foreground)" }} />
+                <Bar dataKey="planned" fill="var(--muted)"    name="المخطط"  radius={[4,4,0,0]} />
+                <Bar dataKey="actual"  fill="var(--primary)"  name="الفعلي"  radius={[4,4,0,0]} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>

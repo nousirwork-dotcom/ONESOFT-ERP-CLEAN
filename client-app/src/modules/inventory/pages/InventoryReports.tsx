@@ -75,7 +75,7 @@ export default function InventoryReports() {
             <h3 className="font-semibold text-sm mb-4">قيمة المخزون لكل صنف (أعلى 10)</h3>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={(stockReport as any[]).slice(0, 10)}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis dataKey="productName" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip formatter={(v: any) => [Number(v).toFixed(2), "القيمة"]} />

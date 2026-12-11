@@ -26,7 +26,7 @@ export const DEFAULT_BRANDING = {
   remember_window_size:       true,
   startup_page:               'dashboard'  as 'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened',
   /** The surfaces' shades: cream, or the neutral grey of the same lightness. */
-  tone:                       'cream'      as 'cream' | 'grey',
+  tone:                       'cream'      as 'cream' | 'grey' | 'rose',
   /** How the modules' tabs at the top look: flat, raised (3D) or glossy. */
   tab_style:                  'flat'       as 'flat' | 'raised' | 'glossy',
 };
@@ -63,7 +63,7 @@ const BrandingInputSchema = z.object({
   fullscreen_on_start:        z.boolean().optional(),
   remember_window_size:       z.boolean().optional(),
   startup_page:               z.enum(['dashboard', 'sales', 'pos', 'accounting', 'last_opened']).optional(),
-  tone:                       z.enum(['cream', 'grey']).optional(),
+  tone:                       z.enum(['cream', 'grey', 'rose']).optional(),
   tab_style:                  z.enum(['flat', 'raised', 'glossy']).optional(),
 });
 

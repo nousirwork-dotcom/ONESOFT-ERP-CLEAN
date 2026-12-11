@@ -22,7 +22,7 @@ export interface BrandingSettings {
   remember_window_size:       boolean;
   startup_page:               'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened';
   /** The surfaces' shades: cream, or the neutral grey of the same lightness. */
-  tone?:                      'cream' | 'grey';
+  tone?:                      'cream' | 'grey' | 'rose';
   /** How the modules' tabs at the top look: flat, raised (3D) or glossy. */
   tab_style?:                 'flat' | 'raised' | 'glossy';
 }
@@ -115,7 +115,7 @@ export function applyCssVariables(s: BrandingSettings): void {
     const set = (v: string, val: string) => {
       try { root.style.setProperty(v, val); } catch { /* ignore */ }
     };
-    root.dataset.tone = s.tone === 'grey' ? 'grey' : 'cream';
+    root.dataset.tone = s.tone === 'grey' || s.tone === 'rose' ? s.tone : 'cream';
     root.dataset.tabs = s.tab_style === 'raised' || s.tab_style === 'glossy' ? s.tab_style : 'flat';
 
     set('--primary',                     s.primary_color);
