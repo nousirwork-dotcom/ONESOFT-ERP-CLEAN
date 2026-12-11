@@ -390,7 +390,7 @@ function SidebarNav({ user }: { user: any }) {
                         isActive={hasActiveChild}
                         onClick={() => toggleModule(item.path)}
                         tooltip={collapsed ? item.label : undefined}
-                        className={`h-[38px] px-3 transition-colors text-[14px] font-semibold ${
+                        className={`side-tab ${hasActiveChild ? "is-active" : ""} h-[38px] px-3 transition-colors text-[14px] font-semibold ${
                           hasActiveChild
                             ? "bg-[var(--sidebar-primary)] text-white active-ring"
                             : "rounded-[4px] text-[var(--sidebar-foreground)] hover:text-white hover:bg-[var(--sidebar-accent)]"
@@ -436,7 +436,7 @@ function SidebarNav({ user }: { user: any }) {
                       isActive={isActive}
                       onClick={() => isDashboard ? toggleDashboard() : openTab(item.path, item.label, item.icon)}
                       tooltip={collapsed ? item.label : undefined}
-                      className={`h-[38px] px-3 transition-colors text-[14px] font-semibold ${
+                      className={`side-tab ${isActive ? "is-active" : ""} h-[38px] px-3 transition-colors text-[14px] font-semibold ${
                         isActive
                           ? "bg-[var(--sidebar-primary)] text-white active-ring"
                           : "rounded-[4px] text-[var(--sidebar-foreground)] hover:text-white hover:bg-[var(--sidebar-accent)]"

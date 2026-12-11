@@ -155,7 +155,7 @@ export default function AppsHome() {
                     onClick={() => open(m.path, label)}
                     data-testid={`app-tile-${m.path.replace(/\//g, "_")}`}
                   >
-                    <div className={`w-[4.5rem] h-[4.5rem] shrink-0 rounded-2xl ${color} flex items-center justify-center shadow-sm transition-transform duration-150 group-hover:scale-105`}>
+                    <div className={`app-tile-icon w-[4.5rem] h-[4.5rem] shrink-0 rounded-2xl ${color} flex items-center justify-center shadow-sm transition-transform duration-150 group-hover:scale-105`}>
                       <m.icon className={drawn ? "w-14 h-14" : "w-9 h-9"} />
                     </div>
                     <span className="text-[15px] font-semibold text-foreground text-center leading-snug line-clamp-2 min-h-[2.6em] w-full">

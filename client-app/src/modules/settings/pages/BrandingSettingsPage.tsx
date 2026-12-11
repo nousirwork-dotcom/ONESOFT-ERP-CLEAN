@@ -415,7 +415,7 @@ export default function BrandingSettingsPage() {
                   );
                 })}
               </div>
-              <p className="text-[11px] text-muted-foreground">تبويبات المبيعات والمشتريات وباقي الأقسام في الشريط العلوي. تأخذ ألوانها من اللون الأساسي ولون الخلفية.</p>
+              <p className="text-[11px] text-muted-foreground">أزرار الأقسام في كل طرق العرض: الشريط العلوي في الأفقية، والقائمة الجانبية في الرأسية، والأيقونات في المركزية. تأخذ ألوانها من اللون الأساسي ولون الخلفية والقائمة الجانبية.</p>
             </CardContent>
           </Card>
 
