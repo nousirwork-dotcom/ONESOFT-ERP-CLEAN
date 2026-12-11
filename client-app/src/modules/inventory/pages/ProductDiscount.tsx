@@ -19,7 +19,7 @@ export default function ProductDiscount({ productId, readOnly }: { productId: nu
   const form = edited ?? { own: String(Number(product.defaultDiscount)), most: product.maxDiscount === null ? "" : String(Number(product.maxDiscount)), alone: product.noPromotions };
   return (
     <div className="rounded border border-slate-200 dark:border-slate-700">
-      <div className="border-b border-[#CFCFCF] bg-[#E7E7E7] px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">خصم الصنف</div>
+      <div className="border-b border-[#CFCFCF] bg-[var(--tone-EBE7DF)] px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">خصم الصنف</div>
       <fieldset disabled={readOnly || save.isPending} className="flex flex-wrap items-center gap-4 p-3 text-xs">
         <label className="flex items-center gap-2">خصم افتراضي %<input type="number" min={0} max={100} step="any" className={INPUT} value={form.own} onChange={e => setEdited({ ...form, own: e.target.value })} /></label>
         <label className="flex items-center gap-2">أقصى خصم %<input type="number" min={0} max={100} step="any" placeholder="بلا حد" className={INPUT} value={form.most} onChange={e => setEdited({ ...form, most: e.target.value })} /></label>

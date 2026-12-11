@@ -1880,7 +1880,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     className="flex items-center gap-1 classic-input"
                     style={{
                       height: "var(--work-field-h, 26px)", flex: 1, minWidth: 120, paddingInline: "6px 4px",
-                      background: selWh ? "#f0fff4" : "#F7F7F7",
+                      background: selWh ? "#f0fff4" : "var(--tone-FFF8E1)",
                       border: `2px solid ${selWh ? "#22c55e" : "#f59e0b"}`,
                       borderRadius: "4px 0 0 4px", borderInlineEnd: "none",
                       color: selWh ? "#15803d" : "#b45309", fontSize: "11px", fontWeight: 700,
@@ -2220,7 +2220,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                      style={{
                        flex: 1, minWidth: 0, width: "100%", boxSizing: "border-box", height: "var(--work-field-h, 26px)", paddingInline: "6px 4px",
                       background: sellerObj ? "#faf5ff" : !warehouseId ? "#f3f4f6" : "#fafafa",
-                      border: `1px solid ${sellerObj ? "#7c3aed" : "#C4C4C4"}`,
+                      border: `1px solid ${sellerObj ? "#7c3aed" : "#c9c4bb"}`,
                       borderRadius: "4px 0 0 4px", borderInlineEnd: "none",
                       color: sellerObj ? "#5b21b6" : !warehouseId ? "#9ca3af" : "#888",
                       fontSize: "11px", fontWeight: sellerObj ? 700 : 400,
@@ -2236,7 +2236,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     onClick={() => { if (!sellerDisabled) setSellerOpen(o => !o); }}
                     disabled={sellerDisabled}
                     className="flex items-center justify-center flex-shrink-0"
-                    style={{ width: "18px", height: "var(--work-field-h, 26px)", borderRadius: "0 4px 4px 0", background: sellerObj ? "#7c3aed" : "#E1E1E1", border: `1px solid ${sellerObj ? "#6d28d9" : "#C4C4C4"}`, color: sellerObj ? "white" : "#666", fontSize: "9px" }}
+                    style={{ width: "18px", height: "var(--work-field-h, 26px)", borderRadius: "0 4px 4px 0", background: sellerObj ? "#7c3aed" : "var(--tone-E5E0D8)", border: `1px solid ${sellerObj ? "#6d28d9" : "#c9c4bb"}`, color: sellerObj ? "white" : "#666", fontSize: "9px" }}
                   >▼</button>
 
                   {sellerOpen && warehouseId && canChangeSeller && (<>
@@ -2284,7 +2284,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>
 
       {/* ── Main Tab Bar ─────────────────────────────────────────────────── */}
-      <div data-ui="tabs" style={{ display: "flex", gap: 0, borderBottom: "1px solid #b0a89a", background: "#F0F0F0", padding: "0 10px" }}>
+      <div data-ui="tabs" style={{ display: "flex", gap: 0, borderBottom: "1px solid #b0a89a", background: "var(--tone-F2F0EC)", padding: "0 10px" }}>
         {[
           { id: "invoice", label: "📋 بيانات الفاتورة" },
           { id: "zatca",   label: "🏛️ الهيئة (ZATCA)", disabled: !currentInvId },
@@ -2429,7 +2429,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               <tr
                 key={line.id}
                 data-line-item="true"
-                className={`${line.isFree ? "free-line " : ""}border-b border-[#E4E4E4] ${
+                className={`${line.isFree ? "free-line " : ""}border-b border-[var(--tone-E8E4DC)] ${
                   selectedLineIdx === rowIdx
                     ? "bg-[#EEF4FA]"
                     : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"
@@ -2626,7 +2626,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
       </div>
       {/* زر إضافة سطر — خارج منطقة التمرير ليبقى ثابتاً */}
-      <div className="px-2 py-1.5 border-t border-[#E4E4E4] bg-white flex-shrink-0">
+      <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)] bg-white flex-shrink-0">
         <button
           onClick={addLine}
           className="flex items-center gap-1 text-[11px] text-[#D19C05] hover:text-[#9A7203] hover:underline transition-colors"
@@ -2643,7 +2643,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       <div
         data-ui="summary"
         className="border-r border-[#b0a89a] overflow-y-auto flex-shrink-0"
-        style={{ width: "320px", minWidth: "320px", background: "#F1F1F1" }}
+        style={{ width: "320px", minWidth: "320px", background: "var(--tone-F4F1EC)" }}
       >
         {/* عنوان اللوحة — ثابت دائماً في الأعلى */}
         <div
@@ -2658,13 +2658,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         <div className="px-3 py-3 gap-0 flex flex-col">
 
           {/* المبلغ الإجمالي */}
-          <div className="flex items-center justify-between py-2 border-b border-[#D0D0D0]">
+          <div className="flex items-center justify-between py-2 border-b border-[var(--tone-D4CFC7)]">
             <span className="text-[11px] text-[#555]">المبلغ الإجمالي</span>
             <span className="text-[12px] font-semibold text-[#333] font-mono">{fmt(subtotal)}</span>
           </div>
 
           {/* قيمة الخصم */}
-          <div className="flex items-center justify-between py-2 border-b border-[#D0D0D0]">
+          <div className="flex items-center justify-between py-2 border-b border-[var(--tone-D4CFC7)]">
             <span className="text-[11px] text-[#555]">قيمة الخصم</span>
             <span className="text-[12px] font-semibold font-mono" style={{ color: totalDiscount > 0 ? "#C0392B" : "#aaa" }}>
               {totalDiscount > 0 ? `− ${fmt(totalDiscount)}` : fmt(0)}
@@ -2672,14 +2672,14 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           </div>
 
           {erpMode !== "view" && (
-            <div data-f="inv_discount" className="py-2 border-b border-[#D0D0D0]">
+            <div data-f="inv_discount" className="py-2 border-b border-[var(--tone-D4CFC7)]">
               <label className="flex items-center justify-between gap-2 text-[11px] text-[#555]">كوبون
-                <input value={couponCode} onChange={e => setCouponCode(e.target.value)} maxLength={40} dir="ltr" className="w-24 rounded border border-[#D0D0D0] bg-white px-1.5 py-0.5 text-[11px] uppercase" />
+                <input value={couponCode} onChange={e => setCouponCode(e.target.value)} maxLength={40} dir="ltr" className="w-24 rounded border border-[var(--tone-D4CFC7)] bg-white px-1.5 py-0.5 text-[11px] uppercase" />
               </label>
               {automatic?.couponError && <p role="alert" className="mt-1 text-[10px] text-[#C0392B]">{automatic.couponError}</p>}
               {loyalty?.pointsOn && (
                 <label className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#555]">نقاط ({loyalty.points})
-                  <input type="number" min={0} max={Math.max(0, loyalty.points)} value={points} onChange={e => setPoints(e.target.value)} title={`النقطة بـ${loyalty.pointValue}`} dir="ltr" className="w-24 rounded border border-[#D0D0D0] bg-white px-1.5 py-0.5 text-[11px]" />
+                  <input type="number" min={0} max={Math.max(0, loyalty.points)} value={points} onChange={e => setPoints(e.target.value)} title={`النقطة بـ${loyalty.pointValue}`} dir="ltr" className="w-24 rounded border border-[var(--tone-D4CFC7)] bg-white px-1.5 py-0.5 text-[11px]" />
                 </label>
               )}
               {automatic?.pointsError && <p role="alert" className="mt-1 text-[10px] text-[#C0392B]">{automatic.pointsError}</p>}
@@ -2688,13 +2688,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           )}
 
           {/* الإجمالي غير شامل الضريبة */}
-          <div className="flex items-center justify-between py-2 border-b border-[#D0D0D0]">
+          <div className="flex items-center justify-between py-2 border-b border-[var(--tone-D4CFC7)]">
             <span className="text-[11px] text-[#555]">الإجمالي غير شامل الضريبة</span>
             <span className="text-[12px] font-semibold text-[#333] font-mono">{fmt(subtotal - totalDiscount)}</span>
           </div>
 
           {/* إجمالي الضريبة */}
-          <div className="flex items-center justify-between py-2 border-b border-[#D0D0D0]">
+          <div className="flex items-center justify-between py-2 border-b border-[var(--tone-D4CFC7)]">
             <span className="text-[11px] text-[#555]">إجمالي الضريبة</span>
             <span className="text-[12px] font-semibold font-mono" style={{ color: totalTax > 0 ? "#B45309" : "#aaa" }}>
               {fmt(totalTax)}
@@ -2761,7 +2761,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             setShowPaymentModal(true);
           };
           return (
-            <div className="mx-3 mb-3 rounded-md overflow-hidden border border-[#D0D0D0]" dir="rtl">
+            <div className="mx-3 mb-3 rounded-md overflow-hidden border border-[var(--tone-D4CFC7)]" dir="rtl">
               {/* رأس القسم */}
               <button
                 type="button"
@@ -2773,7 +2773,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 <span className="opacity-70 text-[9px]">✏️ تعديل</span>
               </button>
               {/* صفوف الوسائل */}
-              <div className="bg-white divide-y divide-[#EDEDED]">
+              <div className="bg-white divide-y divide-[var(--tone-F0EDE8)]">
                 {entries.map(([code, amount]) => {
                   const m = METHOD_LABELS[code] ?? { label: code, icon: "💰" };
                   return (
@@ -2792,7 +2792,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               {/* إجمالي */}
               <div
                 className="flex items-center justify-between px-2.5 py-1.5"
-                style={{ background: "#F1F1F1", borderTop: "1px solid #D0D0D0" }}
+                style={{ background: "var(--tone-F4F1EC)", borderTop: "1px solid var(--tone-D4CFC7)" }}
               >
                 <span className="text-[10px] font-bold text-[#555]">الإجمالي</span>
                 <span className="text-[11px] font-bold font-mono" style={{ color: "#9A7203" }}>
@@ -2807,7 +2807,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>{/* end flex wrapper */}
 
       {/* ── Totals Bar (مبسّط) ──────────────────────────────────────────── */}
-      <div data-ui="status" style={{ background: "#E4E4E4", borderTop: "1px solid #b0a89a" }}>
+      <div data-ui="status" style={{ background: "var(--tone-E8E4DC)", borderTop: "1px solid #b0a89a" }}>
         {/* Status + Shortcuts row */}
         <div className="flex items-center justify-between px-3 py-1" style={{ fontSize: "10px", color: "#666" }}>
           <div className="flex gap-4">
@@ -2863,7 +2863,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           height: var(--work-row-h, 27px);
         }
         .inv-td {
-          border: 1px solid #E4E4E4;
+          border: 1px solid #e8e4dc;
           padding: 1px 3px;
           height: var(--work-row-h, 27px);
           text-align: center;
@@ -2881,7 +2881,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           text-align: center;
         }
         .inv-cell:focus {
-          background: #FDFDFD;
+          background: #FFFFF0;
           border: 1px solid #D19C05;
           box-shadow: inset 0 0 0 1px rgba(64,107,147,0.15);
         }
@@ -3359,11 +3359,11 @@ function TF({ label, value, highlight, big, color }: {
         className="classic-input text-center"
         style={{
           width: big ? 100 : 88,
-          background: highlight ? "#FFFDE7" : "#F3F3F3",
+          background: highlight ? "#FFFDE7" : "var(--tone-F5F3EF)",
           fontWeight: highlight || big ? 700 : 400,
           color: color ?? (highlight ? "#003399" : "#333"),
           fontSize: big ? 13 : 12,
-          borderColor: highlight ? "#F59E0B" : "#BBBBBB",
+          borderColor: highlight ? "#F59E0B" : "var(--tone-C0BAB2)",
         }}
       />
     </div>

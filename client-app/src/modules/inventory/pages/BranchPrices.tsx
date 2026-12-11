@@ -17,7 +17,7 @@ export default function BranchPrices({ productId, salePrice, readOnly }: { produ
 
   return (
     <div className="border border-slate-200 rounded">
-      <div className="bg-[#E7E7E7] px-3 py-1.5 border-b border-[#CFCFCF]">
+      <div className="bg-[var(--tone-EBE7DF)] px-3 py-1.5 border-b border-[#CFCFCF]">
         <span className="text-xs font-semibold text-slate-700">سعر البيع في كل فرع</span>
         <span className="text-[11px] text-slate-500 mr-2">لو فاضي، يتحسب من السعر الأساسي بسعر الصرف.</span>
       </div>

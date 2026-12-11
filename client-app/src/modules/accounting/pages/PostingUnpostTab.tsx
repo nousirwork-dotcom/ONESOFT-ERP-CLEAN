@@ -151,7 +151,7 @@ export default function PostingUnpostTab() {
                 </thead>
                 <tbody>
                   {documents.slice(0, MAX_ROWS).map((d, i) => (
-                    <tr key={keyOf(d)} className="border-b" style={{ borderColor: "#EDEDED", background: d.blocked ? "#FEF2F2" : undefined }}>
+                    <tr key={keyOf(d)} className="border-b" style={{ borderColor: "var(--tone-F0EDE8)", background: d.blocked ? "#FEF2F2" : undefined }}>
                       <td className="text-center text-slate-400">{i + 1}</td>
                       <td className={`${CELL} font-semibold`} style={{ color: KIND_COLORS[d.type] }}>{KIND_LABELS[d.type]}</td>
                       <td className={`${CELL} font-mono`} dir="ltr">{d.number}</td>
@@ -191,7 +191,7 @@ export default function PostingUnpostTab() {
                   {[...result.failed, ...result.done].slice(0, MAX_ROWS).map((d) => {
                     const error = "error" in d ? String(d.error) : null;
                     return (
-                      <tr key={keyOf(d)} className="border-b align-top" style={{ borderColor: "#EDEDED", background: error ? "#FEF2F2" : undefined }}>
+                      <tr key={keyOf(d)} className="border-b align-top" style={{ borderColor: "var(--tone-F0EDE8)", background: error ? "#FEF2F2" : undefined }}>
                         <td className={`${CELL} font-semibold`} style={{ color: KIND_COLORS[d.type] }}>{KIND_LABELS[d.type]}</td>
                         <td className={`${CELL} font-mono`} dir="ltr">{d.number}</td>
                         <td className={`${CELL} font-mono whitespace-nowrap`}>{d.day}</td>

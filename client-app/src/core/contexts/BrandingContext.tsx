@@ -21,19 +21,21 @@ export interface BrandingSettings {
   fullscreen_on_start:        boolean;
   remember_window_size:       boolean;
   startup_page:               'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened';
+  /** The surfaces' shades: cream, or the neutral grey of the same lightness. */
+  tone?:                      'cream' | 'grey';
 }
 
 export const DEFAULT_BRANDING: BrandingSettings = {
   primary_color:              '#406B93',
-  secondary_color:            '#E0E0E0',
+  secondary_color:            '#E4DFDA',
   accent_color:               '#EEF3F7',
-  background_color:           '#F0F0F0',
+  background_color:           '#ECE7DD',
   card_background_color:      '#FFFFFF',
   text_color:                 '#2F2F2F',
   button_text_color:          '#FFFFFF',
   logo_url:                   null,
   login_background_type:      'gradient',
-  login_background_value:     'linear-gradient(145deg, #E1E1E1 0%, #CDCDCD 40%, #C1C1C1 100%)',
+  login_background_value:     'linear-gradient(145deg, #E8E0D4 0%, #D4CCC0 40%, #C8C0B4 100%)',
   border_radius:              8,
   font_size:                  13,
   sidebar_color:              '#132238',
@@ -111,6 +113,7 @@ export function applyCssVariables(s: BrandingSettings): void {
     const set = (v: string, val: string) => {
       try { root.style.setProperty(v, val); } catch { /* ignore */ }
     };
+    root.dataset.tone = s.tone === 'grey' ? 'grey' : 'cream';
 
     set('--primary',                     s.primary_color);
     set('--ring',                        s.primary_color);

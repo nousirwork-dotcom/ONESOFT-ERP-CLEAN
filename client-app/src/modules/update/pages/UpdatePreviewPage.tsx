@@ -80,7 +80,7 @@ function DemoDialog({ state, pct }: { state: DemoState; pct: number }) {
       <div style={{
         width: "100%", maxWidth: 440,
         borderRadius: 20, boxShadow: "0 20px 60px rgba(0,0,0,0.5)",
-        overflow: "hidden", backgroundColor: "#F7F7F7",
+        overflow: "hidden", backgroundColor: "var(--tone-FAF7F0)",
       }}>
 
         {/* ── شريط التحذير الإجباري ── */}

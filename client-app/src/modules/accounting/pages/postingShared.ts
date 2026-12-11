@@ -38,7 +38,7 @@ export const MODE_LABELS: Record<PostingMode, string> = {
   disabled: "ممنوع",
 };
 
-export const BORDER = "#D8D8D8";
-export const HEAD_BG = "#F0F0F0";
+export const BORDER = "var(--tone-DDD8CE)";
+export const HEAD_BG = "var(--tone-F2F0EC)";
 
 export const INPUT = "border border-stone-300 rounded bg-white px-2 py-1 text-[12px] text-slate-800 disabled:opacity-60";

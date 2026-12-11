@@ -67,7 +67,7 @@ function Balances({ kind, onOpen }: { kind: Kind; onOpen: (id: number) => void }
             {rows.map((r) => {
               const overLimit = r.creditLimit > 0 && r.balance > r.creditLimit;
               return (
-                <tr key={r.id} className="border-t" style={{ borderColor: "#EDEDED" }}>
+                <tr key={r.id} className="border-t" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                   <td className={`${CELL} font-mono`}>{r.code}</td>
                   <td className={CELL}><button type="button" className="underline font-semibold" onClick={() => onOpen(r.id)}>{r.name}</button>{!r.isActive && " (موقوف)"}</td>
                   <td className={CELL} dir="ltr">{r.phone}</td>
@@ -181,7 +181,7 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
               <tbody>
                 <tr style={{ background: "#FAF9F6" }}><td colSpan={7} className={`${CELL} font-semibold`}>رصيد سابق</td><td className={AMOUNT}>{amountWithSide(kind, data.opening)}</td></tr>
                 {data.lines.map((l) => (
-                  <tr key={`${l.type}:${l.id}`} className="border-t" style={{ borderColor: "#EDEDED" }}>
+                  <tr key={`${l.type}:${l.id}`} className="border-t" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                     <td className={`${CELL} font-mono whitespace-nowrap`}>{l.day}</td>
                     <td className={CELL}>{TYPES[l.type] ?? l.type}</td>
                     <td className={`${CELL} font-mono`} dir="ltr">{l.number}</td>
@@ -215,7 +215,7 @@ export default function PartyAccountsPage({ kind, initialView }: { kind: Kind; i
   );
   return (
     <div className="p-3" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12, direction: "rtl" }}>
-      <div role="tablist" className="flex gap-1 mb-3 border-b" style={{ borderColor: "#C8C8C8" }}>
+      <div role="tablist" className="flex gap-1 mb-3 border-b" style={{ borderColor: "var(--tone-CFC8BA)" }}>
         {tab("balances", kind === "customer" ? "أرصدة العملاء" : "أرصدة الموردين")}
         {tab("statement", `كشف حساب ${LABEL[kind]}`)}
       </div>

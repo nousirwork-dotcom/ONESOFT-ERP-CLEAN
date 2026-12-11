@@ -292,7 +292,7 @@ export default function UpdateDialog() {
     >
       <div
         className="relative w-full max-w-md mx-4 rounded-2xl shadow-2xl overflow-hidden"
-        style={{ backgroundColor: "#F7F7F7" }}
+        style={{ backgroundColor: "var(--tone-FAF7F0)" }}
       >
         {/* شريط تحذير إجباري */}
         {isMandatory && (state as string) !== "downloaded" && (

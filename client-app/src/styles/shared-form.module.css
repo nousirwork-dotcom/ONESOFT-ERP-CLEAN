@@ -1,10 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════
    shared-form.module.css — التصميم الموحد لشاشات الإضافة والتعديل
    ═══════════════════════════════════════════════════════════════
-   - خلفية النافذة: أبيض مائل للكريمي  #FAFAFA / #F9F9F9
-   - مناطق المجموعات: رصاصي فاتح هادئ #F0F0F0
-   - الحقول: بيضاء مع حدود رمادية دافئة #CDCDCD
-   - التبويب النشط: بيج كريمي #EEEEEE
+   - خلفية النافذة: أبيض مائل للكريمي  var(--tone-FCFAF5) / var(--tone-FBF9F5)
+   - مناطق المجموعات: رصاصي فاتح هادئ var(--tone-F2F0EC)
+   - الحقول: بيضاء مع حدود رمادية دافئة var(--tone-D4CDBF)
+   - التبويب النشط: بيج كريمي var(--tone-F5EDE0)
    - عناوين الأقسام: داكنة غامقة
    - جميع القياسات والهوامش موحدة
    ============================================================== */
@@ -29,9 +29,9 @@
 
 /* ─── مجموعة (Section) — منطقة رصاصي فاتح ──────────────────── */
 .section {
-  border:           1px solid #D8D8D8;
+  border:           1px solid var(--tone-DDD8CE);
   border-radius:    8px;
-  background:       #F0F0F0;   /* رصاصي فاتح هادئ */
+  background:       var(--tone-F2F0EC);   /* رصاصي فاتح هادئ */
   box-shadow:       0 1px 2px rgba(0, 0, 0, 0.04);
   margin-bottom:    12px;
   overflow:         hidden;
@@ -43,8 +43,8 @@
   align-items:      center;
   justify-content:  space-between;
   padding:          8px 14px;
-  border-bottom:    1px solid #D8D8D8;
-  background:       linear-gradient(to bottom, #F0F0F0, #E9E9E9);
+  border-bottom:    1px solid var(--tone-DDD8CE);
+  background:       linear-gradient(to bottom, var(--tone-F2F0EC), var(--tone-EDE9E2));
 }
 
 .sectionTitle {
@@ -61,7 +61,7 @@
 /* ─── محتوى المجموعة ─────────────────────────────────────────── */
 .sectionBody {
   padding:          12px 14px;
-  background:       #F0F0F0;   /* رصاصي فاتح هادئ — مناطق المجموعات فقط */
+  background:       var(--tone-F2F0EC);   /* رصاصي فاتح هادئ — مناطق المجموعات فقط */
 }
 
 /* ─── حقل (Field) ──────────────────────────────────────────── */
@@ -120,7 +120,7 @@
   height:           32px !important;
   font-size:        12px !important;
   padding-inline:   10px !important;
-  border:           1px solid #CDCDCD !important;
+  border:           1px solid var(--tone-D4CDBF) !important;
   border-radius:    6px !important;
   background:       #FFFFFF !important;
   color:            #202020 !important;
@@ -136,9 +136,9 @@
 }
 
 .textInput:disabled {
-  background:       #EEEEEE !important;
+  background:       var(--tone-F0EEE8) !important;
   color:            #88827A !important;
-  border-color:     #CDCDCD !important;
+  border-color:     var(--tone-D4CDBF) !important;
   opacity:          0.7;
 }
 
@@ -153,7 +153,7 @@
   height:           32px !important;
   font-size:        12px !important;
   padding-inline:   10px !important;
-  border:           1px solid #CDCDCD !important;
+  border:           1px solid var(--tone-D4CDBF) !important;
   border-radius:    6px !important;
   background:       #FFFFFF !important;
   color:            #202020 !important;
@@ -171,9 +171,9 @@
 }
 
 .selectTrigger:disabled {
-  background:       #EEEEEE !important;
+  background:       var(--tone-F0EEE8) !important;
   color:            #88827A !important;
-  border-color:     #CDCDCD !important;
+  border-color:     var(--tone-D4CDBF) !important;
   opacity:          0.7;
 }
 
@@ -182,7 +182,7 @@
   display:          flex;
   align-items:      center;
   justify-content:  space-between;
-  border:           1px solid #CDCDCD;
+  border:           1px solid var(--tone-D4CDBF);
   border-radius:    8px;
   background:       #FFFFFF;
   padding:          12px 14px;
@@ -234,7 +234,7 @@
 
 .tabButtonActive {
   color:            #406B93              !important;
-  background:       #EEEEEE             !important; /* بيج كريمي */
+  background:       var(--tone-F5EDE0)             !important; /* بيج كريمي */
   border-bottom:    2px solid #406B93   !important;
 }
 

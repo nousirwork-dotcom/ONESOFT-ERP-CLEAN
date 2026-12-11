@@ -113,12 +113,12 @@ export default function CategoryTree() {
       {/* ── رأس الصفحة ── */}
       <div
         className="flex items-center justify-between px-5 py-3 border-b shrink-0"
-        style={{ background: "#E8E8E8", borderColor: "#CECECE" }}
+        style={{ background: "var(--tone-EDE8DC)", borderColor: "var(--tone-D4CDC1)" }}
       >
         <div className="flex items-center gap-2">
           <Tag className="w-4 h-4 text-[#406B93]" />
           <h2 className="text-sm font-bold text-slate-700">فئات الأصناف</h2>
-          <span className="text-xs bg-white/70 text-slate-500 rounded-full px-2 py-0.5 border border-[#CECECE]">
+          <span className="text-xs bg-white/70 text-slate-500 rounded-full px-2 py-0.5 border border-[var(--tone-D4CDC1)]">
             {cats.length} فئة
           </span>
         </div>
@@ -129,7 +129,7 @@ export default function CategoryTree() {
       </div>
 
       {/* ── شريط البحث ── */}
-      <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: "#CECECE", background: "#F4F4F4" }}>
+      <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: "var(--tone-D4CDC1)", background: "var(--tone-F7F4F0)" }}>
         <div className="relative max-w-sm">
           <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <Input
@@ -165,30 +165,30 @@ export default function CategoryTree() {
           </div>
         ) : (
           <table className="w-full text-sm">
-            <thead style={{ background: "#E8E8E8", position: "sticky", top: 0, zIndex: 1 }}>
+            <thead style={{ background: "var(--tone-EDE8DC)", position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   #
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   اللون
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   اسم الفئة
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   الفئة الأم
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   الوصف
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   الفئات الفرعية
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   الحالة
                 </th>
-                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "#CECECE" }}>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold text-slate-600 border-b" style={{ borderColor: "var(--tone-D4CDC1)" }}>
                   إجراءات
                 </th>
               </tr>
@@ -201,7 +201,7 @@ export default function CategoryTree() {
                   <tr
                     key={cat.id}
                     className="border-b hover:bg-amber-50/40 transition-colors"
-                    style={{ borderColor: "#E8E8E8" }}
+                    style={{ borderColor: "var(--tone-EDE8DC)" }}
                   >
                     <td className="px-4 py-2.5 text-xs text-muted-foreground">{idx + 1}</td>
                     <td className="px-4 py-2.5">
@@ -406,7 +406,7 @@ export default function CategoryTree() {
             {/* معاينة */}
             <div
               className="flex items-center gap-2 px-3 py-2 rounded-lg border"
-              style={{ borderColor: "#CECECE", background: "#F4F4F4" }}
+              style={{ borderColor: "var(--tone-D4CDC1)", background: "var(--tone-F7F4F0)" }}
             >
               <div className="w-5 h-5 rounded-full border-2 border-white shadow" style={{ backgroundColor: form.color }} />
               <span className="text-sm font-medium text-slate-700">

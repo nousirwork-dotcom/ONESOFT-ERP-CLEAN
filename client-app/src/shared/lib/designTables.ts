@@ -53,6 +53,6 @@ export function readTable(d: Design): ItemsTable {
   const hex = (value: string | undefined, usual: string) => (value === "main" ? d.color : value && /^#[\da-f]{6}$/i.test(value) ? value : usual);
   return {
     columns: cells.map(p => ({ field: p.text!.trim().slice(1, -1), width: p.w, align: p.align ?? "right", title: titles.filter(one => one.w <= p.w * 1.3 && Math.abs(one.x + one.w / 2 - p.x - p.w / 2) < p.w / 2).sort((a, b) => a.y - b.y).map(one => one.text).join("\n") })),
-    rules: rules.some(p => p.h > p.w) || !cells.length ? "grid" : rules.length ? "rows" : "none", head: d.bands.columns || 9, row: d.bands.line || 7, size: cells[0]?.size ?? 9, fill: hex(back?.fill, "#F2F2F2"), color: hex(titles[0]?.color, "#111111"), line: hex(rules[0]?.color, "#c3c7cd"),
+    rules: rules.some(p => p.h > p.w) || !cells.length ? "grid" : rules.length ? "rows" : "none", head: d.bands.columns || 9, row: d.bands.line || 7, size: cells[0]?.size ?? 9, fill: hex(back?.fill, "#f4f2ec"), color: hex(titles[0]?.color, "#111111"), line: hex(rules[0]?.color, "#c3c7cd"),
   };
 }

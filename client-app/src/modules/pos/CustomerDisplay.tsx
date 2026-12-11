@@ -27,7 +27,7 @@ export default function CustomerDisplay() {
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [state.lines]);
   const { lines, paid } = state;
   return (
-    <div dir="rtl" className="fixed inset-0 flex flex-col text-slate-800" style={{ background: "linear-gradient(135deg,#dfe7f1 0 30%,#e9eef5 30% 62%,#F1F1F1 62%)" }}>
+    <div dir="rtl" className="fixed inset-0 flex flex-col text-slate-800" style={{ background: "linear-gradient(135deg,#dfe7f1 0 30%,#e9eef5 30% 62%,var(--tone-F3F1EC) 62%)" }}>
       <header className="flex items-center justify-between gap-6 px-10 py-6">{state.logo ? <img src={state.logo} alt={state.company} className="max-h-20 max-w-72 object-contain" /> : <b className="text-3xl">{state.company}</b>}{lines.length > 0 && <span className="text-xl text-slate-600">{state.text}</span>}</header>
       {paid && !lines.length ? <main className="flex flex-1 flex-col items-center justify-center gap-6 text-center"><p className="text-5xl font-bold">شكرًا لزيارتكم</p><p className="text-3xl">المدفوع <b>{money(paid.total)}</b></p>{paid.change > 0 && <p className="rounded-2xl bg-white px-10 py-5 text-4xl shadow-lg">الباقي <b>{money(paid.change)}</b></p>}</main>
         : !lines.length ? <main className="flex flex-1 items-center justify-center px-10 text-center text-5xl font-bold">{state.text || "أهلًا وسهلًا بكم"}</main>

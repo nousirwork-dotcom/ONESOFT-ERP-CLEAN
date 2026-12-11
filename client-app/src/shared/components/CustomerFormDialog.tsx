@@ -386,7 +386,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         width: 940, maxWidth: "98vw",
         height: 620, maxHeight: "calc(100vh - 24px)",
         minHeight: 620,
-        background: "#EDEDED",
+        background: "var(--tone-F0EDE8)",
         border: "2px solid #315f88",
         boxShadow: "0 8px 28px rgba(20,35,50,0.42)",
         display: "flex", flexDirection: "column",
@@ -450,7 +450,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         {/* ── Body ── */}
         <div style={{
           overflowY: "auto", flex: "1 1 auto", minHeight: 0,
-          padding: "10px 12px", background: "#EDEDED",
+          padding: "10px 12px", background: "var(--tone-F0EDE8)",
         }}>
 
           {/* ══ نافذة رئيسية ══ */}
@@ -560,7 +560,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
               {/* ── مجموعة العميل ── */}
               <ESection title="مجموعة العميل" headerColor="#406B93">
                 <select aria-label="مجموعة العميل" value={form.groupId ?? ""} onChange={e => setForm(f => ({ ...f, groupId: e.target.value ? Number(e.target.value) : null }))}
-                  style={{ width: "100%", height: 36, borderRadius: 6, border: "1px solid #C8C8C8", padding: "0 8px", fontSize: 13, background: "#fff" }}>
+                  style={{ width: "100%", height: 36, borderRadius: 6, border: "1px solid var(--tone-CFC8BA)", padding: "0 8px", fontSize: 13, background: "#fff" }}>
                   <option value="">بدون مجموعة</option>
                   {customerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
                 </select>
@@ -899,7 +899,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         </div>
 
         {/* ── سياسة التأسيس ── */}
-        <div style={{ padding: "4px 14px 4px", borderTop: "1px solid #CFCFCF", background: "#EDEDED" }}>
+        <div style={{ padding: "4px 14px 4px", borderTop: "1px solid var(--tone-D2CEC8)", background: "var(--tone-F0EDE8)" }}>
           <FoundationPolicyPanel
             recordPolicy={form.recordPolicy ?? "flexible"}
             foundationKey={form.foundationKey ?? null}
@@ -936,17 +936,17 @@ function ESection({ title, children, headerColor, note }: {
   headerColor?: string; note?: string;
 }) {
   return (
-      <div className="customer-section" style={{ border: "1px solid #C5C5C5", borderRadius: 4, overflow: "hidden", background: "#EDEDED", boxShadow: "0 1px 2px rgba(0,0,0,.06)" }}>
+      <div className="customer-section" style={{ border: "1px solid var(--tone-C9C4BC)", borderRadius: 4, overflow: "hidden", background: "var(--tone-F0EDE8)", boxShadow: "0 1px 2px rgba(0,0,0,.06)" }}>
       <div style={{
-        background: "#EDEDED",
-        borderBottom: "1px solid #C5C5C5", padding: "0 10px",
+        background: "var(--tone-F0EDE8)",
+        borderBottom: "1px solid var(--tone-C9C4BC)", padding: "0 10px",
         minHeight: 28, height: 28,
         display: "flex", alignItems: "center", justifyContent: "space-between",
       }}>
         <span className="customer-section-title" style={{ fontSize: 10, lineHeight: "28px", fontWeight: 800, color: "#3f4448" }}>{title}</span>
         {note && <span className="customer-section-note" style={{ fontSize: 9, lineHeight: "28px", color: "#686d70" }}>{note}</span>}
       </div>
-      <div style={{ padding: "10px", background: "#EDEDED" }}>{children}</div>
+      <div style={{ padding: "10px", background: "var(--tone-F0EDE8)" }}>{children}</div>
     </div>
   );
 }

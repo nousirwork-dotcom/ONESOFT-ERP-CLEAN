@@ -78,7 +78,7 @@ export default function SyncBranchesPage() {
     setRoleMutation.mutate({ role, centerUrl: role === "branch" ? centerUrl.trim() : null });
   };
 
-  const card = { borderColor: "#D8D8D8", background: "#fff" };
+  const card = { borderColor: "var(--tone-DDD8CE)", background: "#fff" };
 
   return (
     <div className="p-4" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12, direction: "rtl", maxWidth: 980 }}>
@@ -154,7 +154,7 @@ export default function SyncBranchesPage() {
                 <div className="mt-2">
                   <div className="text-[10px] font-bold text-slate-500 mb-1">المنتظر حسب الجدول</div>
                   {data.pendingByTable.map((t) => (
-                    <div key={t.table} className="flex text-[10px] border-b py-0.5" style={{ borderColor: "#EDEDED" }}>
+                    <div key={t.table} className="flex text-[10px] border-b py-0.5" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                       <span className="flex-1">{TABLE_LABELS[t.table] ?? t.table}</span>
                       <span className="font-mono">{t.pending.toLocaleString("ar-EG")}</span>
                     </div>
@@ -167,8 +167,8 @@ export default function SyncBranchesPage() {
       </div>
 
       {/* Warehouse owners */}
-      <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "#D8D8D8" }}>
-        <div className="px-3 py-2 text-[11px] font-bold text-slate-600" style={{ background: "#F0F0F0", borderBottom: "1px solid #D8D8D8" }}>
+      <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>
+        <div className="px-3 py-2 text-[11px] font-bold text-slate-600" style={{ background: "var(--tone-F2F0EC)", borderBottom: "1px solid var(--tone-DDD8CE)" }}>
           ملكية المخازن ودفاترها
           <span className="block font-normal text-[10px] text-slate-400">
             المالك بس هو اللي يحفظ ويعدّل في دفاتر المخزن. على المركز: المخزن اللي من غير مالك تبع المركز. على الفرع: علّم مخازن الفرع «لهذا الجهاز».
@@ -176,7 +176,7 @@ export default function SyncBranchesPage() {
         </div>
         <table className="w-full text-[11px]">
           <thead>
-            <tr style={{ background: "#FAFAF9", borderBottom: "1px solid #D8D8D8" }}>
+            <tr style={{ background: "#FAFAF9", borderBottom: "1px solid var(--tone-DDD8CE)" }}>
               <th className="px-3 py-1.5 text-right w-20">الكود</th>
               <th className="px-3 py-1.5 text-right">المخزن</th>
               <th className="px-3 py-1.5 text-right">المالك</th>
@@ -187,7 +187,7 @@ export default function SyncBranchesPage() {
             {data.warehouses.map((w, i) => {
               const isSelf = w.ownerNodeId === selfId;
               return (
-                <tr key={w.id} style={{ background: i % 2 === 0 ? "#fff" : "#FAFAF9", borderBottom: "1px solid #EDEDED" }}>
+                <tr key={w.id} style={{ background: i % 2 === 0 ? "#fff" : "#FAFAF9", borderBottom: "1px solid var(--tone-F0EDE8)" }}>
                   <td className="px-3 py-1.5 font-mono">{w.code}</td>
                   <td className="px-3 py-1.5 font-semibold">{w.name}</td>
                   <td className="px-3 py-1.5">

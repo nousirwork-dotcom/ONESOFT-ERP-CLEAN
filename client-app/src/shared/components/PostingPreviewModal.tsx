@@ -64,7 +64,7 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
           {data && (
             <>
               {/* Invoice Summary */}
-              <div className="grid grid-cols-3 gap-2 mb-3 p-2 rounded" style={{ background: "#F8F7F4", border: "1px solid #D8D8D8" }}>
+              <div className="grid grid-cols-3 gap-2 mb-3 p-2 rounded" style={{ background: "#F8F7F4", border: "1px solid var(--tone-DDD8CE)" }}>
                 <div>
                   <div className="text-[10px] text-slate-400 mb-0.5">رقم الفاتورة</div>
                   <div className="font-bold text-[#406B93]">{data.invoiceNumber}</div>
@@ -99,10 +99,10 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
               )}
 
               {/* Journal Lines Table */}
-              <div className="border rounded overflow-hidden mb-3" style={{ borderColor: "#D8D8D8" }}>
+              <div className="border rounded overflow-hidden mb-3" style={{ borderColor: "var(--tone-DDD8CE)" }}>
                 <table className="w-full text-[11px]">
                   <thead>
-                    <tr style={{ background: "#F0F0F0", borderBottom: "1px solid #D8D8D8" }}>
+                    <tr style={{ background: "var(--tone-F2F0EC)", borderBottom: "1px solid var(--tone-DDD8CE)" }}>
                       <th className="text-right px-2 py-1.5 font-bold text-slate-600">كود الحساب</th>
                       <th className="text-right px-2 py-1.5 font-bold text-slate-600 w-full">اسم الحساب</th>
                       <th className="text-left px-2 py-1.5 font-bold text-slate-600 whitespace-nowrap">مدين</th>
@@ -117,7 +117,7 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
                       return (
                         <tr key={i}
                           style={{
-                            borderBottom: i < data.lines.length - 1 ? "1px solid #EDEDED" : "none",
+                            borderBottom: i < data.lines.length - 1 ? "1px solid var(--tone-F0EDE8)" : "none",
                             background: hasNoAccount ? "#FFF7ED" : (i % 2 === 0 ? "#fff" : "#FAFAF9"),
                           }}
                         >
@@ -145,7 +145,7 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
                     })}
                   </tbody>
                   <tfoot>
-                    <tr style={{ background: "#F0F0F0", borderTop: "2px solid #D8D8D8" }}>
+                    <tr style={{ background: "var(--tone-F2F0EC)", borderTop: "2px solid var(--tone-DDD8CE)" }}>
                       <td colSpan={2} className="px-2 py-1.5 font-bold text-slate-700 text-right">الإجمالي</td>
                       <td className="px-2 py-1.5 text-left font-mono font-bold text-blue-700">
                         {Number(data.totalDebit).toFixed(3)}

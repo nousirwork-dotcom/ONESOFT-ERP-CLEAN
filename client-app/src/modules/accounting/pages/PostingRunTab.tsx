@@ -203,7 +203,7 @@ export default function PostingRunTab() {
                 {grouping === "by_entry" ? "أنواع المستندات" : `أنواع المستندات وترتيب ترحيلها ${grouping === "by_day" ? "داخل كل يوم" : "للفترة كلها"}`}
               </span>
               {order.map((o, i) => (
-                <div key={o.type} className="flex items-center gap-2 px-2 py-0.5 border-b" style={{ borderColor: "#EAEAEA", opacity: o.included ? 1 : 0.5 }}>
+                <div key={o.type} className="flex items-center gap-2 px-2 py-0.5 border-b" style={{ borderColor: "var(--tone-EEEAE1)", opacity: o.included ? 1 : 0.5 }}>
                   <span className="w-4 text-center font-bold text-slate-400">{!o.included ? "–" : grouping === "by_entry" ? "" : typeOrder.indexOf(o.type) + 1}</span>
                   <label className="flex-1 flex items-center gap-2 font-semibold cursor-pointer" style={{ color: KIND_COLORS[o.type] }}>
                     <input type="checkbox" checked={o.included}
@@ -215,7 +215,7 @@ export default function PostingRunTab() {
                 </div>
               ))}
             </div>
-            {sequence && <p className="col-span-2 px-2 py-1 rounded text-[11px] text-slate-700" style={{ background: "#F4F4F4" }}><strong>هيترحّل كده:</strong> {sequence}</p>}
+            {sequence && <p className="col-span-2 px-2 py-1 rounded text-[11px] text-slate-700" style={{ background: "var(--tone-F7F4EC)" }}><strong>هيترحّل كده:</strong> {sequence}</p>}
             <Field label="عند حدوث خطأ">
               <select className={`${INPUT} w-full`} value={onError} onChange={(e) => setOnError(e.target.value as OnError)}>
                 <option value="stop">توقف عند حدوث خطأ</option>
@@ -269,7 +269,7 @@ export default function PostingRunTab() {
                   </thead>
                   <tbody>
                     {documents.slice(0, MAX_ROWS).map((d, i) => (
-                      <tr key={keyOf(d)} className="border-b" style={{ borderColor: "#EDEDED" }}>
+                      <tr key={keyOf(d)} className="border-b" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                         {pickDocuments && <td className="text-center"><input type="checkbox" aria-label={`اختيار ${d.number}`} checked={picked.has(keyOf(d))} onChange={() => pick(keyOf(d))} /></td>}
                         <td className="text-center text-slate-400">{i + 1}</td>
                         <td className={`${cell} font-semibold`} style={{ color: KIND_COLORS[d.type] }}>{KIND_LABELS[d.type]}</td>
@@ -294,7 +294,7 @@ export default function PostingRunTab() {
               <thead style={{ background: HEAD_BG }}><tr><th className={cell}>رقم المستند</th><th className={cell}>التاريخ</th><th className={cell}>السبب</th></tr></thead>
               <tbody>
                 {preview.excluded.slice(0, MAX_ROWS).map((d) => (
-                  <tr key={keyOf(d)} className="border-b" style={{ borderColor: "#EDEDED" }}>
+                  <tr key={keyOf(d)} className="border-b" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                     <td className={`${cell} font-mono`} dir="ltr">{d.number || d.id}</td>
                     <td className={`${cell} font-mono whitespace-nowrap`}>{d.day}</td>
                     <td className={cell}>{d.reason}</td>
@@ -335,7 +335,7 @@ export default function PostingRunTab() {
                     const error = "error" in d ? String(d.error) : null;
                     const problems = problemsOf(keyOf(d));
                     return (
-                      <tr key={keyOf(d)} className="border-b align-top" style={{ borderColor: "#EDEDED", background: error ? "#FEF2F2" : problems.length ? "#FFFBEB" : undefined }}>
+                      <tr key={keyOf(d)} className="border-b align-top" style={{ borderColor: "var(--tone-F0EDE8)", background: error ? "#FEF2F2" : problems.length ? "#FFFBEB" : undefined }}>
                         <td className={`${cell} font-semibold`} style={{ color: KIND_COLORS[d.type] }}>{KIND_LABELS[d.type]}</td>
                         <td className={`${cell} font-mono`} dir="ltr">{d.number || d.id}</td>
                         <td className={`${cell} font-mono whitespace-nowrap`}>{d.day}</td>

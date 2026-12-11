@@ -36,7 +36,7 @@
   min-width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-bottom: 1px solid #E7E7E7;
+  border-bottom: 1px solid var(--tone-EEE5DC);
   background: #fff;
   color: #2d241e;
   text-align: right;
@@ -47,7 +47,7 @@
 
 .product-lookup-menu button:hover,
 .product-lookup-menu button.active {
-  background: #EFEFEF;
+  background: var(--tone-F5EEE6);
 }
 
 .product-lookup-menu button b {

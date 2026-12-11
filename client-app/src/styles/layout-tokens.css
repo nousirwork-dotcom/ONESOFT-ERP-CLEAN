@@ -183,13 +183,13 @@
 
 /* Product form palette: matches the warm document-journal workspace. */
 .product-card-classic {
-  background: #F0F0F0;
+  background: var(--tone-F2F0EC);
   color: #475569;
 }
 
 .product-card-classic .product-card-body,
 .product-card-classic .product-card-content {
-  background: #F0F0F0;
+  background: var(--tone-F2F0EC);
 }
 
 .product-card-classic input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -197,7 +197,7 @@
 .product-card-classic textarea,
 .product-card-classic [role="combobox"] {
   background-color: #FFFFFF !important;
-  border-color: #D3D3D3 !important;
+  border-color: var(--tone-D8D3C8) !important;
   color: #475569 !important;
 }
 
@@ -212,32 +212,32 @@
 .product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-blue-50"],
 .product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-purple-100"],
 .product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-emerald-50"] {
-  background-color: #F0F0F0 !important;
+  background-color: var(--tone-F2F0EC) !important;
 }
 
 .product-card-classic [class*="border-slate-100"],
 .product-card-classic [class*="border-slate-200"],
 .product-card-classic [class*="border-slate-300"] {
-  border-color: #D3D3D3 !important;
+  border-color: var(--tone-D8D3C8) !important;
 }
 
 .product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-slate-800"],
 .product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-slate-700"] {
-  background-color: #F0F0F0 !important;
+  background-color: var(--tone-F2F0EC) !important;
 }
 
-.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[#E7E7E7]"],
-.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[#E8E8E8]"],
-.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[#EDEDED]"],
-.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[#F1F1F1]"] {
-  background-color: #F0F0F0 !important;
+.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[var(--tone-EBE7DF)]"],
+.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[var(--tone-EDE7DF)]"],
+.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[var(--tone-F0EDE8)]"],
+.product-card-classic :not(button):not(input):not(select):not(textarea)[class*="bg-[var(--tone-F5F0E8)]"] {
+  background-color: var(--tone-F2F0EC) !important;
 }
 
 .product-card-classic [style*="background: #FFFFFF"],
 .product-card-classic [style*="background:#FFFFFF"],
 .product-card-classic [style*="background: #fff"],
 .product-card-classic [style*="background:#fff"] {
-  background-color: #F0F0F0 !important;
+  background-color: var(--tone-F2F0EC) !important;
 }
 
 /* Product form readability and spacing. Keep these rules scoped to the

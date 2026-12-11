@@ -62,18 +62,20 @@ const COLOR_KEYS = ['primary_color', 'secondary_color', 'accent_color', 'backgro
   'sidebar_color', 'sidebar_text_color', 'sidebar_active_color'] as const;
 
 /** Ready-made looks: one click fills the colours, saving applies them for everyone. */
-const look = (name: string, primary: string, secondary: string, accent: string, background: string, bar: string, login: string) => ({
+const look = (name: string, primary: string, secondary: string, accent: string, background: string, bar: string, login: string, tone: 'cream' | 'grey' = 'cream') => ({
   name, colors: {
     primary_color: primary, secondary_color: secondary, accent_color: accent, background_color: background, card_background_color: '#FFFFFF',
     text_color: '#2F2F2F', button_text_color: '#FFFFFF', sidebar_color: bar, sidebar_text_color: '#E5E7EB', sidebar_active_color: primary,
-    login_background_type: 'gradient' as const, login_background_value: login,
+    login_background_type: 'gradient' as const, login_background_value: login, tone,
   },
 });
 const { primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value } = DEFAULT_BRANDING;
 const LOOKS = [
   look('ون سوفت', primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value),
+  // The same look on neutral grey: every cream shade of the screens turns to the grey of its lightness.
+  look('ون سوفت رمادي', primary_color, '#E0E0E0', accent_color, '#F0F0F0', sidebar_color, 'linear-gradient(145deg, #E2E2E2 0%, #CFCFCF 40%, #C2C2C2 100%)', 'grey'),
   look('أخضر', '#2F7D5B', '#DCE8E1', '#ECF5F0', '#EEF3EF', '#17402F', 'linear-gradient(145deg, #E3EEE7 0%, #BFD8CA 100%)'),
-  look('نبيتي', '#8C3B4A', '#EADCDD', '#F8EEF0', '#F0F0F0', '#4A1C26', 'linear-gradient(145deg, #F3E6E4 0%, #DDBFC2 100%)'),
+  look('نبيتي', '#8C3B4A', '#EADCDD', '#F8EEF0', '#F4EEEC', '#4A1C26', 'linear-gradient(145deg, #F3E6E4 0%, #DDBFC2 100%)'),
   look('بنفسجي', '#6250A8', '#E2DEF0', '#F1EFF9', '#F0EFF5', '#2E2654', 'linear-gradient(145deg, #ECE9F6 0%, #C9C1E4 100%)'),
   look('رمادي', '#47525E', '#E1E4E8', '#EEF0F2', '#F1F2F4', '#262D36', 'linear-gradient(145deg, #EDEFF2 0%, #C9CED6 100%)'),
 ];
@@ -159,12 +161,12 @@ function LoginPreview({ s }: { s: BrandingSettings }) {
         padding: '14px 16px', width: '100%', display: 'flex', flexDirection: 'column', gap: 8,
       }}>
         <input readOnly placeholder="اسم المستخدم" style={{
-          background: s.background_color, border: `1px solid #CECECE`, borderRadius: r,
+          background: s.background_color, border: `1px solid #D4CDC1`, borderRadius: r,
           padding: '6px 10px', fontSize: s.font_size - 1, color: s.text_color,
           outline: 'none', width: '100%', boxSizing: 'border-box',
         }} />
         <input readOnly type="password" placeholder="كلمة المرور" style={{
-          background: s.background_color, border: `1px solid #CECECE`, borderRadius: r,
+          background: s.background_color, border: `1px solid #D4CDC1`, borderRadius: r,
           padding: '6px 10px', fontSize: s.font_size - 1, color: s.text_color,
           outline: 'none', width: '100%', boxSizing: 'border-box',
         }} />
@@ -371,7 +373,7 @@ export default function BrandingSettingsPage() {
             </CardHeader>
             <CardContent className="px-4 pb-4 flex flex-wrap gap-2">
               {LOOKS.map(({ name, colors }) => {
-                const active = form.primary_color === colors.primary_color && form.sidebar_color === colors.sidebar_color && form.background_color === colors.background_color;
+                const active = form.primary_color === colors.primary_color && form.sidebar_color === colors.sidebar_color && form.background_color === colors.background_color && (form.tone ?? 'cream') === colors.tone;
                 return (
                   <button key={name} type="button" aria-pressed={active} onClick={() => setForm(f => ({ ...f, ...colors }))}
                     className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${active ? 'border-primary ring-2 ring-primary/25 font-semibold' : 'border-border hover:border-primary/40'}`}>
@@ -461,7 +463,7 @@ export default function BrandingSettingsPage() {
                   <Input value={form.login_background_value} dir="ltr"
                     onChange={e => set('login_background_value', e.target.value)}
                     className="h-8 text-[11px] font-mono"
-                    placeholder="linear-gradient(145deg, #E1E1E1, #C1C1C1)" />
+                    placeholder="linear-gradient(145deg, #E8E0D4, #C8C0B4)" />
                 )}
               </div>
             </CardContent>

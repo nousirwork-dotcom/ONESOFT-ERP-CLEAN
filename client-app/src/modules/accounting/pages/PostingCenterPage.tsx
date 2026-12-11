@@ -27,7 +27,7 @@ export default function PostingCenterPage({ initialTab = "run" }: { initialTab?:
   const [tab, setTab] = useState<Tab>(initialTab);
   return (
     <div className="p-3" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12, direction: "rtl" }}>
-      <div role="tablist" className="flex items-center gap-1 mb-3 border-b" style={{ borderColor: "#C8C8C8" }}>
+      <div role="tablist" className="flex items-center gap-1 mb-3 border-b" style={{ borderColor: "var(--tone-CFC8BA)" }}>
         <h2 className="text-[15px] font-bold text-slate-800 ml-4">مركز ترحيل المستندات</h2>
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}

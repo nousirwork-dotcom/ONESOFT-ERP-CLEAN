@@ -65,7 +65,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function Counters({ items }: { items: Array<[string, number | string, string?]> }) {
   return (
-    <div className="flex flex-wrap gap-x-5 gap-y-1 px-3 py-2 rounded border mb-2" style={{ background: "#F4F4F4", borderColor: BORDER }}>
+    <div className="flex flex-wrap gap-x-5 gap-y-1 px-3 py-2 rounded border mb-2" style={{ background: "var(--tone-F7F4EC)", borderColor: BORDER }}>
       {items.map(([label, value, color]) => (
         <span key={label} className="text-slate-600">{label}: <strong style={{ color }}>{value}</strong></span>
       ))}

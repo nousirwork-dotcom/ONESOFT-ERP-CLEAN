@@ -158,8 +158,8 @@ function ESection({ title, children, headerColor, note }: {
   note?: string;
 }) {
   return (
-    <div className="customer-section" style={{ border: "1px solid #C5C5C5", borderRadius: 4, overflow: "hidden", background: "#EDEDED", boxShadow: "0 1px 2px rgba(0,0,0,.06)" }}>
-      <div style={{ background: "#EDEDED", borderBottom: "1px solid #C5C5C5", padding: "0 10px", minHeight: 28, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+    <div className="customer-section" style={{ border: "1px solid var(--tone-C9C4BC)", borderRadius: 4, overflow: "hidden", background: "var(--tone-F0EDE8)", boxShadow: "0 1px 2px rgba(0,0,0,.06)" }}>
+      <div style={{ background: "var(--tone-F0EDE8)", borderBottom: "1px solid var(--tone-C9C4BC)", padding: "0 10px", minHeight: 28, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span className="customer-section-title" style={{ fontSize: 10, lineHeight: "28px", fontWeight: 800, color: headerColor ?? "#3f4448" }}>{title}</span>
         {note && <span className="customer-section-note" style={{ fontSize: 9, color: "#777" }}>{note}</span>}
       </div>

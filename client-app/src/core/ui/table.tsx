@@ -17,7 +17,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("bg-[#E7E7E7] dark:bg-slate-800", className)}
+      className={cn("bg-[var(--tone-EBE7DF)] dark:bg-slate-800", className)}
       {...props}
     />
   );
@@ -37,7 +37,7 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
   return (
     <tfoot
       data-slot="table-footer"
-      className={cn("bg-[#E7E7E7] dark:bg-slate-800 border-t border-[#CECECE] font-medium", className)}
+      className={cn("bg-[var(--tone-EBE7DF)] dark:bg-slate-800 border-t border-[var(--tone-D4CDC1)] font-medium", className)}
       {...props}
     />
   );
@@ -48,7 +48,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-[#DCDCDC] dark:border-slate-700 transition-colors hover:bg-[#EEF3F7] dark:hover:bg-slate-800/60 data-[state=selected]:bg-[#EEF3F7]",
+        "border-b border-[var(--tone-E0DBD4)] dark:border-slate-700 transition-colors hover:bg-[#EEF3F7] dark:hover:bg-slate-800/60 data-[state=selected]:bg-[#EEF3F7]",
         className
       )}
       {...props}
@@ -61,7 +61,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-7 px-2 py-1 text-right align-middle text-[12px] font-semibold text-[#2F2F2F] dark:text-slate-300 border border-[#CECECE] dark:border-slate-600 whitespace-nowrap",
+        "h-7 px-2 py-1 text-right align-middle text-[12px] font-semibold text-[#2F2F2F] dark:text-slate-300 border border-[var(--tone-D4CDC1)] dark:border-slate-600 whitespace-nowrap",
         className
       )}
       {...props}
@@ -74,7 +74,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-2 py-0.5 h-7 align-middle text-[13px] border-b border-[#DCDCDC] dark:border-slate-700 whitespace-nowrap",
+        "px-2 py-0.5 h-7 align-middle text-[13px] border-b border-[var(--tone-E0DBD4)] dark:border-slate-700 whitespace-nowrap",
         className
       )}
       {...props}

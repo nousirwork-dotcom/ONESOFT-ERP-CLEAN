@@ -129,11 +129,11 @@ function TF({ label, value, highlight, big, color }: {
       <input readOnly value={value} className="classic-input text-center"
         style={{
           width: big ? 100 : 88,
-          background: highlight ? "#FFFDE7" : "#F3F3F3",
+          background: highlight ? "#FFFDE7" : "var(--tone-F5F3EF)",
           fontWeight: highlight || big ? 700 : 400,
           color: color ?? (highlight ? "#003399" : "#333"),
           fontSize: big ? 13 : 12,
-          borderColor: highlight ? "#F59E0B" : "#BBBBBB",
+          borderColor: highlight ? "#F59E0B" : "var(--tone-C0BAB2)",
         }} />
     </div>
   );
@@ -1354,7 +1354,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
   return (
     <div
       className={`${styles.screenContainer} flex flex-col h-full text-[#2d241e] select-none ${config.docCategory === "purchase" ? "purchase-invoice-page" : ""}`}
-      style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "#F2F2F2" : "var(--background)" }}
+      style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "var(--tone-F7F2E9)" : "var(--background)" }}
       dir="rtl"
     >
       {navIsLoading && (
@@ -1395,7 +1395,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
       <div
         className={config.docCategory === "purchase" ? "purchase-invoice-header" : "border-b px-3 pt-2 pb-1.5"}
         style={{
-          background: config.docCategory === "purchase" ? "#F8F8F8" : "#fff",
+          background: config.docCategory === "purchase" ? "var(--tone-FBF8F3)" : "#fff",
           borderColor: config.docCategory === "purchase" ? "#d8c7b5" : "#b0a89a",
           boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
         }}
@@ -1429,13 +1429,13 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                         if (event.key === "Escape") setPurchaseBranchEditMode(false);
                       }}
                       className="classic-input w-full font-bold"
-                      style={{ borderColor: "#c8ad93", color: "#4b3424", background: "#FDFDFD" }}
+                      style={{ borderColor: "#c8ad93", color: "#4b3424", background: "var(--tone-FFFDF8)" }}
                     />
                   ) : (
                     <button
                       type="button"
                       className="classic-input w-full cursor-pointer text-right font-bold"
-                      style={{ borderColor: "#c8ad93", color: "#4b3424", background: "#FDFDFD" }}
+                      style={{ borderColor: "#c8ad93", color: "#4b3424", background: "var(--tone-FFFDF8)" }}
                       onClick={openPurchaseBranchMenu}
                       onDoubleClick={startPurchaseBranchEdit}
                       onContextMenu={event => {
@@ -1457,7 +1457,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                   )}
                   {purchaseBranchMenuOpen && !purchaseBranchEditMode && (
                     <div
-                      className="absolute right-0 z-50 mt-0 max-h-52 w-full overflow-y-auto rounded border border-[#c8ad93] bg-[#FDFDFD] shadow-lg"
+                      className="absolute right-0 z-50 mt-0 max-h-52 w-full overflow-y-auto rounded border border-[#c8ad93] bg-[var(--tone-FFFDF8)] shadow-lg"
                       role="listbox"
                     >
                       <button
@@ -1489,7 +1489,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                   readOnly
                   placeholder="يظهر بعد اختيار الفرع"
                   className="classic-input w-full text-center font-bold"
-                  style={{ borderColor: "#c8ad93", background: "#F2F2F2", color: "#4b3424" }}
+                  style={{ borderColor: "#c8ad93", background: "var(--tone-F8F1E8)", color: "#4b3424" }}
                 />
               </PurchaseField>
               <PurchaseField label="المخزن">
@@ -1498,7 +1498,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                   readOnly
                   placeholder="يحدد تلقائيًا من الفرع"
                   className="classic-input w-full"
-                  style={{ borderColor: "#c8ad93", background: "#F2F2F2", color: "#4b3424" }}
+                  style={{ borderColor: "#c8ad93", background: "var(--tone-F8F1E8)", color: "#4b3424" }}
                 />
               </PurchaseField>
               <PurchaseField label="تاريخ التحرير">
@@ -1517,7 +1517,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                     <button
                       type="button"
                       className="classic-input w-full cursor-pointer text-right font-bold"
-                      style={{ borderColor: "#c8ad93", color: "#4b3424", background: "#FDFDFD" }}
+                      style={{ borderColor: "#c8ad93", color: "#4b3424", background: "var(--tone-FFFDF8)" }}
                       onClick={() => setSupplierPickerOpen(open => !open)}
                       onContextMenu={event => { event.preventDefault(); setSupplierPickerOpen(true); }}
                       onDoubleClick={() => { setSupplierSearch(selectedSupplier?.name ?? ""); setSupplierPickerOpen(true); }}
@@ -1526,7 +1526,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                       {selectedSupplier?.name || "بدون اختيار"}
                     </button>
                     {supplierPickerOpen && (
-                      <div className="absolute right-0 z-50 mt-0 w-full overflow-hidden rounded border border-[#c8ad93] bg-[#FDFDFD] shadow-lg">
+                      <div className="absolute right-0 z-50 mt-0 w-full overflow-hidden rounded border border-[#c8ad93] bg-[var(--tone-FFFDF8)] shadow-lg">
                         <div className="border-b border-[#decdbb] p-1">
                           <input
                             autoFocus
@@ -1987,7 +1987,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           <tbody data-nav-internal="true">
             {lines.map((line, rowIdx) => (
               <tr key={line.id}
-                className={`${line.isFree ? "free-line " : ""}border-b border-[#E4E4E4] ${selectedLineIdx === rowIdx ? "bg-[#EEF4FA]" : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"}`}
+                className={`${line.isFree ? "free-line " : ""}border-b border-[var(--tone-E8E4DC)] ${selectedLineIdx === rowIdx ? "bg-[#EEF4FA]" : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"}`}
                 onClick={() => setSelectedLineIdx(rowIdx)}>
                 <td className="inv-td text-center text-[#999] text-[11px]">{rowIdx + 1}</td>
                 <td className="inv-td p-0">
@@ -2090,7 +2090,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
             ))}
           </tbody>
         </table>
-        <div className="px-2 py-1.5 border-t border-[#E4E4E4]">
+        <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)]">
           <button onClick={addLine} className="flex items-center gap-1 text-[11px] text-[#406B93] hover:text-[#2d4f6e] hover:underline transition-colors">
             <Plus className="w-3 h-3" />
             إضافة سطر جديد
@@ -2116,7 +2116,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           </div>
         </div>
       ) : (
-        <div style={{ background: "#E4E4E4", borderTop: "1px solid #b0a89a" }}>
+        <div style={{ background: "var(--tone-E8E4DC)", borderTop: "1px solid #b0a89a" }}>
           <div className="flex items-center gap-0 px-3 py-1.5">
             <div className="flex items-center gap-3 flex-1">
               <TF label="إجمالي" value={fmt(subtotal)} />
@@ -2157,12 +2157,12 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
             border: 1px solid #a0a0a0; padding: 5px 9px; height: var(--app-control-height); font-size: var(--app-font-size-field-value);
            font-family: var(--app-font-family); color: var(--app-text-primary); background: #fff; outline: none; border-radius: 1px;
         }
-          .classic-input:focus { border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; background: ${config.docCategory === "purchase" ? "#FDFDFD" : "#F0F6FF"}; box-shadow: 0 0 0 2px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.2)" : "rgba(64,107,147,0.2)"}; }
+          .classic-input:focus { border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; background: ${config.docCategory === "purchase" ? "#fffdf8" : "#F0F6FF"}; box-shadow: 0 0 0 2px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.2)" : "rgba(64,107,147,0.2)"}; }
          .classic-input::placeholder, .inv-cell::placeholder { color: ${config.docCategory === "purchase" ? "#766558" : "#888"}; opacity: 1; }
           .inv-th { border: 1px solid rgba(255,255,255,0.15); border-bottom: 2px solid rgba(0,0,0,0.15); padding: 7px 8px; text-align: right; font-weight: 700; font-size: var(--app-font-size-table-header); line-height: 18px; white-space: nowrap; font-family: var(--app-font-family); }
-          .inv-td { border: 1px solid #E4E4E4; padding: 2px 4px; height: var(--app-table-row-height); vertical-align: middle; }
+          .inv-td { border: 1px solid #e8e4dc; padding: 2px 4px; height: var(--app-table-row-height); vertical-align: middle; }
           .inv-cell { border: none; outline: none; padding: 5px 6px; height: var(--app-control-height); font-size: var(--app-font-size-table-cell); font-weight: 400; font-family: var(--app-font-family); color: var(--app-text-primary); background: transparent; width: 100%; }
-          .inv-cell:focus { background: ${config.docCategory === "purchase" ? "#FDFDFD" : "#FDFDFD"}; border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; box-shadow: inset 0 0 0 1px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.15)" : "rgba(64,107,147,0.15)"}; }
+          .inv-cell:focus { background: ${config.docCategory === "purchase" ? "#fffdf8" : "#FFFFF0"}; border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; box-shadow: inset 0 0 0 1px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.15)" : "rgba(64,107,147,0.15)"}; }
         input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
       `}</style>
 

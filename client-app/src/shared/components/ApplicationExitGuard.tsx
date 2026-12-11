@@ -114,7 +114,7 @@ export default function ApplicationExitGuard() {
         style={{
           width: "min(460px, calc(100vw - 32px))",
           borderRadius: 12,
-          border: "1px solid var(--border, #D6D6D6)",
+          border: "1px solid var(--border, var(--tone-DDD6C8))",
           background: "var(--background, #fff)",
           boxShadow: "0 20px 60px rgba(0,0,0,0.28)",
           padding: 24,

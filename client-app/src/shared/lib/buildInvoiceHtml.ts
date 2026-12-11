@@ -128,8 +128,8 @@ function salesInvoiceCss(): string {
     :root {
       --invoice-brown: #5a2d06;
       --invoice-brown-dark: #3e1d03;
-      --invoice-beige: #F2F2F2;
-      --invoice-beige-soft: #F9F9F9;
+      --invoice-beige: #f8f1e7;
+      --invoice-beige-soft: #fcf8f3;
       --invoice-border: #d8c4aa;
       --invoice-text: #2b2119;
       --invoice-white: #ffffff;
@@ -137,7 +137,7 @@ function salesInvoiceCss(): string {
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
     body {
-      background: #E8E8E8;
+      background: #ece8e1;
       color: var(--invoice-text);
       font-family: Tahoma, Arial, sans-serif;
     }
@@ -215,7 +215,7 @@ function salesInvoiceCss(): string {
       grid-template-columns: 1fr 1fr 1fr;
       min-height: 30px;
       align-items: center;
-      border-bottom: 1px solid #E0E0E0;
+      border-bottom: 1px solid #eadfce;
       font-size: 11px;
     }
     .metaRow:last-child { border-bottom: 0; }
@@ -225,7 +225,7 @@ function salesInvoiceCss(): string {
       align-items: center;
       justify-content: center;
       padding: 5px 8px;
-      border-left: 1px solid #E4E4E4;
+      border-left: 1px solid #eee2d3;
     }
     .metaRow > *:last-child { border-left: 0; }
     .metaLabel { font-weight: 700; }
@@ -254,7 +254,7 @@ function salesInvoiceCss(): string {
       display: grid;
       grid-template-columns: 150px 1fr 125px;
       min-height: 23px;
-      border-bottom: 1px solid #E0E0E0;
+      border-bottom: 1px solid #eadfce;
       font-size: 10px;
     }
     .partyRow:last-child { border-bottom: 0; }
@@ -262,7 +262,7 @@ function salesInvoiceCss(): string {
       display: flex;
       align-items: center;
       padding: 3px 8px;
-      border-left: 1px solid #E4E4E4;
+      border-left: 1px solid #eee2d3;
     }
     .partyRow > *:last-child { border-left: 0; }
     .partyRow__ar { justify-content: flex-start; }
@@ -319,7 +319,7 @@ function salesInvoiceCss(): string {
       display: grid;
       grid-template-columns: 1.7fr 1.05fr 130px;
       min-height: 31px;
-      border-bottom: 1px solid #E0E0E0;
+      border-bottom: 1px solid #eadfce;
       font-size: 10px;
     }
     .totalRow:last-child { border-bottom: 0; }
@@ -327,7 +327,7 @@ function salesInvoiceCss(): string {
       display: flex;
       align-items: center;
       padding: 5px 10px;
-      border-left: 1px solid #E0E0E0;
+      border-left: 1px solid #eadfce;
     }
     .totalRow > *:last-child { border-left: 0; }
     .totalRow strong { justify-content: center; font-size: 14px; }
@@ -342,7 +342,7 @@ function salesInvoiceCss(): string {
       padding: 22px 14px 10px;
       border: 1px solid var(--invoice-border);
       border-radius: 9px;
-      background: linear-gradient(180deg, #FDFDFD 0%, #F5F5F5 100%);
+      background: linear-gradient(180deg, #fffdf9 0%, #fbf4ea 100%);
     }
     .noteBox h3 {
       position: absolute;
@@ -382,7 +382,7 @@ function salesInvoiceCss(): string {
       text-align: center;
       border: 1px solid #ecdcc8;
       border-radius: 7px;
-      background: #F9F9F9;
+      background: #fdf8f1;
       font-size: 12px;
     }
     @page { size: A4 landscape; margin: 0; }
@@ -969,7 +969,7 @@ function buildPositionedHtml(
   const hasSummaryInFlow = !hasTotals; // fallback
 
   const extraHtml = hasSummaryInFlow ? buildFlowTotalsSection(data, C, netExclVAT, color, isBi, qrDataUrl, qrLabel) : "";
-  const extraNotes = (!hasNotes && data.notes) ? `<div style="border-right:3px solid ${color};background:#FAFAFA;padding:2mm 3mm;margin:2mm;font-size:9pt">ملحوظة: ${data.notes}</div>` : "";
+  const extraNotes = (!hasNotes && data.notes) ? `<div style="border-right:3px solid ${color};background:#fffbe8;padding:2mm 3mm;margin:2mm;font-size:9pt">ملحوظة: ${data.notes}</div>` : "";
 
   return `<!DOCTYPE html>
 <html dir="rtl">
@@ -1237,7 +1237,7 @@ export function buildInvoiceHtml(
     ${C.sections.sellerInfo   ? partyBox("البائع", "Seller", sellerRows) : ""}
   </div>` : ""}
 
-  ${data.notes ? `<div style="border-right:3px solid ${color};background:#FAFAFA;padding:4px 10px;margin:0 18px 6px;font-size:9px">
+  ${data.notes ? `<div style="border-right:3px solid ${color};background:#fffbe8;padding:4px 10px;margin:0 18px 6px;font-size:9px">
     <strong>${isBi ? "ملحوظة / Note:" : "ملحوظة:"}</strong> ${data.notes}
   </div>` : ""}
 

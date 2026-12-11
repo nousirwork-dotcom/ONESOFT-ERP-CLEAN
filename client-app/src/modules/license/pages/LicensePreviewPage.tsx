@@ -152,7 +152,7 @@ function LimitCard({ label, current, max, icon }: { label: string; current: numb
   const bar = pct >= 90 ? "bg-red-500" : pct >= 75 ? "bg-amber-500" : "bg-[#1B2B5C]";
   const tc  = pct >= 90 ? "text-red-600" : "text-[#1B2B5C]";
   return (
-    <div className="bg-[#F7F7F7] rounded-xl border border-[#C9A84C]/20 px-4 py-3.5">
+    <div className="bg-[var(--tone-FAF7F0)] rounded-xl border border-[#C9A84C]/20 px-4 py-3.5">
       <div className="flex items-center justify-between mb-2.5">
         <div className="flex items-center gap-2">
           <span className="text-[#1B2B5C]/70 w-5 h-5">{icon}</span>
@@ -163,7 +163,7 @@ function LimitCard({ label, current, max, icon }: { label: string; current: numb
           <span className="text-[14px] text-[#9CA3AF] font-semibold"> / {max}</span>
         </div>
       </div>
-      <div className="h-2.5 rounded-full bg-[#DEDEDE] overflow-hidden">
+      <div className="h-2.5 rounded-full bg-[var(--tone-E5DDD0)] overflow-hidden">
         <div className={`h-full rounded-full ${bar} transition-all`} style={{ width: `${pct}%` }} />
       </div>
       <p className="text-[13px] text-[#9CA3AF] mt-1.5 font-medium">{pct}% مستخدَم</p>
@@ -174,7 +174,7 @@ function LimitCard({ label, current, max, icon }: { label: string; current: numb
 function AccessBadge({ label, value, icon }: { label: string; value?: boolean | null; icon: React.ReactNode }) {
   const on = value === true;
   return (
-    <div className={`flex items-center justify-between px-4 py-3 rounded-xl border text-[14px] font-semibold ${on ? "bg-green-50 border-green-200 text-green-800" : "bg-[#F0F0F0] border-[#D9D9D9] text-[#9CA3AF]"}`}>
+    <div className={`flex items-center justify-between px-4 py-3 rounded-xl border text-[14px] font-semibold ${on ? "bg-green-50 border-green-200 text-green-800" : "bg-[var(--tone-F4F0E8)] border-[var(--tone-E0D8CC)] text-[#9CA3AF]"}`}>
       <div className="flex items-center gap-2.5">{icon}<span>{label}</span></div>
       <span className={`text-lg font-bold ${on ? "text-green-500" : "text-[#CBD5E1]"}`}>{on ? "✓" : "✕"}</span>
     </div>
@@ -183,7 +183,7 @@ function AccessBadge({ label, value, icon }: { label: string; value?: boolean | 
 
 function ModuleChip({ label, icon, enabled }: { label: string; icon: string; enabled: boolean }) {
   return (
-    <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border transition-all ${enabled ? "bg-green-50 border-green-200" : "bg-[#F0F0F0] border-[#D9D9D9] opacity-60"}`}>
+    <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border transition-all ${enabled ? "bg-green-50 border-green-200" : "bg-[var(--tone-F4F0E8)] border-[var(--tone-E0D8CC)] opacity-60"}`}>
       <span className="text-xl leading-none shrink-0">{icon}</span>
       <span className={`text-[15px] font-bold flex-1 leading-tight ${enabled ? "text-green-900" : "text-[#9CA3AF]"}`}>{label}</span>
       {enabled ? <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" /> : <Lock className="w-4 h-4 text-[#C9A84C]/50 shrink-0" />}
@@ -208,7 +208,7 @@ function ActivationPanel({ isValid, ck, copy }: { isValid: boolean; ck: string |
         {TABS.map((t, i) => (
           <button key={t.key} onClick={() => setTab(t.key)}
             className={`flex-1 py-3 text-[14px] font-bold text-center leading-tight px-2 transition-all ${
-              tab === t.key ? "bg-[#1B2B5C] text-white" : "bg-white text-[#4A5568] hover:bg-[#F7F7F7]"
+              tab === t.key ? "bg-[#1B2B5C] text-white" : "bg-white text-[#4A5568] hover:bg-[var(--tone-FAF7F0)]"
             } ${i < TABS.length - 1 ? "border-l border-[#C9A84C]/25" : ""}`}>
             {t.label}
           </button>
@@ -226,7 +226,7 @@ function ActivationPanel({ isValid, ck, copy }: { isValid: boolean; ck: string |
               onChange={e => setActivCode(e.target.value)}
               rows={5}
               placeholder="أدخل كود التفعيل هنا..."
-              className="w-full text-[14px] font-mono border-2 border-[#C9A84C]/25 rounded-xl p-3.5 bg-[#F7F7F7] text-[#1B2B5C] focus:outline-none focus:border-[#1B2B5C]/40 resize-none leading-relaxed"
+              className="w-full text-[14px] font-mono border-2 border-[#C9A84C]/25 rounded-xl p-3.5 bg-[var(--tone-FAF7F0)] text-[#1B2B5C] focus:outline-none focus:border-[#1B2B5C]/40 resize-none leading-relaxed"
               dir="ltr"
             />
           </div>
@@ -245,7 +245,7 @@ function ActivationPanel({ isValid, ck, copy }: { isValid: boolean; ck: string |
       {tab === "file" && (
         <div className="space-y-4">
           <p className="text-[14px] text-[#6B7280] leading-relaxed">استورد ملف الترخيص (.ons) الصادر من مزود النظام.</p>
-          <label className="block border-2 border-dashed border-[#C9A84C]/40 rounded-xl p-8 text-center cursor-pointer hover:bg-[#F7F7F7] transition-colors">
+          <label className="block border-2 border-dashed border-[#C9A84C]/40 rounded-xl p-8 text-center cursor-pointer hover:bg-[var(--tone-FAF7F0)] transition-colors">
             <FileUp className="w-10 h-10 mx-auto text-[#C9A84C] mb-3" />
             <p className="text-[15px] font-bold text-[#4A5568]">اضغط لاختيار ملف الترخيص</p>
             <p className="text-[13px] text-[#9CA3AF] mt-1">.ons أو .json</p>
@@ -304,7 +304,7 @@ function DevicePanel({ isValid, ck, copy }: { isValid: boolean; ck: string | nul
     <div>
       <SectionTitle icon={<Fingerprint className="w-5 h-5" />} title="معلومات الجهاز" />
       <div className="space-y-3">
-        <div className="bg-[#F7F7F7] rounded-xl border border-[#C9A84C]/20 px-4 py-3.5">
+        <div className="bg-[var(--tone-FAF7F0)] rounded-xl border border-[#C9A84C]/20 px-4 py-3.5">
           <p className="text-[11px] font-bold text-[#C9A84C] uppercase tracking-wider mb-1.5">Device ID</p>
           <div className="flex items-center gap-2">
             <code className="flex-1 text-[13px] font-mono text-[#1B2B5C] break-all leading-snug">{MOCK_DID}</code>
@@ -314,7 +314,7 @@ function DevicePanel({ isValid, ck, copy }: { isValid: boolean; ck: string | nul
             </button>
           </div>
         </div>
-        <div className="bg-[#F7F7F7] rounded-xl border border-[#C9A84C]/20 px-4 py-3.5">
+        <div className="bg-[var(--tone-FAF7F0)] rounded-xl border border-[#C9A84C]/20 px-4 py-3.5">
           <p className="text-[11px] font-bold text-[#C9A84C] uppercase tracking-wider mb-1.5">Request Code</p>
           <div className="flex items-center gap-2">
             <code className="flex-1 text-[13px] font-mono text-[#9CA3AF]">LIQ-XXXX-XXXX-XXXX</code>
@@ -323,13 +323,13 @@ function DevicePanel({ isValid, ck, copy }: { isValid: boolean; ck: string | nul
             </button>
           </div>
         </div>
-        <div className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-[14px] font-semibold ${isValid ? "bg-green-50 border-green-200 text-green-800" : "bg-[#F7F7F7] border-[#D9D9D9] text-[#9CA3AF]"}`}>
+        <div className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-[14px] font-semibold ${isValid ? "bg-green-50 border-green-200 text-green-800" : "bg-[var(--tone-FAF7F0)] border-[var(--tone-E0D8CC)] text-[#9CA3AF]"}`}>
           {isValid
             ? <><CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" /> الجهاز مرتبط بترخيص صالح</>
             : <><XCircle className="w-5 h-5 shrink-0" /> الجهاز غير مرتبط بأي ترخيص</>
           }
         </div>
-        <div className="flex items-start gap-2.5 px-4 py-3 bg-[#F7F7F7] rounded-xl border border-[#C9A84C]/20 text-[13px] text-[#6B7280]">
+        <div className="flex items-start gap-2.5 px-4 py-3 bg-[var(--tone-FAF7F0)] rounded-xl border border-[#C9A84C]/20 text-[13px] text-[#6B7280]">
           <Phone className="w-4 h-4 text-[#C9A84C] shrink-0 mt-0.5" />
           استخدم كود الطلب عند التواصل مع مزود النظام للحصول على ملف الترخيص.
         </div>
@@ -406,7 +406,7 @@ function LicenseScreen({ status, ck, copy }: {
           <h1 className="text-[24px] font-black text-[#1B2B5C] leading-none">الترخيص والتفعيل</h1>
           <p className="text-[14px] text-[#6B7280] mt-1.5">إدارة حالة ترخيص النظام وتفعيل النسخة</p>
         </div>
-        <button className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#C9A84C]/40 bg-white text-[#1B2B5C] text-[14px] font-semibold shadow-sm hover:bg-[#F7F7F7] transition-colors">
+        <button className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#C9A84C]/40 bg-white text-[#1B2B5C] text-[14px] font-semibold shadow-sm hover:bg-[var(--tone-FAF7F0)] transition-colors">
           <RefreshCw className="w-4 h-4" /> تحديث الحالة
         </button>
       </div>
@@ -664,7 +664,7 @@ export default function LicensePreviewPage() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#EDEDED]" dir="rtl">
+    <div className="flex h-screen overflow-hidden bg-[var(--tone-F2EDE4)]" dir="rtl">
 
       {/* ── RIGHT SIDEBAR (Navy) ── */}
       <aside className="w-[220px] bg-[#1B2B5C] flex flex-col shrink-0 h-full shadow-2xl">
@@ -737,7 +737,7 @@ export default function LicensePreviewPage() {
                 className={`px-3 py-0.5 rounded-lg text-[10px] font-bold border transition-all ${
                   active === k
                     ? `${MOCKS[k].btnColor} text-white border-transparent`
-                    : "bg-white border-[#C9A84C]/30 text-[#1B2B5C] hover:bg-[#F7F7F7]"
+                    : "bg-white border-[#C9A84C]/30 text-[#1B2B5C] hover:bg-[var(--tone-FAF7F0)]"
                 }`}>
                 {MOCKS[k].label}
               </button>

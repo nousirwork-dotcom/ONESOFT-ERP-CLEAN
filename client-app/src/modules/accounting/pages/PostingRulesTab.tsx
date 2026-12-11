@@ -55,7 +55,7 @@ export default function PostingRulesTab() {
               const exceptions = k.books.filter((b) => b.mode || !b.allowUnpost).length;
               return (
                 <Fragment key={k.kind}>
-                  <tr className="border-t align-top" style={{ borderColor: "#EAEAEA" }}>
+                  <tr className="border-t align-top" style={{ borderColor: "var(--tone-EEEAE1)" }}>
                     <td className="px-3 py-2 font-bold" style={{ color: KIND_COLORS[k.kind] }}>{KIND_LABELS[k.kind]}</td>
                     <td className="px-3 py-2">
                       <select className={INPUT} aria-label={`طريقة ترحيل ${KIND_LABELS[k.kind]}`} value={k.mode} disabled={locked}

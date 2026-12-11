@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "./styles/layout-tokens.css";
 @import "./styles/ui-styles.css";
+@import "./styles/tone.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -53,13 +54,13 @@
   --border-active-radius: 10px;
 
   /* ── Branding/Theme Defaults (overridden at runtime by BrandingContext) ── */
-  --brand-login-bg:       linear-gradient(145deg, #E1E1E1 0%, #CDCDCD 40%, #C1C1C1 100%);
+  --brand-login-bg:       linear-gradient(145deg, var(--tone-E8E0D4) 0%, var(--tone-D4CCC0) 40%, var(--tone-C8C0B4) 100%);
   --brand-primary-rgb:    64 107 147;
   --brand-border-radius:  8px;
   --brand-font-size:      13px;
 
   /* ── ERP Namasoft Classic Palette ── */
-  --background:        #F0F0F0;
+  --background:        var(--tone-ECE7DD);
   --foreground:        #2F2F2F;
   --card:              #FFFFFF;
   --card-foreground:   #2F2F2F;
@@ -69,10 +70,10 @@
   --primary:           #406B93;
   --primary-foreground:#FFFFFF;
 
-  --secondary:         #E0E0E0;
+  --secondary:         var(--tone-E4DFDA);
   --secondary-foreground:#2F2F2F;
 
-  --muted:             #E4E4E4;
+  --muted:             var(--tone-E8E3DC);
   --muted-foreground:  #6B6560;
 
   --accent:            #EEF3F7;
@@ -81,8 +82,8 @@
   --destructive:       #C0392B;
   --destructive-foreground:#FFFFFF;
 
-  --border:            #CECECE;
-  --input:             #CECECE;
+  --border:            var(--tone-D4CDC1);
+  --input:             var(--tone-D4CDC1);
   --ring:              #406B93;
 
   /* ── Sidebar ERP Professional ── */
@@ -273,15 +274,15 @@
 
   /* ── ERP Table: صفوف مضغوطة ── */
   .erp-table th {
-    background: #E7E7E7;
-    border: 1px solid #CECECE;
+    background: var(--tone-EBE7DF);
+    border: 1px solid var(--tone-D4CDC1);
     padding: 3px 6px;
     font-weight: 600;
     font-size: 12px;
     white-space: nowrap;
   }
   .erp-table td {
-    border: 1px solid #DCDCDC;
+    border: 1px solid var(--tone-E0DBD4);
     padding: 2px 6px;
     font-size: 12px;
     height: 26px;
@@ -425,7 +426,7 @@ tr.free-line :is(input, span, td) { color: #047857 !important; }
 /* The till's second look: the order stands a step above the goods. Edges and shades come from the program's own colours. */
 /* The horizontal bar's lists: the light grey of the user window, with a clear line between groups. */
 /* Every drop-down list in the program: the light grey of the main menu, its lines and its hover. */
-:root:not(.dark) .hnav-list { --popover: #f7f6f5; --border: #D0D0D0; --accent: #E7E7E7; }
+:root:not(.dark) .hnav-list { --popover: #f7f6f5; --border: var(--tone-D2D0CC); --accent: var(--tone-E9E7E3); }
 /* The pages around the till: the light grey of the user window. The till keeps its cream. */
 :root:not(.dark) .pos-pages { --background: #f7f6f5; --muted: #eeedeb; --border: #d8d7d4; }
 .pos-raised { --edge: color-mix(in srgb, var(--background) 72%, #6b5a36); --deep: color-mix(in srgb, var(--background) 55%, #6b5a36); --shade: rgb(60 45 20 / 0.3); --x: 1px; }
@@ -451,7 +452,7 @@ body.form-stepping [data-slot="dialog-overlay"], body.form-stepping [data-slot="
 :root:not(.dark):not([data-topbar="white"]) .app-topbar .app-logo { background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); }
 /* Or white, with a soft shadow and a gold line beneath. */
 :root:not(.dark)[data-topbar="white"] .app-topbar { background: #ffffff !important; border-bottom: 3px solid #F2A11B !important; box-shadow: 0 2px 8px rgb(60 45 20 / 0.12); }
-:root:not(.dark)[data-topbar="white"] .app-topbar > div { border-color: #E8E8E8 !important; }
+:root:not(.dark)[data-topbar="white"] .app-topbar > div { border-color: var(--tone-EFE7DA) !important; }
 
 /* A number in an Arabic table reads left to right, yet stands under its heading: on the right, as the
    headings are. Of no weight, so a table that sets its own alignment keeps it. */

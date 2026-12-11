@@ -67,7 +67,7 @@ export default function PostingAccountsTab() {
                 </tr>
               )}
               {group.books.map((book) => (
-                <tr key={book.id} className="border-t" style={{ borderColor: "#EDEDED" }}>
+                <tr key={book.id} className="border-t" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                   <td className={CELL}>{book.name} <span className="font-mono text-slate-400">{book.code}</span></td>
                   {group.fields.map((field) => <td key={field} className={CELL}>
                     {picker(`${FIELDS[field]} ${book.name}`, book.accounts[field] ?? null, "غير محدد", (accountId) => save.mutate({ journalIds: [book.id], field, accountId }))}
