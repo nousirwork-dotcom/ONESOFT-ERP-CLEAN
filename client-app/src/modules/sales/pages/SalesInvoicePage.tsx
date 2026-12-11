@@ -2449,7 +2449,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       )}
 
       {/* ── Lines Table ─────────────────────────────────────────────────── */}
-      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[300px]" : ""}`}>
+      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[220px]" : ""}`}>
 
       {/* جدول السطور (يمين) */}
       <div className={`flex-1 overflow-auto bg-white ${touch ? "min-h-[96px]" : ""}`}>
@@ -2672,8 +2672,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         </table>
 
       </div>
-      {/* زر إضافة سطر — خارج منطقة التمرير ليبقى ثابتاً */}
-      <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)] bg-white flex-shrink-0">
+      {/* زر إضافة سطر — خارج منطقة التمرير ليبقى ثابتاً؛ في واجهة اللمس تُضاف السطور من الأصناف، والرجوع بزر «العادي» أو Alt+F1 */}
+      <div className={`px-2 py-1.5 border-t border-[var(--tone-E8E4DC)] bg-white flex-shrink-0 ${touch ? "hidden" : ""}`}>
         <div className="flex items-center justify-between gap-2">
         <button
           onClick={addLine}

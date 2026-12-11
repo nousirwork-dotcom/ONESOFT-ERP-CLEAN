@@ -93,14 +93,14 @@ export function TouchPad({ locked, line, pad, onKey, actions, tools }: {
     </button>
   );
   return (
-    <div dir="rtl" className="flex shrink-0 items-stretch justify-center gap-3 border-t border-[var(--tone-D4CDC1)] bg-[var(--tone-F4F1EC)] px-3 py-2" style={{ height: 144 }}>
+    <div dir="rtl" className="flex shrink-0 items-stretch justify-center gap-3 border-t border-[var(--tone-D4CDC1)] bg-[var(--tone-F4F1EC)] px-3 py-2" style={{ height: "clamp(118px, 22vh, 150px)" }}>
       <section aria-label="الإجراءات" className="grid w-44 auto-rows-fr gap-1.5">{actions.map(big)}</section>
 
       <section aria-label="لوحة الأرقام" className="flex w-56 flex-col gap-1">
-        <div className="truncate rounded-md border border-border bg-card px-2 py-0.5 text-[11px]" aria-live="polite">
+        <div className="shrink-0 truncate rounded-md border border-border bg-card px-2 py-0.5 text-[11px]" aria-live="polite">
           {line ? <>السطر {line.number}: <b>{line.name}</b> — الكمية <b dir="ltr" className="tabular-nums text-primary">{pad || line.quantity}</b></> : <span className="text-muted-foreground">اختر صنفًا لتعديل كميته من هنا.</span>}
         </div>
-        <div className="grid flex-1 grid-cols-3 gap-1 rounded-lg bg-[var(--tone-E8E3D8)] p-1">
+        <div className="grid min-h-0 flex-1 grid-cols-3 gap-1 rounded-lg bg-[var(--tone-E8E3D8)] p-1">
           {KEYS.map((key) => (
             <button key={key} type="button" disabled={locked || !line} onClick={() => onKey(key)} aria-label={key === "C" ? "مسح الكمية" : key === "." ? "فاصلة عشرية" : key}
               className="rounded-md border border-[var(--tone-CFC8BA)] bg-card text-sm font-semibold shadow-sm transition active:translate-y-px active:shadow-none hover:bg-accent disabled:opacity-50">
