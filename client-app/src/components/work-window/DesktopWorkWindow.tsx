@@ -219,6 +219,9 @@ export function DesktopWorkWindow({
   }, []);
   // What the screen inside asks for, each time it changes.
   useEffect(() => { if (maximized !== undefined) setIsMaximized(maximized); }, [maximized, maximizeRequest]);
+  // While the screen inside needs the whole area (maximized = true), the window stays maximized: shrunk, it would
+  // grow to fit that screen and run past the work area.
+  useEffect(() => { if (maximized === true && !isMaximized) setIsMaximized(true); }, [maximized, isMaximized]);
 
   // ResizeObserver واحد مستقر — لا يُعاد إنشاؤه مع كل render
   const resizeRef = useRef<ResizeObserver | null>(null);
