@@ -2440,7 +2440,7 @@ function QRSettingsPage() {
   return (
     <div className="min-h-full bg-[var(--tone-F4EFE7)] p-4 sm:p-5" dir="rtl">
       <div className="mx-auto max-w-6xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d8c7b1] bg-[var(--tone-FFFDF9)] px-4 py-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--tone-D8C7B1)] bg-[var(--tone-FFFDF9)] px-4 py-3 shadow-sm">
           <div>
             <h3 className="flex items-center gap-2 text-base font-bold text-[#4e321f]">
               <QrCode className="h-5 w-5 text-[#8a5a2b]" />
@@ -2456,7 +2456,7 @@ function QRSettingsPage() {
 
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_330px]">
           <div className="space-y-4">
-            <Card className="border-[#d8c7b1] shadow-sm">
+            <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -2470,7 +2470,7 @@ function QRSettingsPage() {
 
             {isEnabled && (
               <>
-                <Card className="border-[#d8c7b1] shadow-sm">
+                <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
                   <CardHeader className="border-b border-[var(--tone-EADFD1)] px-4 py-3">
                     <CardTitle className="text-sm font-bold text-[#4e321f]">نظام QR Code</CardTitle>
                   </CardHeader>
@@ -2487,14 +2487,14 @@ function QRSettingsPage() {
                         }`}
                       >
                         <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
-                          system === sys.id ? "border-[#8a5a2b] bg-[#8a5a2b]" : "border-[#c7b9a8]"
+                          system === sys.id ? "border-[#8a5a2b] bg-[#8a5a2b]" : "border-[var(--tone-C7B9A8)]"
                         }`}>
                           {system === sys.id && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#4e321f]">
                             {sys.label}
-                            <Badge variant="outline" className="border-[#d8c7b1] text-[10px]">{sys.country}</Badge>
+                            <Badge variant="outline" className="border-[var(--tone-D8C7B1)] text-[10px]">{sys.country}</Badge>
                           </span>
                           <span className="mt-1 block text-xs text-muted-foreground">{sys.description}</span>
                         </span>
@@ -2503,7 +2503,7 @@ function QRSettingsPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-[#d8c7b1] shadow-sm">
+                <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
                   <CardHeader className="border-b border-[var(--tone-EADFD1)] px-4 py-3">
                     <CardTitle className="text-sm font-bold text-[#4e321f]">بيانات المنشأة</CardTitle>
                   </CardHeader>
@@ -2518,7 +2518,7 @@ function QRSettingsPage() {
                         <Input value={taxNumber || "غير مكتمل"} readOnly className="mt-1 h-9 bg-[var(--tone-F7F1E9)] font-mono text-sm" />
                       </label>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#e5d4bc] bg-[var(--tone-FFF8ED)] px-3 py-2 text-[11px] text-[#765f4b]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--tone-E5D4BC)] bg-[var(--tone-FFF8ED)] px-3 py-2 text-[11px] text-[#765f4b]">
                       <span>يتم جلب بيانات المنشأة تلقائيًا من شاشة معلومات المؤسسة.</span>
                       <Button
                         type="button"
@@ -2537,7 +2537,7 @@ function QRSettingsPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-[#d8c7b1] shadow-sm">
+                <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
                   <CardHeader className="border-b border-[var(--tone-EADFD1)] px-4 py-3">
                     <CardTitle className="text-sm font-bold text-[#4e321f]">المستندات المطبق عليها QR</CardTitle>
                   </CardHeader>
@@ -2570,7 +2570,7 @@ function QRSettingsPage() {
                 </Card>
 
                 {system === "custom" && (
-                  <Card className="border-[#d8c7b1] shadow-sm">
+                  <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
                     <CardHeader className="border-b border-[var(--tone-EADFD1)] px-4 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <CardTitle className="text-sm font-bold text-[#4e321f]">قالب QR المخصص</CardTitle>
@@ -2580,14 +2580,14 @@ function QRSettingsPage() {
                       </div>
                     </CardHeader>
                     <CardContent className="space-y-2 p-4">
-                      {showHelp && <pre className="whitespace-pre-wrap rounded border border-[#e5d4bc] bg-[var(--tone-FFF8ED)] p-2 font-mono text-[10px] leading-5 text-[#765f4b]">{CUSTOM_TEMPLATE_HELP}</pre>}
+                      {showHelp && <pre className="whitespace-pre-wrap rounded border border-[var(--tone-E5D4BC)] bg-[var(--tone-FFF8ED)] p-2 font-mono text-[10px] leading-5 text-[#765f4b]">{CUSTOM_TEMPLATE_HELP}</pre>}
                       <Textarea value={customFormat} onChange={e => { setCustomFormat(e.target.value); setPreviewGenerated(false); setPreviewChecked(false); setDecodedPreview(null); setPreviewError(""); }}
                         rows={4} className="font-mono text-xs" placeholder="اكتب قالب QR المخصص هنا..." />
                     </CardContent>
                   </Card>
                 )}
 
-                <Card className="border-[#d8c7b1] shadow-sm">
+                <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
                   <CardHeader className="border-b border-[var(--tone-EADFD1)] px-4 py-3">
                     <CardTitle className="text-sm font-bold text-[#4e321f]">البيانات المضمنة داخل QR</CardTitle>
                   </CardHeader>
@@ -2609,7 +2609,7 @@ function QRSettingsPage() {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-4">
-            <Card className="border-[#d8c7b1] shadow-sm">
+            <Card className="border-[var(--tone-D8C7B1)] shadow-sm">
               <CardHeader className="border-b border-[var(--tone-EADFD1)] px-4 py-3">
                 <CardTitle className="flex items-center gap-2 text-sm font-bold text-[#4e321f]">
                   <Eye className="h-4 w-4 text-[#8a5a2b]" />
@@ -2704,7 +2704,7 @@ function QRSettingsPage() {
                   </div>
                 )}
                 {isEnabled && (
-                  <div className="rounded-md border border-[#e5d4bc] bg-[var(--tone-FFF8ED)] p-3 text-[11px] leading-5 text-[#765f4b]">
+                  <div className="rounded-md border border-[var(--tone-E5D4BC)] bg-[var(--tone-FFF8ED)] p-3 text-[11px] leading-5 text-[#765f4b]">
                     <p className="mb-1 font-bold text-[#70471f]">حالة QR</p>
                     <p>{previewGenerated ? "تم إنشاء المحتوى التجريبي." : "لم يتم إنشاء معاينة بعد."}</p>
                     <p>الحجم والموضع يحددهما قالب الطباعة، وليس إعدادًا عامًا هنا.</p>

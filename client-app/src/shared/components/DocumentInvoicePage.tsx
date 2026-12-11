@@ -1396,7 +1396,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
         className={config.docCategory === "purchase" ? "purchase-invoice-header" : "border-b px-3 pt-2 pb-1.5"}
         style={{
           background: config.docCategory === "purchase" ? "var(--tone-FBF8F3)" : "#fff",
-          borderColor: config.docCategory === "purchase" ? "#d8c7b5" : "#b0a89a",
+          borderColor: config.docCategory === "purchase" ? "var(--tone-D8C7B5)" : "#b0a89a",
           boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
         }}
       >
@@ -1462,7 +1462,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                     >
                       <button
                         type="button"
-                        className="block w-full px-2 py-1 text-right text-sm hover:bg-[#eadbc9]"
+                        className="block w-full px-2 py-1 text-right text-sm hover:bg-[var(--tone-EADBC9)]"
                         onClick={() => handlePurchaseBranchSelect("")}
                       >
                         بدون اختيار
@@ -1471,7 +1471,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                         <button
                           key={option.value}
                           type="button"
-                          className={`block w-full px-2 py-1 text-right text-sm hover:bg-[#eadbc9] ${
+                          className={`block w-full px-2 py-1 text-right text-sm hover:bg-[var(--tone-EADBC9)] ${
                             option.value === selectedPurchaseBranchValue ? "bg-[#d9e9fa]" : ""
                           }`}
                           onClick={() => handlePurchaseBranchSelect(option.value)}
@@ -1527,7 +1527,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                     </button>
                     {supplierPickerOpen && (
                       <div className="absolute right-0 z-50 mt-0 w-full overflow-hidden rounded border border-[#c8ad93] bg-[var(--tone-FFFDF8)] shadow-lg">
-                        <div className="border-b border-[#decdbb] p-1">
+                        <div className="border-b border-[var(--tone-DECDBB)] p-1">
                           <input
                             autoFocus
                             value={supplierSearch}
@@ -1540,14 +1540,14 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                           />
                         </div>
                         <div className="max-h-48 overflow-y-auto">
-                          <button type="button" className="block w-full px-2 py-1 text-right text-sm hover:bg-[#eadbc9]" onClick={() => selectSupplier("")}>
+                          <button type="button" className="block w-full px-2 py-1 text-right text-sm hover:bg-[var(--tone-EADBC9)]" onClick={() => selectSupplier("")}>
                             بدون اختيار
                           </button>
                           {filteredSuppliers.map((supplier: any) => (
                             <button
                               type="button"
                               key={supplier.id}
-                              className={`block w-full px-2 py-1 text-right text-sm hover:bg-[#eadbc9] ${supplier.id === partyId ? "bg-[#d9e9fa]" : ""}`}
+                              className={`block w-full px-2 py-1 text-right text-sm hover:bg-[var(--tone-EADBC9)] ${supplier.id === partyId ? "bg-[#d9e9fa]" : ""}`}
                               onClick={() => selectSupplier(String(supplier.id))}
                             >
                               <span className="block">{supplier.name}</span>
@@ -2224,7 +2224,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                     onClick={() => setNewSupplierType("individual")}
                     className={`flex-1 rounded border px-3 py-1.5 text-xs font-bold ${
                       newSupplierType === "individual"
-                        ? "border-[#8a5a2b] bg-[#eadbc9] text-[#4b3424]"
+                        ? "border-[#8a5a2b] bg-[var(--tone-EADBC9)] text-[#4b3424]"
                         : "border-gray-300 bg-white text-gray-600"
                     }`}
                   >
@@ -2235,7 +2235,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
                     onClick={() => setNewSupplierType("organization")}
                     className={`flex-1 rounded border px-3 py-1.5 text-xs font-bold ${
                       newSupplierType === "organization"
-                        ? "border-[#8a5a2b] bg-[#eadbc9] text-[#4b3424]"
+                        ? "border-[#8a5a2b] bg-[var(--tone-EADBC9)] text-[#4b3424]"
                         : "border-gray-300 bg-white text-gray-600"
                     }`}
                   >
