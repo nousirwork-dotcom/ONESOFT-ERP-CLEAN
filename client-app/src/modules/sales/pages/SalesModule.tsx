@@ -2181,6 +2181,8 @@ function SalesInvoiceListView() {
   const [mode, setMode]             = useState<"list" | "form" | "view">("list");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(null);
   const invoiceCloseRequestRef = useRef<() => void>(() => {});
+  // The invoice's touch layout takes the whole work area.
+  const [invoiceTouch, setInvoiceTouch] = useState(false);
   const [invoiceTypeName, setInvoiceTypeName]     = useState<string>("");
 
   const applyPeriod = (p: string) => {
@@ -2541,10 +2543,12 @@ function SalesInvoiceListView() {
             ? "عرض / تعديل فاتورة مبيعات"
             : (invoiceTypeName ? `إنشاء ${invoiceTypeName}` : "فاتورة مبيعات جديدة")}
           preset="wide"
+          maximized={invoiceTouch}
           onClose={() => invoiceCloseRequestRef.current()}
         >
           <div className="h-full overflow-auto">
             <SalesInvoicePageNew
+              onTouchChange={setInvoiceTouch}
               initialInvoiceId={mode === "view" ? selectedInvoiceId! : undefined}
               onDocTypeChange={setInvoiceTypeName}
               onClose={() => { setMode("list"); setSelectedInvoiceId(null); setInvoiceTypeName(""); refetch(); }}

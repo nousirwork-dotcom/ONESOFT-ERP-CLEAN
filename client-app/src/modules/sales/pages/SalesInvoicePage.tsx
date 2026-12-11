@@ -206,7 +206,9 @@ function playProductBeep() {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, onClose, registerClose }: { initialInvoiceId?: number; onDocTypeChange?: (name: string) => void; onClose?: () => void; registerClose?: (requestClose: () => void) => void } = {}) {
+export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, onClose, registerClose, onTouchChange }: {
+  /** The touch layout was switched on or off: the window around takes the whole work area for it. */
+  onTouchChange?: (on: boolean) => void; initialInvoiceId?: number; onDocTypeChange?: (name: string) => void; onClose?: () => void; registerClose?: (requestClose: () => void) => void } = {}) {
   const { isAr } = useLang();
   const { user: currentUser } = useAuth();
   const canChangeSeller = useMemo(() =>
@@ -375,7 +377,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const [touchPad, setTouchPad] = useState("");
   const groupsQuery = trpc.categories.list.useQuery(undefined, { enabled: touch, staleTime: 60_000 });
   const tabInFront = useIsTabInFront();
-  useEffect(() => { localStorage.setItem("onesoft_sales_touch", touch ? "1" : "0"); }, [touch]);
+  useEffect(() => { localStorage.setItem("onesoft_sales_touch", touch ? "1" : "0"); onTouchChange?.(touch); }, [touch, onTouchChange]);
   useEffect(() => {
     if (!tabInFront) return;
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.altKey && e.key === "F1") { e.preventDefault(); setTouch((on) => !on); } };
@@ -2329,7 +2331,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>
 
       {/* ── Main Tab Bar ─────────────────────────────────────────────────── */}
-      <div data-ui="tabs" style={{ display: "flex", gap: 0, borderBottom: "1px solid #b0a89a", background: "var(--tone-F2F0EC)", padding: "0 10px" }}>
+      <div data-ui="tabs" style={{ display: touch && activeMainTab === "invoice" ? "none" : "flex", gap: 0, borderBottom: "1px solid #b0a89a", background: "var(--tone-F2F0EC)", padding: "0 10px" }}>
         {[
           { id: "invoice", label: "📋 بيانات الفاتورة" },
           { id: "zatca",   label: "🏛️ الهيئة (ZATCA)", disabled: !currentInvId },
@@ -2447,10 +2449,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       )}
 
       {/* ── Lines Table ─────────────────────────────────────────────────── */}
-      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[340px]" : ""}`}>
+      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[300px]" : ""}`}>
 
       {/* جدول السطور (يمين) */}
-      <div className={`flex-1 overflow-auto bg-white ${touch ? "min-h-[120px]" : ""}`}>
+      <div className={`flex-1 overflow-auto bg-white ${touch ? "min-h-[96px]" : ""}`}>
         <table className="w-full border-collapse" style={{ fontSize: "var(--work-font-size, 12px)" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup />
@@ -2883,7 +2885,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>{/* end flex wrapper */}
 
       {/* ── Totals Bar (مبسّط) ──────────────────────────────────────────── */}
-      <div data-ui="status" style={{ background: "var(--tone-E8E4DC)", borderTop: "1px solid #b0a89a" }}>
+      <div data-ui="status" style={{ display: touch && activeMainTab === "invoice" ? "none" : undefined, background: "var(--tone-E8E4DC)", borderTop: "1px solid #b0a89a" }}>
         {/* Status + Shortcuts row */}
         <div className="flex items-center justify-between px-3 py-1" style={{ fontSize: "10px", color: "#666" }}>
           <div className="flex gap-4">

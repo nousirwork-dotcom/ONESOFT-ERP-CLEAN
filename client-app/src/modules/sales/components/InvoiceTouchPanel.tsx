@@ -93,7 +93,7 @@ export function TouchPad({ locked, line, pad, onKey, actions, tools }: {
     </button>
   );
   return (
-    <div dir="rtl" className="flex shrink-0 items-stretch justify-center gap-3 border-t border-[var(--tone-D4CDC1)] bg-[var(--tone-F4F1EC)] px-3 py-2" style={{ height: 190 }}>
+    <div dir="rtl" className="flex shrink-0 items-stretch justify-center gap-3 border-t border-[var(--tone-D4CDC1)] bg-[var(--tone-F4F1EC)] px-3 py-2" style={{ height: 144 }}>
       <section aria-label="الإجراءات" className="grid w-44 auto-rows-fr gap-1.5">{actions.map(big)}</section>
 
       <section aria-label="لوحة الأرقام" className="flex w-56 flex-col gap-1">

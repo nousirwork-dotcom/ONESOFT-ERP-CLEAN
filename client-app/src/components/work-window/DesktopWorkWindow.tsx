@@ -47,6 +47,11 @@ export interface DesktopWorkWindowProps {
    */
   autoMaximize?: boolean;
   /**
+   * The screen inside asks for the whole work area (true) or its usual size (false), e.g. the sales invoice's
+   * touch layout; the user can still change it with the window's own button. Left out: the window decides.
+   */
+  maximized?: boolean;
+  /**
    * وضع احتواء الحجم:
    * - "clamp" (افتراضي) — يقص الحجم داخل المساحة المتاحة دون تكبير أبداً.
    * - "auto"            — يحاول فتح النافذة بالحجم المطلوب، وإذا ضاقت المساحة يُكبّر.
@@ -94,6 +99,7 @@ export function DesktopWorkWindow({
   placement = "top-right",
   defaultSize: customDefaultSize,
   autoMaximize = false,
+  maximized,
   fitMode = "clamp",
   minWidth: minWProp,
   minHeight: minHProp,
@@ -208,6 +214,8 @@ export function DesktopWorkWindow({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // What the screen inside asks for, each time it changes.
+  useEffect(() => { if (maximized !== undefined) setIsMaximized(maximized); }, [maximized]);
 
   // ResizeObserver واحد مستقر — لا يُعاد إنشاؤه مع كل render
   const resizeRef = useRef<ResizeObserver | null>(null);
