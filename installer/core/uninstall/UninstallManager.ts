@@ -145,6 +145,7 @@ export class UninstallManager {
     if (process.platform !== 'win32') return;
     const ruleNames = [
       'OneSoft ERP',
+      'OneSoft ERP VPN',
       'OneSoft Server',
       'OneSoft Backend',
       'OneSoft Client',

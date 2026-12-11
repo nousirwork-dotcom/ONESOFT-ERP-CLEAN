@@ -205,6 +205,7 @@ FunctionEnd
 
     ; قواعد جدار الحماية الخاصة بـ OneSoft
     nsExec::Exec 'netsh advfirewall firewall delete rule name="OneSoft ERP"'
+    nsExec::Exec 'netsh advfirewall firewall delete rule name="OneSoft ERP VPN"'
     nsExec::Exec 'netsh advfirewall firewall delete rule name="OneSoft Server"'
     nsExec::Exec 'netsh advfirewall firewall delete rule name="OneSoft Backend"'
     nsExec::Exec 'netsh advfirewall firewall delete rule name="OneSoft Client"'
