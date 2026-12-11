@@ -11,8 +11,8 @@ import { forDocuments } from "@/shared/lib/documentProducts";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
-import { FilePlus2, Hand, Plus, Save, StickyNote, Trash2, X } from "lucide-react";
-import InvoiceTouchPanel, { type TouchItem } from "../components/InvoiceTouchPanel";
+import { FilePlus2, Hand, LayoutList, LogOut, Plus, Printer, Save, StickyNote, Trash2, X } from "lucide-react";
+import { TouchPad, TouchSide, type TouchItem } from "../components/InvoiceTouchPanel";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
@@ -1880,7 +1880,18 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       {opening && <div role="status" className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--background)] text-sm text-muted-foreground">جاري فتح الفاتورة...</div>}
       {/* ── Main Content: outer flex row (left-col + summary) ──────────── */}
       <div className="flex-1 flex overflow-hidden" dir="rtl">
-      <div className={`flex-1 flex flex-col ${touch ? "overflow-y-auto" : "overflow-hidden"}`} style={{ maxWidth: 1400, marginInline: "auto", width: "100%" }}>
+      {touch && activeMainTab === "invoice" && (
+        <TouchSide
+          items={(productsQuery.data ?? []) as TouchItem[]}
+          groups={(groupsQuery.data ?? []).map((g: any) => ({ id: g.id, name: g.name }))}
+          locked={erpMode === "view" || isPosted}
+          onPick={pickTile}
+          number={invoiceNumber}
+          quantity={lines.reduce((sum, l) => sum + (l.productId ? parseFloat(l.quantity) || 0 : 0), 0)}
+          total={netTotal}
+        />
+      )}
+      <div className={`flex-1 flex flex-col ${touch ? "overflow-y-auto" : "overflow-hidden"}`} style={{ maxWidth: touch ? undefined : 1400, marginInline: "auto", width: "100%" }}>
 
       {/* ── Header Form ─────────────────────────────────────────────────── */}
       <div data-ui="header" className="border-b border-[#b0a89a] px-3 pt-2 pb-2" style={{ background: "#FFFFFF", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
@@ -2436,7 +2447,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       )}
 
       {/* ── Lines Table ─────────────────────────────────────────────────── */}
-      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[400px]" : ""}`}>
+      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[340px]" : ""}`}>
 
       {/* جدول السطور (يمين) */}
       <div className={`flex-1 overflow-auto bg-white ${touch ? "min-h-[120px]" : ""}`}>
@@ -2682,11 +2693,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         const locked = erpMode === "view" || isPosted;
         const row = touchRow != null && lines[touchRow]?.productId ? lines[touchRow] : null;
         return (
-          <InvoiceTouchPanel
-            items={(productsQuery.data ?? []) as TouchItem[]}
-            groups={(groupsQuery.data ?? []).map((g: any) => ({ id: g.id, name: g.name }))}
+          <TouchPad
             locked={locked}
-            onPick={pickTile}
             line={row ? { number: touchRow! + 1, name: row.productName, quantity: row.quantity } : null}
             pad={touchPad}
             onKey={touchKey}
@@ -2694,7 +2702,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
               { label: "حفظ ودفع", icon: <Save className="h-4 w-4" aria-hidden />, onClick: () => void handleSave(), tone: "primary", disabled: locked },
               { label: "مسودة", icon: <StickyNote className="h-4 w-4" aria-hidden />, onClick: () => void handleSaveDraft(), disabled: locked },
               { label: "حذف السطر", icon: <Trash2 className="h-4 w-4" aria-hidden />, onClick: () => { if (touchRow != null) { deleteLine(touchRow); setTouchRow(null); setTouchPad(""); } }, tone: "danger", disabled: locked || !row, hint: row ? `حذف السطر ${touchRow! + 1}` : "اختر صنفًا أولًا" },
-              { label: "فاتورة جديدة", icon: <FilePlus2 className="h-4 w-4" aria-hidden />, onClick: () => { handleNew(); setTouchRow(null); setTouchPad(""); } },
+            ]}
+            tools={[
+              { label: "جديدة", icon: <FilePlus2 className="h-4 w-4" aria-hidden />, onClick: () => { handleNew(); setTouchRow(null); setTouchPad(""); }, hint: "فاتورة جديدة" },
+              { label: "طباعة", icon: <Printer className="h-4 w-4" aria-hidden />, onClick: () => sipHandlers.print?.() },
+              { label: "العادي", icon: <LayoutList className="h-4 w-4" aria-hidden />, onClick: () => setTouch(false), hint: "الرجوع إلى الشكل العادي (Alt+F1)" },
+              { label: "إغلاق", icon: <LogOut className="h-4 w-4" aria-hidden />, onClick: requestWorkClose, tone: "danger", hint: "إغلاق الفاتورة" },
             ]}
           />
         );
@@ -2705,7 +2718,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       {/* ── لوحة الإجماليات (يسار) ──────────────────────────────────────── */}
       <div
         data-ui="summary"
-        className="border-r border-[#b0a89a] overflow-y-auto flex-shrink-0"
+        className={`border-r border-[#b0a89a] overflow-y-auto flex-shrink-0 ${touch && activeMainTab === "invoice" ? "hidden" : ""}`}
         style={{ width: "320px", minWidth: "320px", background: "var(--tone-F4F1EC)" }}
       >
         {/* عنوان اللوحة — ثابت دائماً في الأعلى */}
