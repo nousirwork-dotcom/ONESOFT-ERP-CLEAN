@@ -47,7 +47,7 @@
 
 .purchase-invoice-header {
   display: block;
-  padding: 5px 8px 6px;
+  padding: 4px 8px 3px;
   background: var(--purchase-panel-bg);
   border-bottom: 1px solid var(--purchase-border);
   box-shadow: 0 1px 2px rgba(82, 53, 31, 0.08);
@@ -79,7 +79,7 @@
   grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
   gap: 5px;
-  margin-bottom: 6px;
+  margin-bottom: 3px;
 }
 
 .purchase-field-row-start {
@@ -103,8 +103,8 @@
 .purchase-field-control textarea,
 .purchase-reference-button {
   width: 100%;
-  min-height: 32px;
-  padding: 4px 7px;
+  min-height: 26px;
+  padding: 2px 7px;
   color: #241b15;
   background: var(--purchase-input-bg);
   border: 1px solid var(--purchase-border);
@@ -116,7 +116,7 @@
 }
 
 .purchase-field-control textarea {
-  min-height: 88px;
+  min-height: 54px;
   resize: vertical;
 }
 
@@ -155,8 +155,8 @@
 
 .purchase-total-group,
 .purchase-net-total {
-  min-height: 94px;
-  padding: 6px 9px;
+  min-height: 72px;
+  padding: 4px 9px;
   background: rgba(255, 255, 255, .68);
   border: 1px solid var(--purchase-border);
   border-radius: 3px;
@@ -166,7 +166,7 @@
   display: grid;
   grid-template-columns: 1fr 92px;
   align-items: center;
-  gap: 3px 4px;
+  gap: 2px 4px;
   color: #4e4842;
   font-size: 10px;
 }
@@ -203,8 +203,8 @@
 .purchase-net-total strong {
   margin-top: 3px;
   color: #4c834b;
-  font-size: 26px;
-  line-height: 29px;
+  font-size: 24px;
+  line-height: 26px;
 }
 
 .purchase-net-total small {

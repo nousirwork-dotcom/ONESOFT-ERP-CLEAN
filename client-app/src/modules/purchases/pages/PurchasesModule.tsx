@@ -10,6 +10,7 @@ import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import PurchaseInvoicePage from "./PurchaseInvoicePage";
+import DocumentWindow from "@/shared/components/DocumentWindow";
 import PurchaseReturnPage from "./PurchaseReturnPage";
 import PurchaseOrderPage from "./PurchaseOrderPage";
 import {
@@ -1018,7 +1019,7 @@ export function PurchaseOrdersPage() {
   return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><PurchaseOrderPage /></div>;
 }
 export function PurchaseInvoicesPage() {
-  return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><PurchaseInvoicePage /></div>;
+  return <DocumentWindow title="فاتورة مشتريات">{(props) => <PurchaseInvoicePage {...props} />}</DocumentWindow>;
 }
 export function PurchaseReturnsPage() {
   return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><PurchaseReturnPage /></div>;

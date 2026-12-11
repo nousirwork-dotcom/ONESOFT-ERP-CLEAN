@@ -231,7 +231,14 @@ function ProductNameCell({
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
-export default function DocumentInvoicePage({ config }: { config: DocPageConfig }) {
+export default function DocumentInvoicePage({ config, onExit, registerExit }: {
+  config: DocPageConfig;
+  /** Leaving the document (after the unsaved-changes check), e.g. closing the window it opens in. */
+  onExit?: () => void;
+  /** Hands over «خروج» with its unsaved-changes check, for the window's own close button. */
+  registerExit?: (requestExit: () => void) => void;
+}) {
+  const onExitRef = useRef(onExit); onExitRef.current = onExit;
   const themeColor = config.themeColor ?? "#406B93";
 
   // ── State ──────────────────────────────────────────────────────────────────
@@ -1297,6 +1304,10 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
 
   // ── Unified Toolbar ──────────────────────────────────────────────────────────
   const _tbRef = useRef<any>({});
+  /** «خروج»: asks first when there are unsaved changes. */
+  const requestExitRef = useRef(() => {});
+  requestExitRef.current = () => { const s = _tbRef.current; const dirty = s.erpMode === "new" || s.erpMode === "edit"; const doExit = () => (onExitRef.current ? onExitRef.current() : toast.info("أغلق التبويب لإغلاق الشاشة")); if (dirty) { s.setPendingNav(() => doExit); s.setShowUnsaved(true); } else doExit(); };
+  useEffect(() => { registerExit?.(() => requestExitRef.current()); }, [registerExit]);
   _tbRef.current = {
     erpMode, isSaving, savedInvoiceId, isPosted, isPrintEnabled, config, handleSave,
     handleNew, handleDuplicate, setErpMode, setPendingNav, setShowUnsaved,
@@ -1334,7 +1345,7 @@ export default function DocumentInvoicePage({ config }: { config: DocPageConfig 
           s.setShowPrintModal(true);
         },
       },
-      exit: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => { const s = _tbRef.current; const dirty = s.erpMode === "new" || s.erpMode === "edit"; const doExit = () => toast.info("أغلق التبويب لإغلاق الشاشة"); if (dirty) { s.setPendingNav(() => doExit); s.setShowUnsaved(true); } else doExit(); } },
+      exit: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => requestExitRef.current() },
     }) as unknown as ToolbarActionMap;
   }, [erpMode, isSaving, savedInvoiceId, isPosted, isPrintEnabled, config, navHasRecord, navHasPrevious, navHasNext, navHandlers]);
   const toolbarTools = useMemo(() => {
