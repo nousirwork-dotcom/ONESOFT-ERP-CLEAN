@@ -53,6 +53,8 @@ export interface DesktopWorkWindowProps {
   maximized?: boolean;
   /** Asks again for `maximized` each time it changes (e.g. each document the screen opens), even if the user resized in between. */
   maximizeRequest?: number;
+  /** Opens taking the whole work area; the user can restore it to its usual size with the window's button. */
+  startMaximized?: boolean;
   /**
    * وضع احتواء الحجم:
    * - "clamp" (افتراضي) — يقص الحجم داخل المساحة المتاحة دون تكبير أبداً.
@@ -103,6 +105,7 @@ export function DesktopWorkWindow({
   autoMaximize = false,
   maximized,
   maximizeRequest,
+  startMaximized = false,
   fitMode = "clamp",
   minWidth: minWProp,
   minHeight: minHProp,
@@ -193,7 +196,7 @@ export function DesktopWorkWindow({
   }, []); // intentional: run once on mount/unmount
 
   /* ─── حالة النافذة ─── */
-  const [isMaximized, setIsMaximized] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(startMaximized);
   const [dragOffset, setDragOffset]   = useState<{ x: number; y: number } | null>(null);
   const [shaking,    setShaking]      = useState(false);
   const dx = dragOffset?.x ?? 0;
@@ -212,7 +215,7 @@ export function DesktopWorkWindow({
 
   // إعادة ضبط isMaximized عند كل فتح جديد
   useEffect(() => {
-    if (!autoMaximize) {
+    if (!autoMaximize && !startMaximized) {
       setIsMaximized(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1968,8 +1968,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         )}
       </div>
 
-      {/* ── Lines Table ───────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-auto bg-white border-b border-[#b0a89a]">
+      {/* ── Lines Table: room for five lines even with one (three on short screens, so the totals stay in view), as the journal entry ─────── */}
+      <div className="flex-1 overflow-auto bg-white border-b border-[#b0a89a]" style={{ minHeight: "max(calc(var(--app-table-row-height, 34px) * 2.5 + 40px), min(calc(var(--app-table-row-height, 34px) * 5 + 40px), calc(100vh - 630px)))" }}>
         <table className="w-full border-collapse" style={{ fontSize: config.docCategory === "purchase" ? "13px" : "12px" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup />
