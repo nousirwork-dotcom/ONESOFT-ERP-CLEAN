@@ -2,7 +2,7 @@ import { menuSections } from "./SalesMenu";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import ModuleShell from "@/shared/components/ModuleShell";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate } from "@/shared/utils/dateUtils";
@@ -2183,6 +2183,9 @@ function SalesInvoiceListView() {
   const invoiceCloseRequestRef = useRef<() => void>(() => {});
   // The invoice's touch layout takes the whole work area.
   const [invoiceTouch, setInvoiceTouch] = useState(false);
+  const [invoiceTouchAsk, setInvoiceTouchAsk] = useState(0);
+  // Stable, so the invoice can report on every document it opens without a render loop.
+  const onInvoiceTouch = useCallback((on: boolean) => { setInvoiceTouch(on); setInvoiceTouchAsk((n) => n + 1); }, []);
   const [invoiceTypeName, setInvoiceTypeName]     = useState<string>("");
 
   const applyPeriod = (p: string) => {
@@ -2544,11 +2547,12 @@ function SalesInvoiceListView() {
             : (invoiceTypeName ? `إنشاء ${invoiceTypeName}` : "فاتورة مبيعات جديدة")}
           preset="wide"
           maximized={invoiceTouch}
+          maximizeRequest={invoiceTouchAsk}
           onClose={() => invoiceCloseRequestRef.current()}
         >
           <div className="h-full overflow-auto">
             <SalesInvoicePageNew
-              onTouchChange={setInvoiceTouch}
+              onTouchChange={onInvoiceTouch}
               initialInvoiceId={mode === "view" ? selectedInvoiceId! : undefined}
               onDocTypeChange={setInvoiceTypeName}
               onClose={() => { setMode("list"); setSelectedInvoiceId(null); setInvoiceTypeName(""); refetch(); }}

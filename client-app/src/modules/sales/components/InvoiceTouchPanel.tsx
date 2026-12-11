@@ -74,7 +74,7 @@ export function TouchSide({ items, groups, locked, onPick, number, quantity, tot
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", ".", "0"] as const;
 
-/** Under the lines: the large buttons, the keypad for the chosen line's quantity, and the smaller buttons. */
+/** Under the lines: the large buttons, the keypad for the chosen line's quantity, and the smaller buttons (what the window's own bar already has is left out). */
 export function TouchPad({ locked, line, pad, onKey, actions, tools }: {
   locked: boolean;
   /** The line the keypad acts on: its number, item and quantity. */
@@ -110,7 +110,7 @@ export function TouchPad({ locked, line, pad, onKey, actions, tools }: {
         </div>
       </section>
 
-      <section aria-label="أدوات" className="grid w-32 grid-cols-2 auto-rows-fr gap-1.5">
+      <section aria-label="أدوات" className={`grid auto-rows-fr gap-1.5 ${tools.length > 1 ? "w-32 grid-cols-2" : "w-24"}`}>
         {tools.map((a) => (
           <button key={a.label} type="button" disabled={a.disabled} onClick={a.onClick} title={a.hint ?? a.label} aria-label={a.label}
             className={`flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-card text-[10px] shadow-sm transition active:translate-y-px active:shadow-none hover:bg-accent disabled:opacity-50 ${a.tone === "danger" ? "border-red-300 text-red-700" : "border-border"}`}>

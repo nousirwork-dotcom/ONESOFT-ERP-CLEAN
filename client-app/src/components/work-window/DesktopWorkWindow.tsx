@@ -51,6 +51,8 @@ export interface DesktopWorkWindowProps {
    * touch layout; the user can still change it with the window's own button. Left out: the window decides.
    */
   maximized?: boolean;
+  /** Asks again for `maximized` each time it changes (e.g. each document the screen opens), even if the user resized in between. */
+  maximizeRequest?: number;
   /**
    * وضع احتواء الحجم:
    * - "clamp" (افتراضي) — يقص الحجم داخل المساحة المتاحة دون تكبير أبداً.
@@ -100,6 +102,7 @@ export function DesktopWorkWindow({
   defaultSize: customDefaultSize,
   autoMaximize = false,
   maximized,
+  maximizeRequest,
   fitMode = "clamp",
   minWidth: minWProp,
   minHeight: minHProp,
@@ -215,7 +218,7 @@ export function DesktopWorkWindow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // What the screen inside asks for, each time it changes.
-  useEffect(() => { if (maximized !== undefined) setIsMaximized(maximized); }, [maximized]);
+  useEffect(() => { if (maximized !== undefined) setIsMaximized(maximized); }, [maximized, maximizeRequest]);
 
   // ResizeObserver واحد مستقر — لا يُعاد إنشاؤه مع كل render
   const resizeRef = useRef<ResizeObserver | null>(null);

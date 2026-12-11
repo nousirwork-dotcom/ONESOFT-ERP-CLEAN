@@ -11,7 +11,7 @@ import { forDocuments } from "@/shared/lib/documentProducts";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
-import { FilePlus2, Hand, LayoutList, LogOut, Plus, Printer, Save, StickyNote, Trash2, X } from "lucide-react";
+import { Hand, LayoutList, Plus, Save, X } from "lucide-react";
 import { TouchPad, TouchSide, type TouchItem } from "../components/InvoiceTouchPanel";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { toast } from "sonner";
@@ -377,7 +377,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const [touchPad, setTouchPad] = useState("");
   const groupsQuery = trpc.categories.list.useQuery(undefined, { enabled: touch, staleTime: 60_000 });
   const tabInFront = useIsTabInFront();
-  useEffect(() => { localStorage.setItem("onesoft_sales_touch", touch ? "1" : "0"); onTouchChange?.(touch); }, [touch, onTouchChange]);
+  useEffect(() => { localStorage.setItem("onesoft_sales_touch", touch ? "1" : "0"); }, [touch]);
+  // Reported on every switch and on every document opened, so the window takes the whole area again for it.
+  useEffect(() => { onTouchChange?.(touch); }, [touch, onTouchChange, navInvoiceId, savedInvoiceId]);
   useEffect(() => {
     if (!tabInFront) return;
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.altKey && e.key === "F1") { e.preventDefault(); setTouch((on) => !on); } };
@@ -2702,14 +2704,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             onKey={touchKey}
             actions={[
               { label: "حفظ ودفع", icon: <Save className="h-4 w-4" aria-hidden />, onClick: () => void handleSave(), tone: "primary", disabled: locked },
-              { label: "مسودة", icon: <StickyNote className="h-4 w-4" aria-hidden />, onClick: () => void handleSaveDraft(), disabled: locked },
-              { label: "حذف السطر", icon: <Trash2 className="h-4 w-4" aria-hidden />, onClick: () => { if (touchRow != null) { deleteLine(touchRow); setTouchRow(null); setTouchPad(""); } }, tone: "danger", disabled: locked || !row, hint: row ? `حذف السطر ${touchRow! + 1}` : "اختر صنفًا أولًا" },
             ]}
             tools={[
-              { label: "جديدة", icon: <FilePlus2 className="h-4 w-4" aria-hidden />, onClick: () => { handleNew(); setTouchRow(null); setTouchPad(""); }, hint: "فاتورة جديدة" },
-              { label: "طباعة", icon: <Printer className="h-4 w-4" aria-hidden />, onClick: () => sipHandlers.print?.() },
               { label: "العادي", icon: <LayoutList className="h-4 w-4" aria-hidden />, onClick: () => setTouch(false), hint: "الرجوع إلى الشكل العادي (Alt+F1)" },
-              { label: "إغلاق", icon: <LogOut className="h-4 w-4" aria-hidden />, onClick: requestWorkClose, tone: "danger", hint: "إغلاق الفاتورة" },
             ]}
           />
         );
