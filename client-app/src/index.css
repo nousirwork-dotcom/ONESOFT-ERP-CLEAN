@@ -460,3 +460,34 @@ body.form-stepping [data-slot="dialog-overlay"], body.form-stepping [data-slot="
 
 /* Lists show no arrow anywhere in the program; a right click opens them (main.tsx, and SelectTrigger). */
 select { appearance: none; -webkit-appearance: none; background-image: none !important; }
+
+/* ─── Modules' tabs at the top: raised (3D) or glossy, chosen in the branding settings ───────────────────
+   Their colours come from the brand colour and the surfaces' shades, so they follow every look. */
+/* A light tab on any bar: the coloured bar turns its text white, so the tab sets the card's text colour. */
+:root[data-tabs="raised"] .module-tab, :root[data-tabs="glossy"] .module-tab {
+  border-radius: 9px !important; color: var(--card-foreground) !important; border: 1px solid var(--tone-CFC8BA);
+  transition: transform .08s, box-shadow .08s, filter .15s;
+}
+:root[data-tabs="raised"] .module-tab {
+  background: linear-gradient(#FFFFFF, var(--tone-E8E3D8));
+  box-shadow: 0 3px 0 var(--tone-C0BAB2), 0 4px 6px rgb(60 45 25 / .18);
+}
+:root[data-tabs="raised"] .module-tab:active, :root[data-tabs="raised"] .module-tab.is-active {
+  transform: translateY(2px); box-shadow: 0 1px 0 color-mix(in srgb, var(--primary) 60%, #000), 0 2px 3px rgb(0 0 0 / .2);
+}
+:root[data-tabs="glossy"] .module-tab {
+  background: linear-gradient(#FFFFFF 0%, var(--tone-F4F1EC) 48%, var(--tone-E8E3D8) 52%, var(--tone-F0EDE6) 100%);
+  box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 4px rgb(60 45 25 / .15);
+}
+:root[data-tabs="raised"] .module-tab.is-active {
+  background: linear-gradient(color-mix(in srgb, var(--primary) 78%, #FFFFFF), var(--primary));
+}
+:root[data-tabs="glossy"] .module-tab.is-active {
+  background: linear-gradient(color-mix(in srgb, var(--primary) 65%, #FFFFFF) 0%, color-mix(in srgb, var(--primary) 85%, #FFFFFF) 48%, var(--primary) 52%, color-mix(in srgb, var(--primary) 90%, #FFFFFF) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 2px 5px rgb(30 50 80 / .3);
+}
+:root[data-tabs="raised"] .module-tab.is-active, :root[data-tabs="glossy"] .module-tab.is-active {
+  color: #FFFFFF !important; border-color: color-mix(in srgb, var(--primary) 70%, #000); outline: none !important;
+}
+:root[data-tabs="raised"] .module-tab:not(.is-active) svg, :root[data-tabs="glossy"] .module-tab:not(.is-active) svg { color: var(--card-foreground); opacity: .6; }
+:root[data-tabs="raised"] .module-tab:not(.is-active):hover, :root[data-tabs="glossy"] .module-tab:not(.is-active):hover { filter: brightness(1.04); }

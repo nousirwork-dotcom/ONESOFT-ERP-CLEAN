@@ -487,7 +487,7 @@ function HorizontalNav({ user }: { user: any }) {
           return (
             <DropdownMenu key={item.path}>
               <DropdownMenuTrigger asChild>
-                <button className={`
+                <button className={`module-tab ${hasActiveChild ? "is-active" : ""}
                   relative flex items-center gap-2 px-3.5 mx-0.5 my-1.5
                   text-[14.5px] font-[500] whitespace-nowrap
                   transition-colors duration-150 outline-none
@@ -525,7 +525,7 @@ function HorizontalNav({ user }: { user: any }) {
           <button
             key={item.path}
             onClick={() => isDashboardItem ? toggleDashboard() : openTab(item.path, item.label, item.icon)}
-            className={`
+            className={`module-tab ${isActive ? "is-active" : ""}
               relative flex items-center gap-2 px-3.5 mx-0.5 my-1.5
               text-[14.5px] font-[500] whitespace-nowrap
               transition-colors duration-150

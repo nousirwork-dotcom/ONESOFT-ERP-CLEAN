@@ -23,6 +23,8 @@ export interface BrandingSettings {
   startup_page:               'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened';
   /** The surfaces' shades: cream, or the neutral grey of the same lightness. */
   tone?:                      'cream' | 'grey';
+  /** How the modules' tabs at the top look: flat, raised (3D) or glossy. */
+  tab_style?:                 'flat' | 'raised' | 'glossy';
 }
 
 export const DEFAULT_BRANDING: BrandingSettings = {
@@ -114,6 +116,7 @@ export function applyCssVariables(s: BrandingSettings): void {
       try { root.style.setProperty(v, val); } catch { /* ignore */ }
     };
     root.dataset.tone = s.tone === 'grey' ? 'grey' : 'cream';
+    root.dataset.tabs = s.tab_style === 'raised' || s.tab_style === 'glossy' ? s.tab_style : 'flat';
 
     set('--primary',                     s.primary_color);
     set('--ring',                        s.primary_color);

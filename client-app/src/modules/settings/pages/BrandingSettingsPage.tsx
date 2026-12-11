@@ -80,6 +80,12 @@ const LOOKS = [
   look('رمادي', '#47525E', '#E1E4E8', '#EEF0F2', '#F1F2F4', '#262D36', 'linear-gradient(145deg, #EDEFF2 0%, #C9CED6 100%)'),
 ];
 
+const TAB_STYLES = [
+  ['flat', 'مسطّح', 'الشكل الافتراضي'],
+  ['raised', 'بارز', 'زر مجسّم ينضغط عند اختياره'],
+  ['glossy', 'زجاجي', 'لامع بطابع ويندوز الكلاسيكي'],
+] as const;
+
 // ─── ColorField ────────────────────────────────────────────────────────────────
 function ColorField({
   label, value, onChange, hint,
@@ -384,6 +390,30 @@ export default function BrandingSettingsPage() {
                   </button>
                 );
               })}
+            </CardContent>
+          </Card>
+
+          {/* شكل تبويبات الأقسام */}
+          <Card>
+            <CardHeader className="pb-3 pt-4 px-4">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Palette className="w-4 h-4 text-primary" />
+                شكل تبويبات الأقسام
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-4 space-y-2">
+              <div role="group" aria-label="شكل تبويبات الأقسام" className="flex flex-wrap gap-2">
+                {TAB_STYLES.map(([value, name, hint]) => {
+                  const active = (form.tab_style ?? 'flat') === value;
+                  return (
+                    <button key={value} type="button" aria-pressed={active} title={hint} onClick={() => set('tab_style', value)}
+                      className={`rounded-lg border px-3 py-2 text-xs text-start ${active ? 'border-primary ring-2 ring-primary/25 font-semibold' : 'border-border hover:border-primary/40'}`}>
+                      {name}<span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground">تبويبات المبيعات والمشتريات وباقي الأقسام في الشريط العلوي. تأخذ ألوانها من اللون الأساسي ولون الخلفية.</p>
             </CardContent>
           </Card>
 

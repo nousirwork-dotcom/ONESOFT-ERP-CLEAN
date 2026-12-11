@@ -27,6 +27,8 @@ export const DEFAULT_BRANDING = {
   startup_page:               'dashboard'  as 'dashboard' | 'sales' | 'pos' | 'accounting' | 'last_opened',
   /** The surfaces' shades: cream, or the neutral grey of the same lightness. */
   tone:                       'cream'      as 'cream' | 'grey',
+  /** How the modules' tabs at the top look: flat, raised (3D) or glossy. */
+  tab_style:                  'flat'       as 'flat' | 'raised' | 'glossy',
 };
 
 export type BrandingSettings = typeof DEFAULT_BRANDING;
@@ -62,6 +64,7 @@ const BrandingInputSchema = z.object({
   remember_window_size:       z.boolean().optional(),
   startup_page:               z.enum(['dashboard', 'sales', 'pos', 'accounting', 'last_opened']).optional(),
   tone:                       z.enum(['cream', 'grey']).optional(),
+  tab_style:                  z.enum(['flat', 'raised', 'glossy']).optional(),
 });
 
 export async function fetchOrgBranding(orgId?: number): Promise<BrandingSettings> {
