@@ -11,7 +11,9 @@ import { forDocuments } from "@/shared/lib/documentProducts";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
-import { Plus, X } from "lucide-react";
+import { FilePlus2, Hand, Plus, Save, StickyNote, Trash2, X } from "lucide-react";
+import InvoiceTouchPanel, { type TouchItem } from "../components/InvoiceTouchPanel";
+import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { useDocumentCurrency } from "@/shared/hooks/useDocumentCurrency";
@@ -367,6 +369,18 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const customersQuery   = trpc.customers.list.useQuery();
   const warehousesQuery  = trpc.warehouses.list.useQuery();
   const productsQuery    = trpc.products.list.useQuery(undefined, { select: forDocuments });
+  // ── Touch layout (Alt+F1): item tiles, a keypad and large buttons under the lines; remembered on this device ──
+  const [touch, setTouch] = useState(() => localStorage.getItem("onesoft_sales_touch") === "1");
+  const [touchRow, setTouchRow] = useState<number | null>(null);
+  const [touchPad, setTouchPad] = useState("");
+  const groupsQuery = trpc.categories.list.useQuery(undefined, { enabled: touch, staleTime: 60_000 });
+  const tabInFront = useIsTabInFront();
+  useEffect(() => { localStorage.setItem("onesoft_sales_touch", touch ? "1" : "0"); }, [touch]);
+  useEffect(() => {
+    if (!tabInFront) return;
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.altKey && e.key === "F1") { e.preventDefault(); setTouch((on) => !on); } };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, [tabInFront]);
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
   const journalsQuery    = trpc.documentJournals.list.useQuery({ docType: "sales_invoice" });
@@ -1056,6 +1070,26 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     });
     requestAnimationFrame(() => cellRefs.current.get(`${idx}-2`)?.focus());
   }, [activeTaxes]);
+
+  const pickTile = useCallback((item: TouchItem) => {
+    const product = (productsQuery.data ?? []).find((p: any) => p.id === item.id) as ProductLookupOption | undefined;
+    if (!product) return;
+    const same = lines.findIndex(l => l.productId === product.id && !l.isFree);
+    if (same >= 0) { updateLine(same, "quantity", String((parseFloat(lines[same].quantity) || 0) + 1)); setTouchRow(same); setTouchPad(""); return; }
+    const empty = lines.findIndex(l => !l.productId && !l.productName.trim());
+    const idx = empty >= 0 ? empty : lines.length;
+    if (empty < 0) setLines(prev => [...prev, EMPTY_LINE()]);
+    selectProductForLine(idx, product);
+    setTouchRow(idx); setTouchPad("");
+  }, [lines, productsQuery.data, selectProductForLine, updateLine]);
+
+  /** The keypad types the chosen line's quantity; C starts it again. */
+  const touchKey = useCallback((key: string) => {
+    if (touchRow == null || !lines[touchRow]?.productId) { toast.info("اختر صنفًا أولًا"); return; }
+    const next = key === "C" ? "" : key === "." && touchPad.includes(".") ? touchPad : (touchPad + key).replace(/^0+(?=\d)/, "");
+    setTouchPad(next);
+    if (parseFloat(next) > 0) updateLine(touchRow, "quantity", next);
+  }, [touchRow, touchPad, lines, updateLine]);
 
   // ── Keyboard Navigation ───────────────────────────────────────────────────
   const handleCellKeyDown = useCallback((
@@ -1846,7 +1880,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       {opening && <div role="status" className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--background)] text-sm text-muted-foreground">جاري فتح الفاتورة...</div>}
       {/* ── Main Content: outer flex row (left-col + summary) ──────────── */}
       <div className="flex-1 flex overflow-hidden" dir="rtl">
-      <div className="flex-1 flex flex-col overflow-hidden" style={{ maxWidth: 1400, marginInline: "auto", width: "100%" }}>
+      <div className={`flex-1 flex flex-col ${touch ? "overflow-y-auto" : "overflow-hidden"}`} style={{ maxWidth: 1400, marginInline: "auto", width: "100%" }}>
 
       {/* ── Header Form ─────────────────────────────────────────────────── */}
       <div data-ui="header" className="border-b border-[#b0a89a] px-3 pt-2 pb-2" style={{ background: "#FFFFFF", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
@@ -2402,10 +2436,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       )}
 
       {/* ── Lines Table ─────────────────────────────────────────────────── */}
-      {activeMainTab === "invoice" && <div data-ui="grid" className="flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col">
+      {activeMainTab === "invoice" && <div data-ui="grid" className={`flex-1 overflow-hidden border-b border-[#b0a89a] flex flex-col ${touch ? "min-h-[400px]" : ""}`}>
 
       {/* جدول السطور (يمين) */}
-      <div className="flex-1 overflow-auto bg-white">
+      <div className={`flex-1 overflow-auto bg-white ${touch ? "min-h-[120px]" : ""}`}>
         <table className="w-full border-collapse" style={{ fontSize: "var(--work-font-size, 12px)" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup />
@@ -2627,6 +2661,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       </div>
       {/* زر إضافة سطر — خارج منطقة التمرير ليبقى ثابتاً */}
       <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)] bg-white flex-shrink-0">
+        <div className="flex items-center justify-between gap-2">
         <button
           onClick={addLine}
           className="flex items-center gap-1 text-[11px] text-[#D19C05] hover:text-[#9A7203] hover:underline transition-colors"
@@ -2635,7 +2670,35 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           إضافة سطر جديد
           <span className="text-[#aaa] mr-1">(Enter في آخر سطر)</span>
         </button>
+        <button type="button" aria-pressed={touch} onClick={() => setTouch(on => !on)} title="التبديل بين الشكل العادي وواجهة اللمس (Alt+F1)"
+          className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${touch ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>
+          <Hand className="w-3 h-3" aria-hidden />
+          واجهة اللمس
+          <span className="opacity-70">(Alt+F1)</span>
+        </button>
+        </div>
       </div>
+      {touch && (() => {
+        const locked = erpMode === "view" || isPosted;
+        const row = touchRow != null && lines[touchRow]?.productId ? lines[touchRow] : null;
+        return (
+          <InvoiceTouchPanel
+            items={(productsQuery.data ?? []) as TouchItem[]}
+            groups={(groupsQuery.data ?? []).map((g: any) => ({ id: g.id, name: g.name }))}
+            locked={locked}
+            onPick={pickTile}
+            line={row ? { number: touchRow! + 1, name: row.productName, quantity: row.quantity } : null}
+            pad={touchPad}
+            onKey={touchKey}
+            actions={[
+              { label: "حفظ ودفع", icon: <Save className="h-4 w-4" aria-hidden />, onClick: () => void handleSave(), tone: "primary", disabled: locked },
+              { label: "مسودة", icon: <StickyNote className="h-4 w-4" aria-hidden />, onClick: () => void handleSaveDraft(), disabled: locked },
+              { label: "حذف السطر", icon: <Trash2 className="h-4 w-4" aria-hidden />, onClick: () => { if (touchRow != null) { deleteLine(touchRow); setTouchRow(null); setTouchPad(""); } }, tone: "danger", disabled: locked || !row, hint: row ? `حذف السطر ${touchRow! + 1}` : "اختر صنفًا أولًا" },
+              { label: "فاتورة جديدة", icon: <FilePlus2 className="h-4 w-4" aria-hidden />, onClick: () => { handleNew(); setTouchRow(null); setTouchPad(""); } },
+            ]}
+          />
+        );
+      })()}
       </div>}{/* end lines wrapper */}
       </div>{/* end left flex-col wrapper */}
 
