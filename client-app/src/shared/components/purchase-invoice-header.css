@@ -98,6 +98,10 @@
   min-width: 0;
 }
 
+/* Fields as wide as what they hold, so the header reads at a glance. */
+.purchase-field-sm .purchase-field-control { max-width: 150px; }
+.purchase-field-md .purchase-field-control { max-width: 230px; }
+
 .purchase-field-control input,
 .purchase-field-control select,
 .purchase-field-control textarea,
