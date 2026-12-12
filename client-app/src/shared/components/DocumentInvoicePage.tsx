@@ -2112,7 +2112,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             ))}
             {Array.from({ length: Math.max(0, 5 - lines.length) }, (_, i) => (
               <tr key={`empty-${i}`} className="inv-empty-row" aria-hidden="true">
-                <td className="inv-td text-center text-[11px]">{lines.length + i + 1}</td>
+                <td className="inv-td" />
                 <td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" />
                 <td data-f="inv_discount" className="inv-td" /><td data-f="inv_discount" className="inv-td" />
                 <td className="inv-td" /><td className="inv-td" />
