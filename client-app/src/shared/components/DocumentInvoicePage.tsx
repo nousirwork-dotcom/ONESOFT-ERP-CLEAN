@@ -102,6 +102,17 @@ function HF({ label, children }: { label: string; children: React.ReactNode }) {
   );
 }
 
+/** A number cell that shows thousands separators until it is typed in, then the plain number. */
+function FmtNumberInput({ value, min, max, inputRef, onFocus, onBlur, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "min" | "max"> & {
+  value: string; min: number; max: number; inputRef: (el: HTMLInputElement | null) => void;
+}) {
+  const [typing, setTyping] = useState(false);
+  const n = parseFloat(value);
+  const shown = typing || value === "" || !Number.isFinite(n) ? value : n.toLocaleString("en-US", { minimumFractionDigits: min, maximumFractionDigits: max });
+  return <input {...rest} ref={inputRef} type="text" inputMode="decimal" dir="ltr" value={shown}
+    onFocus={(e) => { setTyping(true); onFocus?.(e); }} onBlur={(e) => { setTyping(false); onBlur?.(e); }} />;
+}
+
 function PurchaseField({
   label,
   children,
@@ -1974,7 +1985,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup />
           <thead className="sticky top-0 z-10">
-            <tr style={{
+            <tr data-ui="grid-head" style={{
               background: config.docCategory === "purchase"
                 ? "linear-gradient(to bottom, #6b7075, #4d5257)"
                 : `linear-gradient(to bottom, ${themeColor}, #365E80)`,
@@ -2027,10 +2038,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     onKeyDown={e => handleCellKeyDown(e, rowIdx, 1)} onFocus={() => setSelectedLineIdx(rowIdx)} />
                 </td>
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }} type="number"
+                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }} min={0} max={3}
                     value={line.quantity} onChange={e => updateLine(rowIdx, "quantity", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 2)}
-                    className="inv-cell text-center" min="0" />
+                    className="inv-cell text-center" />
                 </td>
                 <td className="inv-td p-0">
                   <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); }}
@@ -2039,10 +2050,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     className="inv-cell text-center" placeholder="وحدة" />
                 </td>
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); }} type="number"
+                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); }} min={2} max={4}
                     value={line.unitPrice} onChange={e => updateLine(rowIdx, "unitPrice", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 4)}
-                    className="inv-cell text-center" min="0" />
+                    className="inv-cell text-center" />
                 </td>
                 <td data-f="inv_discount" className="inv-td p-0">
                   <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }} type="number"
@@ -2063,7 +2074,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     className="inv-cell text-center" min="0" max="100" />
                 </td>
                 <td className="inv-td text-center font-bold" style={{ color: "#003399", fontSize: "12px" }}>
-                  {parseFloat(line.total).toFixed(3)}
+                  {(parseFloat(line.total) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
                 {config.docCategory === "purchase" && (
                   <>
@@ -2097,6 +2108,16 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     <X className="w-3 h-3" />
                   </button>
                 </td>
+              </tr>
+            ))}
+            {Array.from({ length: Math.max(0, 5 - lines.length) }, (_, i) => (
+              <tr key={`empty-${i}`} className="inv-empty-row" aria-hidden="true">
+                <td className="inv-td text-center text-[11px]">{lines.length + i + 1}</td>
+                <td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" />
+                <td data-f="inv_discount" className="inv-td" /><td data-f="inv_discount" className="inv-td" />
+                <td className="inv-td" /><td className="inv-td" />
+                {config.docCategory === "purchase" && <><td className="inv-td" /><td className="inv-td" /></>}
+                <td className="inv-td" />
               </tr>
             ))}
           </tbody>
