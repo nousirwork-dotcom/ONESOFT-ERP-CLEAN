@@ -34,12 +34,14 @@ export default function VoucherSheet({
   /** Under the sheet, e.g. the book and currency choices of a new voucher. */
   children?: ReactNode;
 }) {
-  const box = "rounded-xl border border-[#d9d9d9] bg-white px-3 py-2.5";
+  const box = "rounded-2xl border bg-muted/20 p-4";
+  const head = (title: string) => <h3 className="mb-1 text-sm font-semibold">{title}</h3>;
   const label = "shrink-0 text-xs font-semibold text-[#333]";
   return (
     <div dir="rtl" className="flex min-h-0 flex-1 flex-col gap-2">
       {/* The voucher */}
-      <section aria-label="بيانات السند" className={`${box} space-y-2`}>
+      <section aria-label="بيانات السند" data-ui="card" className={`${box} space-y-2`}>
+        {head("بيانات السند")}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className={label}>سند #</span><div className="w-52">{number}</div>
           <span className={label}>التاريخ</span><div className="w-36">{date}</div>
@@ -55,7 +57,8 @@ export default function VoucherSheet({
       </section>
 
       {/* How the money came in */}
-      <section aria-label="طريقة القبض" className={`${box} space-y-2`}>
+      <section aria-label="طريقة القبض" data-ui="card" className={`${box} space-y-2`}>
+        {head("طريقة القبض")}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className={label}>طريقة القبض</span>
           <div role="radiogroup" aria-label="طريقة القبض" className="flex h-8 overflow-hidden rounded-[4px] border border-[#cfcfcf] bg-white">
@@ -69,7 +72,7 @@ export default function VoucherSheet({
               );
             })}
           </div>
-          <span className={label}>إلى</span><div className="min-w-64 flex-1">{to}</div>
+          <span className={label} title="الحساب المدين: حيث دخلت النقدية">إلى الصندوق / البنك</span><div className="min-w-64 flex-1">{to}</div>
         </div>
         {cheque && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -86,7 +89,7 @@ export default function VoucherSheet({
           <thead>
             <tr data-ui="grid-head" className="h-8 bg-[var(--tone-EBE7DF)] text-[#4a3800]">
               <th className="w-9 font-semibold">#</th>
-              <th className="w-[30%] text-start font-semibold ps-2">الحساب الدائن</th>
+              <th className="w-[30%] text-start font-semibold ps-2" title="يُملأ بحساب العميل عند اختياره في «مستلم من»">الحساب الدائن (المدفوع منه)</th>
               <th className="text-start font-semibold ps-2">البيان</th>
               <th className="w-36 font-semibold">المبلغ</th>
               {line.costCenter !== undefined && <th className="w-40 font-semibold">مركز التكلفة</th>}

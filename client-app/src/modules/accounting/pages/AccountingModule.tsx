@@ -1784,6 +1784,23 @@ function ReceiptVoucherPage() {
 
   const setF = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
+  type Voucher = NonNullable<typeof listQuery.data>[number];
+  const openVoucher = (v: Voucher) => {
+    setForm(p => ({ ...p, ...voucherForm(v), receivedFrom: v.receivedFrom ?? "", costCenterId: String(v.costCenterId ?? "") }));
+    setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
+    setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
+  };
+  const printOf = (v: Voucher) => setPrintVoucher({
+    id: v.id, voucherNumber: v.voucherNumber, voucherDate: v.voucherDate, party: v.receivedFrom ?? "", amount: v.amount ?? "0",
+    paymentMethod: String(v.paymentMethod ?? "cash"), description: v.description ?? undefined, notes: v.notes ?? undefined, voucherType: "receipt",
+  });
+  /** A new, empty voucher in the same window. */
+  const newVoucher = () => {
+    setEditing(null); setDirty(false);
+    setForm(p => ({ ...p, voucherDate: new Date().toISOString().split("T")[0], party: "", receivedFrom: "", amount: "", paymentMethod: "cash" as const, bankAccount: "", checkNumber: "", description: "", contraAccountId: "", costCenterId: "", notes: "" }));
+    setMoney({ currency: "", exchangeRate: "" });
+  };
+
   const handleSave = () => {
     if (!form.amount || parseFloat(form.amount) <= 0) return toast.error("أدخل المبلغ");
     if (!form.accountId || !form.contraAccountId) return toast.error("اختر الحساب المدين والحساب الدائن");
@@ -1876,24 +1893,8 @@ function ReceiptVoucherPage() {
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
                 <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
                 <TableCell className="whitespace-nowrap">
-                  <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} onEdit={() => {
-                    setForm(p => ({ ...p, ...voucherForm(v), receivedFrom: v.receivedFrom ?? "", costCenterId: String(v.costCenterId ?? "") }));
-                    setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
-                    setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
-                  }} />
-                  <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => {
-                    setPrintVoucher({
-                      id: v.id,
-                      voucherNumber: v.voucherNumber,
-                      voucherDate: v.voucherDate,
-                      party: v.receivedFrom ?? "",
-                      amount: v.amount ?? "0",
-                      paymentMethod: String(v.paymentMethod ?? "cash"),
-                      description: v.description ?? undefined,
-                      notes: v.notes ?? undefined,
-                      voucherType: "receipt",
-                    });
-                  }}><Printer className="w-3 h-3" /></Button>
+                  <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} onEdit={() => openVoucher(v)} />
+                  <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => printOf(v)}><Printer className="w-3 h-3" /></Button>
                 </TableCell>
               </TableRow>
             ))}
@@ -1909,51 +1910,50 @@ function ReceiptVoucherPage() {
         /></PrintSaved>
       )}
 
-      {/* Form Dialog */}
-      <Dialog open={showForm} onOpenChange={v => { if (!v) setDirty(false); setShowForm(v); }}>
-        <DialogContent className="flex w-[min(1060px,calc(100vw-32px))] max-w-none flex-col gap-3 rounded-2xl !bg-white p-4 sm:max-w-none" dir="rtl">
-          <DialogHeader>
-            <DialogTitle className="text-sm flex items-center gap-2">
-              <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> {editing ? `تعديل سند قبض ${editing.number}` : "إضافة سند قبض"}
-            </DialogTitle>
-          </DialogHeader>
-          {(() => {
-            const amount = parseFloat(form.amount) || 0;
-            const shown = amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            return (
-              <VoucherSheet
-                number={editing ? <div className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs flex items-center bg-[#f5f5f5]">{editing.number}</div> : <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} bare />}
-                date={<DateSegmentInput value={form.voucherDate} onChange={v => setF("voucherDate", v)} standalone className="h-8 text-xs" />}
-                party={<VoucherPartyInput name={form.receivedFrom} party={form.party} accountId={form.contraAccountId} placeholder="اسم الجهة..." onChange={(party, name, account) => setForm(p => ({ ...p, party, receivedFrom: name, contraAccountId: account ?? (party ? "" : p.contraAccountId) }))} />}
-                amount={<Input type="number" inputMode="decimal" aria-label="المبلغ" value={form.amount} onChange={e => setF("amount", e.target.value)} placeholder="0.00" className="h-9 rounded-[4px] border-2 border-primary bg-[#f4f9fd] text-left text-lg font-bold text-[#1f4f7c]" dir="ltr" />}
-                methods={[{ value: "cash", label: "نقدًا" }, { value: "bank", label: "تحويل بنكي" }, { value: "check", label: "شيك" }, { value: "other", label: "شبكة / أخرى" }]}
-                method={form.paymentMethod}
-                onMethod={v => setF("paymentMethod", v)}
-                to={<VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.accountId} onChange={v => setF("accountId", v)} />}
-                cheque={(form.paymentMethod as string) === "check" ? {
-                  number: <Input aria-label="رقم الشيك" value={form.checkNumber} onChange={e => setF("checkNumber", e.target.value)} className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" />,
-                  bank: <Input aria-label="البنك المسحوب عليه" value={form.bankAccount} onChange={e => setF("bankAccount", e.target.value)} className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" />,
-                } : undefined}
-                line={{
-                  account: <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.contraAccountId} onChange={v => setF("contraAccountId", v)} />,
-                  description: <Input aria-label="البيان" value={form.description} onChange={e => setF("description", e.target.value)} placeholder="وصف السند..." className="h-8 border-0 bg-transparent text-xs shadow-none" />,
-                  amount: shown,
-                }}
-                words={amount > 0 ? toArabicWords(amount, "ريال سعودي") : "—"}
-                total={shown}
-              >
-                <VoucherCurrency docType="receipt_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} keep={!!editing} />
-              </VoucherSheet>
-            );
-          })()}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>إلغاء</Button>
-            <Button size="sm" onClick={handleSave} disabled={createMutation.isPending}>
-              <Check className="w-3 h-3 ml-1" /> حفظ
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* The voucher's window: the program's form window, its command bar walking the vouchers */}
+      {showForm && (() => {
+        const list = listQuery.data ?? [];
+        const current = editing ? list.find(v => v.id === editing.id) ?? null : null;
+        return (
+          <FormWindow wide icon={ArrowDownCircle} title={editing ? `سند قبض ${editing.number}` : "إضافة سند قبض"} hint="المبلغ المقبوض وطريقة قبضه، والحساب الدائن الذي يُقيَّد عليه."
+            saving={createMutation.isPending}
+            records={{ ids: list.map(v => v.id), current: editing?.id ?? null, onOpen: id => { const v = list.find(x => x.id === id); if (v) openVoucher(v); } }}
+            onNew={newVoucher}
+            onPrint={current ? () => printOf(current) : undefined}
+            onClose={() => { setDirty(false); setShowForm(false); }}
+            onSubmit={() => { handleSave(); }}>
+              {(() => {
+                const amount = parseFloat(form.amount) || 0;
+                const shown = amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                return (
+                  <VoucherSheet
+                    number={editing ? <div className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs flex items-center bg-[#f5f5f5]">{editing.number}</div> : <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} bare />}
+                    date={<DateSegmentInput value={form.voucherDate} onChange={v => setF("voucherDate", v)} standalone className="h-8 text-xs" />}
+                    party={<VoucherPartyInput name={form.receivedFrom} party={form.party} accountId={form.contraAccountId} placeholder="اسم الجهة..." onChange={(party, name, account) => setForm(p => ({ ...p, party, receivedFrom: name, contraAccountId: account ?? (party ? "" : p.contraAccountId) }))} />}
+                    amount={<Input type="number" inputMode="decimal" aria-label="المبلغ" value={form.amount} onChange={e => setF("amount", e.target.value)} placeholder="0.00" className="h-9 rounded-[4px] border-2 border-primary bg-[#f4f9fd] text-left text-lg font-bold text-[#1f4f7c]" dir="ltr" />}
+                    methods={[{ value: "cash", label: "نقدًا" }, { value: "bank", label: "تحويل بنكي" }, { value: "check", label: "شيك" }, { value: "other", label: "شبكة / أخرى" }]}
+                    method={form.paymentMethod}
+                    onMethod={v => setF("paymentMethod", v)}
+                    to={<VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.accountId} onChange={v => setF("accountId", v)} />}
+                    cheque={(form.paymentMethod as string) === "check" ? {
+                      number: <Input aria-label="رقم الشيك" value={form.checkNumber} onChange={e => setF("checkNumber", e.target.value)} className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" />,
+                      bank: <Input aria-label="البنك المسحوب عليه" value={form.bankAccount} onChange={e => setF("bankAccount", e.target.value)} className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" />,
+                    } : undefined}
+                    line={{
+                      account: <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.contraAccountId} onChange={v => setF("contraAccountId", v)} />,
+                      description: <Input aria-label="البيان" value={form.description} onChange={e => setF("description", e.target.value)} placeholder="وصف السند..." className="h-8 border-0 bg-transparent text-xs shadow-none" />,
+                      amount: shown,
+                    }}
+                    words={amount > 0 ? toArabicWords(amount, "ريال سعودي") : "—"}
+                    total={shown}
+                  >
+                    <VoucherCurrency docType="receipt_voucher" journalId={form.journalId} amount={form.amount} value={money} onChange={setMoney} keep={!!editing} />
+                  </VoucherSheet>
+                );
+              })()}
+          </FormWindow>
+        );
+      })()}
     </div>
   );
 }
