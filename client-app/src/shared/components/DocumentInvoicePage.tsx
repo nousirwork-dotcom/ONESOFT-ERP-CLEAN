@@ -106,16 +106,13 @@ function PurchaseField({
   label,
   children,
   alignStart = false,
-  size,
 }: {
   label: string;
   children: React.ReactNode;
   alignStart?: boolean;
-  /** As wide as what it holds: sm for dates and short codes, md for numbers and short names; left out, the full column. */
-  size?: "sm" | "md";
 }) {
   return (
-    <div data-f={invoiceField(label)} className={`purchase-field-row${alignStart ? " purchase-field-row-start" : ""}${size ? ` purchase-field-${size}` : ""}`}>
+    <div data-f={invoiceField(label)} className={`purchase-field-row${alignStart ? " purchase-field-row-start" : ""}`}>
       <label>{label}</label>
       <div className="purchase-field-control">{children}</div>
     </div>
@@ -1497,7 +1494,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   )}
                 </div>
               </PurchaseField>
-              <PurchaseField label="رقم المستند" size="md">
+              <PurchaseField label="رقم المستند">
                 <input
                   value={branchId ? invoiceNumber : ""}
                   readOnly
@@ -1506,7 +1503,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   style={{ borderColor: "#c8ad93", background: "var(--tone-F8F1E8)", color: "#4b3424" }}
                 />
               </PurchaseField>
-              <PurchaseField label="المخزن" size="md">
+              <PurchaseField label="المخزن">
                 <input
                   value={branchId ? warehouseDisplayName : ""}
                   readOnly
@@ -1515,10 +1512,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   style={{ borderColor: "#c8ad93", background: "var(--tone-F8F1E8)", color: "#4b3424" }}
                 />
               </PurchaseField>
-              <PurchaseField label="تاريخ التحرير" size="sm">
+              <PurchaseField label="تاريخ التحرير">
                 <DateSegmentInput value={invoiceDate} onChange={setInvoiceDate} standalone className="classic-input w-full" />
               </PurchaseField>
-              <PurchaseField label="تاريخ الاستحقاق" size="sm">
+              <PurchaseField label="تاريخ الاستحقاق">
                 <DateSegmentInput value={dueDate} onChange={setDueDate} standalone className="classic-input w-full" />
               </PurchaseField>
             </div>
@@ -1581,7 +1578,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   >+</button>
                 </div>
               </PurchaseField>
-              <PurchaseField label="رقم فاتورة المورد" size="md">
+              <PurchaseField label="رقم فاتورة المورد">
                 <input value={supplierInvoiceNumber} onChange={e => setSupplierInvoiceNumber(e.target.value)} className="classic-input w-full" />
               </PurchaseField>
               <PurchaseField label="ملاحظة" alignStart>
@@ -1591,13 +1588,13 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
             {/* العمود الثالث من اليمين: المرجع والعملة والضريبة */}
             <div className="purchase-header-column">
-              <PurchaseField label="بناءً على" size="md">
+              <PurchaseField label="بناءً على">
                 <input disabled className="classic-input w-full" placeholder="—" />
               </PurchaseField>
-              <PurchaseField label="رقم المستند" size="md">
+              <PurchaseField label="رقم المستند">
                 <input value={basedOnNum} onChange={e => setBasedOnNum(e.target.value)} className="classic-input w-full" placeholder="رقم المستند..." />
               </PurchaseField>
-              <PurchaseField label="العملة" size="sm">
+              <PurchaseField label="العملة">
                 <ContextSelectInput
                   value={currency}
                   onChange={code => money.choose(code)}
@@ -1606,12 +1603,12 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   className="classic-input w-full text-right"
                 />
               </PurchaseField>
-              <PurchaseField label="سعر الصرف" size="sm">
+              <PurchaseField label="سعر الصرف">
                 <input value={exchangeRate} disabled={!money.isForeign || Boolean(sourceInvoice)} aria-label="سعر الصرف"
                   title={money.isForeign ? `المعادل: ${fmt(netTotal * money.rate)} ${money.base}` : "العملة الأساسية"}
                   onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
               </PurchaseField>
-              <PurchaseField label="نوع السند" size="sm">
+              <PurchaseField label="نوع السند">
                 {(() => {
                   const allDocTypes = docTypesQuery.data ?? [];
                   const filteredDocTypes = journalId ? allDocTypes.filter((dt: any) => dt.journal === String(journalId)) : allDocTypes;
