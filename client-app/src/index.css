@@ -521,3 +521,6 @@ select { appearance: none; -webkit-appearance: none; background-image: none !imp
 :root[data-tabs="glossy"] .app-tile-icon { position: relative; overflow: hidden; border: 1px solid rgb(0 0 0 / .1); box-shadow: inset 0 1px 0 rgb(255 255 255 / .6), 0 3px 6px rgb(60 45 25 / .2) !important; }
 :root[data-tabs="glossy"] .app-tile-icon::after { content: ""; position: absolute; inset: 0 0 50% 0; background: linear-gradient(rgb(255 255 255 / .55), rgb(255 255 255 / .12)); pointer-events: none; }
 :root[data-tabs="glossy"] .app-tile-icon.bg-white { background: linear-gradient(#FFFFFF 0%, var(--tone-F4F1EC) 48%, var(--tone-E8E3D8) 52%, var(--tone-F0EDE6) 100%) !important; }
+
+/* The modules' tabs: the icon and the name centred in each box, whatever its width. */
+.module-tab { justify-content: center !important; text-align: center; }
