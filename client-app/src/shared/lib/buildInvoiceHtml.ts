@@ -571,7 +571,8 @@ function buildSalesInvoiceHtml(
 }
 
 /* ══════════════ Arabic words ══════════════ */
-function toArabicWords(n: number, currency = "ريال"): string {
+/** The amount in Arabic words, as printed under documents: «فقط … لا غير». */
+export function toArabicWords(n: number, currency = "ريال"): string {
   const ones    = ["","واحد","اثنان","ثلاثة","أربعة","خمسة","ستة","سبعة","ثمانية","تسعة","عشرة",
     "أحد عشر","اثنا عشر","ثلاثة عشر","أربعة عشر","خمسة عشر","ستة عشر","سبعة عشر","ثمانية عشر","تسعة عشر"];
   const tens    = ["","","عشرون","ثلاثون","أربعون","خمسون","ستون","سبعون","ثمانون","تسعون"];
@@ -591,7 +592,10 @@ function toArabicWords(n: number, currency = "ريال"): string {
   const parts: string[] = [];
   const M = Math.floor(intPart / 1_000_000), K = Math.floor((intPart % 1_000_000) / 1000), R = intPart % 1000;
   if (M) parts.push(`${b1000(M)} مليون`);
-  if (K === 1) parts.push("ألف"); else if (K === 2) parts.push("ألفان"); else if (K > 2) parts.push(`${b1000(K)} آلاف`);
+  // The counted noun follows the last two digits: 3-10 آلاف, 11-99 ألفًا, otherwise ألف.
+  const k2 = K % 100;
+  if (K === 1) parts.push("ألف"); else if (K === 2) parts.push("ألفان");
+  else if (K > 2) parts.push(`${b1000(K)} ${k2 >= 3 && k2 <= 10 ? "آلاف" : k2 >= 11 ? "ألفًا" : "ألف"}`);
   if (R) parts.push(b1000(R));
   let result = `فقط ${parts.join(" و")} ${currency}`;
   if (decPart) result += ` و${b1000(decPart)} هللة`;
