@@ -1688,7 +1688,7 @@ function VoucherBookSelect({ docType, value, onChange, bare }: { docType: "recei
   const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType });
   if (!books.length) return bare ? <span className="text-xs text-muted-foreground">يُرقَّم تلقائيًا</span> : null;
   if (bare) return (
-    <select aria-label="الدفتر" className="h-8 w-full rounded-full border border-[var(--tone-D6C9B1)] bg-white px-3 text-xs" value={value} onChange={e => onChange(e.target.value)}>
+    <select aria-label="الدفتر" className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" value={value} onChange={e => onChange(e.target.value)}>
       <option value="">… اختر الدفتر (ترقيم عام)</option>
       {books.map(b => <option key={b.id} value={b.id}>{b.code} {b.name}</option>)}
     </select>
@@ -1911,7 +1911,7 @@ function ReceiptVoucherPage() {
 
       {/* Form Dialog */}
       <Dialog open={showForm} onOpenChange={v => { if (!v) setDirty(false); setShowForm(v); }}>
-        <DialogContent className="flex w-[min(1060px,calc(100vw-32px))] max-w-none flex-col gap-3 rounded-2xl p-4 sm:max-w-none" dir="rtl">
+        <DialogContent className="flex w-[min(1060px,calc(100vw-32px))] max-w-none flex-col gap-3 rounded-2xl !bg-white p-4 sm:max-w-none" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> {editing ? `تعديل سند قبض ${editing.number}` : "إضافة سند قبض"}
@@ -1922,17 +1922,17 @@ function ReceiptVoucherPage() {
             const shown = amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             return (
               <VoucherSheet
-                number={editing ? <div className="h-8 w-full rounded-full border border-[var(--tone-D6C9B1)] bg-white px-3 text-xs flex items-center bg-[var(--tone-F3EEE7)]">{editing.number}</div> : <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} bare />}
+                number={editing ? <div className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs flex items-center bg-[#f5f5f5]">{editing.number}</div> : <VoucherBookSelect docType="receipt_voucher" value={form.journalId} onChange={v => setF("journalId", v)} bare />}
                 date={<DateSegmentInput value={form.voucherDate} onChange={v => setF("voucherDate", v)} standalone className="h-8 text-xs" />}
                 party={<VoucherPartyInput name={form.receivedFrom} party={form.party} accountId={form.contraAccountId} placeholder="اسم الجهة..." onChange={(party, name, account) => setForm(p => ({ ...p, party, receivedFrom: name, contraAccountId: account ?? (party ? "" : p.contraAccountId) }))} />}
-                amount={<Input type="number" inputMode="decimal" aria-label="المبلغ" value={form.amount} onChange={e => setF("amount", e.target.value)} placeholder="0.00" className="h-9 rounded-lg border-2 border-primary bg-[#f4f9fd] text-left text-lg font-bold text-[#1f4f7c]" dir="ltr" />}
+                amount={<Input type="number" inputMode="decimal" aria-label="المبلغ" value={form.amount} onChange={e => setF("amount", e.target.value)} placeholder="0.00" className="h-9 rounded-[4px] border-2 border-primary bg-[#f4f9fd] text-left text-lg font-bold text-[#1f4f7c]" dir="ltr" />}
                 methods={[{ value: "cash", label: "نقدًا" }, { value: "bank", label: "تحويل بنكي" }, { value: "check", label: "شيك" }, { value: "other", label: "شبكة / أخرى" }]}
                 method={form.paymentMethod}
                 onMethod={v => setF("paymentMethod", v)}
                 to={<VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.accountId} onChange={v => setF("accountId", v)} />}
                 cheque={(form.paymentMethod as string) === "check" ? {
-                  number: <Input aria-label="رقم الشيك" value={form.checkNumber} onChange={e => setF("checkNumber", e.target.value)} className="h-8 w-full rounded-full border border-[var(--tone-D6C9B1)] bg-white px-3 text-xs" />,
-                  bank: <Input aria-label="البنك المسحوب عليه" value={form.bankAccount} onChange={e => setF("bankAccount", e.target.value)} className="h-8 w-full rounded-full border border-[var(--tone-D6C9B1)] bg-white px-3 text-xs" />,
+                  number: <Input aria-label="رقم الشيك" value={form.checkNumber} onChange={e => setF("checkNumber", e.target.value)} className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" />,
+                  bank: <Input aria-label="البنك المسحوب عليه" value={form.bankAccount} onChange={e => setF("bankAccount", e.target.value)} className="h-8 w-full rounded-[3px] border border-[#cfcfcf] bg-white px-3 text-xs" />,
                 } : undefined}
                 line={{
                   account: <VoucherAccountInput accounts={(accountsQuery.data ?? []) as TJAcc[]} value={form.contraAccountId} onChange={v => setF("contraAccountId", v)} />,

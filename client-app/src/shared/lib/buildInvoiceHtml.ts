@@ -583,7 +583,7 @@ export function toArabicWords(n: number, currency = "ريال"): string {
     const p: string[] = [];
     if (h) p.push(hundreds[h]);
     if (rem < 20 && rem > 0) p.push(ones[rem]);
-    else { if (t) p.push(tens[t]); if (o) p.push(ones[o]); }
+    else { if (o) p.push(ones[o]); if (t) p.push(tens[t]); } // Arabic says the units before the tens: خمسة وخمسون
     return p.join(" و");
   }
   const intPart = Math.floor(n);

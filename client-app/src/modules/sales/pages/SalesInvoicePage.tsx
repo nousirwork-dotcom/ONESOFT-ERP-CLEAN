@@ -13,6 +13,7 @@ import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Hand, LayoutList, Plus, Save, X } from "lucide-react";
 import { TouchPad, TouchSide, type TouchItem } from "../components/InvoiceTouchPanel";
+import { InvoiceRelatedDocs } from "../components/InvoiceReceipt";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
@@ -1835,6 +1836,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     isPosted,
     isSaved: savedInvoiceId !== null,
     isAr,
+    // The receipt of what was paid on the invoice, numbered as the invoice.
+    related: <InvoiceRelatedDocs receipt={savedInvoiceId !== null && paidAmount > 0.005 ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
   });
   const toolbarTools = documentTools.tools;
 

@@ -14,11 +14,13 @@ export function buildVoucherHtml(v: {
   description?: string;
   notes?: string;
   voucherType: "receipt" | "payment";
+  /** In place of «سند قبض» / «سند صرف», e.g. «إيصال استلام» for the receipt of a paid invoice. */
+  title?: string;
 }, orgName?: string, templateCfg?: { primaryColor?: string } | null, foot: PrintStamp = {}) {
   const isReceipt = v.voucherType === "receipt";
   const defaultColor = isReceipt ? "#16A34A" : "#DC2626";
   const color     = templateCfg?.primaryColor ?? defaultColor;
-  const titleAr   = isReceipt ? "سند قبض" : "سند صرف";
+  const titleAr   = v.title ?? (isReceipt ? "سند قبض" : "سند صرف");
   const titleEn   = isReceipt ? "RECEIPT VOUCHER" : "PAYMENT VOUCHER";
   const partyLabel = isReceipt ? "استُلم من / Received From" : "صُرف لـ / Paid To";
   const amt       = parseFloat(String(v.amount) || "0");

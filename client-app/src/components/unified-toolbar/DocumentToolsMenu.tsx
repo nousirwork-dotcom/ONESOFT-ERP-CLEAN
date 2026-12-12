@@ -22,6 +22,8 @@ export interface DocumentToolsMenuProps {
   isSaved: boolean;
   isAr: boolean;
   onAction?: (action: DocumentToolsAction) => void;
+  /** The screen's own list of related documents; left out, an empty table. */
+  related?: React.ReactNode;
 }
 
 type DialogState = DocumentToolsAction | null;
@@ -167,6 +169,7 @@ export function useDocumentToolsMenu({
   isSaved,
   isAr,
   onAction,
+  related,
 }: DocumentToolsMenuProps) {
   const text = labels[isAr ? "ar" : "en"];
   const lang = isAr ? "ar" : "en";
@@ -269,7 +272,7 @@ export function useDocumentToolsMenu({
     if (dialog === "related") {
       return (
         <Modal title={text.related} onClose={close} isAr={isAr} wide>
-          <EmptyTable message={text.noData} columns={[text.currentType, text.number, text.date, text.relationType, text.status, text.debit, text.credit, text.open]} />
+          {related ?? <EmptyTable message={text.noData} columns={[text.currentType, text.number, text.date, text.relationType, text.status, text.debit, text.credit, text.open]} />}
         </Modal>
       );
     }
