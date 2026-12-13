@@ -98,7 +98,7 @@ export async function integrityChecks(orgId: number): Promise<Check[]> {
   add('negative-stock', 'أرصدة مخزون سالبة', await rows(sql`
     SELECT p.code, p.name, w.name AS store, i.quantity FROM inventory i JOIN products p ON p.id = i.product_id LEFT JOIN warehouses w ON w.id = i.warehouse_id
     WHERE i.org_id = ${orgId} AND i.quantity < 0 ORDER BY i.quantity LIMIT 200`),
-    (r) => `${String(r.code)} ${String(r.name)} في ${String(r.store ?? '—')}: ${Number(r.quantity)}`, 'تنبيه: صنف رصيده سالب (بيع بلا رصيد أو حركة ناقصة).', true);
+    (r) => `${String(r.code)} ${String(r.name)} في ${String(r.store ?? '—')}: ${Number(r.quantity)}`, 'صنف رصيده سالب (بيع بلا رصيد أو حركة ناقصة).', true);
 
   add('database-indexes', 'سلامة قاعدة البيانات (الفهارس)', await rows(sql`
     SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
