@@ -16,7 +16,7 @@ import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
 import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
-import { PartyMainTab } from "@/shared/components/PartyMainTab";
+import { PartyAccountsTab, PartyMainTab, usePartyBooks } from "@/shared/components/PartyMainTab";
 
 /* ═══════════════════════════ Types ═══════════════════════════ */
 interface CustomerData {
@@ -61,10 +61,11 @@ interface Props {
 }
 
 /* ═══════════════════════════ Constants ═══════════════════════════ */
-type TabId = "main" | "address" | "pricing" | "channels" | "balances" | "sales" | "purchases";
+type TabId = "main" | "accounts" | "address" | "pricing" | "channels" | "balances" | "sales" | "purchases";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "main",      label: "نافذة رئيسية" },
+  { id: "accounts",  label: "الحسابات" },
   { id: "address",   label: "عنوان" },
   { id: "pricing",   label: "التسعير والضوابط" },
   { id: "channels",  label: "قنوات الإرسال" },
@@ -124,6 +125,9 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   /* رقم السجل المفتوح: بعد حفظ عميل جديد تبقى النافذة مفتوحة عليه */
   const [recordId, setRecordId] = useState<number | undefined>();
   const [journalId, setJournalId] = useState<number | null>(((editData as { journalId?: number | null } | null | undefined)?.journalId) ?? null);
+  const books = usePartyBooks("customer");
+  // A new card takes the only book offered here.
+  useEffect(() => { if (!recordId && journalId == null && books.length === 1) setJournalId(books[0].id); }, [recordId, journalId, books]);
   const [savedForm, setSavedForm] = useState<CustomerData>(EMPTY);
   const isDirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(savedForm), [form, savedForm]);
   const [isShaking, setIsShaking] = useState(false);
@@ -226,6 +230,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   const handleSave = async (): Promise<void> => {
     if (recordId && !isDirty) { notifyNoChanges(); return; }
     if (!form.name?.trim()) { toast.error("اسم العميل مطلوب"); setTab("main"); throw new Error("validation"); }
+    if (!recordId && !journalId && books.length > 1) { toast.error("اختر فرع العميل من تبويب «الحسابات»"); setTab("accounts"); throw new Error("validation"); }
     if (form.customerType === "organization" && !form.taxNumber?.trim()) {
       toast.error("الرقم الضريبي مطلوب للمؤسسات"); setTab("main"); throw new Error("validation");
     }
@@ -467,7 +472,6 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
             <PartyMainTab
               entityType="customer"
               journalId={journalId}
-              onJournalChange={setJournalId}
               form={{
                 code: form.code,
                 name: form.name,
@@ -485,6 +489,9 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
               partyId={recordId}
             />
           )}
+
+          {/* ══ الحسابات: الدفتر وربطه ══ */}
+          {tab === "accounts" && <PartyAccountsTab entityType="customer" partyId={recordId} journalId={journalId} onJournalChange={setJournalId} />}
 
           {/* ══ عنوان ══ */}
           {tab === "address" && (

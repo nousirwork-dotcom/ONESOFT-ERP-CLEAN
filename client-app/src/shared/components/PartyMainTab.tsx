@@ -53,10 +53,6 @@ const copy = {
 export function PartyMainTab({ entityType, form, onChange, nameRef, partyId, journalId, onJournalChange }: Props) {
   const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType: entityType === "customer" ? "customers_journal" : "suppliers_journal" });
   const book = books.find(b => b.id === journalId) ?? null;
-  // A new card takes the only book offered here.
-  React.useEffect(() => {
-    if (!partyId && journalId == null && books.length === 1 && onJournalChange) onJournalChange(books[0].id);
-  }, [partyId, journalId, books, onJournalChange]);
   const labels = copy[entityType];
   const isOrganization = form.partyType === "organization";
   const set = (key: keyof PartyMainForm, value: string) => onChange(key, value);
@@ -85,16 +81,7 @@ export function PartyMainTab({ entityType, form, onChange, nameRef, partyId, jou
 
       <ESection title="المعلومات الأساسية">
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 14px" }}>
-          {(books.length > 0 || journalId) && (
-            <EField label="الدفتر" hint={partyId ? "دفتر الإضافة لا يتغير بعد الحفظ" : "يُرقَّم الكود منه، ويُفتح الحساب تحت حسابه التجميعي"}>
-              <select aria-label="الدفتر" className="customer-field-input" disabled={!!partyId || !onJournalChange} value={journalId ?? ""}
-                onChange={e => onJournalChange?.(Number(e.target.value) || null)} style={{ height: 30, width: "100%" }}>
-                <option value="">{books.length > 1 ? "اختر الدفتر" : "بدون دفتر"}</option>
-                {books.map(b => <option key={b.id} value={b.id}>{b.numberPrefix ? `${b.numberPrefix} — ${b.name}` : b.name}</option>)}
-              </select>
-            </EField>
-          )}
-          <EField label={labels.code} hint={book && !partyId ? `يُرقَّم من دفتر «${book.name}» إن تُرك فارغاً` : "يُعبأ تلقائياً إن تُرك فارغاً"}>
+          <EField label={labels.code} hint={book && !partyId ? `يُرقَّم من دفتر «${book.name}» إن تُرك فارغاً` : !partyId && books.length > 1 ? "يُرقَّم من دفتر الفرع المختار في تبويب «الحسابات»" : "يُعبأ تلقائياً إن تُرك فارغاً"}>
             <EInput value={form.code ?? ""} onChange={v => set("code", v)} placeholder={labels.codePlaceholder} mono />
           </EField>
           <EField label={`${isOrganization ? labels.organizationName : labels.name} *`}>
@@ -148,6 +135,72 @@ export function PartyMainTab({ entityType, form, onChange, nameRef, partyId, jou
           </EField>
         </div>
       </ESection>
+    </div>
+  );
+}
+
+/** A party's books on this database (those its user may add from). */
+export function usePartyBooks(entityType: PartyEntityType) {
+  const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType: entityType === "customer" ? "customers_journal" : "suppliers_journal" });
+  return books;
+}
+
+/**
+ * The card's «الحسابات» tab: the branch the party belongs to — its customers'
+ * (suppliers') book follows, numbering the code — the gathering account that
+ * book links it to (set in the book's «الروابط المحاسبية»), and its own account.
+ */
+export function PartyAccountsTab({ entityType, partyId, journalId, onJournalChange }: {
+  entityType: PartyEntityType; partyId?: number; journalId: number | null; onJournalChange: (id: number | null) => void;
+}) {
+  const books = usePartyBooks(entityType);
+  const { data: warehouses = [] } = trpc.warehouses.list.useQuery(undefined, { staleTime: 60_000 });
+  const { data: accounts = [] } = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 });
+  const book = books.find(b => b.id === journalId) ?? null;
+  // The branches that have a book here; a book with no warehouse belongs to the head office.
+  const branchKey = (b: { warehouseId: number | null }) => (b.warehouseId == null ? "hq" : String(b.warehouseId));
+  const branches = [...new Map(books.map(b => [branchKey(b), b.warehouseId == null ? "المركز الرئيسي" : (warehouses.find(w => w.id === b.warehouseId)?.name ?? `مخزن ${b.warehouseId}`)])).entries()];
+  const [branch, setBranch] = React.useState<string>(book ? branchKey(book) : "");
+  React.useEffect(() => { if (book) setBranch(branchKey(book)); }, [book?.id]);
+  const branchBooks = books.filter(b => branchKey(b) === branch);
+  const chooseBranch = (key: string) => {
+    setBranch(key);
+    const inBranch = books.filter(b => branchKey(b) === key);
+    onJournalChange(inBranch.length === 1 ? inBranch[0].id : null);
+  };
+  const gathering = book?.partyParentAccountId ? accounts.find(a => a.id === book.partyParentAccountId) : null;
+  const who = entityType === "customer" ? "العميل" : "المورد";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <ESection title="الفرع والربط">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 14px" }}>
+          <EField label={`فرع ${who}`} hint={partyId ? "لا يتغير بعد الحفظ" : `كل فرع له ${entityType === "customer" ? "عملاؤه" : "موردوه"}: يُرقَّم الكود من دفتر الفرع، ويأتي منه الحساب التجميعي`}>
+            <select aria-label={`فرع ${who}`} className="customer-field-input" disabled={!!partyId} value={branch}
+              onChange={e => chooseBranch(e.target.value)} style={{ height: 30, width: "100%" }}>
+              <option value="">{branches.length ? "اختر الفرع" : "لا توجد دفاتر"}</option>
+              {branches.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </select>
+          </EField>
+          <EField label="الدفتر" hint={branchBooks.length > 1 && !partyId ? "للفرع أكثر من دفتر: اختر واحدًا" : "يأتي من الفرع"}>
+            {branchBooks.length > 1 && !partyId ? (
+              <select aria-label="الدفتر" className="customer-field-input" value={journalId ?? ""} onChange={e => onJournalChange(Number(e.target.value) || null)} style={{ height: 30, width: "100%" }}>
+                <option value="">اختر الدفتر</option>
+                {branchBooks.map(b => <option key={b.id} value={b.id}>{b.numberPrefix ? `${b.numberPrefix} — ${b.name}` : b.name}</option>)}
+              </select>
+            ) : (
+              <div className="customer-field-input" style={{ height: 30, display: "flex", alignItems: "center", padding: "0 8px", background: "#F8FAFC" }}>
+                {book ? (book.numberPrefix ? `${book.numberPrefix} — ${book.name}` : book.name) : "—"}
+              </div>
+            )}
+          </EField>
+          <EField label="الحساب التجميعي (حساب الأستاذ)" hint="من «الروابط المحاسبية» للدفتر، ولا يُغيَّر هنا">
+            <div className="customer-field-input" style={{ height: 30, display: "flex", alignItems: "center", padding: "0 8px", background: "#F8FAFC", color: gathering || !book ? undefined : "#B45309" }}>
+              {gathering ? <span><b dir="ltr" style={{ fontFamily: "monospace" }}>{gathering.code}</b> — {gathering.name}</span>
+                : book ? `لم يُحدَّد في «الروابط المحاسبية» لدفتر «${book.name}»` : "—"}
+            </div>
+          </EField>
+        </div>
+      </ESection>
       <OwnAccount kind={entityType} partyId={partyId} book={book} />
     </div>
   );
@@ -160,7 +213,7 @@ function OwnAccount({ kind, partyId, book }: { kind: PartyEntityType; partyId?: 
   const mine = owners?.find(o => o.kind === kind && o.partyId === partyId);
   const parent = (book?.partyParentAccountId ?? null) || (kind === "customer" ? settings?.customerParent : settings?.supplierParent);
   return (
-    <ESection title="الحساب في الدليل">
+    <ESection title={`حساب ${kind === "customer" ? "العميل" : "المورد"} في الدليل`}>
       {mine ? <p style={{ fontSize: 13 }}>الحساب: <b dir="ltr" style={{ fontFamily: "monospace" }}>{mine.accountCode}</b> - {mine.accountName}</p>
         : !parent ? <p style={{ fontSize: 12, color: "#777" }}>{book ? `حدد الحساب التجميعي في «الروابط المحاسبية» لدفتر «${book.name}» قبل الحفظ.` : "لم يُحدَّد حساب تجميعي، فيُقيَّد على الحساب العام."}</p>
         : partyId ? <button type="button" className="customer-field-input" disabled={open.isPending} onClick={() => open.mutate({ kind, id: partyId })} style={{ height: 30, padding: "0 12px", cursor: "pointer", fontSize: 13 }}>فتح حساب في الدليل</button>

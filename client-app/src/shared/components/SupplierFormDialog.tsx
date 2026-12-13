@@ -8,7 +8,7 @@ import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.type
 import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
-import { PartyMainTab } from "@/shared/components/PartyMainTab";
+import { PartyAccountsTab, PartyMainTab, usePartyBooks } from "@/shared/components/PartyMainTab";
 
 type SupplierRecord = {
   id?: number;
@@ -27,6 +27,7 @@ type SupplierRecord = {
 
 type SupplierTab =
   | "main"
+  | "accounts"
   | "address"
   | "pricing"
   | "channels"
@@ -36,6 +37,7 @@ type SupplierTab =
 
 const SUPPLIER_TABS: Array<{ id: SupplierTab; label: string }> = [
   { id: "main", label: "نافذة رئيسية" },
+  { id: "accounts", label: "الحسابات" },
   { id: "address", label: "عنوان" },
   { id: "pricing", label: "التسعير والضوابط" },
   { id: "channels", label: "قنوات الإرسال" },
@@ -70,6 +72,9 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
   // After a new supplier is saved the window stays open on it.
   const [recordId, setRecordId] = useState<number | undefined>();
   const [journalId, setJournalId] = useState<number | null>(null);
+  const books = usePartyBooks("supplier");
+  // A new card takes the only book offered here.
+  useEffect(() => { if (!recordId && journalId == null && books.length === 1) setJournalId(books[0].id); }, [recordId, journalId, books]);
   const [isDirty, setIsDirty] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -111,6 +116,11 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
     if (recordId && !isDirty) { notifyNoChanges(); return; }
     if (!form.name?.trim()) {
       toast.error("يجب إدخال اسم المورد");
+      throw new Error("validation");
+    }
+    if (!recordId && !journalId && books.length > 1) {
+      toast.error("اختر فرع المورد من تبويب «الحسابات»");
+      setTab("accounts");
       throw new Error("validation");
     }
     const commonInput = {
@@ -226,7 +236,6 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
           {tab === "main" && (
             <PartyMainTab
               journalId={journalId}
-              onJournalChange={setJournalId}
               entityType="supplier"
               form={{
                 code: form.code ?? "",
@@ -245,6 +254,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
               partyId={recordId}
             />
           )}
+          {tab === "accounts" && <PartyAccountsTab entityType="supplier" partyId={recordId} journalId={journalId} onJournalChange={setJournalId} />}
           {tab === "address" && (
             <SupplierPanel title="العنوان التفصيلي">
               <label className="customer-field-label">
