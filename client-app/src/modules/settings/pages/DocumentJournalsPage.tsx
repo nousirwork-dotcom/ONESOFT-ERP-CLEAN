@@ -398,7 +398,7 @@ function AccCodeSearch({
         onBlur={() => setTimeout(() => { if (!wrapRef.current?.contains(document.activeElement)) { setOpen(false); setQ(selected?.code ?? ""); } }, 120)}
         onKeyDown={onKey}
         placeholder="كود..."
-        className="h-5 w-full text-[10px] px-1.5 border-0 bg-transparent outline-none focus:bg-indigo-50 font-mono text-slate-700 placeholder:text-slate-300"
+        className="h-5 w-full text-[10px] px-1.5 border-0 bg-transparent outline-none focus:bg-primary/10 font-mono text-slate-700 placeholder:text-slate-300"
       />
       {open && (
         <div className="absolute top-full right-0 z-[9990] mt-0.5 w-72 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden" dir="rtl">
@@ -412,7 +412,7 @@ function AccCodeSearch({
             {filtered.length === 0 && <div className="text-[11px] text-center text-slate-400 py-3">لا نتائج</div>}
             {filtered.map((a: any, idx: number) => (
               <button key={a.id} onMouseDown={() => pick(a)}
-                className={`w-full flex items-center gap-2 px-2 py-1 text-[11px] transition-colors ${idx === hi ? "bg-indigo-50" : "hover:bg-slate-50"}`}
+                className={`w-full flex items-center gap-2 px-2 py-1 text-[11px] transition-colors ${idx === hi ? "bg-primary/10" : "hover:bg-slate-50"}`}
               >
                 <span className="font-mono text-[10px] text-slate-400 w-16 text-left shrink-0">{a.code}</span>
                 <span className="flex-1 text-right truncate text-slate-700">{a.name}</span>
@@ -488,12 +488,12 @@ function FieldCodeSearch({
         <button
           type="button"
           onClick={() => { setOpen(true); setQ(""); setTimeout(() => (wrapRef.current?.querySelector("input") as HTMLInputElement)?.focus(), 10); }}
-          className="w-full text-right px-2 py-1 hover:bg-indigo-50/60 transition-colors min-h-[32px] flex flex-col justify-center"
+          className="w-full text-right px-2 py-1 hover:bg-primary/5 transition-colors min-h-[32px] flex flex-col justify-center"
         >
           {selected ? (
             <>
               <span className="font-mono text-[10px] text-slate-700 leading-tight">{selected.code}</span>
-              <span className="text-[9px] text-indigo-600 leading-tight truncate">{selected.nameAr}</span>
+              <span className="text-[9px] text-primary leading-tight truncate">{selected.nameAr}</span>
             </>
           ) : (
             <span className="text-[10px] text-slate-300 italic">— اختر حقلاً —</span>
@@ -509,7 +509,7 @@ function FieldCodeSearch({
             onBlur={() => setTimeout(() => { if (!wrapRef.current?.contains(document.activeElement)) { setOpen(false); setQ(selectedCode); } }, 120)}
             onKeyDown={onKey}
             placeholder="بحث بالكود أو الاسم..."
-            className="h-5 w-full text-[10px] px-1 border border-indigo-300 bg-indigo-50 outline-none font-mono text-slate-700 placeholder:text-slate-300 rounded"
+            className="h-5 w-full text-[10px] px-1 border border-primary/30 bg-primary/10 outline-none font-mono text-slate-700 placeholder:text-slate-300 rounded"
           />
         </div>
       )}
@@ -523,7 +523,7 @@ function FieldCodeSearch({
             {filtered.length === 0 && <div className="text-[11px] text-center text-slate-400 py-3">لا نتائج</div>}
             {filtered.map((f: any, idx: number) => (
               <button key={f.id} onMouseDown={() => pick(f)}
-                className={`w-full flex items-center gap-2 px-2 py-1.5 text-[11px] transition-colors ${idx === hi ? "bg-indigo-50" : "hover:bg-slate-50"}`}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 text-[11px] transition-colors ${idx === hi ? "bg-primary/10" : "hover:bg-slate-50"}`}
               >
                 <span className="font-mono text-[10px] text-slate-500 w-24 text-left shrink-0">{f.code}</span>
                 <span className="flex-1 text-right truncate text-slate-700">{f.nameAr}</span>
@@ -630,8 +630,8 @@ const FS = ({ id, value, onValueChange, children, placeholder, previewPage, prev
         <div
           className={`relative flex items-center rounded cursor-text select-none transition-all ${
             sharedForm.selectTrigger
-          } ${isActive ? "ring-2 ring-[rgba(138,107,78,0.3)]" : ""}`}
-          style={{ border: isActive ? "1px solid #8A6B4E" : undefined }}
+          } ${isActive ? "ring-2 ring-primary/30" : ""}`}
+          style={{ border: isActive ? "1px solid var(--primary)" : undefined }}
           onPointerDown={e => {
             if (e.button === 0) {
               e.preventDefault();
@@ -801,6 +801,8 @@ export default function DocumentJournalsPage() {
   const [resetMode, setResetMode]       = useState<"official" | "draft">("official");
   const [ptConfig, setPtConfig]         = useState<PTC>(createEmptyPtConfig);
   const [codeContextMenu, setCodeContextMenu] = useState<CodeContextMenuState>(null);
+  /** The line marked among a voucher type's links: a new one goes above it. */
+  const [markedLink, setMarkedLink]     = useState<{ typeId: string; index: number } | null>(null);
   const [activeTab, setActiveTab]       = useState<"basic" | "payment-types" | "accounting-links" | "issuance" | "options" | "doc-components">("basic");
   const [docComponents, setDocComponents] = useState<DocComponent[]>([]);
   const [activeField, setActiveField]     = useState<ActiveFieldState>({ id: null, value: null, previewPage: null, previewLabel: null });
@@ -1276,9 +1278,9 @@ export default function DocumentJournalsPage() {
 
       {/* ══ Type Sidebar ══ */}
       <div className="shrink-0 flex flex-col overflow-hidden"
-        style={{ width: 180, background: "var(--tone-EBE7DE)", borderLeft: "1px solid var(--tone-DDD8CE)" }}>
+        style={{ width: 180, background: "color-mix(in srgb, var(--background) 50%, var(--card))", borderLeft: "1px solid var(--border)" }}>
         <div className="px-3 py-2 shrink-0"
-          style={{ borderBottom: "1px solid var(--tone-D8D3C8)", background: "var(--tone-E4E0D6)" }}>
+          style={{ borderBottom: "1px solid var(--border)", background: "var(--muted)" }}>
           <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">نوع الدفتر</span>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -1290,15 +1292,15 @@ export default function DocumentJournalsPage() {
                 onClick={() => safeNavigate(() => { setSelectedType(dt.id); setView("list"); setEditId(null); })}
                 className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-right transition-colors"
                 style={{
-                  background: active ? "#dbeafe" : "transparent",
-                  color: active ? "#1d4ed8" : "#475569",
-                  borderRight: active ? "2px solid #3b82f6" : "2px solid transparent",
+                  background: active ? "color-mix(in srgb, var(--primary) 12%, transparent)" : "transparent",
+                  color: active ? "var(--primary)" : "var(--foreground)",
+                  borderRight: active ? "2px solid var(--primary)" : "2px solid transparent",
                 }}>
-                <span style={{ color: active ? "#3b82f6" : "#94a3b8", flexShrink: 0 }}>{dt.icon}</span>
+                <span style={{ color: active ? "var(--primary)" : "var(--muted-foreground)", flexShrink: 0 }}>{dt.icon}</span>
                 <span className="text-[11px] truncate flex-1">{dt.label}</span>
                 {count > 0 && (
                   <span className="text-[9px] font-bold px-1 rounded-full shrink-0"
-                    style={{ background: active ? "#bfdbfe" : "#f1f5f9", color: active ? "#1e40af" : "#64748b" }}>
+                    style={{ background: active ? "var(--primary)" : "var(--muted)", color: active ? "var(--primary-foreground)" : "var(--muted-foreground)" }}>
                     {count}
                   </span>
                 )}
@@ -1315,8 +1317,8 @@ export default function DocumentJournalsPage() {
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center">
-                  <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                <div className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center">
+                  <FileText className="w-3.5 h-3.5 text-primary" />
                 </div>
                 <div>
                   <h2 className="text-[14px] font-bold text-slate-700">دفاتر — {currentType?.label}</h2>
@@ -1324,7 +1326,7 @@ export default function DocumentJournalsPage() {
                 </div>
               </div>
               <button onClick={openCreate}
-                className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-indigo-600 text-white text-[11px] font-medium hover:bg-indigo-700 shadow-sm transition-colors">
+                className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 shadow-sm transition-colors">
                 <Plus className="w-3.5 h-3.5" /> دفتر جديد
               </button>
             </div>
@@ -1333,13 +1335,13 @@ export default function DocumentJournalsPage() {
               <div className="text-center text-slate-400 text-[11px] py-12">جاري التحميل…</div>
             ) : typeJournals.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-center">
-                <div className="w-14 h-14 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mb-3">
-                  <FileText className="w-6 h-6 text-indigo-300" />
+                <div className="w-14 h-14 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center mb-3">
+                  <FileText className="w-6 h-6 text-primary/50" />
                 </div>
                 <p className="text-[13px] font-medium text-slate-400">لا توجد دفاتر لـ {currentType?.label}</p>
                 <p className="text-[11px] text-slate-300 mt-1">اضغط "دفتر جديد" لإضافة أول دفتر</p>
                 <button onClick={openCreate}
-                  className="mt-4 flex items-center gap-1.5 px-4 h-8 rounded-md bg-indigo-600 text-white text-[11px] font-medium hover:bg-indigo-700 shadow-sm">
+                  className="mt-4 flex items-center gap-1.5 px-4 h-8 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 shadow-sm">
                   <Plus className="w-3.5 h-3.5" /> دفتر جديد
                 </button>
               </div>
@@ -1347,15 +1349,15 @@ export default function DocumentJournalsPage() {
               <div className="grid grid-cols-2 gap-2">
                 {typeJournals.map((j, idx) => (
                   <button key={j.id} onClick={() => recordNavigation.requestRecordNavigation(j.id)}
-                    className="group flex flex-col items-start gap-1 p-3 rounded-lg text-right transition-all hover:shadow-md hover:border-indigo-200"
-                    style={{ background: "var(--tone-FCFAF5)", border: "1px solid var(--tone-D8D3C8)", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
+                    className="group flex flex-col items-start gap-1 p-3 rounded-lg text-right transition-all hover:shadow-md hover:border-primary/30"
+                    style={{ background: "color-mix(in srgb, var(--background) 50%, var(--card))", border: "1px solid var(--border)", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
                     <div className="flex items-center gap-2 w-full">
                       <span className="text-[9px] font-bold text-slate-300">#{String(idx + 1).padStart(2, "0")}</span>
-                      <span className="flex-1 text-[12px] font-semibold text-slate-700 truncate group-hover:text-indigo-700">
+                      <span className="flex-1 text-[12px] font-semibold text-slate-700 truncate group-hover:text-primary">
                         {j.name || `دفتر ${currentType?.label} ${idx + 1}`}
                       </span>
                       {j.numberPrefix && (
-                        <span className="text-[9px] font-mono text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded">
+                        <span className="text-[9px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
                           {j.numberPrefix}
                         </span>
                       )}
@@ -1364,7 +1366,7 @@ export default function DocumentJournalsPage() {
                     <div className="flex items-center gap-2 mt-1">
                       <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">مستعد</span>
                       {j.autoSerial && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700">تسلسل تلقائي</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">تسلسل تلقائي</span>
                       )}
                       {j.currentSeq > 0 && (
                         <span className="text-[9px] text-slate-400">آخر رقم: {j.currentSeq}</span>
@@ -1381,6 +1383,7 @@ export default function DocumentJournalsPage() {
             <DesktopWorkWindow
               title={editId ? (form.nameAr || `دفتر ${currentType?.label}`) : `دفتر جديد — ${currentType?.label}`}
               preset="standard"
+              tone="plain"
               defaultSize={{ width: 1080, height: 650 }}
               autoMaximize={false}
               fitMode="clamp"
@@ -1402,9 +1405,9 @@ export default function DocumentJournalsPage() {
             )}
             {/* Form header */}
             <div className="flex items-center gap-2 px-4 py-2 shrink-0"
-              style={{ borderBottom: "1px solid var(--tone-D8D3C8)", background: "var(--tone-F2F0EC)" }}>
+              style={{ borderBottom: "1px solid var(--border)", background: "var(--card)" }}>
               <button onClick={() => safeNavigate(() => { setView("list"); setEditId(null); })}
-                className="w-5 h-5 flex items-center justify-center rounded-full bg-white border border-slate-200 shadow-sm text-slate-400 hover:text-indigo-600 hover:border-indigo-300 transition-colors">
+                className="w-5 h-5 flex items-center justify-center rounded-full bg-white border border-slate-200 shadow-sm text-slate-400 hover:text-primary hover:border-primary/30 transition-colors">
                 <ArrowLeft className="w-2.5 h-2.5" />
               </button>
               <span className="text-[12px] font-bold text-slate-600">
@@ -1417,7 +1420,7 @@ export default function DocumentJournalsPage() {
             </div>
 
             {/* ── Tabs Bar ── */}
-            <div className="flex items-center gap-0 shrink-0" style={{ borderBottom: "1px solid #D8DCE2", background: "var(--tone-F2F0EC)" }} dir="rtl">
+            <div className="flex items-center gap-0 shrink-0" style={{ borderBottom: "1px solid var(--border)", background: "color-mix(in srgb, var(--muted) 45%, var(--card))" }} dir="rtl">
               {[
                 { id: "basic",             label: "البيانات الأساسية" },
                 { id: "payment-types",     label: "أنواع السندات" },
@@ -1601,7 +1604,7 @@ export default function DocumentJournalsPage() {
                     <div className="flex items-center gap-2">
                       <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span className="text-[10px] text-slate-400 shrink-0">معاينة:</span>
-                      <span className="font-mono text-[13px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+                      <span className="font-mono text-[13px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/30">
                         {buildPreview(form.fixedPart, form.firstNum, form.digits)}
                       </span>
                     </div>
@@ -1655,7 +1658,7 @@ export default function DocumentJournalsPage() {
                     <div className="flex items-center gap-2">
                       <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span className="text-[10px] text-slate-400 shrink-0">معاينة:</span>
-                      <span className="font-mono text-[13px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+                      <span className="font-mono text-[13px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/30">
                         {buildPreview(form.draftFixedPart, form.draftFirstNum, form.draftDigits)}
                       </span>
                     </div>
@@ -1691,7 +1694,7 @@ export default function DocumentJournalsPage() {
                       <CB label="طباعة مع الحفظ" checked={form.printOnSave} onChange={v => set("printOnSave", v)} />
                       {(["ready", "pending"] as const).map((v, i) => (
                         <label key={v} className="flex items-center gap-1.5 cursor-pointer select-none">
-                          <input type="radio" className="w-3.5 h-3.5 accent-indigo-600"
+                          <input type="radio" className="w-3.5 h-3.5 accent-primary"
                             checked={form.status === v} onChange={() => set("status", v)} />
                           <span className="text-[11px] text-slate-600">{["مستعد", "معلق"][i]}</span>
                         </label>
@@ -1704,7 +1707,7 @@ export default function DocumentJournalsPage() {
                   <div className="space-y-2 mt-0.5">
                     {(["normal", "onSave", "immediate", "daily"] as const).map((v, idx) => (
                       <label key={v} className="flex items-center gap-1.5 cursor-pointer select-none">
-                        <input type="radio" className="w-3.5 h-3.5 accent-indigo-600"
+                        <input type="radio" className="w-3.5 h-3.5 accent-primary"
                           checked={form.postingMethod === v} onChange={() => set("postingMethod", v)} />
                         <span className="text-[11px] text-slate-600">
                           {["ترحيل طبيعي (يدوي)", "ترحيل مع الحفظ", "ترحيل فوري", "ترحيل يومي دفعة واحدة"][idx]}
@@ -1720,7 +1723,7 @@ export default function DocumentJournalsPage() {
 
             {/* ── TAB: أنواع السندات ── */}
             {activeTab === "payment-types" && (() => {
-              const thCls = "text-[10px] font-semibold text-slate-500 px-2 py-1.5 text-right bg-slate-50 border-b border-slate-200";
+              const thCls = "text-[10px] font-semibold text-muted-foreground px-2 py-1.5 text-right bg-muted/40 border-b border-border";
               const tdCls = "px-1.5 py-1 border-b border-slate-100";
               const cellInput = (
                 val: string,
@@ -1732,7 +1735,7 @@ export default function DocumentJournalsPage() {
                   <Input value={val} onChange={e => onChange(e.target.value)}
                     disabled={disabled}
                     onContextMenu={onContextMenu}
-                    className="w-full h-6 text-[11px] text-black px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500" />
+                    className="w-full h-6 text-[11px] text-black px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-primary/30 disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
               );
               const removeType = (idx: number) => {
@@ -1777,7 +1780,7 @@ export default function DocumentJournalsPage() {
                           <th className={thCls}>الاسم الإنجليزي</th>
                           <th className={thCls}>كود عربي</th>
                           <th className={thCls}>كود إنجليزي</th>
-                          <th className="w-6 bg-slate-50 border-b border-slate-200"></th>
+                          <th className="w-6 bg-muted/40 border-b border-border"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1812,7 +1815,7 @@ export default function DocumentJournalsPage() {
                         <tr>
                           <td colSpan={5} className="px-2 py-1.5">
                             <button onClick={addVoucherType}
-                              className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
+                              className="text-[11px] text-primary hover:text-primary flex items-center gap-1">
                               <span className="text-[14px] leading-none">+</span> إضافة نوع آخر
                             </button>
                           </td>
@@ -1827,25 +1830,23 @@ export default function DocumentJournalsPage() {
 
             {/* ── TAB: الروابط المحاسبية ── */}
             {activeTab === "accounting-links" && (() => {
-              const thCls = "text-[10px] font-semibold text-slate-500 px-2 py-1.5 text-right bg-slate-50 border-b border-slate-200";
+              const thCls = "text-[10px] font-semibold text-muted-foreground px-2 py-1.5 text-right bg-muted/40 border-b border-border";
               const tdCls = "px-1.5 py-1 border-b border-slate-100";
               const cellInput = (val: string, onChange: (v: string) => void) => (
                 <Input value={val} onChange={e => onChange(e.target.value)}
-                  className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-indigo-400" />
+                  className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-primary/30" />
               );
-              const addLink = (typeId: string) => {
+              /** An empty line above the one given (after the last: at the end), which then is marked and takes the cursor. */
+              const insertLink = (typeId: string, at: number) => {
                 const newId = String(Date.now());
                 setPtConfig(p => {
-                  const links = p.accountLinksByType[typeId] ?? [];
-                  return {
-                    ...p,
-                    accountLinksByType: {
-                      ...p.accountLinksByType,
-                      [typeId]: [...links, { id: newId, description: "", postingName: "", accountId: null, postingSide: "" }],
-                    },
-                  };
+                  const links = [...(p.accountLinksByType[typeId] ?? [])];
+                  links.splice(at, 0, { id: newId, description: "", postingName: "", accountId: null, postingSide: "" });
+                  return { ...p, accountLinksByType: { ...p.accountLinksByType, [typeId]: links } };
                 });
+                setMarkedLink({ typeId, index: at });
                 setIsDirty(true);
+                setTimeout(() => document.querySelector<HTMLInputElement>(`[data-link-row="${newId}"] input`)?.focus(), 50);
               };
               const removeLink = (typeId: string, idx: number) => {
                 setPtConfig(p => ({
@@ -1865,7 +1866,9 @@ export default function DocumentJournalsPage() {
                 });
                 setIsDirty(true);
               };
-              const renderLinksTable = (typeId: string, links: AccountLinkRow[]) => (
+              const renderLinksTable = (typeId: string, links: AccountLinkRow[]) => {
+                const marked = markedLink?.typeId === typeId && markedLink.index < links.length ? markedLink.index : -1;
+                return (
                 <table className="w-full" style={{ borderCollapse: "separate", borderSpacing: 0 }}>
                   <thead>
                     <tr>
@@ -1875,7 +1878,7 @@ export default function DocumentJournalsPage() {
                       <th className={thCls} style={{ width: 110, borderRight: "1px solid #e2e8f0" }}>كود الحساب<br/><span className="font-normal text-[9px] text-slate-400">Account Code</span></th>
                       <th className={thCls}>اسم الحساب<br/><span className="font-normal text-[9px] text-slate-400">Account Name</span></th>
                       <th className={thCls} style={{ width: 100 }}>اتجاه القيد<br/><span className="font-normal text-[9px] text-slate-400">Posting Side</span></th>
-                      <th className="w-6 bg-slate-50 border-b border-slate-200"></th>
+                      <th className="w-6 bg-muted/40 border-b border-border"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1884,12 +1887,19 @@ export default function DocumentJournalsPage() {
                       const even = i % 2 === 0;
                       return (
                         <tr key={row.id}
-                          style={{ background: even ? "#ffffff" : "#f1f3f5", borderBottom: "1px solid #e2e8f0" }}
-                          className="hover:bg-slate-50/50"
+                          data-link-row={row.id}
+                          style={{ background: marked === i ? "color-mix(in srgb, var(--primary) 8%, var(--card))" : even ? "var(--card)" : "color-mix(in srgb, var(--muted) 30%, var(--card))" }}
+                          onFocusCapture={() => setMarkedLink({ typeId, index: i })}
+                          onKeyDown={e => { if (e.ctrlKey && e.key === "Insert") { e.preventDefault(); e.stopPropagation(); insertLink(typeId, i); } }}
                         >
-                          <td className="px-2 py-1 text-[11px] text-slate-400 text-center">{i + 1}</td>
+                          <td role="rowheader" tabIndex={0} aria-selected={marked === i} aria-label={`السطر ${i + 1}${marked === i ? "، محدد" : ""}`}
+                            title="انقر لتحديد السطر، ثم Ctrl+Insert أو «إدراج سطر» لإضافة سطر فوقه"
+                            onClick={e => e.currentTarget.focus()}
+                            className={`cursor-pointer select-none whitespace-nowrap px-1 py-1 text-center text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${marked === i ? "bg-primary/15 font-bold text-primary" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
+                            <span className="inline-flex items-center gap-0.5">{marked === i && <span aria-hidden>◀</span>}{i + 1}</span>
+                          </td>
                           <td className={tdCls}>{cellInput(row.description, v => patchLink(typeId, i, { description: v }))}</td>
-                          <td className="py-0" style={{ borderRight: "1px solid #eef2f7", borderLeft: "1px solid #eef2f7" }}>
+                          <td className="py-0" style={{ borderRight: "1px solid color-mix(in srgb, var(--border) 50%, transparent)", borderLeft: "1px solid color-mix(in srgb, var(--border) 50%, transparent)" }}>
                             <FieldCodeSearch
                               allFields={fieldDictList as any[]}
                               selectedCode={row.postingName}
@@ -1897,7 +1907,7 @@ export default function DocumentJournalsPage() {
                               filterType="Amount"
                             />
                           </td>
-                          <td className="py-0" style={{ borderRight: "1px solid #eef2f7", borderLeft: "1px solid #eef2f7" }}>
+                          <td className="py-0" style={{ borderRight: "1px solid color-mix(in srgb, var(--border) 50%, transparent)", borderLeft: "1px solid color-mix(in srgb, var(--border) 50%, transparent)" }}>
                             <AccCodeSearch
                               allAccounts={chartAccounts as any[]}
                               selectedId={row.accountId}
@@ -1911,7 +1921,7 @@ export default function DocumentJournalsPage() {
                             <select
                               value={row.postingSide}
                               onChange={e => patchLink(typeId, i, { postingSide: e.target.value })}
-                              className="w-full h-7 text-[11px] bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-indigo-300 rounded px-1 cursor-pointer"
+                              className="w-full h-7 text-[11px] bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-primary/40 rounded px-1 cursor-pointer"
                               style={{ direction: "rtl" }}
                             >
                               <option value="">— اختر —</option>
@@ -1930,15 +1940,21 @@ export default function DocumentJournalsPage() {
                   <tfoot>
                     <tr>
                       <td colSpan={7} className="px-2 py-1.5">
-                        <button onClick={() => addLink(typeId)}
-                          className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
-                          <span className="text-[14px] leading-none">+</span> إضافة حساب
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertLink(typeId, links.length)}>
+                            <Plus className="w-3 h-3" /> إضافة سطر
+                          </Button>
+                          <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" disabled={marked < 0} onClick={() => insertLink(typeId, marked)}
+                            title={marked < 0 ? "انقر رقم سطر أولًا لتحديده" : "سطر فارغ فوق السطر المحدد (Ctrl+Insert)"}>
+                            <Plus className="w-3 h-3" /> {marked < 0 ? "إدراج سطر" : `إدراج سطر فوق ${marked + 1}`}
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   </tfoot>
                 </table>
-              );
+                );
+              };
               // A customers' or suppliers' book posts nothing: its one link is the gathering account.
               if (form.docType === "customers_journal" || form.docType === "suppliers_journal") {
                 const what = form.docType === "customers_journal" ? "العملاء" : "الموردين";
@@ -1966,43 +1982,43 @@ export default function DocumentJournalsPage() {
                     return (
                       <div
                         key={type.id}
-                        className="rounded-lg border border-[var(--tone-DDD8CE)] bg-[var(--tone-F2F0EC)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
+                        className="rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
                       >
-                        <div className="grid grid-cols-5 gap-x-3 px-3 py-2 border-b border-[#b8aea3] text-center" dir="rtl">
+                        <div className="grid grid-cols-5 gap-x-3 px-3 py-2 border-b border-border bg-muted/20 text-center" dir="rtl">
                             <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-[#806c5a] mb-0.5">نوع السند</div>
-                              <div className="text-[12px] font-semibold text-[#3A3030] truncate">
+                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">نوع السند</div>
+                              <div className="text-[12px] font-semibold text-foreground truncate">
                                 {type.nameAr || "نوع سند جديد"}
                               </div>
                             </div>
                             <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-[#806c5a] mb-0.5">الاسم العربي</div>
+                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">الاسم العربي</div>
                               <div className="text-[12px] text-slate-700 truncate">
                                 {type.nameAr || <span className="text-slate-300">—</span>}
                               </div>
                             </div>
                             <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-[#806c5a] mb-0.5">الاسم الإنجليزي</div>
+                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">الاسم الإنجليزي</div>
                               <div className="text-[12px] text-slate-600 truncate text-center" dir="ltr">
                                 {type.nameEn || <span className="text-slate-300">—</span>}
                               </div>
                             </div>
                             <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-[#806c5a] mb-0.5">كود عربي</div>
+                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">كود عربي</div>
                               <div className="text-[12px] font-mono text-slate-600 truncate">
                                 {type.codeAr || <span className="text-slate-300">—</span>}
                               </div>
                             </div>
                             <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-[#806c5a] mb-0.5">كود إنجليزي</div>
+                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">كود إنجليزي</div>
                               <div className="text-[12px] font-mono text-slate-600 truncate text-center" dir="ltr">
                                 {type.codeEn || <span className="text-slate-300">—</span>}
                               </div>
                             </div>
                         </div>
                         <div>
-                          <div className="px-3.5 py-2 border-b border-[var(--tone-DDD8CE)] bg-gradient-to-b from-[var(--tone-F2F0EC)] to-[var(--tone-EDE9E2)]">
-                            <span className="text-[13px] font-bold text-[#3A3030]">
+                          <div className="px-3.5 py-2 border-b border-border">
+                            <span className="text-[13px] font-bold text-foreground">
                               الروابط المحاسبية{type.nameAr ? ` — ${type.nameAr}` : ""}
                             </span>
                           </div>
@@ -2197,11 +2213,11 @@ export default function DocumentJournalsPage() {
             <div className="h-full overflow-y-auto p-4" dir="rtl">
 
               {/* ── شرح ── */}
-              <div className="mb-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 px-4 py-2.5">
-                <svg className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <div className="mb-3 flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/10 px-4 py-2.5">
+                <svg className="w-4 h-4 text-primary shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>
                 </svg>
-                <p className="text-[11px] text-blue-700 leading-relaxed">
+                <p className="text-[11px] text-primary leading-relaxed">
                   حدد المكونات التي تظهر في هذا الدفتر (الإجماليات، طرق الدفع، …).
                   يُختار كل مكوّن من <strong>قاموس الحقول</strong>، ويمكن التحكم في ظهوره داخل المستند والطباعة والقوالب والتقارير.
                 </p>
@@ -2280,7 +2296,7 @@ export default function DocumentJournalsPage() {
                             <tr
                               key={idx}
                               style={{ background: idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC" }}
-                              className="hover:bg-blue-50/40 transition-colors"
+                              className="hover:bg-primary/5 transition-colors"
                             >
                               {/* الترتيب */}
                               <td className="px-2 py-1.5 border-b border-slate-100">
@@ -2452,7 +2468,7 @@ export default function DocumentJournalsPage() {
                 <button
                   key={master.id}
                   type="button"
-                  className="flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-right hover:bg-indigo-50"
+                  className="flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-right hover:bg-primary/10"
                   onClick={() => applyVoucherMasterToType(codeContextMenu.rowIndex, master)}
                 >
                   <span className="min-w-0">
@@ -2463,7 +2479,7 @@ export default function DocumentJournalsPage() {
                       {[master.nameAr, master.nameEn].filter(Boolean).join(" / ") || "بدون اسم"}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[10px] text-indigo-500">ربط</span>
+                  <span className="shrink-0 text-[10px] text-primary">ربط</span>
                 </button>
               )) : (
                 <div className="px-2.5 py-4 text-center text-[11px] text-slate-400">
@@ -2484,7 +2500,7 @@ export default function DocumentJournalsPage() {
           <DialogHeader><DialogTitle className="text-right text-base">تعديلات غير محفوظة</DialogTitle></DialogHeader>
           <p className="text-sm text-slate-500 text-right">يوجد تعديلات غير محفوظة، هل تريد الحفظ قبل المتابعة؟</p>
           <DialogFooter className="flex-row-reverse gap-2 sm:flex-row-reverse">
-            <Button className="flex-1 bg-indigo-600 hover:bg-indigo-700"
+            <Button className="flex-1 bg-primary hover:bg-primary/90"
               onClick={recordNavigation.unsavedDialogActions.onSave}
               disabled={recordNavigation.isSaving || isBusy}>
               حفظ
@@ -2532,7 +2548,7 @@ export default function DocumentJournalsPage() {
               سيتم إعادة الرقم إلى البداية ({resetMode === "draft" ? (form.draftFirstNum || "1") : (form.firstNum || "1")}) والرقم التالي الجديد سيكون:
             </p>
             <div className="text-center py-2">
-              <span className="font-mono text-[18px] font-bold text-indigo-700 bg-indigo-50 px-4 py-1 rounded border border-indigo-200">
+              <span className="font-mono text-[18px] font-bold text-primary bg-primary/10 px-4 py-1 rounded border border-primary/30">
                 {resetMode === "draft"
                   ? buildPreview(form.draftFixedPart, form.draftFirstNum, form.draftDigits)
                   : buildPreview(form.fixedPart, form.firstNum, form.digits)}

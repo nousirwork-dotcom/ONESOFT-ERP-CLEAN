@@ -29,9 +29,9 @@
 
 /* ─── مجموعة (Section) — منطقة رصاصي فاتح ──────────────────── */
 .section {
-  border:           1px solid var(--tone-DDD8CE);
+  border:           1px solid var(--border);
   border-radius:    8px;
-  background:       var(--tone-F2F0EC);   /* رصاصي فاتح هادئ */
+  background:       color-mix(in srgb, var(--muted) 20%, var(--card));
   box-shadow:       0 1px 2px rgba(0, 0, 0, 0.04);
   margin-bottom:    12px;
   overflow:         hidden;
@@ -43,14 +43,13 @@
   align-items:      center;
   justify-content:  space-between;
   padding:          8px 14px;
-  border-bottom:    1px solid var(--tone-DDD8CE);
-  background:       linear-gradient(to bottom, var(--tone-F2F0EC), var(--tone-EDE9E2));
+  border-bottom:    1px solid var(--border);
 }
 
 .sectionTitle {
   font-size:        13px;
   font-weight:      700;
-  color:            #3A3030;
+  color:            var(--foreground);
   line-height:      1.3;
 }
 
@@ -61,7 +60,6 @@
 /* ─── محتوى المجموعة ─────────────────────────────────────────── */
 .sectionBody {
   padding:          12px 14px;
-  background:       var(--tone-F2F0EC);   /* رصاصي فاتح هادئ — مناطق المجموعات فقط */
 }
 
 /* ─── حقل (Field) ──────────────────────────────────────────── */
@@ -82,7 +80,7 @@
 .fieldLabel {
   font-size:        11px;
   font-weight:      600;
-  color:            #5C564B;
+  color:            var(--foreground);
   white-space:      nowrap;
   flex-shrink:      0;
 }
@@ -130,8 +128,8 @@
 }
 
 .textInput:focus {
-  border-color:     #8A6B4E !important;
-  box-shadow:       0 0 0 2px rgba(138, 107, 78, 0.15) !important;
+  border-color:     var(--primary) !important;
+  box-shadow:       0 0 0 2px color-mix(in srgb, var(--primary) 15%, transparent) !important;
   outline:          none !important;
 }
 
@@ -166,8 +164,8 @@
 }
 
 .selectTrigger:focus {
-  border-color:     #8A6B4E !important;
-  box-shadow:       0 0 0 2px rgba(138, 107, 78, 0.15) !important;
+  border-color:     var(--primary) !important;
+  box-shadow:       0 0 0 2px color-mix(in srgb, var(--primary) 15%, transparent) !important;
 }
 
 .selectTrigger:disabled {
@@ -191,7 +189,7 @@
 .switchCardLabel {
   font-size:        12px;
   font-weight:      600;
-  color:            #3A3030;
+  color:            var(--foreground);
 }
 
 .switchCardHint {
@@ -216,7 +214,7 @@
   padding:          10px 16px;
   font-size:        12px;
   font-weight:      600;
-  color:            #64748b;
+  color:            var(--muted-foreground);
   background:       transparent;
   border:           none;
   border-bottom:    2px solid transparent;
@@ -233,9 +231,9 @@
 }
 
 .tabButtonActive {
-  color:            #406B93              !important;
-  background:       var(--tone-F5EDE0)             !important; /* بيج كريمي */
-  border-bottom:    2px solid #406B93   !important;
+  color:            var(--primary)       !important;
+  background:       var(--card)          !important;
+  border-bottom:    2px solid var(--primary) !important;
 }
 
 .tabButton:disabled {
@@ -257,12 +255,12 @@
 .checkboxInput {
   width:            14px;
   height:           14px;
-  accent-color:     #6B4A2D;
+  accent-color:     var(--primary);
 }
 
 .checkboxLabel {
   font-size:        11px;
-  color:            #5C564B;
+  color:            var(--foreground);
 }
 
 /* ─── راديو (Radio) ────────────────────────────────────────── */
@@ -283,12 +281,12 @@
 .radioInput {
   width:            14px;
   height:           14px;
-  accent-color:     #6B4A2D;
+  accent-color:     var(--primary);
 }
 
 .radioLabel {
   font-size:        11px;
-  color:            #5C564B;
+  color:            var(--foreground);
 }
 
 /* ─── حاوية الأزرار في صف أفقي ──────────────────────────────── */

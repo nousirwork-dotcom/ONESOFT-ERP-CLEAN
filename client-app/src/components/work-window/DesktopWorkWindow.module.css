@@ -160,6 +160,27 @@
   background:      var(--tone-FCFAF5);
 }
 
+/* ─── النغمة العادية: ألوان نوافذ البرنامج (بيضاء)، بدل الإطار الأزرق ─── */
+.backdrop[data-tone="plain"] {
+  background:      rgba(0, 0, 0, 0.45);
+  backdrop-filter: none;
+}
+.window[data-tone="plain"] {
+  background:     var(--card);
+  border:         1px solid var(--border);
+  outline:        none;
+}
+:global(html:is(:not([data-ui-style]), [data-ui-style="current"])) .window[data-tone="plain"] .titleBarWrapper {
+  background:     var(--card);
+  border-bottom:  1px solid var(--border);
+}
+:global(html:is(:not([data-ui-style]), [data-ui-style="current"])) .window[data-tone="plain"] .titleBarWrapper > * { background: transparent !important; box-shadow: none !important; }
+:global(html:is(:not([data-ui-style]), [data-ui-style="current"])) .window[data-tone="plain"] .titleBarWrapper * { color: var(--foreground) !important; }
+:global(html:is(:not([data-ui-style]), [data-ui-style="current"])) .window[data-tone="plain"] .titleBarWrapper button { color: var(--muted-foreground) !important; }
+:global(html:is(:not([data-ui-style]), [data-ui-style="current"])) .window[data-tone="plain"] .titleBarWrapper button:hover { background: var(--muted) !important; }
+.window[data-tone="plain"] .content,
+.window[data-tone="plain"] .footer { background: var(--card); border-color: var(--border); }
+
 /* ─── اهتزاز الاهتمام عند النقر خارج النافذة ─── */
 @keyframes ww-shake {
   0%   { transform: translateX(var(--tx, 0)) translateY(var(--ty, 0)); }

@@ -36,6 +36,8 @@ export interface DesktopWorkWindowProps {
    * "center"             — منتصف مساحة العمل.
    */
   placement?: WorkWindowPlacement;
+  /** "plain": white, as the form windows; otherwise the blue frame. */
+  tone?: "plain";
   /**
    * أبعاد مخصصة تتجاوز preset (اختياري).
    * يُستخدم عندما تريد شاشة معينة حجماً مختلفاً عن preset القياسي.
@@ -101,6 +103,7 @@ export function DesktopWorkWindow({
   title,
   preset,
   placement = "top-right",
+  tone,
   defaultSize: customDefaultSize,
   autoMaximize = false,
   maximized,
@@ -443,6 +446,7 @@ export function DesktopWorkWindow({
       {/* ── طبقة الحجب الكريمية — تمتص الأحداث وتشغّل الاهتزاز ── */}
       <div
         className={styles.backdrop}
+        data-tone={tone}
         onMouseDown={handleBackdropMouseDown}
       />
 
@@ -452,6 +456,7 @@ export function DesktopWorkWindow({
         data-ui="window"
         className={windowCls}
         data-preset={preset}
+        data-tone={tone}
         data-placement={placement}
         data-density={density}
         style={winStyle}
