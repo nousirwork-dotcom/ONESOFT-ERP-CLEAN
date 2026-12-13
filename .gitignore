@@ -33,7 +33,7 @@ client-app/logs/
 !server-app/src/routers/backup.ts
 !server-app/src/services/backups.ts
 !server-app/scripts/test-backups.ts
-!server-app/drizzle/0168_backups_maintenance.sql
+!server-app/drizzle/*.sql
 
 # ── Database ──────────────────────────────────────────────
 *.sqlite

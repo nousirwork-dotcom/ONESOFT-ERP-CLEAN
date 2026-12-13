@@ -79,7 +79,25 @@ async function main() {
     assert(await svc.nextBackupAt() === null, 'automatic backups off, yet a next time');
     const refused = await svc.saveBackupSettings({ enabled: true, mode: 'daily', dailyTime: '02:00', everyHours: 6, keepCount: 30, secondDir: path.join(backups, manual.name!, 'x') }).then(() => null, (e) => (e as Error).message);
     assert(refused, 'an unwritable second folder was accepted');
-    pass('schedule: every N hours after the last; daily, tomorrow once today\'s ran; off; an unwritable second folder refused');
+    // Weekly and monthly, on fixed dates (local time; 2026-12-13 is a Sunday).
+    const base = { enabled: true, dailyTime: '02:00', everyHours: 6, keepCount: 30, secondDir: null };
+    const L = (y: number, mo: number, d: number, h = 2, mi = 0) => new Date(y, mo - 1, d, h, mi);
+    const same = (x: Date, y: Date, what: string) => assert(x.getTime() === y.getTime(), `${what}: ${x.toString()} ≠ ${y.toString()}`);
+    const now = L(2026, 12, 13, 16);
+    const weekly = { ...base, mode: 'weekly' as const, weekday: 5 };
+    same(svc.scheduleNext(weekly, L(2026, 12, 11, 3), now), L(2026, 12, 18), "weekly, Friday's ran: next Friday");
+    same(svc.scheduleNext(weekly, L(2026, 12, 4, 3), now), L(2026, 12, 11), "weekly, Friday's missed: at once");
+    same(svc.scheduleNext({ ...weekly, weekday: 0, dailyTime: '20:00' }, L(2026, 12, 6, 21), now), L(2026, 12, 13, 20), 'weekly, later today');
+    const monthly = { ...base, mode: 'monthly' as const, monthDay: 1 };
+    same(svc.scheduleNext(monthly, L(2026, 12, 1, 3), now), L(2027, 1, 1), 'monthly, the 1st ran: next month');
+    same(svc.scheduleNext(monthly, L(2026, 11, 1, 3), now), L(2026, 12, 1), 'monthly, the 1st missed: at once');
+    same(svc.scheduleNext({ ...monthly, monthDay: 31 }, L(2027, 1, 31, 5), L(2027, 2, 15)), L(2027, 2, 28), "monthly on the 31st: February's last day");
+    same(svc.scheduleNext({ ...base, mode: 'daily' as const }, L(2026, 12, 13, 2, 30), now), L(2026, 12, 14), "daily, today's ran: tomorrow");
+    await svc.saveBackupSettings({ ...monthly, monthDay: 15 });
+    const saved = await svc.backupSettings();
+    assert(saved.mode === 'monthly' && saved.monthDay === 15, `monthly settings saved: ${JSON.stringify(saved)}`);
+    await svc.saveBackupSettings({ ...base, enabled: false, mode: 'daily' });
+    pass('schedule: every N hours after the last; weekly; monthly (last day of a shorter month); daily, tomorrow once today\'s ran; off; an unwritable second folder refused');
 
     // 5. recovery into a new database
     await c.query(`INSERT INTO organizations (code, name, status) VALUES ('AFTER', 'Made after the backup', 'trial')`);

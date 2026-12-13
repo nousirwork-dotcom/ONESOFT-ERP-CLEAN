@@ -58,13 +58,16 @@ export function backupFile(name: string): string {
   return file;
 }
 
-export type BackupSettings = { enabled: boolean; mode: 'daily' | 'hours'; dailyTime: string; everyHours: number; keepCount: number; secondDir: string | null };
+export type BackupMode = 'daily' | 'hours' | 'weekly' | 'monthly';
+/** weekday: 0 = Sunday … 6 = Saturday; monthDay: 1–31 (a shorter month: its last day). */
+export type BackupSettings = { enabled: boolean; mode: BackupMode; dailyTime: string; everyHours: number; weekday?: number; monthDay?: number; keepCount: number; secondDir: string | null };
+const MODES: BackupMode[] = ['daily', 'hours', 'weekly', 'monthly'];
 
 export async function backupSettings(): Promise<BackupSettings> {
-  const [s] = await rows(sql`SELECT enabled, mode, to_char(daily_time, 'HH24:MI') AS daily_time, every_hours, keep_count, second_dir FROM backup_settings WHERE id = 1`);
+  const [s] = await rows(sql`SELECT enabled, mode, to_char(daily_time, 'HH24:MI') AS daily_time, every_hours, weekday, month_day, keep_count, second_dir FROM backup_settings WHERE id = 1`);
   return {
-    enabled: s?.enabled === true, mode: (s?.mode === 'hours' ? 'hours' : 'daily'), dailyTime: String(s?.daily_time ?? '02:00'),
-    everyHours: Number(s?.every_hours ?? 6), keepCount: Number(s?.keep_count ?? 30), secondDir: s?.second_dir ? String(s.second_dir) : null,
+    enabled: s?.enabled === true, mode: MODES.includes(s?.mode as BackupMode) ? s!.mode as BackupMode : 'daily', dailyTime: String(s?.daily_time ?? '02:00'),
+    everyHours: Number(s?.every_hours ?? 6), weekday: Number(s?.weekday ?? 5), monthDay: Number(s?.month_day ?? 1), keepCount: Number(s?.keep_count ?? 30), secondDir: s?.second_dir ? String(s.second_dir) : null,
   };
 }
 
@@ -76,10 +79,10 @@ export async function saveBackupSettings(s: BackupSettings) {
     fs.writeFileSync(probe, 'ok'); fs.rmSync(probe);
   }
   await db.execute(sql`
-    INSERT INTO backup_settings (id, enabled, mode, daily_time, every_hours, keep_count, second_dir, updated_at)
-    VALUES (1, ${s.enabled}, ${s.mode}, ${s.dailyTime}::time, ${s.everyHours}, ${s.keepCount}, ${s.secondDir}, now())
+    INSERT INTO backup_settings (id, enabled, mode, daily_time, every_hours, weekday, month_day, keep_count, second_dir, updated_at)
+    VALUES (1, ${s.enabled}, ${s.mode}, ${s.dailyTime}::time, ${s.everyHours}, ${s.weekday ?? 5}, ${s.monthDay ?? 1}, ${s.keepCount}, ${s.secondDir}, now())
     ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, mode = EXCLUDED.mode, daily_time = EXCLUDED.daily_time,
-      every_hours = EXCLUDED.every_hours, keep_count = EXCLUDED.keep_count, second_dir = EXCLUDED.second_dir, updated_at = now()`);
+      every_hours = EXCLUDED.every_hours, weekday = EXCLUDED.weekday, month_day = EXCLUDED.month_day, keep_count = EXCLUDED.keep_count, second_dir = EXCLUDED.second_dir, updated_at = now()`);
 }
 
 let running = false;
@@ -146,13 +149,33 @@ export async function nextBackupAt(settings?: BackupSettings): Promise<Date | nu
   const s = settings ?? await backupSettings();
   if (!s.enabled) return null;
   const [last] = await rows(sql`SELECT max(started_at) AS at FROM backup_runs WHERE kind = 'auto'`);
-  const lastAt = last?.at ? new Date(String(last.at)) : null;
-  if (s.mode === 'hours') return lastAt ? new Date(lastAt.getTime() + s.everyHours * 3600_000) : new Date();
+  return scheduleNext(s, last?.at ? new Date(String(last.at)) : null, new Date());
+}
+
+/**
+ * When the next automatic backup is due, in the server's local time. For a
+ * fixed time (daily, weekly, monthly): the latest scheduled moment if no backup
+ * ran since it (a missed one runs at once), otherwise the one after it.
+ */
+export function scheduleNext(s: BackupSettings, lastAt: Date | null, now: Date): Date {
+  if (s.mode === 'hours') return lastAt ? new Date(lastAt.getTime() + s.everyHours * 3600_000) : now;
   const [h, m] = s.dailyTime.split(':').map(Number);
-  const today = new Date(); today.setHours(h, m, 0, 0);
-  // Today's, unless a backup already ran since today's time; then tomorrow's.
-  if (lastAt && lastAt >= today) { const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1); return tomorrow; }
-  return today;
+  const at = (y: number, month: number, day: number) => new Date(y, month, day, h, m, 0, 0);
+  // A day of the month, or its last day in a shorter month.
+  const monthly = (y: number, month: number) => at(y, month, Math.min(s.monthDay ?? 1, new Date(y, month + 1, 0).getDate()));
+  let prev: Date; let next: Date;
+  if (s.mode === 'monthly') {
+    prev = monthly(now.getFullYear(), now.getMonth());
+    if (prev > now) prev = monthly(now.getFullYear(), now.getMonth() - 1);
+    next = monthly(prev.getFullYear(), prev.getMonth() + 1);
+  } else {
+    const step = s.mode === 'weekly' ? 7 : 1;
+    prev = at(now.getFullYear(), now.getMonth(), now.getDate());
+    if (s.mode === 'weekly') prev.setDate(prev.getDate() - ((prev.getDay() - (s.weekday ?? 5) + 7) % 7));
+    if (prev > now) prev.setDate(prev.getDate() - step);
+    next = new Date(prev); next.setDate(prev.getDate() + step);
+  }
+  return !lastAt || lastAt < prev ? prev : next;
 }
 
 /** The automatic backup: checked every minute, run when due. */

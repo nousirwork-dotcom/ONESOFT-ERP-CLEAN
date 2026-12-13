@@ -77,7 +77,8 @@ export const backupRouter = router({
 
   saveSettings: protectedProcedure
     .input(z.object({
-      enabled: z.boolean(), mode: z.enum(['daily', 'hours']), dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'وقت غير صحيح'),
+      enabled: z.boolean(), mode: z.enum(['daily', 'hours', 'weekly', 'monthly']),
+      weekday: z.number().int().min(0).max(6).default(5), monthDay: z.number().int().min(1).max(31).default(1), dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'وقت غير صحيح'),
       everyHours: z.number().int().min(1).max(24), keepCount: z.number().int().min(1).max(365),
       secondDir: z.string().trim().max(500).nullable(),
     }))

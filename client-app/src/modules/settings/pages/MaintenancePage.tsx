@@ -25,6 +25,8 @@ type Tab = (typeof TABS)[number]["id"];
 
 const size = (b: number | null | undefined) => b == null ? "—" : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const when = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : "—";
+type Mode = "daily" | "hours" | "weekly" | "monthly";
+const WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const KIND: Record<string, string> = { auto: "تلقائية", manual: "يدوية", before: "قبل الحذف", recover: "استعادة" };
 
 export default function MaintenancePage() {
@@ -56,8 +58,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function BackupTab() {
   const utils = trpc.useUtils();
   const q = trpc.backup.settings.useQuery(undefined, { refetchInterval: 30_000 });
-  const [form, setForm] = useState({ enabled: false, mode: "daily" as "daily" | "hours", dailyTime: "02:00", everyHours: 6, keepCount: 30, secondDir: "" });
-  useEffect(() => { if (q.data) setForm({ ...q.data.settings, secondDir: q.data.settings.secondDir ?? "" }); }, [q.data]);
+  const [form, setForm] = useState({ enabled: false, mode: "daily" as Mode, dailyTime: "02:00", everyHours: 6, weekday: 5, monthDay: 1, keepCount: 30, secondDir: "" });
+  useEffect(() => { if (q.data) setForm({ ...q.data.settings, weekday: q.data.settings.weekday ?? 5, monthDay: q.data.settings.monthDay ?? 1, secondDir: q.data.settings.secondDir ?? "" }); }, [q.data]);
   const save = trpc.backup.saveSettings.useMutation({
     onSuccess: () => { toast.success("تم حفظ إعدادات النسخ التلقائي"); utils.backup.settings.invalidate(); },
     onError: (e) => toast.error(e.message),
@@ -87,20 +89,32 @@ function BackupTab() {
         </div>
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> تفعيل النسخ الاحتياطي التلقائي</label>
         <Field label="التوقيت">
-          <select className="h-8 rounded border px-2 text-xs" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as "daily" | "hours" })} disabled={!form.enabled}>
+          <select className="h-8 rounded border px-2 text-xs" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as Mode })} disabled={!form.enabled}>
             <option value="daily">يوميًا في وقت محدد</option>
+            <option value="weekly">أسبوعيًا في يوم ووقت</option>
+            <option value="monthly">شهريًا في يوم ووقت</option>
             <option value="hours">كل عدد من الساعات</option>
           </select>
-          {form.mode === "daily"
-            ? <Input type="time" className="h-8 w-28 text-xs" value={form.dailyTime} onChange={(e) => setForm({ ...form, dailyTime: e.target.value })} disabled={!form.enabled} aria-label="وقت النسخ اليومي" />
+          {form.mode === "weekly" && (
+            <select className="h-8 rounded border px-2 text-xs" value={form.weekday} onChange={(e) => setForm({ ...form, weekday: Number(e.target.value) })} disabled={!form.enabled} aria-label="يوم النسخ الأسبوعي">
+              {WEEKDAYS.map((d, i) => <option key={i} value={i}>{d}</option>)}
+            </select>
+          )}
+          {form.mode === "monthly" && (
+            <select className="h-8 rounded border px-2 text-xs" value={form.monthDay} onChange={(e) => setForm({ ...form, monthDay: Number(e.target.value) })} disabled={!form.enabled} aria-label="يوم النسخ الشهري">
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>يوم {d}{d > 28 ? " (أو آخر الشهر)" : ""}</option>)}
+            </select>
+          )}
+          {form.mode !== "hours"
+            ? <Input type="time" className="h-8 w-28 text-xs" value={form.dailyTime} onChange={(e) => setForm({ ...form, dailyTime: e.target.value })} disabled={!form.enabled} aria-label="وقت النسخ" />
             : <><Input type="number" min={1} max={24} className="h-8 w-20 text-xs" value={form.everyHours} onChange={(e) => setForm({ ...form, everyHours: Number(e.target.value) })} disabled={!form.enabled} aria-label="عدد الساعات" /> ساعة</>}
         </Field>
         <Field label="عدد النسخ التلقائية المحفوظة">
           <Input type="number" min={1} max={365} className="h-8 w-20 text-xs" value={form.keepCount} onChange={(e) => setForm({ ...form, keepCount: Number(e.target.value) })} />
           <span className="text-muted-foreground">تُحذف الأقدم تلقائيًا؛ النسخ اليدوية لا تُحذف.</span>
         </Field>
-        <Field label="مجلد ثانٍ لنسخة إضافية">
-          <Input dir="ltr" className="h-8 text-xs font-mono" placeholder="مثال: D:\OneSoftBackups — اتركه فارغًا إن لم يوجد" value={form.secondDir} onChange={(e) => setForm({ ...form, secondDir: e.target.value })} />
+        <Field label="مجلد ثانٍ لنسخة إضافية (اختياري)">
+          <Input dir="ltr" className="h-8 text-xs font-mono" placeholder="D:\OneSoftBackups" value={form.secondDir} onChange={(e) => setForm({ ...form, secondDir: e.target.value })} />
         </Field>
         <p className="text-xs text-muted-foreground">يُفضَّل أن يكون المجلد الثاني على قرص آخر أو جهاز آخر في الشبكة، حتى تبقى النسخ سليمة إن تعطل قرص السيرفر. كل نسخة يُتحقق من قراءتها كاملة بعد إنشائها.</p>
         <div className="flex justify-end">
