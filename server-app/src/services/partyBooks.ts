@@ -72,3 +72,54 @@ export async function takeBookNumber(client: DbClient, orgId: number, journalId:
   const part = String(seq).padStart(Number(journal.num_digits ?? 6), '0');
   return journal.include_year === true ? `${prefix}${new Date().getFullYear()}-${part}` : `${prefix}${part}`;
 }
+
+const TABLE: Record<PartyKind, string> = { customer: 'customers', supplier: 'suppliers' };
+const ONE: Record<PartyKind, string> = { customer: 'العميل', supplier: 'المورد' };
+
+async function codeTaken(client: DbClient, orgId: number, kind: PartyKind, code: string, exceptId?: number) {
+  const [found] = await rows(client, sql`
+    SELECT 1 AS x FROM ${sql.identifier(TABLE[kind])}
+    WHERE org_id = ${orgId} AND lower(btrim(code)) = lower(${code}) ${exceptId ? sql`AND id <> ${exceptId}` : sql``} LIMIT 1`);
+  return !!found;
+}
+
+/**
+ * The code a party is saved with: never empty, never another's. From a book it
+ * is the book's next number (one typed before books is skipped); without any
+ * book it has to be typed.
+ */
+export async function partyCode(client: DbClient, orgId: number, kind: PartyKind, book: PartyBook | null, typed?: string | null, exceptId?: number): Promise<string> {
+  if (!book) {
+    const code = typed?.trim();
+    if (!code) throw refuse(`لا يُحفظ ${ONE[kind]} بدون كود: أنشئ دفتر ${LABEL[kind]} من «دفاتر المستندات» ليُعطى الكود منه، أو اكتب الكود`);
+    if (await codeTaken(client, orgId, kind, code, exceptId)) throw refuse(`الكود «${code}» مستخدم من قبل`);
+    return code;
+  }
+  let last = '';
+  for (;;) {
+    const code = await takeBookNumber(client, orgId, book.id);
+    if (!(await codeTaken(client, orgId, kind, code, exceptId))) return code;
+    // The counter stops at the book's last number.
+    if (code === last) throw refuse(`انتهت أرقام دفتر ${LABEL[kind]} «${book.name}»: زد آخر رقم فيه من «دفاتر المستندات»`);
+    last = code;
+  }
+}
+
+/**
+ * The code (and book) of a saved party being edited. One given by a book stays;
+ * one typed may change but not go empty; a party that has none takes one from
+ * its book now.
+ */
+export async function editedPartyCode(
+  client: DbClient, user: PermissionUser, kind: PartyKind,
+  party: { id: number; code: string | null; journalId: number | null }, typed?: string | null, journalId?: number | null,
+): Promise<{ code: string; journalId: number | null }> {
+  const code = party.code?.trim();
+  if (code) {
+    const next = typed?.trim();
+    if (party.journalId || !next || next === code) return { code, journalId: party.journalId };
+    return { code: await partyCode(client, user.orgId, kind, null, next, party.id), journalId: null };
+  }
+  const book = await partyBook(client, user, kind, party.journalId ?? journalId);
+  return { code: await partyCode(client, user.orgId, kind, book, typed, party.id), journalId: book?.id ?? null };
+}

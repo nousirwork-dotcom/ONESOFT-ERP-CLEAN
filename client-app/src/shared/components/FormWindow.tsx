@@ -27,16 +27,16 @@ export type FormRecords = { ids: number[]; current?: number | null; onOpen: (id:
  * The form window: a title with its icon, sections that scroll, and the program's
  * command bar at the bottom: save, new, delete, the record arrows, print and exit.
  */
-export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, onNew, onDelete, onPrint, onDuplicate, onClose, onSubmit, children }: {
+export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, dirty: unsaved, onTab, onNew, onDelete, onPrint, onDuplicate, onClose, onSubmit, children }: {
   icon: ElementType; title: string; hint?: string; saving: boolean; disabled?: boolean; submitLabel?: string; /** For tabs and tables, at one height whatever is in them. */ wide?: boolean;
-  /** Above the command bar. */ footer?: ReactNode; records?: FormRecords; onNew?: () => void; onDelete?: () => void; onPrint?: () => void; /** «نسخة»: the record shown, as a new one to change and save. */ onDuplicate?: () => void;
+  /** Above the command bar. */ footer?: ReactNode; records?: FormRecords; /** The page knows better than the fields whether something is unsaved. */ dirty?: boolean; /** The tab in front, as it changes. */ onTab?: (id: string) => void; onNew?: () => void; onDelete?: () => void; onPrint?: () => void; /** «نسخة»: the record shown, as a new one to change and save. */ onDuplicate?: () => void;
   onClose: () => void; onSubmit: () => void; children: ReactNode;
 }) {
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null); const body = useRef<HTMLDivElement>(null);
   const tabs = Children.toArray(children).filter((c): c is ReactElement<FormTabProps> => isValidElement(c) && c.type === FormTab);
   const tabsKey = tabs.map((t) => t.props.id).join("|");
   const [tab, setTab] = useState(() => (Date.now() - steppedAt < 1500 && tabs.some((t) => t.props.id === lastTab.get(tabsKey)) ? lastTab.get(tabsKey)! : tabs[0]?.props.id ?? ""));
-  const choose = (id: string) => { setTab(id); lastTab.set(tabsKey, id); };
+  const choose = (id: string) => { setTab(id); lastTab.set(tabsKey, id); onTab?.(id); body.current?.scrollTo(0, 0); };
   /** A required field left empty on a tab not in front: that tab comes forward, and the field is pointed out. */
   const onInvalid = (e: FormEvent<HTMLFormElement>) => {
     const panel = (e.target as HTMLElement).closest<HTMLElement>("[data-form-tab]"); const id = panel?.dataset.formTab;
@@ -47,7 +47,7 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   // A record opened in this window starts clean.
   useEffect(() => setDirty(false), [records?.current]);
-  const away = (go: () => void) => (dirty ? setLeaving(() => go) : go());
+  const away = (go: () => void) => (unsaved ?? dirty ? setLeaving(() => go) : go());
   const ids = records?.ids ?? []; const at = records?.current != null ? ids.indexOf(records.current) : -1;
   const step = (index: number) => { const id = ids[index]; if (id != null && records) away(() => { stepping(); records.onOpen(id); }); };
   const noRecords = "لا توجد سجلات للتنقل بينها";
@@ -82,7 +82,7 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
                   onClick={() => choose(t.props.id)} className={`-mb-px whitespace-nowrap rounded-t-lg border px-4 py-2 text-sm ${tab === t.props.id ? "border-border border-b-card bg-card font-semibold text-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{t.props.label}</button>)}
               </div>
             )}
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{tabs.length > 0 ? tabs.map((t) => (
+            <div ref={body} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{tabs.length > 0 ? tabs.map((t) => (
               <div key={t.props.id} role="tabpanel" id={`panel-${t.props.id}`} aria-labelledby={`tab-${t.props.id}`} data-form-tab={t.props.id} hidden={tab !== t.props.id} className="space-y-4">{t.props.children}</div>
             )) : children}</div>
             {footer && <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-2">{footer}</div>}

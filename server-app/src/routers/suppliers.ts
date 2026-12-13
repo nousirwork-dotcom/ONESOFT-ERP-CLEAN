@@ -4,7 +4,7 @@ import { db } from '../db.js';
 import { suppliers } from '../schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
-import { assertPartyParent, partyBook, takeBookNumber } from '../services/partyBooks.js';
+import { assertPartyParent, editedPartyCode, partyBook, partyCode } from '../services/partyBooks.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 export const suppliersRouter = router({
@@ -44,7 +44,8 @@ export const suppliersRouter = router({
       if (book) assertPartyParent('supplier', book);
       const [supplier] = await tx.insert(suppliers).values({
         orgId: ctx.user.orgId,
-        code: input.code?.trim() || (book ? await takeBookNumber(client, ctx.user.orgId, book.id) : `SU-${String(nextNumber).padStart(3, '0')}`),
+        // Without any suppliers' book, the old serial stands in for it.
+        code: await partyCode(client, ctx.user.orgId, 'supplier', book, input.code?.trim() || `SU-${String(nextNumber).padStart(3, '0')}`),
         journalId: book?.id ?? null,
         name: input.name.trim(),
         supplierType: input.supplierType,
@@ -76,12 +77,16 @@ export const suppliersRouter = router({
       recordPolicy: z.enum(["strict", "flexible", "foundation"]).optional(),
       foundationKey: z.string().optional(),
       includeInFoundation: z.boolean().optional(),
+      /** The book a supplier saved without a code takes it from. */
+      journalId: z.number().int().positive().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => db.transaction(async (tx) => {
-      const [was] = (await tx.execute(sql`SELECT name FROM suppliers WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} FOR UPDATE`)).rows as Array<{ name: string }>;
+      const [was] = (await tx.execute(sql`SELECT name, code, journal_id FROM suppliers WHERE id = ${input.id} AND org_id = ${ctx.user.orgId} FOR UPDATE`)).rows as Array<{ name: string; code: string | null; journal_id: number | null }>;
+      if (!was) throw new Error("المورد غير موجود");
+      const given = await editedPartyCode(tx as unknown as DbClient, ctx.user, 'supplier', { id: input.id, code: was.code, journalId: was.journal_id }, input.code, input.journalId);
       const [supplier] = await tx.update(suppliers)
         .set({
-          code: input.code?.trim() || undefined,
+          ...given,
           name: input.name.trim(),
           supplierType: input.supplierType,
           phone: input.phone?.trim() || undefined,

@@ -1596,7 +1596,7 @@ async function main() {
       await own.saveSettings({ customerParent: clients, supplierParent: vendors, employeeParent: staff, digits: 4, openOnSave: true });
       await refused(() => validateAccounts([clients]), 'تجميعي', 'nothing posts to the gathering account');
       // Saving the file opens its account: the parent's code and a serial, named as the party.
-      const nour = await caller.customers.create({ name: 'Al Nour' } as any); const second = await caller.customers.create({ name: 'Second' } as any);
+      const nour = await caller.customers.create({ name: 'Al Nour', code: 'C-1' } as any); const second = await caller.customers.create({ name: 'Second', code: 'C-2' } as any);
       const codeOf = async (id: number | null) => (await q(client, 'SELECT code, name FROM chart_of_accounts WHERE id = $1', [id])).rows[0];
       assert((await codeOf(nour.accountId)).code === '1130-0001' && (await codeOf(second.accountId)).code === '1130-0002', 'customer accounts in turn under the parent');
       const vendor = await caller.suppliers.create({ name: 'Al Waha' } as any); assert((await codeOf(vendor.accountId)).code === '2130-0001', 'a supplier account under its parent');

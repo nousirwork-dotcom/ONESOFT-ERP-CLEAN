@@ -4,7 +4,7 @@ import { db } from '../db.js';
 import { customers } from '../schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
-import { assertPartyParent, partyBook, takeBookNumber } from '../services/partyBooks.js';
+import { assertPartyParent, editedPartyCode, partyBook, partyCode } from '../services/partyBooks.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 async function assertGroup(orgId: number, groupId: number | null | undefined) {
@@ -59,7 +59,7 @@ export const customersRouter = router({
       const client = tx as unknown as DbClient;
       const book = await partyBook(client, ctx.user, 'customer', journalId, warehouseId);
       if (book) assertPartyParent('customer', book);
-      const code = rest.code?.trim() || (book ? await takeBookNumber(client, ctx.user.orgId, book.id) : undefined);
+      const code = await partyCode(client, ctx.user.orgId, 'customer', book, rest.code);
       const [c] = await tx.insert(customers).values({
         ...rest,
         code,
@@ -107,19 +107,24 @@ export const customersRouter = router({
       recordPolicy: z.enum(['flexible', 'locked', 'protected']).optional(),
       foundationKey: z.string().optional(),
       includeInFoundation: z.boolean().optional(),
+      /** The book a customer saved without a code takes it from. */
+      journalId: z.number().int().positive().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { id, dealStartDate, dealEndDate, ...rest } = input;
+      const { id, dealStartDate, dealEndDate, journalId, ...rest } = input;
       await assertGroup(ctx.user.orgId, rest.groupId);
       return db.transaction(async (tx) => {
-      const [was] = (await tx.execute(sql`SELECT name FROM customers WHERE id = ${id} AND org_id = ${ctx.user.orgId} FOR UPDATE`)).rows as Array<{ name: string }>;
+      const [was] = (await tx.execute(sql`SELECT name, code, journal_id FROM customers WHERE id = ${id} AND org_id = ${ctx.user.orgId} FOR UPDATE`)).rows as Array<{ name: string; code: string | null; journal_id: number | null }>;
+      if (!was) throw new Error('العميل غير موجود');
+      const given = await editedPartyCode(tx as unknown as DbClient, ctx.user, 'customer', { id, code: was.code, journalId: was.journal_id }, rest.code, journalId);
       await tx.update(customers).set({
         ...rest,
+        ...given,
         dealStartDate: dealStartDate !== undefined ? (dealStartDate ? new Date(dealStartDate) : null) : undefined,
         dealEndDate:   dealEndDate   !== undefined ? (dealEndDate   ? new Date(dealEndDate)   : null) : undefined,
       }).where(and(eq(customers.id, id), eq(customers.orgId, ctx.user.orgId)));
-      if (was && rest.name) await renameOwnAccount(tx as unknown as DbClient, ctx.user.orgId, 'customer', id, was.name, rest.name);
-      return { success: true };
+      if (rest.name) await renameOwnAccount(tx as unknown as DbClient, ctx.user.orgId, 'customer', id, was.name, rest.name);
+      return { success: true, ...given };
       });
     }),
   delete: protectedProcedure

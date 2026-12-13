@@ -61,7 +61,7 @@ async function agent() {
   const caller = createCallerFactory(appRouter)({ req: { headers: {}, socket: {} } as any, res: {} as any, user: { id: fixture.userId, orgId: fixture.orgId, role: 'admin', name: 'Admin' } as any });
   let out: unknown = null;
   if (command === 'activate') out = await caller.sync.activateBranch({ token: fixture.token });
-  if (command === 'customer') out = await caller.customers.create({ name: fixture.name } as any);
+  if (command === 'customer') out = await caller.customers.create({ name: fixture.name, code: fixture.name } as any);
   if (command === 'invoice') out = await caller.salesInvoices.create(fixture.invoice);
   if (command === 'handover') out = await caller.sync.transferToHeadOffice({ table: 'sale', ids: [fixture.id] });
   if (command === 'sync') out = await caller.sync.syncNow();

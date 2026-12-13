@@ -156,14 +156,41 @@ async function main() {
     assert(own && Number(own.parent_id) === gather && own.code === '1200-0001', `the account did not open under the book's: ${JSON.stringify(own)}`);
     const second = await caller.customers.create({ name: 'Second', journalId: custBook } as any);
     assert(second.code === 'cu.01.0002', `the book's numbering did not advance: ${second.code}`);
-    const typed = await caller.customers.create({ name: 'Own code', code: 'VIP-1', journalId: custBook } as any);
-    assert(typed.code === 'VIP-1' && Number((typed as any).journalId) === custBook, 'a typed code was replaced');
+    const typed = await caller.customers.create({ name: 'Typed code', code: 'VIP-1', journalId: custBook } as any);
+    assert(typed.code === 'cu.01.0003' && Number((typed as any).journalId) === custBook, `a typed code was taken instead of the book's: ${typed.code}`);
+    // A number already on a customer (typed before books) is skipped, not given twice.
+    await q(client, `INSERT INTO customers (org_id, name, code) VALUES ($1, 'Typed before books', 'CU.01.0004')`, [orgId]);
+    const skipped = await caller.customers.create({ name: 'After a used number', journalId: custBook } as any);
+    assert(skipped.code === 'cu.01.0005', `a used number was given again: ${skipped.code}`);
+    // Editing: a book's code stays; one saved without a code takes one, and cannot be saved without.
+    await caller.customers.update({ id: skipped.id, name: 'After a used number', code: 'OTHER' } as any);
+    const kept = (await q(client, 'SELECT code FROM customers WHERE id = $1', [skipped.id])).rows[0];
+    assert(kept.code === 'cu.01.0005', `editing replaced the book's code: ${kept.code}`);
+    const codeless = Number((await q(client, `INSERT INTO customers (org_id, name) VALUES ($1, 'No code yet') RETURNING id`, [orgId])).rows[0].id);
+    await caller.customers.update({ id: codeless, name: 'No code yet', phone: '1' } as any);
+    const numbered = (await q(client, 'SELECT code, journal_id FROM customers WHERE id = $1', [codeless])).rows[0];
+    assert(numbered.code === 'cu.01.0006' && Number(numbered.journal_id) === custBook, `a customer without a code did not take one: ${JSON.stringify(numbered)}`);
+    // A book that ran out of numbers refuses instead of repeating its last one.
+    await q(client, 'UPDATE document_journals SET last_number = 6 WHERE id = $1', [custBook]);
+    const out = await expectRefused(() => caller.customers.create({ name: 'No numbers left', journalId: custBook } as any), 'a book with no numbers left');
+    assert(out.includes('انتهت أرقام'), `a finished book: ${out}`);
+    await q(client, 'UPDATE document_journals SET last_number = 9999 WHERE id = $1', [custBook]);
+    // With no book in use: typed, and not another's.
+    await q(client, 'UPDATE document_journals SET is_active = false WHERE id = $1', [custBook]);
+    const none = await expectRefused(() => caller.customers.create({ name: 'No code' } as any), 'a customer without a code');
+    assert(none.includes('بدون كود'), `no book and no code: ${none}`);
+    const twice = await expectRefused(() => caller.customers.create({ name: 'Same code', code: 'cu.01.0001' } as any), 'a code in use');
+    assert(twice.includes('مستخدم'), `a repeated code: ${twice}`);
+    const own2 = await caller.customers.create({ name: 'Typed, no books', code: 'VIP-1' } as any);
+    assert(own2.code === 'VIP-1', `a typed code without books: ${own2.code}`);
+    await q(client, 'UPDATE document_journals SET is_active = true WHERE id = $1', [custBook]);
+    pass('a customer is never saved without a code: the book\'s number, used ones skipped, none repeated');
     const hqBook = Number((await q(client, `INSERT INTO document_journals (org_id, doc_type, code, name, warehouse_id, number_prefix, first_number, last_number, num_digits, include_year, auto_serial, current_seq)
       VALUES ($1, 'customers_journal', 'cu.00.', 'Customers HQ', $2, 'cu.00.', 1, 9999, 4, false, true, 0) RETURNING id`, [orgId, centerWh])).rows[0].id);
     const which = await expectRefused(() => caller.customers.create({ name: 'Which book?' } as any), 'adding with two books and none chosen');
     assert(which.includes('اختر دفتر العملاء'), `two books, no choice: ${which}`);
     const byBranch = await caller.customers.create({ name: 'From an invoice of branch 1', warehouseId: branchWh } as any);
-    assert(byBranch.code === 'cu.01.0003', `the invoice's branch book was not used: ${byBranch.code}`);
+    assert(byBranch.code === 'cu.01.0007', `the invoice's branch book was not used: ${byBranch.code}`);
     const noParent = await expectRefused(() => caller.customers.create({ name: 'No gathering', journalId: hqBook } as any), 'a book with no gathering account');
     assert(noParent.includes('الروابط المحاسبية'), `a book without its account: ${noParent}`);
     await caller.documentJournals.update({ id: hqBook, partyParentAccountId: gatherHq } as any);
