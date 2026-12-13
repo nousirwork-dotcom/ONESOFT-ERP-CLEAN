@@ -1156,6 +1156,13 @@
       "when": 1787210700000,
       "tag": "0165_handover_modes",
       "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1787210800000,
+      "tag": "0166_sync_transport",
+      "breakpoints": true
     }
   ]
 }

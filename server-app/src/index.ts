@@ -55,6 +55,9 @@ app.use(express.urlencoded({ extended: true }));
 
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
 app.post('/api/auth/login', loginHandler);
+// Branch servers' exchange with the head office (services/syncTransport.ts): by site key, not by user.
+app.post('/api/sync/push', express.json({ limit: '50mb' }), async (req, res) => (await import('./services/syncTransport.js')).pushHandler(req, res));
+app.post('/api/sync/pull', async (req, res) => (await import('./services/syncTransport.js')).pullHandler(req, res));
 app.post('/api/auth/logout', logoutHandler);
 app.get('/api/auth/logout', logoutHandler);
 app.get('/api/auth/me', meHandler);
@@ -589,6 +592,7 @@ try {
   await startMessaging();
   (await import('./services/pos.js')).startPos();
   (await import('./services/handover.js')).startHandover();
+  (await import('./services/syncTransport.js')).startSyncClient();
 } catch (err) {
   console.error('[messaging] worker could not start:', err);
 }

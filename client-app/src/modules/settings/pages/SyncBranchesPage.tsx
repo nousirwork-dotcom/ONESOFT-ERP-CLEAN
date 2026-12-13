@@ -6,6 +6,7 @@ import { FormSection, FormWindow } from "@/shared/components/FormWindow";
 import { Field } from "@/modules/assets/pages/parts";
 import { trpc } from "@/shared/lib/trpc";
 import HandoverWindow from "./HandoverWindow";
+import { ActivateBranchWindow, BranchKeyWindow } from "./SyncKeyWindows";
 
 /**
  * Sync and branches (server: routers/sync.ts, migrations 0100, 0101 and 0163).
@@ -50,6 +51,15 @@ export default function SyncBranchesPage() {
   const { data, isLoading, refetch, isFetching } = trpc.sync.status.useQuery();
   const [draft, setDraft] = useState<SiteDraft | null>(null);
   const [handover, setHandover] = useState(false);
+  const [keyFor, setKeyFor] = useState<{ id: number; code: string; name: string; hasKey: boolean } | null>(null);
+  const [activating, setActivating] = useState(false);
+  const syncNow = trpc.sync.syncNow.useMutation({
+    onSuccess: async (r) => {
+      if (r.error) toast.error(r.error); else toast.success(`أُرسِل ${r.sent} واستُلم ${r.received}`);
+      await utils.invalidate();
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const done = (message: string) => async () => { toast.success(message); await utils.sync.status.invalidate(); };
   const failed = (e: { message: string }) => toast.error(e.message);
   const saveSite = trpc.sync.saveSite.useMutation({ onSuccess: async () => { setDraft(null); await done("تم حفظ الموقع")(); }, onError: failed });
@@ -134,11 +144,31 @@ export default function SyncBranchesPage() {
             <span className="font-mono mr-1 select-all" dir="ltr">{data.node.nodeId}</span>
             <button type="button" className="mr-2 underline" onClick={() => { navigator.clipboard?.writeText(data.node.nodeId); toast.success("تم النسخ"); }}>نسخ</button>
           </div>
+          {data.node.role === "standalone" && (
+            <button type="button" className="mt-2 px-3 py-1 rounded border text-[11px]" onClick={() => setActivating(true)}>تفعيل هذا الجهاز كسيرفر فرع…</button>
+          )}
         </div>
 
         {/* Status */}
         <div className="border rounded p-3" style={card}>
           <div className="text-[11px] font-bold text-slate-600 mb-2">حالة المزامنة</div>
+          {branch && (
+            <div className="mb-2 rounded p-2 text-[11px]" style={{ background: "#F4F7FB", border: "1px solid #D5E2F0" }}>
+              {data.node.stopped && <div className="mb-1 font-bold" style={{ color: "#B23A2E" }}>أوقف المركز الرئيسي هذا الفرع: لا يُحفظ فيه شيء حتى يعيد تشغيله.</div>}
+              <div className="grid gap-1" style={{ gridTemplateColumns: "auto 1fr" }}>
+                <span className="text-slate-500">المركز الرئيسي</span><span className="font-mono" dir="ltr">{data.node.centerUrl ?? "—"}</span>
+                <span className="text-slate-500">آخر إرسال</span><span>{fmt(data.node.lastPushAt)}</span>
+                <span className="text-slate-500">آخر استلام</span><span>{fmt(data.node.lastPullAt)}</span>
+              </div>
+              {data.node.lastError && <div className="mt-1" style={{ color: "#B91C1C" }}>آخر خطأ: {data.node.lastError}</div>}
+              {data.node.clockSkew != null && Math.abs(data.node.clockSkew) > data.clockWarningSeconds && (
+                <div className="mt-1 font-semibold" style={{ color: "#B45309" }}>ساعة هذا الجهاز تختلف عن المركز الرئيسي بـ {Math.round(Math.abs(data.node.clockSkew) / 60)} دقيقة: صحّحها، فمواعيد التسليم تُحسب بها.</div>
+              )}
+              <button type="button" className="mt-2 px-3 py-1 rounded font-semibold text-white text-[11px] disabled:opacity-50" style={{ background: "#406B93" }}
+                disabled={syncNow.isPending} onClick={() => syncNow.mutate()}>{syncNow.isPending ? "جاري المزامنة..." : "زامن الآن"}</button>
+              <span className="mr-2 text-[10px] text-slate-400">ويزامن تلقائيًا كل 30 ثانية.</span>
+            </div>
+          )}
           {!syncing ? (
             <p className="text-[11px] text-slate-500">لا فروع مسجّلة: لا توجد مزامنة. تبدأ عند تسجيل أول سيرفر فرع.</p>
           ) : (
@@ -189,6 +219,8 @@ export default function SyncBranchesPage() {
         </div>
       )}
       {handover && <HandoverWindow onClose={() => setHandover(false)} />}
+      {keyFor && <BranchKeyWindow site={keyFor} onClose={() => setKeyFor(null)} />}
+      {activating && <ActivateBranchWindow onClose={() => setActivating(false)} />}
 
       {/* Sites */}
       <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>
@@ -233,12 +265,22 @@ export default function SyncBranchesPage() {
                   <td className="px-3 py-1.5"><span className="rounded-full px-2 py-0.5 font-semibold" style={badge(state.tone)}>{state.label}</span></td>
                   <td className="px-3 py-1.5">{s.warehouses.toLocaleString("en-US")}</td>
                   <td className="px-3 py-1.5">{s.books.toLocaleString("en-US")}</td>
-                  <td className="px-3 py-1.5">{hq ? "—" : fmt(s.lastSeenAt)}</td>
+                  <td className="px-3 py-1.5">
+                    {hq ? "—" : fmt(s.lastSeenAt)}
+                    {!hq && s.clockSkew != null && Math.abs(s.clockSkew) > data.clockWarningSeconds && (
+                      <span className="block text-[10px] font-semibold" style={{ color: "#B45309" }}>ساعته تختلف {Math.round(Math.abs(s.clockSkew) / 60)} دقيقة</span>
+                    )}
+                  </td>
                   <td className="px-3 py-1.5 text-center whitespace-nowrap">
                     {data.canManage && (
                       <>
                         <button type="button" className="px-2 py-0.5 rounded border ml-1"
                           onClick={() => setDraft({ id: s.id, code: s.code, name: s.name })}>تعديل</button>
+                        {!hq && (
+                          <button type="button" className="px-2 py-0.5 rounded border ml-1" onClick={() => setKeyFor({ id: s.id, code: s.code, name: s.name, hasKey: s.hasKey })}>
+                            مفتاح الفرع
+                          </button>
+                        )}
                         {!hq && (s.status === "active"
                           ? <button type="button" className="px-2 py-0.5 rounded border ml-1" style={{ color: "#B23A2E", borderColor: "#E8B9B3" }} disabled={setStatus.isPending}
                               onClick={() => window.confirm(`إيقاف «${s.name}»: يتوقف سيرفر الفرع عن الحفظ عند أول تزامن. متابعة؟`) && setStatus.mutate({ id: s.id, status: "stopped" })}>إيقاف</button>

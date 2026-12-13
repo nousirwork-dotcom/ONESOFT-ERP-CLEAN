@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { activateBranch, CLOCK_WARNING_SECONDS, issueBranchToken, syncOnce } from '../services/syncTransport.js';
 
 /**
  * Branch sync settings and status (migrations 0100, 0101 and 0163).
@@ -48,7 +49,8 @@ const siteId = z.number().int().min(1).max(32000);
 export const syncRouter = router({
   status: protectedProcedure.query(async ({ ctx }) => {
     const [node] = rowsOf(await db.execute(sql`
-      SELECT n.node_id, n.role, n.center_url, n.registered_at, n.site_id, s.name AS site_name, s.code AS site_code
+      SELECT n.node_id, n.role, n.center_url, n.registered_at, n.site_id, s.name AS site_name, s.code AS site_code,
+             n.last_push_at, n.last_pull_at, n.last_error, n.clock_skew_seconds, s.status AS site_status
       FROM sync_node n LEFT JOIN sync_sites s ON s.id = n.site_id WHERE n.id = 1
     `));
     const [outbox] = rowsOf(await db.execute(sql`
@@ -82,7 +84,7 @@ export const syncRouter = router({
       books: Number(row.books),
     }));
     const sites = rowsOf(await db.execute(sql`
-      SELECT s.id, s.code, s.name, s.node_id, s.status, s.registered_at, s.last_seen_at,
+      SELECT s.id, s.code, s.name, s.node_id, s.status, s.registered_at, s.last_seen_at, s.clock_skew_seconds, s.key_hash IS NOT NULL AS has_key,
              (SELECT count(*) FROM warehouses w WHERE COALESCE(w.site_id, 0) = s.id AND w.org_id = ${ctx.user.orgId}) AS warehouses,
              (SELECT count(*) FROM document_journals j LEFT JOIN warehouses w ON w.id = j.warehouse_id
                WHERE j.org_id = ${ctx.user.orgId} AND j.is_active AND COALESCE(j.site_id, w.site_id, 0) = s.id) AS books
@@ -96,6 +98,8 @@ export const syncRouter = router({
       status: String(row.status) as 'active' | 'stopped',
       registeredAt: iso(row.registered_at),
       lastSeenAt: iso(row.last_seen_at),
+      clockSkew: row.clock_skew_seconds == null ? null : Number(row.clock_skew_seconds),
+      hasKey: row.has_key === true,
       warehouses: Number(row.warehouses),
       books: Number(row.books),
     }));
@@ -109,7 +113,13 @@ export const syncRouter = router({
         siteCode: node?.site_code ? String(node.site_code) : 'HQ',
         centerUrl: node?.center_url ? String(node.center_url) : null,
         registeredAt: iso(node?.registered_at),
+        lastPushAt: iso(node?.last_push_at),
+        lastPullAt: iso(node?.last_pull_at),
+        lastError: node?.last_error ? String(node.last_error) : null,
+        clockSkew: node?.clock_skew_seconds == null ? null : Number(node.clock_skew_seconds),
+        stopped: node?.site_status === 'stopped',
       },
+      clockWarningSeconds: CLOCK_WARNING_SECONDS,
       /** Sites and warehouse sites are set here only at the head office. */
       canManage: role !== 'branch',
       outbox: {
@@ -126,8 +136,8 @@ export const syncRouter = router({
       pendingByTable,
       sites,
       warehouses,
-      // The sync service (sending and receiving) is a later phase.
-      serviceAvailable: false,
+      // Branch servers send and receive every 30 seconds (services/syncTransport.ts).
+      serviceAvailable: true,
     };
   }),
 
@@ -166,6 +176,19 @@ export const syncRouter = router({
       return { success: true };
     }),
 
+  /** At the head office: a branch's key, as a token to activate its server with (a new key stops the old one). */
+  issueBranchToken: adminProcedure
+    .input(z.object({ siteId, centerUrl: z.string().trim().url('اكتب عنوان المركز الرئيسي كاملًا، مثل https://hq.example.com:3000').max(500) }))
+    .mutation(async ({ input }) => ({ token: await issueBranchToken(input.siteId, input.centerUrl) })),
+
+  /** On a branch server (a restored copy of the head office's database): becomes its site's server. */
+  activateBranch: adminProcedure
+    .input(z.object({ token: z.string().trim().min(20).max(4000) }))
+    .mutation(({ input }) => activateBranch(input.token)),
+
+  /** On a branch server: exchange with the head office now. */
+  syncNow: protectedProcedure.mutation(() => syncOnce()),
+
   /** Adds a site, or renames one (the head office's code stays HQ). */
   saveSite: adminProcedure
     .input(z.object({
@@ -187,9 +210,11 @@ export const syncRouter = router({
         if (!updated.length) throw new Error('الموقع غير موجود');
         return { id: input.id };
       }
-      // The next number, taken while no other site is being added.
+      // The next number, taken while no other site is being added. At most 20 branches (their id ranges).
       const [made] = await db.transaction(async (tx) => {
         await tx.execute(sql`LOCK TABLE sync_sites IN SHARE ROW EXCLUSIVE MODE`);
+        const [top] = rowsOf(await tx.execute(sql`SELECT COALESCE(max(id), 0) AS id FROM sync_sites`));
+        if (Number(top.id) >= 20) throw new Error('الحد الأقصى 20 فرعًا');
         return rowsOf(await tx.execute(sql`
         INSERT INTO sync_sites (id, code, name)
         VALUES ((SELECT COALESCE(max(id), 0) + 1 FROM sync_sites), ${code}, ${input.name})

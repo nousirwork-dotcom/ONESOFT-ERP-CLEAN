@@ -204,7 +204,8 @@ async function main() {
     pass(`post recorded in one transaction (${postChanges.length} changes: ${[...postTables].sort().join(', ')})`);
 
     // Every recorded change carries the row's own global_id and full row image.
-    for (const change of [...saveChanges, ...postChanges]) {
+    // Master data (0166: the book's counter, for one) has no global id; documents always do.
+    for (const change of [...saveChanges, ...postChanges].filter((c) => c.table_name !== 'document_journals')) {
       assert(change.global_id && change.row_data.global_id === change.global_id, `outbox ${change.id} global_id mismatch on ${change.table_name}`);
       if (change.operation !== 'DELETE') {
         const live = await q(client, `SELECT global_id FROM ${quote(change.table_name)} WHERE id = $1`, [change.row_data.id]);

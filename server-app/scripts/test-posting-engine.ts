@@ -952,8 +952,8 @@ async function main() {
     await refused(() => assertBook({ id: seller.id, orgId, role: 'cashier' }, bookId), 'خارج صلاحياتك', 'a book given to someone else');
     // The branch's database owns it: elsewhere it is neither seen nor saved in, whatever the rights.
     await q(client, "UPDATE sync_node SET role = 'center' WHERE id = 1");
-    await q(client, "INSERT INTO sync_sites (id, code, name, node_id) VALUES (90, 'B90', 'Branch server', gen_random_uuid())");
-    await q(client, 'UPDATE warehouses SET site_id = 90 WHERE id = $1', [warehouseId]);
+    await q(client, "INSERT INTO sync_sites (id, code, name, node_id) VALUES (19, 'B19', 'Branch server', gen_random_uuid())");
+    await q(client, 'UPDATE warehouses SET site_id = 19 WHERE id = $1', [warehouseId]);
     assert(!await sees(clerk.call), 'a branch book is not offered at the center');
     await refused(() => inBook(clerk.call), 'تابع لموقع', 'a user saving in a branch book at the center');
     await refused(() => inBook(caller), 'تابع لموقع', 'an administrator saving in a branch book at the center');
@@ -1658,9 +1658,9 @@ async function main() {
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
-    await q(client, "INSERT INTO sync_sites (id, code, name) VALUES (91, 'B91', 'This branch')");
-    await q(client, 'UPDATE warehouses SET site_id = 91 WHERE id = $1', [warehouseId]);
-    await caller.sync.setRole({ role: 'branch', centerUrl: 'http://center.test', siteId: 91 });
+    await q(client, "INSERT INTO sync_sites (id, code, name) VALUES (18, 'B18', 'This branch')");
+    await q(client, 'UPDATE warehouses SET site_id = 18 WHERE id = $1', [warehouseId]);
+    await caller.sync.setRole({ role: 'branch', centerUrl: 'http://center.test', siteId: 18 });
     const logsBefore = await logCount();
     const p7 = await savePurchase('P7', 1, 75, '2026-12-07');
     assert(!(await invoice('purchase_invoices', p7)).is_posted && await logCount() === logsBefore, 'a branch saves without trying to post');
