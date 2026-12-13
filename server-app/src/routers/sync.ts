@@ -4,12 +4,12 @@ import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
 
 /**
- * Branch sync settings and status (migrations 0100 and 0101).
+ * Branch sync settings and status (migrations 0100, 0101 and 0163).
  *
- * This device's role (standalone, center or branch), which device owns each
- * warehouse (and so its books: only the owner saves documents in them), and
- * the state of the change queue. Sending the queue to the center is the sync
- * service (a later step); until then the queue only grows.
+ * This database's role, the sites (the head office and the branches), the site
+ * of each warehouse (and so of its books: only the site's database adds in
+ * them), and the state of the change queue. Sending the queue is the sync
+ * service (a later phase); until then the queue only grows.
  */
 
 function rowsOf(result: unknown): Array<Record<string, unknown>> {
@@ -19,10 +19,19 @@ function rowsOf(result: unknown): Array<Record<string, unknown>> {
 
 const iso = (value: unknown) => (value ? new Date(String(value)).toISOString() : null);
 
+/** Sites are set at the head office; a branch database only shows them. */
+async function assertHeadOffice() {
+  const [node] = rowsOf(await db.execute(sql`SELECT role FROM sync_node WHERE id = 1`));
+  if (node?.role === 'branch') throw new Error('المواقع ومواقع المخازن تُحدَّد في المركز الرئيسي فقط. هذا الجهاز سيرفر فرع.');
+}
+
+const siteId = z.number().int().min(1).max(32000);
+
 export const syncRouter = router({
   status: protectedProcedure.query(async ({ ctx }) => {
     const [node] = rowsOf(await db.execute(sql`
-      SELECT node_id, role, center_url, registered_at FROM sync_node WHERE id = 1
+      SELECT n.node_id, n.role, n.center_url, n.registered_at, n.site_id, s.name AS site_name, s.code AS site_code
+      FROM sync_node n LEFT JOIN sync_sites s ON s.id = n.site_id WHERE n.id = 1
     `));
     const [outbox] = rowsOf(await db.execute(sql`
       SELECT
@@ -42,26 +51,49 @@ export const syncRouter = router({
       GROUP BY table_name ORDER BY count(*) DESC
     `)).map((row) => ({ table: String(row.table_name), pending: Number(row.pending) }));
     const warehouses = rowsOf(await db.execute(sql`
-      SELECT w.id, w.code, w.name, o.owner_node_id, o.owner_name, o.assigned_at
+      SELECT w.id, w.code, w.name, w.site_id,
+             (SELECT count(*) FROM document_journals j WHERE j.warehouse_id = w.id AND j.is_active AND j.site_id IS NULL) AS books
       FROM warehouses w
-      LEFT JOIN sync_warehouse_owners o ON o.warehouse_id = w.id
       WHERE w.org_id = ${ctx.user.orgId}
       ORDER BY w.code, w.id
     `)).map((row) => ({
       id: Number(row.id),
       code: String(row.code ?? ''),
       name: String(row.name ?? ''),
-      ownerNodeId: row.owner_node_id ? String(row.owner_node_id) : null,
-      ownerName: row.owner_name ? String(row.owner_name) : null,
-      assignedAt: iso(row.assigned_at),
+      siteId: row.site_id == null ? 0 : Number(row.site_id),
+      books: Number(row.books),
     }));
+    const sites = rowsOf(await db.execute(sql`
+      SELECT s.id, s.code, s.name, s.node_id, s.status, s.registered_at, s.last_seen_at,
+             (SELECT count(*) FROM warehouses w WHERE COALESCE(w.site_id, 0) = s.id AND w.org_id = ${ctx.user.orgId}) AS warehouses,
+             (SELECT count(*) FROM document_journals j LEFT JOIN warehouses w ON w.id = j.warehouse_id
+               WHERE j.org_id = ${ctx.user.orgId} AND j.is_active AND COALESCE(j.site_id, w.site_id, 0) = s.id) AS books
+      FROM sync_sites s ORDER BY s.id
+    `)).map((row) => ({
+      id: Number(row.id),
+      code: String(row.code),
+      name: String(row.name),
+      registered: row.node_id != null,
+      self: row.node_id != null && String(row.node_id) === String(node?.node_id),
+      status: String(row.status) as 'active' | 'stopped',
+      registeredAt: iso(row.registered_at),
+      lastSeenAt: iso(row.last_seen_at),
+      warehouses: Number(row.warehouses),
+      books: Number(row.books),
+    }));
+    const role = String(node?.role ?? 'standalone') as 'standalone' | 'center' | 'branch';
     return {
       node: {
         nodeId: String(node?.node_id ?? ''),
-        role: String(node?.role ?? 'standalone') as 'standalone' | 'center' | 'branch',
+        role,
+        siteId: Number(node?.site_id ?? 0),
+        siteName: node?.site_name ? String(node.site_name) : 'المركز الرئيسي',
+        siteCode: node?.site_code ? String(node.site_code) : 'HQ',
         centerUrl: node?.center_url ? String(node.center_url) : null,
         registeredAt: iso(node?.registered_at),
       },
+      /** Sites and warehouse sites are set here only at the head office. */
+      canManage: role !== 'branch',
       outbox: {
         pending: Number(outbox?.pending ?? 0),
         sent: Number(outbox?.sent ?? 0),
@@ -74,71 +106,126 @@ export const syncRouter = router({
         lastAppliedAt: iso(inbox?.last_applied),
       },
       pendingByTable,
+      sites,
       warehouses,
-      // The sync service (sending and receiving) is a later step.
+      // The sync service (sending and receiving) is a later phase.
       serviceAvailable: false,
     };
   }),
 
-  /** Sets this device's role. Changes are recorded only on a center or a branch. */
+  /**
+   * Sets this database's role. Not offered on the screen: a branch database
+   * comes from the head office's branch package (a later phase). Kept for
+   * tests and support. A branch names its site.
+   */
   setRole: adminProcedure
     .input(z.object({
       role: z.enum(['standalone', 'center', 'branch']),
       centerUrl: z.string().trim().max(500).optional().nullable(),
+      siteId: siteId.optional(),
     }))
     .mutation(async ({ input }) => {
       if (input.role === 'branch' && !input.centerUrl) {
-        throw new Error('سيرفر الفرع يحتاج عنوان المركز');
+        throw new Error('سيرفر الفرع يحتاج عنوان المركز الرئيسي');
+      }
+      if (input.role === 'branch' && input.siteId) {
+        const [site] = rowsOf(await db.execute(sql`SELECT id FROM sync_sites WHERE id = ${input.siteId}`));
+        if (!site) throw new Error('الموقع غير موجود');
       }
       await db.execute(sql`
         UPDATE sync_node
         SET role = ${input.role},
-            center_url = ${input.role === 'branch' ? input.centerUrl ?? null : null}
+            center_url = ${input.role === 'branch' ? input.centerUrl ?? null : null},
+            site_id = ${input.role === 'branch' ? input.siteId ?? 0 : 0}
         WHERE id = 1
       `);
+      if (input.role === 'branch' && input.siteId) {
+        await db.execute(sql`
+          UPDATE sync_sites SET node_id = (SELECT node_id FROM sync_node WHERE id = 1), registered_at = COALESCE(registered_at, now())
+          WHERE id = ${input.siteId}
+        `);
+      }
       return { success: true };
     }),
 
-  /**
-   * Sets which device owns a warehouse (and its books). `self` = this device;
-   * `none` = no owner (on a center, the center keeps it); otherwise another
-   * device's id and name (the branch registration step will fill these in).
-   */
-  setWarehouseOwner: adminProcedure
+  /** Adds a site, or renames one (the head office's code stays HQ). */
+  saveSite: adminProcedure
     .input(z.object({
-      warehouseId: z.number().int().positive(),
-      owner: z.union([
-        z.literal('self'),
-        z.literal('none'),
-        z.object({ nodeId: z.string().uuid(), name: z.string().trim().min(1).max(255) }),
-      ]),
+      id: z.number().int().min(0).optional(),
+      code: z.string().trim().min(1, 'اكتب كود الموقع').max(10).regex(/^[A-Za-z0-9_-]+$/, 'كود الموقع حروف إنجليزية وأرقام فقط'),
+      name: z.string().trim().min(1, 'اكتب اسم الموقع').max(150),
     }))
+    .mutation(async ({ input }) => {
+      await assertHeadOffice();
+      const code = input.id === 0 ? 'HQ' : input.code.toUpperCase();
+      const [taken] = rowsOf(await db.execute(sql`
+        SELECT id FROM sync_sites WHERE upper(code) = ${code} AND id <> ${input.id ?? -1}
+      `));
+      if (taken) throw new Error(`الكود ${code} مستخدم لموقع آخر`);
+      if (input.id != null) {
+        const updated = rowsOf(await db.execute(sql`
+          UPDATE sync_sites SET code = ${code}, name = ${input.name} WHERE id = ${input.id} RETURNING id
+        `));
+        if (!updated.length) throw new Error('الموقع غير موجود');
+        return { id: input.id };
+      }
+      // The next number, taken while no other site is being added.
+      const [made] = await db.transaction(async (tx) => {
+        await tx.execute(sql`LOCK TABLE sync_sites IN SHARE ROW EXCLUSIVE MODE`);
+        return rowsOf(await tx.execute(sql`
+        INSERT INTO sync_sites (id, code, name)
+        VALUES ((SELECT COALESCE(max(id), 0) + 1 FROM sync_sites), ${code}, ${input.name})
+        RETURNING id
+      `));
+      });
+      return { id: Number(made.id) };
+    }),
+
+  /** Removes a branch site that nothing uses and no database is registered on. */
+  removeSite: adminProcedure
+    .input(z.object({ id: siteId }))
+    .mutation(async ({ input }) => {
+      await assertHeadOffice();
+      const [site] = rowsOf(await db.execute(sql`
+        SELECT node_id,
+               (SELECT count(*) FROM warehouses WHERE site_id = ${input.id}) AS stores,
+               (SELECT count(*) FROM document_journals WHERE site_id = ${input.id}) AS books
+        FROM sync_sites WHERE id = ${input.id}
+      `));
+      if (!site) throw new Error('الموقع غير موجود');
+      if (site.node_id) throw new Error('لا يُحذف موقع مسجَّل عليه سيرفر فرع');
+      if (Number(site.stores) || Number(site.books)) throw new Error('لا يُحذف موقع له مخازن أو دفاتر: انقلها لموقع آخر أولًا');
+      await db.execute(sql`DELETE FROM sync_sites WHERE id = ${input.id}`);
+      return { success: true };
+    }),
+
+  /** Stops a branch site, or lets it work again. */
+  setSiteStatus: adminProcedure
+    .input(z.object({ id: siteId, status: z.enum(['active', 'stopped']) }))
+    .mutation(async ({ input }) => {
+      await assertHeadOffice();
+      const updated = rowsOf(await db.execute(sql`
+        UPDATE sync_sites SET status = ${input.status} WHERE id = ${input.id} RETURNING id
+      `));
+      if (!updated.length) throw new Error('الموقع غير موجود');
+      return { success: true };
+    }),
+
+  /** The site of a warehouse, and so of its books (0 = the head office). */
+  setWarehouseSite: adminProcedure
+    .input(z.object({ warehouseId: z.number().int().positive(), siteId: z.number().int().min(0) }))
     .mutation(async ({ ctx, input }) => {
+      await assertHeadOffice();
       const [warehouse] = rowsOf(await db.execute(sql`
-        SELECT id, name FROM warehouses WHERE id = ${input.warehouseId} AND org_id = ${ctx.user.orgId}
+        SELECT id FROM warehouses WHERE id = ${input.warehouseId} AND org_id = ${ctx.user.orgId}
       `));
       if (!warehouse) throw new Error('المخزن غير موجود');
-      if (input.owner === 'none') {
-        await db.execute(sql`DELETE FROM sync_warehouse_owners WHERE warehouse_id = ${input.warehouseId}`);
-        return { success: true };
-      }
-      let nodeId: string;
-      let name: string;
-      if (input.owner === 'self') {
-        const [node] = rowsOf(await db.execute(sql`SELECT node_id FROM sync_node WHERE id = 1`));
-        nodeId = String(node.node_id);
-        name = 'هذا الجهاز';
-      } else {
-        nodeId = input.owner.nodeId;
-        name = input.owner.name;
+      if (input.siteId) {
+        const [site] = rowsOf(await db.execute(sql`SELECT id FROM sync_sites WHERE id = ${input.siteId}`));
+        if (!site) throw new Error('الموقع غير موجود');
       }
       await db.execute(sql`
-        INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name, assigned_at)
-        VALUES (${input.warehouseId}, ${nodeId}::uuid, ${name}, now())
-        ON CONFLICT (warehouse_id) DO UPDATE
-          SET owner_node_id = EXCLUDED.owner_node_id,
-              owner_name = EXCLUDED.owner_name,
-              assigned_at = now()
+        UPDATE warehouses SET site_id = ${input.siteId || null} WHERE id = ${input.warehouseId}
       `);
       return { success: true };
     }),

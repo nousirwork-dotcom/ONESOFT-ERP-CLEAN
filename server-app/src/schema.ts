@@ -1,4 +1,4 @@
-import { pgTable, serial, varchar, text, integer, boolean, decimal, timestamp, date, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { pgTable, serial, varchar, text, integer, smallint, boolean, decimal, timestamp, date, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
@@ -172,6 +172,8 @@ export const warehouses = pgTable('warehouses', {
   id: serial('id').primaryKey(),
   orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
   branchId: integer('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+  /** The site (sync_sites) whose database adds documents in this warehouse's books; empty: the head office. */
+  siteId: smallint('site_id'),
   code: varchar('code', { length: 50 }),
   name: varchar('name', { length: 255 }).notNull(),
   name2: varchar('name2', { length: 255 }),
@@ -974,6 +976,8 @@ export const documentJournals = pgTable('document_journals', {
   draftCurrentSeq:   integer('draft_current_seq').notNull().default(0),
   // ── الربط بالكيان (المخزن = الفرع في مسار المستندات) ─────────────────────────
   warehouseId:   integer('warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
+  /** The site whose database adds documents in this book; empty: its warehouse's site (see onesoft_journal_site). */
+  siteId:        smallint('site_id'),
   // ── الربط الإلكتروني فقط — لا ينشئ نقطة بيع تشغيلية موازية ────────────────
   zatcaPosUnitId: integer('zatca_pos_unit_id').references(() => zatcaPosUnits.id, { onDelete: 'set null' }),
   // ── الحسابات الافتراضية ───────────────────────────────────────────────────

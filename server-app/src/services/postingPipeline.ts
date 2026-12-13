@@ -206,7 +206,7 @@ export async function assertOpenDays(client: DbClient, orgId: number, ...dates: 
 }
 
 export async function assertCenter(client: DbClient) {
-  if (await isBranchServer(client)) throw new Error('هذا الجهاز سيرفر فرع: الترحيل وفك الترحيل يتمان في المركز فقط');
+  if (await isBranchServer(client)) throw new Error('هذا الجهاز سيرفر فرع: الترحيل وفك الترحيل يتمان في المركز الرئيسي فقط');
 }
 
 async function assertPostedStock(client: DbClient, orgId: number, table: PostingTable, doc: DocumentState) {

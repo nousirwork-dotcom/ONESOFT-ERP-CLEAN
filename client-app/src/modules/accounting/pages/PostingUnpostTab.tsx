@@ -100,7 +100,7 @@ export default function PostingUnpostTab() {
     <div className="grid gap-3 items-start grid-cols-1 lg:grid-cols-2">
       <div className="min-w-0 space-y-3">
         <Panel title="إلغاء الترحيل حتى المستند">
-          {isBranch && <p className="mb-2" style={{ color: "#B91C1C" }}>هذا الجهاز سيرفر فرع: إلغاء الترحيل يتم في المركز فقط.</p>}
+          {isBranch && <p className="mb-2" style={{ color: "#B91C1C" }}>هذا الجهاز سيرفر فرع: إلغاء الترحيل يتم في المركز الرئيسي فقط.</p>}
           <fieldset disabled={busy} className="grid grid-cols-2 gap-x-4 gap-y-2">
             <Field label="نوع المستند">
               <select className={`${INPUT} w-full`} value={target.kind} onChange={(e) => change({ kind: e.target.value as PostingKind })}>

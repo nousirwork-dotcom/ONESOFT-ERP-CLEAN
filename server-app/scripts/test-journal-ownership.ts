@@ -1,5 +1,5 @@
 /**
- * Branch journal ownership acceptance (migration 0101_branch_journal_ownership).
+ * Branch journal ownership acceptance (migrations 0101_branch_journal_ownership and 0163_sync_sites).
  *
  * Proves, through the real tRPC caller as an ADMIN user and through raw SQL:
  *   1. the center cannot save into a branch-owned journal (API and SQL),
@@ -148,14 +148,15 @@ async function main() {
     // ── center role, branch warehouse registered to a branch server ──────────
     const branchNode = randomUUID();
     await q(client, `UPDATE sync_node SET role = 'center' WHERE id = 1`);
-    await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) VALUES ($1, $2, 'فرع 1')`, [branchWh, branchNode]);
+    await q(client, `INSERT INTO sync_sites (id, code, name, node_id) VALUES (1, 'B01', 'فرع 1', $1)`, [branchNode]);
+    await q(client, `UPDATE warehouses SET site_id = 1 WHERE id = $1`, [branchWh]);
 
     // 1. center refused in a branch journal — admin user, through the API
     const apiMessage = await expectRefused(
       () => caller.salesInvoices.create(invoice(branchJournal, branchWh, 'CENTER-IN-BRANCH')),
       'center admin saving into a branch journal',
     );
-    assert(apiMessage.includes('مملوك') && apiMessage.includes('فرع 1'), `API refusal message is not the ownership message: ${apiMessage}`);
+    assert(apiMessage.includes('تابع لموقع') && apiMessage.includes('فرع 1'), `API refusal message is not the ownership message: ${apiMessage}`);
     pass(`center admin refused in branch journal via API ("${apiMessage.slice(0, 60)}…")`);
 
     // 1b. … through raw SQL, and editing/deleting the earlier invoice
@@ -163,7 +164,7 @@ async function main() {
       () => q(client, `INSERT INTO sales_invoices (org_id, invoice_number, journal_id, warehouse_id) VALUES ($1, 'RAW-SQL', $2, $3)`, [orgId, branchJournal, branchWh]),
       'raw SQL insert into a branch journal',
     );
-    assert(sqlError.includes('مملوك'), `raw SQL refusal message unexpected: ${sqlError}`);
+    assert(sqlError.includes('تابع لموقع'), `raw SQL refusal message unexpected: ${sqlError}`);
     await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'x' WHERE id = $1`, [standalone.id]), 'raw SQL update in a branch journal');
     await expectRefused(() => caller.salesInvoices.delete({ id: Number(standalone.id) }), 'center deleting a branch invoice');
     pass('center refused in branch journal via raw SQL insert, update and delete');
@@ -178,6 +179,20 @@ async function main() {
     await caller.posting.postSalesInvoice({ invoiceId: Number(centerDoc.id) });
     pass('center can save and post in its own journals');
 
+    // 2b. a book of its own site: a center book named for the branch's site is the branch's
+    await q(client, `UPDATE document_journals SET site_id = 1 WHERE id = $1`, [centerJournal]);
+    await expectRefused(() => caller.salesInvoices.create(invoice(centerJournal, centerWh, 'BOOK-SITE')), 'center saving in a book of a branch site');
+    await q(client, `UPDATE document_journals SET site_id = NULL WHERE id = $1`, [centerJournal]);
+    pass('a book named for a branch site is the branch\'s, whatever its warehouse');
+
+    // 2c. a site no branch database is registered on yet: the head office still manages its books
+    await q(client, `INSERT INTO sync_sites (id, code, name) VALUES (2, 'B02', 'فرع 2')`);
+    await q(client, `UPDATE warehouses SET site_id = 2 WHERE id = $1`, [centerWh]);
+    const unregistered = await caller.salesInvoices.create(invoice(centerJournal, centerWh, 'UNREGISTERED-SITE'));
+    assert(unregistered.id, 'the head office could not save in a site with no registered database');
+    await q(client, `UPDATE warehouses SET site_id = NULL WHERE id = $1`, [centerWh]);
+    pass('a site with no registered branch database stays with the head office');
+
     // 3. the sync service may write the branch's rows on the center
     await q(client, 'BEGIN');
     await q(client, `SELECT set_config('onesoft.sync_applying', 'on', true)`);
@@ -187,8 +202,8 @@ async function main() {
 
     // ── branch role: this database is the branch server for "فرع 1" ─────────
     const selfNode = (await q(client, `SELECT node_id FROM sync_node WHERE id = 1`)).rows[0].node_id;
-    await q(client, `UPDATE sync_node SET role = 'branch' WHERE id = 1`);
-    await q(client, `UPDATE sync_warehouse_owners SET owner_node_id = $1 WHERE warehouse_id = $2`, [selfNode, branchWh]);
+    await q(client, `UPDATE sync_sites SET node_id = $1 WHERE id = 1`, [selfNode]);
+    await q(client, `UPDATE sync_node SET role = 'branch', site_id = 1 WHERE id = 1`);
 
     // 4. branch saves in its own journals, but never posts
     const branchDoc = await caller.salesInvoices.create(invoice(branchJournal, branchWh, 'BRANCH-OWN'));
@@ -198,7 +213,7 @@ async function main() {
       () => caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) }),
       'branch posting its own invoice',
     );
-    assert(postMessage.includes('المركز فقط'), `branch posting refusal message unexpected: ${postMessage}`);
+    assert(postMessage.includes('المركز الرئيسي فقط'), `branch posting refusal message unexpected: ${postMessage}`);
     const postedOnBranch = await q(client, `SELECT is_posted FROM sales_invoices WHERE id = $1`, [branchDoc.id]);
     assert(postedOnBranch.rows[0].is_posted === false, 'a refused branch posting left the invoice posted');
     pass('branch refused to post ("الترحيل … في المركز فقط")');
@@ -211,10 +226,16 @@ async function main() {
     assert(branchMessage.includes('المركز'), `branch refusal message should name the center: ${branchMessage}`);
     pass('branch refused in a center journal');
 
+    // 5b. a branch never moves a book or a warehouse to another site
+    await expectRefused(() => q(client, `UPDATE warehouses SET site_id = NULL WHERE id = $1`, [branchWh]), 'branch moving its warehouse to the head office');
+    await expectRefused(() => q(client, `UPDATE document_journals SET site_id = 0 WHERE id = $1`, [branchJournal]), 'branch moving its book to the head office');
+    await expectRefused(() => caller.sync.setWarehouseSite({ warehouseId: branchWh, siteId: 0 }), 'branch setting a warehouse site through the API');
+    pass('branch cannot change sites');
+
     // 7. back on the center: the branch's saved invoice is posted centrally,
     //    while its content stays read-only for the center
-    await q(client, `UPDATE sync_node SET role = 'center' WHERE id = 1`);
-    await q(client, `UPDATE sync_warehouse_owners SET owner_node_id = $1 WHERE warehouse_id = $2`, [branchNode, branchWh]);
+    await q(client, `UPDATE sync_node SET role = 'center', site_id = 0 WHERE id = 1`);
+    await q(client, `UPDATE sync_sites SET node_id = $1 WHERE id = 1`, [branchNode]);
     await caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) });
     const centralPost = await q(client, `SELECT is_posted, posted_journal_entry_id FROM sales_invoices WHERE id = $1`, [branchDoc.id]);
     assert(centralPost.rows[0].is_posted === true && centralPost.rows[0].posted_journal_entry_id, 'center did not post the branch invoice');

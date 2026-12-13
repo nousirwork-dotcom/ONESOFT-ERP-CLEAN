@@ -199,7 +199,7 @@ export async function visibleTo(user: PermissionUser, path: string, type: string
 
 // ── Books ─────────────────────────────────────────────────────────────────────
 
-type Book = { id: number; warehouseId: number | null; allowedUserId: number | null; allowedUserGroup: string | null };
+type Book = { id: number; warehouseId: number | null; siteId?: number | null; allowedUserId: number | null; allowedUserGroup: string | null };
 
 /**
  * Which books a user may use. A book belongs to whoever it is given to, in its
@@ -227,21 +227,26 @@ async function bookAccess(user: PermissionUser): Promise<(book: Book) => boolean
 }
 
 /**
- * The books to offer a user here: a branch's book is used only from that
- * branch's database. Only the offer is made here; saving is refused by the
- * database itself (0101), which still lets the center post branch documents.
+ * The books to offer a user here: a book belongs to a site (its own, or its
+ * warehouse's), and is used only from that site's database. Only the offer is
+ * made here; saving is refused by the database itself (0163), which still lets
+ * the head office post branch documents.
  */
 export async function booksHere<T extends Book>(user: PermissionUser, books: T[]): Promise<T[]> {
   if (isAdmin(user)) return books;
-  const [allowed, { rows: [node] }, { rows: owners }] = await Promise.all([
+  const [allowed, { rows: [node] }, { rows: stores }, { rows: sites }] = await Promise.all([
     bookAccess(user),
-    db.execute(sql`SELECT role, node_id::text AS id FROM sync_node WHERE id = 1`),
-    db.execute(sql`SELECT warehouse_id, owner_node_id::text AS node FROM sync_warehouse_owners`),
+    db.execute(sql`SELECT role, site_id FROM sync_node WHERE id = 1`),
+    db.execute(sql`SELECT id, site_id FROM warehouses WHERE site_id IS NOT NULL`),
+    db.execute(sql`SELECT id FROM sync_sites WHERE node_id IS NOT NULL`),
   ]);
-  const ownerOf = new Map(owners.map((row) => [Number(row.warehouse_id), String(row.node)]));
+  const siteOfStore = new Map(stores.map((row) => [Number(row.id), Number(row.site_id)]));
+  const registered = new Set(sites.map((row) => Number(row.id)));
+  const self = Number(node?.site_id ?? 0);
   return books.filter((book) => {
-    const owner = book.warehouseId ? ownerOf.get(book.warehouseId) : undefined;
-    const here = !node || node.role === 'standalone' || (node.role === 'branch' ? owner === node.id : !owner);
+    const site = book.siteId ?? (book.warehouseId ? siteOfStore.get(book.warehouseId) : undefined) ?? 0;
+    const here = !node || node.role === 'standalone'
+      || (node.role === 'branch' ? site === self && self !== 0 : site === 0 || !registered.has(site));
     return here && allowed(book);
   });
 }

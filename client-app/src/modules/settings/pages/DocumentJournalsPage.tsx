@@ -30,6 +30,8 @@ const DESIGN_GROUPS: Record<string, string> = { mine: "تصميماتي", standa
 type JournalForm = {
   nameAr: string; nameEn: string; fixedPart: string; docType: string;
   transferOwnership: boolean; userGroup: string; user: string; warehouse: string; currency: string;
+  /** The book's own site, or "by-warehouse": its warehouse's. */
+  site: string;
   systemOnly: boolean; autoSerial: boolean; firstNum: string; digits: string;
   lastNum: string; printTemplate: string; printTemplate2: string;
   printOnSave: boolean; status: string; postingMethod: string;
@@ -65,7 +67,7 @@ type DBJournal = {
   name: string; name2?: string | null; description?: string | null;
   numberPrefix: string; firstNumber: number; lastNumber: number;
   increment: number; numDigits: number; includeYear: boolean; currentSeq: number;
-  warehouseId?: number | null; allowedUserGroup?: string | null; allowedUserId?: number | null;
+  warehouseId?: number | null; siteId?: number | null; allowedUserGroup?: string | null; allowedUserId?: number | null;
   printTemplate?: string | null; printTemplate2?: string | null;
   resetFrequency?: string | null;
   defaultCurrency?: string | null;
@@ -95,7 +97,7 @@ type DocComponent = {
 
 const EMPTY: JournalForm = {
   nameAr: "", nameEn: "", fixedPart: "", docType: "",
-  transferOwnership: false, userGroup: "", user: "", warehouse: "", currency: "",
+  transferOwnership: false, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
   systemOnly: false, autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
   printOnSave: false, status: "ready", postingMethod: "normal",
@@ -580,8 +582,10 @@ function useActiveField() {
   return ctx;
 }
 
-const FS = ({ id, value, onValueChange, children, placeholder, previewPage, previewLabel }: {
+const FS = ({ id, value, onValueChange, children, placeholder, previewPage, previewLabel, disabled }: {
   id: string;
+  /** Shown, not changed (for example a branch database's book site). */
+  disabled?: boolean;
   value: string;
   onValueChange: (v: string) => void;
   children: React.ReactNode;
@@ -613,11 +617,13 @@ const FS = ({ id, value, onValueChange, children, placeholder, previewPage, prev
             e.preventDefault();
             e.stopPropagation();
             set({ id, value, previewPage: previewPage ?? null, previewLabel: previewLabel ?? "" });
-            setOpen(true);
+            if (!disabled) setOpen(true);
           }}
           tabIndex={0}
+          aria-disabled={disabled || undefined}
         >
           <Select
+            disabled={disabled}
             value={value || ""}
             onValueChange={v => { onValueChange(v); setOpen(false); }}
             open={open}
@@ -676,6 +682,7 @@ function dbToForm(j: DBJournal): JournalForm {
     userGroup:         j.allowedUserGroup ?? "",
     user:              j.allowedUserId != null ? String(j.allowedUserId) : "",
     warehouse:         j.warehouseId != null ? String(j.warehouseId) : "",
+    site:              j.siteId != null ? String(j.siteId) : "by-warehouse",
     systemOnly:        false,
     autoSerial:        j.autoSerial ?? false,
     firstNum:          String(j.firstNumber ?? 1),
@@ -781,6 +788,7 @@ export default function DocumentJournalsPage() {
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
   const { data: warehousesList } = trpc.warehouses.list.useQuery();
+  const { data: syncInfo } = trpc.sync.status.useQuery(undefined, { staleTime: 60_000 });
   const { data: userGroupsList }  = trpc.userGroups.list.useQuery();
   const { data: users }           = trpc.users.listBasic.useQuery();
   const { data: printDesigns }    = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
@@ -1010,6 +1018,7 @@ export default function DocumentJournalsPage() {
       numDigits:      parseInt(form.digits) || 6,
       includeYear:    false,
       warehouseId:    form.warehouse ? parseInt(form.warehouse) : null,
+      siteId:         form.site === "by-warehouse" ? null : parseInt(form.site),
       allowedUserGroup: form.userGroup || null,
       allowedUserId:  form.user ? parseInt(form.user) : null,
       printTemplate:  form.printTemplate || null,
@@ -1445,6 +1454,14 @@ export default function DocumentJournalsPage() {
                     <R label="مخزن" lw={130}>
                       <FS id="warehouse" value={form.warehouse} onValueChange={v => set("warehouse", v)} previewPage="/cfg/warehouses" previewLabel="المخازن">
                         {(warehousesList as any[])?.map((w: any) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}
+                      </FS>
+                    </R>
+                    <R label="الموقع" lw={130}>
+                      <FS id="site" value={form.site} onValueChange={v => set("site", v)} disabled={syncInfo?.canManage === false}>
+                        <SelectItem value="by-warehouse">
+                          حسب المخزن{(() => { const w = syncInfo?.warehouses.find(x => String(x.id) === form.warehouse); const s = syncInfo?.sites.find(x => x.id === (w?.siteId ?? 0)); return s ? ` (${s.name})` : ""; })()}
+                        </SelectItem>
+                        {syncInfo?.sites.map(s => <SelectItem key={s.id} value={String(s.id)}>{s.code} — {s.name}</SelectItem>)}
                       </FS>
                     </R>
                   </div>

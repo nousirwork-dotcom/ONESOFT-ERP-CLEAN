@@ -2,7 +2,7 @@
   "version": "1.0.44",
   "build": "20261208.001",
   "releaseDate": "2026-12-08",
-  "schemaVersion": "0162_employee_parent_account",
+  "schemaVersion": "0163_sync_sites",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

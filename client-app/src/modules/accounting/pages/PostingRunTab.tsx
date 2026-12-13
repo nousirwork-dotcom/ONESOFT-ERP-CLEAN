@@ -176,7 +176,7 @@ export default function PostingRunTab() {
         <Panel title="اختيار المستندات">
           {isBranch && (
             <p className="mb-2 p-2 rounded" style={{ background: "#FEF2F2", border: "1px solid #FECACA", color: "#B91C1C" }}>
-              هذا الجهاز سيرفر فرع: الترحيل يتم في المركز فقط.
+              هذا الجهاز سيرفر فرع: الترحيل يتم في المركز الرئيسي فقط.
             </p>
           )}
           <fieldset disabled={busy} className="grid grid-cols-2 gap-x-4 gap-y-2">

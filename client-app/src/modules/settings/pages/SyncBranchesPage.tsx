@@ -1,20 +1,17 @@
-import { useEffect, useState } from "react";
-import { trpc } from "@/shared/lib/trpc";
+import { useState } from "react";
+import { Network } from "lucide-react";
 import { toast } from "sonner";
+import { Input } from "@/core/ui/input";
+import { FormSection, FormWindow } from "@/shared/components/FormWindow";
+import { Field } from "@/modules/assets/pages/parts";
+import { trpc } from "@/shared/lib/trpc";
 
 /**
- * Sync and branches (server: routers/sync.ts, migrations 0100 and 0101).
- * This device's role, which device owns each warehouse (and its books), and
- * the change queue. Sending the queue to the center comes with the sync service.
+ * Sync and branches (server: routers/sync.ts, migrations 0100, 0101 and 0163).
+ * The sites (the head office and the branches), the site of each warehouse (and
+ * so of its books: only the site's database adds in them), this database's role,
+ * and the change queue. Design: docs/BRANCH_SITES_AND_OWNERSHIP_DESIGN.md.
  */
-
-type Role = "standalone" | "center" | "branch";
-
-const ROLES: Array<{ id: Role; label: string; hint: string }> = [
-  { id: "standalone", label: "مستقل", hint: "قاعدة واحدة من غير فروع. لا يتم تسجيل تغييرات للمزامنة." },
-  { id: "center", label: "مركز", hint: "يستقبل بيانات الفروع ويرحّلها. لا يحفظ ولا يعدّل في دفاتر مخازن مملوكة لفرع." },
-  { id: "branch", label: "سيرفر فرع", hint: "يحفظ مستندات مخازنه بس، والترحيل يتم في المركز. شغال حتى لو النت فاصل." },
-];
 
 const TABLE_LABELS: Record<string, string> = {
   sales_invoices: "فواتير المبيعات",
@@ -35,57 +32,70 @@ const TABLE_LABELS: Record<string, string> = {
   vouchers: "السندات",
 };
 
-const fmt = (value: string | null) => (value ? new Date(value).toLocaleString("ar-EG") : "—");
+const fmt = (value: string | null) => (value ? new Date(value).toLocaleString("en-US") : "—");
+const count = (n: number, one: string, many: string) => (n === 1 ? `${one} واحد` : `${n.toLocaleString("en-US")} ${many}`);
+
+type SiteDraft = { id?: number; code: string; name: string };
+
+const badge = (tone: "hq" | "ok" | "off" | "stop") => ({
+  hq: { background: "#E4ECF6", color: "#2F5B8A" },
+  ok: { background: "#E0F3E7", color: "#1A7A4A" },
+  off: { background: "#F1EEF3", color: "#777" },
+  stop: { background: "#FDE4E1", color: "#B23A2E" },
+}[tone]);
 
 export default function SyncBranchesPage() {
+  const utils = trpc.useUtils();
   const { data, isLoading, refetch, isFetching } = trpc.sync.status.useQuery();
-  const [role, setRole] = useState<Role>("standalone");
-  const [centerUrl, setCenterUrl] = useState("");
-  const [otherFor, setOtherFor] = useState<number | null>(null);
-  const [otherNodeId, setOtherNodeId] = useState("");
-  const [otherName, setOtherName] = useState("");
-
-  useEffect(() => {
-    if (!data) return;
-    setRole(data.node.role);
-    setCenterUrl(data.node.centerUrl ?? "");
-  }, [data]);
-
-  const setRoleMutation = trpc.sync.setRole.useMutation({
-    onSuccess: () => { toast.success("تم حفظ دور الجهاز"); refetch(); },
-    onError: (e) => toast.error(e.message),
-  });
-  const setOwner = trpc.sync.setWarehouseOwner.useMutation({
-    onSuccess: () => { toast.success("تم تحديث مالك المخزن"); setOtherFor(null); refetch(); },
-    onError: (e) => toast.error(e.message),
-  });
+  const [draft, setDraft] = useState<SiteDraft | null>(null);
+  const done = (message: string) => async () => { toast.success(message); await utils.sync.status.invalidate(); };
+  const failed = (e: { message: string }) => toast.error(e.message);
+  const saveSite = trpc.sync.saveSite.useMutation({ onSuccess: async () => { setDraft(null); await done("تم حفظ الموقع")(); }, onError: failed });
+  const removeSite = trpc.sync.removeSite.useMutation({ onSuccess: done("تم حذف الموقع"), onError: failed });
+  const setStatus = trpc.sync.setSiteStatus.useMutation({ onSuccess: done("تم تحديث حالة الموقع"), onError: failed });
+  const setStoreSite = trpc.sync.setWarehouseSite.useMutation({ onSuccess: done("تم تحديث موقع المخزن"), onError: failed });
 
   if (isLoading || !data) {
     return <div className="p-6 text-center text-slate-400" style={{ fontFamily: "'Cairo', Tahoma, sans-serif" }}>جاري التحميل...</div>;
   }
 
-  const selfId = data.node.nodeId;
-  const roleChanged = role !== data.node.role || (role === "branch" && centerUrl !== (data.node.centerUrl ?? ""));
+  const branch = data.node.role === "branch";
+  const registeredBranches = data.sites.filter((s) => s.id !== 0 && s.registered).length;
+  const syncing = data.node.role !== "standalone";
+  const card = { borderColor: "var(--tone-DDD8CE)", background: "#fff" };
+  const head = { background: "var(--tone-F2F0EC)", borderBottom: "1px solid var(--tone-DDD8CE)" };
+  const siteName = (id: number) => data.sites.find((s) => s.id === id)?.name ?? "—";
 
-  const saveRole = () => {
-    if (role === "branch" && !centerUrl.trim()) return toast.error("اكتب عنوان المركز");
-    const warning = role === "branch"
-      ? "سيرفر الفرع لا يرحّل، ولا يحفظ إلا في دفاتر مخازنه. متابعة؟"
-      : role === "center"
-        ? "المركز لن يحفظ أو يعدّل في دفاتر المخازن المملوكة لفروع. متابعة؟"
-        : "الجهاز المستقل لا يسجّل تغييرات للمزامنة. متابعة؟";
-    if (!window.confirm(warning)) return;
-    setRoleMutation.mutate({ role, centerUrl: role === "branch" ? centerUrl.trim() : null });
+  const moveStore = (warehouseId: number, name: string, siteId: number) => {
+    const target = data.sites.find((s) => s.id === siteId);
+    if (target?.registered && target.id !== 0
+      && !window.confirm(`«${target.name}» مسجَّل عليه سيرفر فرع: بعد النقل لن يُضاف في دفاتر «${name}» إلا من سيرفر الفرع. متابعة؟`)) return;
+    setStoreSite.mutate({ warehouseId, siteId });
   };
 
-  const card = { borderColor: "var(--tone-DDD8CE)", background: "#fff" };
-
   return (
-    <div className="p-4" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12, direction: "rtl", maxWidth: 980 }}>
+    <div className="p-4" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12, direction: "rtl", maxWidth: 1040 }}>
+      {draft && (
+        <FormWindow icon={Network} title={draft.id != null ? `الموقع ${draft.code}` : "موقع جديد"}
+          hint="الموقع هو المركز الرئيسي أو فرع. المخازن والدفاتر تتبع موقعًا، ولا يُضاف في دفاتر الموقع إلا من قاعدة بياناته."
+          saving={saveSite.isPending} onClose={() => setDraft(null)}
+          onSubmit={() => saveSite.mutate({ id: draft.id, code: draft.code, name: draft.name })}>
+          <FormSection title="الموقع">
+            <Field label="الكود" hint={draft.id === 0 ? "كود المركز الرئيسي ثابت" : "حروف إنجليزية وأرقام، مثل B01"}>
+              <Input required maxLength={10} dir="ltr" disabled={draft.id === 0} value={draft.code}
+                onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} />
+            </Field>
+            <Field label="الاسم">
+              <Input required maxLength={150} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            </Field>
+          </FormSection>
+        </FormWindow>
+      )}
+
       <div className="mb-3 flex items-center">
         <div className="flex-1">
           <h2 className="text-[15px] font-bold text-slate-800">المزامنة والفروع</h2>
-          <p className="text-[11px] text-slate-400 mt-0.5">دور الجهاز، وملكية المخازن ودفاترها، وحالة المزامنة مع المركز.</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">المواقع، ومواقع المخازن ودفاترها، وحالة المزامنة مع المركز الرئيسي.</p>
         </div>
         <button type="button" onClick={() => refetch()} disabled={isFetching}
           className="px-3 py-1 rounded border text-slate-600 text-[11px] disabled:opacity-50">
@@ -94,60 +104,53 @@ export default function SyncBranchesPage() {
       </div>
 
       <div className="grid gap-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        {/* Role */}
+        {/* Role: shown, never chosen here */}
         <div className="border rounded p-3" style={card}>
           <div className="text-[11px] font-bold text-slate-600 mb-2">دور هذا الجهاز</div>
-          {ROLES.map((r) => (
-            <label key={r.id} className="flex items-start gap-2 mb-1.5 cursor-pointer">
-              <input type="radio" className="mt-1" checked={role === r.id} onChange={() => setRole(r.id)} />
-              <span>
-                <strong>{r.label}</strong>{data.node.role === r.id && <span className="text-[10px] text-green-700 mr-1">(الحالي)</span>}
-                <span className="block text-[10px] text-slate-400">{r.hint}</span>
-              </span>
-            </label>
-          ))}
-          {role === "branch" && (
-            <div className="flex items-center gap-2 mt-2">
-              <label className="text-slate-500 w-24">عنوان المركز</label>
-              <input className="classic-input flex-1 font-mono" dir="ltr" placeholder="https://center.example.com"
-                value={centerUrl} onChange={(e) => setCenterUrl(e.target.value)} />
-            </div>
-          )}
-          <div className="flex items-center gap-2 mt-3">
-            <button type="button" onClick={saveRole} disabled={!roleChanged || setRoleMutation.isPending}
-              className="px-4 py-1 rounded font-semibold text-white disabled:opacity-40" style={{ background: "#406B93" }}>
-              حفظ الدور
-            </button>
-            <span className="text-[10px] text-slate-400">{roleChanged ? "الحفظ يحتاج صلاحية مدير" : "اختَر دورًا مختلفًا لتفعيل الحفظ"}</span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full px-3 py-0.5 text-[12px] font-bold" style={badge(branch ? "ok" : "hq")}>
+              {branch ? "سيرفر فرع" : "المركز الرئيسي"}
+            </span>
+            <span className="text-[12px]">
+              {branch
+                ? <>مسجّل على موقع: <strong>{data.node.siteCode} — {data.node.siteName}</strong></>
+                : registeredBranches
+                  ? `${count(registeredBranches, "فرع مسجّل", "فروع مسجّلة")} — المزامنة مفعّلة`
+                  : "لا فروع مسجّلة — يعمل كقاعدة واحدة"}
+            </span>
           </div>
-          <div className="mt-3 text-[10px] text-slate-500">
+          <p className="mt-2 text-[10px] text-slate-400">
+            الدور يتحدد تلقائيًا: أي تثبيت هو المركز الرئيسي، وسيرفر الفرع يُنشأ من المركز الرئيسي فقط.
+            {branch ? " المواقع ومواقع المخازن تُعرض هنا ولا تُعدَّل إلا في المركز الرئيسي." : ""}
+          </p>
+          <div className="mt-2 text-[10px] text-slate-500">
             معرّف الجهاز:
-            <span className="font-mono mr-1 select-all" dir="ltr">{selfId}</span>
-            <button type="button" className="mr-2 underline" onClick={() => { navigator.clipboard?.writeText(selfId); toast.success("تم النسخ"); }}>نسخ</button>
+            <span className="font-mono mr-1 select-all" dir="ltr">{data.node.nodeId}</span>
+            <button type="button" className="mr-2 underline" onClick={() => { navigator.clipboard?.writeText(data.node.nodeId); toast.success("تم النسخ"); }}>نسخ</button>
           </div>
         </div>
 
         {/* Status */}
         <div className="border rounded p-3" style={card}>
           <div className="text-[11px] font-bold text-slate-600 mb-2">حالة المزامنة</div>
-          {data.node.role === "standalone" ? (
-            <p className="text-[11px] text-slate-500">الجهاز مستقل: لا توجد مزامنة.</p>
+          {!syncing ? (
+            <p className="text-[11px] text-slate-500">لا فروع مسجّلة: لا توجد مزامنة. تبدأ عند تسجيل أول سيرفر فرع.</p>
           ) : (
             <>
               <div className="grid gap-1.5" style={{ gridTemplateColumns: "auto 1fr" }}>
-                <span className="text-slate-500">تغييرات لسه ما اتبعتتش</span>
-                <strong style={{ color: data.outbox.pending ? "#C2410C" : "#15803D" }}>{data.outbox.pending.toLocaleString("ar-EG")}</strong>
+                <span className="text-slate-500">تغييرات لم تُرسَل</span>
+                <strong style={{ color: data.outbox.pending ? "#C2410C" : "#15803D" }}>{data.outbox.pending.toLocaleString("en-US")}</strong>
                 <span className="text-slate-500">أقدم تغيير منتظر</span><span>{fmt(data.outbox.oldestPendingAt)}</span>
-                <span className="text-slate-500">اتبعت</span><span>{data.outbox.sent.toLocaleString("ar-EG")}</span>
+                <span className="text-slate-500">أُرسِل</span><span>{data.outbox.sent.toLocaleString("en-US")}</span>
                 <span className="text-slate-500">آخر إرسال</span><span>{fmt(data.outbox.lastSentAt)}</span>
                 <span className="text-slate-500">فيها خطأ</span>
-                <span style={{ color: data.outbox.failing ? "#B91C1C" : undefined }}>{data.outbox.failing.toLocaleString("ar-EG")}</span>
-                <span className="text-slate-500">تغييرات مستلمة</span><span>{data.inbox.applied.toLocaleString("ar-EG")}</span>
+                <span style={{ color: data.outbox.failing ? "#B91C1C" : undefined }}>{data.outbox.failing.toLocaleString("en-US")}</span>
+                <span className="text-slate-500">تغييرات مستلمة</span><span>{data.inbox.applied.toLocaleString("en-US")}</span>
                 <span className="text-slate-500">آخر استلام</span><span>{fmt(data.inbox.lastAppliedAt)}</span>
               </div>
               {!data.serviceAvailable && (
                 <div className="mt-2 p-2 rounded text-[10px]" style={{ background: "#FFFBEB", border: "1px solid #FDE68A", color: "#92400E" }}>
-                  خدمة الإرسال والاستلام لسه ما اتبنتش: التغييرات بتتسجّل هنا وهتتبعت أول ما الخدمة تشتغل.
+                  خدمة الإرسال والاستلام لم تُبنَ بعد: التغييرات تُسجَّل هنا وتُرسَل عند تشغيل الخدمة.
                 </div>
               )}
               {data.pendingByTable.length > 0 && (
@@ -156,7 +159,7 @@ export default function SyncBranchesPage() {
                   {data.pendingByTable.map((t) => (
                     <div key={t.table} className="flex text-[10px] border-b py-0.5" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                       <span className="flex-1">{TABLE_LABELS[t.table] ?? t.table}</span>
-                      <span className="font-mono">{t.pending.toLocaleString("ar-EG")}</span>
+                      <span className="font-mono">{t.pending.toLocaleString("en-US")}</span>
                     </div>
                   ))}
                 </div>
@@ -166,12 +169,81 @@ export default function SyncBranchesPage() {
         </div>
       </div>
 
-      {/* Warehouse owners */}
+      {/* Sites */}
       <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>
-        <div className="px-3 py-2 text-[11px] font-bold text-slate-600" style={{ background: "var(--tone-F2F0EC)", borderBottom: "1px solid var(--tone-DDD8CE)" }}>
-          ملكية المخازن ودفاترها
+        <div className="px-3 py-2 flex items-center" style={head}>
+          <div className="flex-1 text-[11px] font-bold text-slate-600">
+            المواقع
+            <span className="block font-normal text-[10px] text-slate-400">
+              الموقع غير المسجّل يديره المركز الرئيسي حتى يُسجَّل عليه سيرفر فرعه، وبعدها لا يُضاف في دفاتره إلا من سيرفر الفرع.
+            </span>
+          </div>
+          {data.canManage && (
+            <button type="button" className="px-3 py-1 rounded font-semibold text-white text-[11px]" style={{ background: "#406B93" }}
+              onClick={() => setDraft({ code: "", name: "" })}>+ إضافة موقع</button>
+          )}
+        </div>
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr style={{ background: "#FAFAF9", borderBottom: "1px solid var(--tone-DDD8CE)" }}>
+              <th className="px-3 py-1.5 text-right w-20">الكود</th>
+              <th className="px-3 py-1.5 text-right">الموقع</th>
+              <th className="px-3 py-1.5 text-right">الحالة</th>
+              <th className="px-3 py-1.5 text-right">المخازن</th>
+              <th className="px-3 py-1.5 text-right">الدفاتر</th>
+              <th className="px-3 py-1.5 text-right">آخر تزامن</th>
+              <th className="px-3 py-1.5 text-center w-56"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.sites.map((s, i) => {
+              const hq = s.id === 0;
+              const state = hq ? { tone: "hq" as const, label: "المركز الرئيسي" }
+                : s.status === "stopped" ? { tone: "stop" as const, label: "موقوف" }
+                : s.registered ? { tone: "ok" as const, label: "مسجّل" }
+                : { tone: "off" as const, label: "غير مسجّل" };
+              return (
+                <tr key={s.id} style={{ background: i % 2 === 0 ? "#fff" : "#FAFAF9", borderBottom: "1px solid var(--tone-F0EDE8)" }}>
+                  <td className="px-3 py-1.5 font-mono" style={{ color: "#2F5B8A" }}>{s.code}</td>
+                  <td className="px-3 py-1.5 font-semibold">
+                    {s.name}{s.self && <span className="font-normal text-slate-400 mr-1">(هذا الجهاز)</span>}
+                    {hq && !branch && <span className="font-normal text-slate-400 mr-1">(هذا الجهاز)</span>}
+                  </td>
+                  <td className="px-3 py-1.5"><span className="rounded-full px-2 py-0.5 font-semibold" style={badge(state.tone)}>{state.label}</span></td>
+                  <td className="px-3 py-1.5">{s.warehouses.toLocaleString("en-US")}</td>
+                  <td className="px-3 py-1.5">{s.books.toLocaleString("en-US")}</td>
+                  <td className="px-3 py-1.5">{hq ? "—" : fmt(s.lastSeenAt)}</td>
+                  <td className="px-3 py-1.5 text-center whitespace-nowrap">
+                    {data.canManage && (
+                      <>
+                        <button type="button" className="px-2 py-0.5 rounded border ml-1"
+                          onClick={() => setDraft({ id: s.id, code: s.code, name: s.name })}>تعديل</button>
+                        {!hq && (s.status === "active"
+                          ? <button type="button" className="px-2 py-0.5 rounded border ml-1" style={{ color: "#B23A2E", borderColor: "#E8B9B3" }} disabled={setStatus.isPending}
+                              onClick={() => window.confirm(`إيقاف «${s.name}»: يتوقف سيرفر الفرع عن الحفظ عند أول تزامن. متابعة؟`) && setStatus.mutate({ id: s.id, status: "stopped" })}>إيقاف</button>
+                          : <button type="button" className="px-2 py-0.5 rounded border ml-1" disabled={setStatus.isPending}
+                              onClick={() => setStatus.mutate({ id: s.id, status: "active" })}>تشغيل</button>)}
+                        {!hq && !s.registered && !s.warehouses && !s.books && (
+                          <button type="button" className="px-2 py-0.5 rounded border" disabled={removeSite.isPending}
+                            onClick={() => window.confirm(`حذف الموقع «${s.name}»؟`) && removeSite.mutate({ id: s.id })}>حذف</button>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Warehouse sites */}
+      <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>
+        <div className="px-3 py-2 text-[11px] font-bold text-slate-600" style={head}>
+          المخازن ومواقعها
           <span className="block font-normal text-[10px] text-slate-400">
-            المالك بس هو اللي يحفظ ويعدّل في دفاتر المخزن. على المركز: المخزن اللي من غير مالك تبع المركز. على الفرع: علّم مخازن الفرع «لهذا الجهاز».
+            موقع المخزن هو الوحيد الذي يضيف في دفاتره. «المركز الرئيسي» = فرع يُدار من المركز الرئيسي بلا سيرفر خاص.
+            والدفتر الذي يُحدَّد له موقع في خصائصه يتبع موقعه لا موقع مخزنه.
           </span>
         </div>
         <table className="w-full text-[11px]">
@@ -179,48 +251,26 @@ export default function SyncBranchesPage() {
             <tr style={{ background: "#FAFAF9", borderBottom: "1px solid var(--tone-DDD8CE)" }}>
               <th className="px-3 py-1.5 text-right w-20">الكود</th>
               <th className="px-3 py-1.5 text-right">المخزن</th>
-              <th className="px-3 py-1.5 text-right">المالك</th>
-              <th className="px-3 py-1.5 text-center w-72"></th>
+              <th className="px-3 py-1.5 text-right w-64">الموقع</th>
+              <th className="px-3 py-1.5 text-right">الدفاتر</th>
             </tr>
           </thead>
           <tbody>
-            {data.warehouses.map((w, i) => {
-              const isSelf = w.ownerNodeId === selfId;
-              return (
-                <tr key={w.id} style={{ background: i % 2 === 0 ? "#fff" : "#FAFAF9", borderBottom: "1px solid var(--tone-F0EDE8)" }}>
-                  <td className="px-3 py-1.5 font-mono">{w.code}</td>
-                  <td className="px-3 py-1.5 font-semibold">{w.name}</td>
-                  <td className="px-3 py-1.5">
-                    {!w.ownerNodeId && <span className="text-slate-400">بدون مالك{data.node.role === "center" ? " (المركز)" : ""}</span>}
-                    {isSelf && <span style={{ color: "#15803D" }}>هذا الجهاز</span>}
-                    {w.ownerNodeId && !isSelf && (
-                      <span>{w.ownerName} <span className="font-mono text-[10px] text-slate-400" dir="ltr">{w.ownerNodeId.slice(0, 8)}…</span></span>
-                    )}
-                    {otherFor === w.id && (
-                      <div className="flex items-center gap-1 mt-1">
-                        <input className="classic-input font-mono" dir="ltr" style={{ width: 200 }} placeholder="معرّف جهاز الفرع"
-                          value={otherNodeId} onChange={(e) => setOtherNodeId(e.target.value)} />
-                        <input className="classic-input" style={{ width: 110 }} placeholder="اسم الفرع"
-                          value={otherName} onChange={(e) => setOtherName(e.target.value)} />
-                        <button type="button" className="px-2 rounded text-white" style={{ background: "#406B93" }}
-                          onClick={() => setOwner.mutate({ warehouseId: w.id, owner: { nodeId: otherNodeId.trim(), name: otherName.trim() } })}>
-                          حفظ
-                        </button>
-                        <button type="button" className="px-2 rounded border" onClick={() => setOtherFor(null)}>إلغاء</button>
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-1.5 text-center whitespace-nowrap">
-                    <button type="button" disabled={isSelf || setOwner.isPending} className="px-2 py-0.5 rounded border ml-1 disabled:opacity-30"
-                      onClick={() => setOwner.mutate({ warehouseId: w.id, owner: "self" })}>لهذا الجهاز</button>
-                    <button type="button" disabled={setOwner.isPending} className="px-2 py-0.5 rounded border ml-1"
-                      onClick={() => { setOtherFor(w.id); setOtherNodeId(""); setOtherName(""); }}>جهاز فرع آخر</button>
-                    <button type="button" disabled={!w.ownerNodeId || setOwner.isPending} className="px-2 py-0.5 rounded border disabled:opacity-30"
-                      onClick={() => setOwner.mutate({ warehouseId: w.id, owner: "none" })}>بدون مالك</button>
-                  </td>
-                </tr>
-              );
-            })}
+            {data.warehouses.map((w, i) => (
+              <tr key={w.id} style={{ background: i % 2 === 0 ? "#fff" : "#FAFAF9", borderBottom: "1px solid var(--tone-F0EDE8)" }}>
+                <td className="px-3 py-1.5 font-mono" style={{ color: "#2F5B8A" }}>{w.code}</td>
+                <td className="px-3 py-1.5 font-semibold">{w.name}</td>
+                <td className="px-3 py-1">
+                  {data.canManage ? (
+                    <select aria-label={`موقع ${w.name}`} className="classic-input w-full" value={w.siteId} disabled={setStoreSite.isPending}
+                      onChange={(e) => moveStore(w.id, w.name, Number(e.target.value))}>
+                      {data.sites.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
+                    </select>
+                  ) : <span>{siteName(w.siteId)}</span>}
+                </td>
+                <td className="px-3 py-1.5">{w.books.toLocaleString("en-US")}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

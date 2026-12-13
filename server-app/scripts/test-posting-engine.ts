@@ -952,11 +952,12 @@ async function main() {
     await refused(() => assertBook({ id: seller.id, orgId, role: 'cashier' }, bookId), 'خارج صلاحياتك', 'a book given to someone else');
     // The branch's database owns it: elsewhere it is neither seen nor saved in, whatever the rights.
     await q(client, "UPDATE sync_node SET role = 'center' WHERE id = 1");
-    await q(client, "INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) VALUES ($1, gen_random_uuid(), 'Branch server')", [warehouseId]);
+    await q(client, "INSERT INTO sync_sites (id, code, name, node_id) VALUES (90, 'B90', 'Branch server', gen_random_uuid())");
+    await q(client, 'UPDATE warehouses SET site_id = 90 WHERE id = $1', [warehouseId]);
     assert(!await sees(clerk.call), 'a branch book is not offered at the center');
-    await refused(() => inBook(clerk.call), 'مملوك', 'a user saving in a branch book at the center');
-    await refused(() => inBook(caller), 'مملوك', 'an administrator saving in a branch book at the center');
-    await q(client, 'DELETE FROM sync_warehouse_owners'); await q(client, "UPDATE sync_node SET role = 'standalone' WHERE id = 1");
+    await refused(() => inBook(clerk.call), 'تابع لموقع', 'a user saving in a branch book at the center');
+    await refused(() => inBook(caller), 'تابع لموقع', 'an administrator saving in a branch book at the center');
+    await q(client, 'UPDATE warehouses SET site_id = NULL'); await q(client, 'DELETE FROM sync_sites WHERE id <> 0'); await q(client, "UPDATE sync_node SET role = 'standalone' WHERE id = 1");
     await caller.permissions.clear({ kind: 'user', id: clerk.id });
     // A screen taken away from one user is closed to them, whatever the role gives.
     await viewer.call.journal.list();
@@ -1657,12 +1658,13 @@ async function main() {
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
-    await q(client, `INSERT INTO sync_warehouse_owners (warehouse_id, owner_node_id, owner_name) SELECT $1, node_id, 'self' FROM sync_node WHERE id = 1`, [warehouseId]);
-    await caller.sync.setRole({ role: 'branch', centerUrl: 'http://center.test' });
+    await q(client, "INSERT INTO sync_sites (id, code, name) VALUES (91, 'B91', 'This branch')");
+    await q(client, 'UPDATE warehouses SET site_id = 91 WHERE id = $1', [warehouseId]);
+    await caller.sync.setRole({ role: 'branch', centerUrl: 'http://center.test', siteId: 91 });
     const logsBefore = await logCount();
     const p7 = await savePurchase('P7', 1, 75, '2026-12-07');
     assert(!(await invoice('purchase_invoices', p7)).is_posted && await logCount() === logsBefore, 'a branch saves without trying to post');
-    await refused(() => caller.posting.postPurchaseInvoice({ invoiceId: p7 }), 'المركز فقط', 'posting on a branch');
+    await refused(() => caller.posting.postPurchaseInvoice({ invoiceId: p7 }), 'المركز الرئيسي فقط', 'posting on a branch');
     pass('branch server saves only');
 
     const history = await caller.postingEngine.log({ failedOnly: true });

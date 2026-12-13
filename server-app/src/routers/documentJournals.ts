@@ -69,6 +69,8 @@ const journalInputShape = {
   draftLastNumber:   z.number().default(999999),
   draftNumDigits:    z.number().default(6),
   warehouseId:       z.number().nullable().optional(),
+  /** The book's own site; empty: its warehouse's. */
+  siteId:            z.number().int().min(0).nullable().optional(),
   salesAccountId:   z.number().nullable().optional(),
   cashAccountId:    z.number().nullable().optional(),
   creditAccountId:  z.number().nullable().optional(),
