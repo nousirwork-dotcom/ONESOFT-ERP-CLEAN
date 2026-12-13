@@ -241,6 +241,23 @@ async function main() {
     await expectRefused(() => caller.sync.setWarehouseSite({ warehouseId: branchWh, siteId: 0 }), 'branch setting a warehouse site through the API');
     pass('branch cannot change sites');
 
+    // 5b'. the review right: on a branch, another user's document needs «مراجعة في الفرع»
+    const { createCallerFactory: factory } = await import('../src/trpc.js');
+    const member = async (name: string) => {
+      const u = (await q(client, `INSERT INTO users (org_id, username, name, password_hash, role) VALUES ($1, $2, $2, 'x', 'cashier') RETURNING id`, [orgId, name])).rows[0];
+      return { id: Number(u.id), call: factory(appRouter)({ req: { headers: {}, socket: {} } as any, res: {} as any, user: { id: Number(u.id), orgId, role: 'cashier', name, passwordStatus: 'set' } as any }) };
+    };
+    const sellerA = await member('seller-a'); const sellerB = await member('seller-b');
+    const plainRights = { actions: ['backdate'], approval: [], maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [] };
+    for (const s of [sellerA, sellerB]) await caller.permissions.save({ kind: 'user', id: s.id, rights: { ...plainRights, screens: { sales_invoice: ['view', 'add', 'edit'] } } } as any);
+    const mine = await sellerA.call.salesInvoices.create(invoice(branchJournal, branchWh, 'SELLER-A'));
+    await sellerA.call.salesInvoices.update({ id: Number(mine.id), notes: 'own edit' } as any);
+    const reviewMessage = await expectRefused(() => sellerB.call.salesInvoices.update({ id: Number(mine.id), notes: 'not mine' } as any), 'editing another seller\'s invoice without the review right');
+    assert(reviewMessage.includes('مراجعة في الفرع'), `review refusal unexpected: ${reviewMessage}`);
+    await caller.permissions.save({ kind: 'user', id: sellerB.id, rights: { ...plainRights, screens: { sales_invoice: ['view', 'add', 'edit', 'review'] } } } as any);
+    await sellerB.call.salesInvoices.update({ id: Number(mine.id), notes: 'reviewed' } as any);
+    pass('on a branch: one\'s own documents with «تعديل», another\'s only with «مراجعة في الفرع»');
+
     // 5c. handover modes (0165): the time is set at the first save and never extended
     const setMode = (mode: string) => q(client, `UPDATE document_journals SET transfer_mode = $1 WHERE id = $2`, [mode, branchJournal]);
     const dueOf = async (id: unknown) => (await q(client, `SELECT transfer_due_at, owner_site_id FROM sales_invoices WHERE id = $1`, [id])).rows[0];

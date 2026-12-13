@@ -16,7 +16,7 @@ type Rights = Catalog["templates"][number]["rights"];
 type Right = Catalog["rights"][number];
 type ScreenKey = keyof Rights["screens"];
 
-const LABELS: Record<Right, string> = { view: "عرض", add: "إضافة", edit: "تعديل", delete: "حذف", print: "طباعة", post: "اعتماد وترحيل", unpost: "فك الترحيل" };
+const LABELS: Record<Right, string> = { view: "عرض", add: "إضافة", edit: "تعديل", delete: "حذف", print: "طباعة", post: "اعتماد وترحيل", unpost: "فك الترحيل", review: "مراجعة في الفرع" };
 const EMPTY: Rights = { screens: {}, actions: [], approval: [], approvalFrom: 0, maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
 const toggle = <T,>(list: readonly T[], value: T) => list.includes(value) ? list.filter(item => item !== value) : [...list, value];
 

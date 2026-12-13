@@ -73,3 +73,22 @@ export default function OwnershipBar({ table, id, className = "" }: { table: Own
     </div>
   );
 }
+
+type OwnershipRow = { id: number; owner: number; ownerName: string; dueAt: string | null; transferredAt: string | null; here: boolean };
+
+/** Ownership of the documents a list shows, by id (empty on a single database). */
+export function useOwnershipOf(table: OwnedTable, ids: number[]) {
+  const { data } = trpc.sync.ownershipOf.useQuery({ table, ids: ids.slice(0, 2000) }, { enabled: ids.length > 0, staleTime: 30_000 });
+  return { role: data?.role ?? "standalone", byId: new Map((data?.rows ?? []).map((row) => [row.id, row as OwnershipRow])) };
+}
+
+/** A list row's ownership, beside its status: in review, handed over, or a branch's not handed over yet. */
+export function OwnershipBadge({ role, row }: { role: string; row: OwnershipRow | undefined }) {
+  if (!row || role === "standalone") return null;
+  const [label, tone] = role === "branch"
+    ? row.here ? ["في المراجعة", TONES.info] : ["مُسلَّم", TONES.lock]
+    : row.owner !== 0 ? [`لدى ${row.ownerName || "الفرع"}`, TONES.lock] : row.transferredAt ? ["مستلَم", TONES.done] : [null, null];
+  if (!label || !tone) return null;
+  return <span className="mr-1 inline-block rounded-full px-2 py-0.5 text-[10.5px] font-semibold" style={tone}
+    title={row.dueAt && row.here ? `يُسلَّم تلقائيًا ${when(row.dueAt)}` : row.transferredAt ? `سُلِّم ${when(row.transferredAt)}` : undefined}>{label}</span>;
+}

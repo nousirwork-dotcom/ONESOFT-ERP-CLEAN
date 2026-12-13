@@ -1,5 +1,6 @@
 import { menuSections } from "./PurchasesMenu";
 import ModuleShell from "@/shared/components/ModuleShell";
+import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { useState, useMemo, useCallback } from "react";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
@@ -473,6 +474,7 @@ function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
   const suppliersQuery = trpc.suppliers.list.useQuery();
   const productsQuery = trpc.products.list.useQuery(undefined, { select: forDocuments });
   const listQuery = trpc.purchases.list.useQuery({ invoiceType });
+  const ownership = useOwnershipOf("purchase", (listQuery.data ?? []).map(r => r.id));
   const createMutation = trpc.purchases.create.useMutation({
     onSuccess: () => {
       const labels: Record<InvoiceType, string> = { invoice: "فاتورة المشتريات", return: "مردود المشتريات", order: "أمر الشراء" };
@@ -610,6 +612,7 @@ function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
                   <Badge variant={inv.status === "confirmed" ? "default" : inv.status === "cancelled" ? "destructive" : "secondary"} className="text-xs">
                     {inv.status === "confirmed" ? "مؤكد" : inv.status === "cancelled" ? "ملغي" : "مسودة"}
                   </Badge>
+                  <OwnershipBadge role={ownership.role} row={ownership.byId.get(inv.id)} />
                 </TableCell>
                 <TableCell>
                   <Button variant="ghost" size="sm" className="h-6 text-xs"><Printer className="w-3 h-3" /></Button>

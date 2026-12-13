@@ -4,7 +4,7 @@ import { appOfPath } from "./apps";
  * buttons. The server refuses the same things (server-app/src/lib/permissions.ts),
  * so a path missing here only means a button that ends in a refusal.
  */
-export type Right = "view" | "add" | "edit" | "delete" | "print" | "post" | "unpost";
+export type Right = "view" | "add" | "edit" | "delete" | "print" | "post" | "unpost" | "review";
 export type MyRights = { isAdmin: boolean; screens: Record<string, Right[] | undefined>; actions: string[]; hidden: string[]; closedApps: string[] };
 
 let mine: MyRights | null = null;

@@ -1,5 +1,6 @@
 import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import VoucherSheet from "@/shared/components/VoucherSheet";
+import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import { toArabicWords } from "@/shared/lib/buildInvoiceHtml";
 import { printReport } from "@/modules/assets/pages/parts";
@@ -1753,6 +1754,7 @@ function ReceiptVoucherPage() {
   const accountsQuery = trpc.accounts.list.useQuery();
   const costCentersQuery = trpc.costCenters.list.useQuery();
   const listQuery = trpc.receiptVouchers.list.useQuery();
+  const ownership = useOwnershipOf("receipt", (listQuery.data ?? []).map(r => r.id));
   const createMutation = trpc.receiptVouchers.create.useMutation({
     onSuccess: (data) => {
       if (data.postingError)
@@ -1893,7 +1895,7 @@ function ReceiptVoucherPage() {
                 </TableCell>
                 <TableCell className="text-center text-sm font-bold text-emerald-600">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
+                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /><OwnershipBadge role={ownership.role} row={ownership.byId.get(v.id)} /></TableCell>
                 <TableCell className="whitespace-nowrap">
                   <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} onEdit={() => openVoucher(v)} />
                   <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => printOf(v)}><Printer className="w-3 h-3" /></Button>
@@ -1969,6 +1971,7 @@ function PaymentVoucherPage() {
 
   const accountsQuery = trpc.accounts.list.useQuery();
   const listQuery = trpc.paymentVouchers.list.useQuery();
+  const ownership = useOwnershipOf("payment", (listQuery.data ?? []).map(r => r.id));
   const createMutation = trpc.paymentVouchers.create.useMutation({
     onSuccess: (data) => {
       if (data.postingError)
@@ -2089,7 +2092,7 @@ function PaymentVoucherPage() {
                 </TableCell>
                 <TableCell className="text-center text-sm font-bold text-destructive">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
                 <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
+                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /><OwnershipBadge role={ownership.role} row={ownership.byId.get(v.id)} /></TableCell>
                 <TableCell className="whitespace-nowrap">
                   <VoucherPostingButtons voucher={v} router={trpc.paymentVouchers} onChanged={() => listQuery.refetch()} onEdit={() => {
                     setForm(p => ({ ...p, ...voucherForm(v), paidTo: v.paidTo ?? "" }));
@@ -2195,6 +2198,7 @@ function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) =>
   const filtered = listQuery.data?.filter(e =>
     !search || e.entryNumber?.includes(search) || e.description?.includes(search)
   ) ?? [];
+  const ownership = useOwnershipOf("entry", filtered.map(e => e.id));
 
   return (
     <div className="space-y-3">
@@ -2238,6 +2242,7 @@ function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) =>
                   <Badge variant="outline" className="text-xs">
                     {e.entryType === "journal" ? "قيد يومي" : e.entryType === "receipt" ? "سند قبض" : e.entryType === "payment" ? "سند صرف" : e.entryType === "opening" ? "قيد افتتاحي" : e.entryType}
                   </Badge>
+                  <OwnershipBadge role={ownership.role} row={ownership.byId.get(e.id)} />
                 </TableCell>
                 <TableCell className="text-xs">{e.description ?? "-"}</TableCell>
                 <TableCell className="text-center text-xs font-semibold">{parseFloat(e.totalDebit ?? "0").toLocaleString()}</TableCell>

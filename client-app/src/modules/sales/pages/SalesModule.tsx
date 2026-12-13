@@ -1,5 +1,6 @@
 import { menuSections } from "./SalesMenu";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
+import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -2209,6 +2210,7 @@ function SalesInvoiceListView() {
   const invoiceRecords = invoices.filter(r => r.status !== "draft");
   const draftRecords = invoices.filter(r => r.status === "draft");
   const visibleRecords = activeTab === "invoices" ? invoiceRecords : draftRecords;
+  const ownership = useOwnershipOf("sale", visibleRecords.map(r => r.id));
 
   const totalAmount = visibleRecords.reduce((s, r) => s + parseFloat(r.total ?? "0"), 0);
 
@@ -2488,6 +2490,7 @@ function SalesInvoiceListView() {
                           }}>
                             {st.label}
                           </span>
+                          <OwnershipBadge role={ownership.role} row={ownership.byId.get(inv.id)} />
                         </td>
                       </>
                     ) : (
@@ -2512,6 +2515,7 @@ function SalesInvoiceListView() {
                           }}>
                             {st.label}
                           </span>
+                          <OwnershipBadge role={ownership.role} row={ownership.byId.get(inv.id)} />
                         </td>
                       </>
                     )}

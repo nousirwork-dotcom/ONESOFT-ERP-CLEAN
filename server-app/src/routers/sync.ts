@@ -284,6 +284,27 @@ export const syncRouter = router({
       };
     }),
 
+  /** Ownership of many documents at once, for the badges in a document list. */
+  ownershipOf: protectedProcedure
+    .input(z.object({ table: docTable, ids: z.array(z.number().int().positive()).max(2000) }))
+    .query(async ({ ctx, input }) => {
+      const [node] = rowsOf(await db.execute(sql`SELECT role, onesoft_self_site() AS self, now() AS now FROM sync_node WHERE id = 1`));
+      const role = String(node?.role ?? 'standalone') as 'standalone' | 'center' | 'branch';
+      if (role === 'standalone' || !input.ids.length) return { role, rows: [] };
+      const table = sql.identifier(DOCUMENT_TABLES[input.table]);
+      const self = Number(node.self); const now = new Date(String(node.now));
+      const rows = rowsOf(await db.execute(sql`
+        SELECT d.id, d.owner_site_id, d.transfer_due_at, d.transferred_at, s.name AS owner_name
+        FROM ${table} d LEFT JOIN sync_sites s ON s.id = d.owner_site_id
+        WHERE d.org_id = ${ctx.user.orgId} AND d.id IN (${sql.join(input.ids.map((id) => sql`${id}`), sql`, `)})
+      `)).map((row) => {
+        const owner = Number(row.owner_site_id); const due = iso(row.transfer_due_at);
+        return { id: Number(row.id), owner, ownerName: String(row.owner_name ?? ''), dueAt: due, transferredAt: iso(row.transferred_at),
+          here: owner === self && !(role === 'branch' && due && new Date(due) < now) };
+      });
+      return { role, rows };
+    }),
+
   /** A branch's documents not handed over yet, to hand over by book, period or number range. */
   pendingHandover: protectedProcedure
     .input(z.object({

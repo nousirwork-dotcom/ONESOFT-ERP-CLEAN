@@ -9,9 +9,10 @@ import { db } from '../db.js';
  * A change (mutation) that has no rule below is for administrators only.
  */
 
-export const RIGHTS = ['view', 'add', 'edit', 'delete', 'print', 'post', 'unpost'] as const;
+/** `review`: on a branch server, editing or deleting a document another user added (before it is handed over). */
+export const RIGHTS = ['view', 'add', 'edit', 'delete', 'print', 'post', 'unpost', 'review'] as const;
 export type Right = typeof RIGHTS[number];
-const RIGHT_LABELS: Record<Right, string> = { view: 'عرض', add: 'إضافة', edit: 'تعديل', delete: 'حذف', print: 'طباعة', post: 'اعتماد وترحيل', unpost: 'فك ترحيل' };
+const RIGHT_LABELS: Record<Right, string> = { view: 'عرض', add: 'إضافة', edit: 'تعديل', delete: 'حذف', print: 'طباعة', post: 'اعتماد وترحيل', unpost: 'فك ترحيل', review: 'مراجعة في الفرع' };
 
 const plain: Right[] = ['view', 'add', 'edit', 'delete', 'print'];
 const document: Right[] = [...RIGHTS];
@@ -395,6 +396,29 @@ export async function assertAllowed(user: PermissionUser, path: string, type: st
       if (!today().includes(day)) throw forbid(`ليس لديك صلاحية تغيير التاريخ؛ المستند يُسجَّل بتاريخ اليوم ${localDay()}`);
     }
   }
+  if (right === 'edit' || right === 'delete') await assertReview(user, path, (input ?? {}) as Input, targets, rights);
+}
+
+/** The document table each router changes, for the review right. */
+const REVIEWED_TABLES: Record<string, string> = {
+  sales: 'sales_invoices', salesInvoices: 'sales_invoices', purchases: 'purchase_invoices', stockVouchers: 'stock_vouchers',
+  journal: 'journal_entries', receiptVouchers: 'receipt_vouchers', paymentVouchers: 'payment_vouchers', inventoryCount: 'inventory_counts',
+};
+
+/**
+ * On a branch server, a document another user added is edited or deleted
+ * (before its handover) only with «مراجعة في الفرع» on its screen. One's own
+ * documents need only «تعديل» or «حذف». Elsewhere nothing changes.
+ */
+async function assertReview(user: PermissionUser, path: string, input: Input, targets: Target[], rights: Rights) {
+  const table = REVIEWED_TABLES[path.slice(0, path.indexOf('.'))];
+  const id = number(input.id) ?? number(input.invoiceId) ?? number(input.voucherId) ?? number(input.entryId) ?? number(input.countId);
+  if (!table || !id) return;
+  const { rows: [row] } = await db.execute(sql`
+    SELECT d.user_id, n.role FROM ${sql.identifier(table)} d, sync_node n WHERE d.id = ${id} AND d.org_id = ${user.orgId} AND n.id = 1`);
+  if (!row || row.role !== 'branch' || row.user_id == null || Number(row.user_id) === user.id) return;
+  const missing = targets.find((target) => !can(rights, target.screen, 'review'));
+  if (missing) throw forbid(`المستند أضافه مستخدم آخر: تعديله أو حذفه في الفرع يحتاج صلاحية «مراجعة في الفرع» في «${SCREENS[missing.screen][1]}»`);
 }
 
 export async function worksIn(user: PermissionUser, warehouseId: number): Promise<boolean> {
