@@ -241,6 +241,50 @@ async function main() {
     await expectRefused(() => caller.sync.setWarehouseSite({ warehouseId: branchWh, siteId: 0 }), 'branch setting a warehouse site through the API');
     pass('branch cannot change sites');
 
+    // 5c. handover modes (0165): the time is set at the first save and never extended
+    const setMode = (mode: string) => q(client, `UPDATE document_journals SET transfer_mode = $1 WHERE id = $2`, [mode, branchJournal]);
+    const dueOf = async (id: unknown) => (await q(client, `SELECT transfer_due_at, owner_site_id FROM sales_invoices WHERE id = $1`, [id])).rows[0];
+    const pastDue = async (id: unknown) => { // the clock moving on, as the sync service would write it
+      await q(client, 'BEGIN'); await q(client, `SELECT set_config('onesoft.sync_applying', 'on', true)`);
+      await q(client, `UPDATE sales_invoices SET transfer_due_at = now() - interval '1 minute' WHERE id = $1`, [id]); await q(client, 'COMMIT');
+    };
+    assert((await dueOf(branchDoc.id)).transfer_due_at === null, 'a manual book gave its document a handover time');
+    await setMode('hour');
+    const hourly = await caller.salesInvoices.create(invoice(branchJournal, branchWh, 'HOURLY'));
+    const hourDue = new Date((await dueOf(hourly.id)).transfer_due_at).getTime();
+    assert(Math.abs(hourDue - Date.now() - 3600_000) < 120_000, `an hourly book's document is not due in an hour: ${new Date(hourDue).toISOString()}`);
+    await q(client, `UPDATE sales_invoices SET notes = 'within the hour' WHERE id = $1`, [hourly.id]);
+    assert(new Date((await dueOf(hourly.id)).transfer_due_at).getTime() === hourDue, 'editing moved the handover time');
+    const before = await caller.sync.ownership({ table: 'sale', id: Number(hourly.id) });
+    assert(before?.here === true && before.owner === 1 && before.dueAt, 'the ownership query does not show a branch document in review');
+    await pastDue(hourly.id);
+    const lateMessage = await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'too late' WHERE id = $1`, [hourly.id]), 'editing after the review time');
+    assert(lateMessage.includes('انتهى وقت المراجعة'), `late edit refusal unexpected: ${lateMessage}`);
+    assert((await caller.sync.ownership({ table: 'sale', id: Number(hourly.id) }))?.here === false, 'the ownership query still offers a document past its time');
+    const listed = await caller.sync.pendingHandover({ table: 'sale' });
+    assert(listed.some((d) => d.id === Number(hourly.id)) && listed.some((d) => d.id === Number(branchDoc.id)), 'documents waiting for the handover are not listed');
+    const { transferred } = await caller.sync.transferDue();
+    assert(transferred === 1 && Number((await dueOf(hourly.id)).owner_site_id) === 0, `the job handed over ${transferred}, expected the one due document`);
+    assert(Number((await dueOf(branchDoc.id)).owner_site_id) === 1, 'the job handed over a manual book\'s document');
+    pass('hourly: editable within the hour, locked after it, handed over by the job; manual stays');
+
+    await setMode('immediate');
+    const instant = await caller.salesInvoices.create(invoice(branchJournal, branchWh, 'IMMEDIATE'));
+    await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'after saving' WHERE id = $1`, [instant.id]), 'editing an immediate book\'s document after saving');
+    assert((await caller.sync.transferDue()).transferred === 1, 'an immediate book\'s document was not handed over');
+    pass('immediate: saved, then locked and handed over');
+
+    await q(client, `UPDATE document_journals SET transfer_mode = 'weekly', transfer_weekday = 6, transfer_time = '23:30' WHERE id = $1`, [branchJournal]);
+    for (const saved of ['2026-12-12 10:00+00', '2026-12-12 23:45+00', '2026-12-13 08:00+00']) {
+      const at = new Date((await q(client, `SELECT onesoft_transfer_due_at($1, $2::timestamptz) AS at`, [branchJournal, saved])).rows[0].at);
+      const from = new Date(saved.replace(' ', 'T').replace('+00', 'Z'));
+      assert(at > from && at.getTime() - from.getTime() <= 7 * 86400_000, `weekly time for ${saved} is not within the next week: ${at.toISOString()}`);
+    }
+    const weeklyAt = (await q(client, `SELECT extract(dow FROM onesoft_transfer_due_at($1, now())) AS dow, to_char(onesoft_transfer_due_at($1, now()), 'HH24:MI') AS hm`, [branchJournal])).rows[0];
+    assert(Number(weeklyAt.dow) === 6 && weeklyAt.hm === '23:30', `weekly time is not the book's day and hour: ${JSON.stringify(weeklyAt)}`);
+    await setMode('manual');
+    pass('weekly: the next book day and hour after the save');
+
     // 6. the branch's document is the branch's until it hands it over
     const ownerOf = async (id: unknown) => Number((await q(client, `SELECT owner_site_id FROM sales_invoices WHERE id = $1`, [id])).rows[0].owner_site_id);
     assert(await ownerOf(branchDoc.id) === 1, 'a document saved on a branch is not the branch\'s');

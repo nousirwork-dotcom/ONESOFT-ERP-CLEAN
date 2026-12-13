@@ -8,6 +8,7 @@
  * - بحث الأصناف بالاسم أو الكود
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
+import OwnershipBar from "@/shared/components/OwnershipBar";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
@@ -1885,6 +1886,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       dir="rtl"
     >
       {opening && <div role="status" className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--background)] text-sm text-muted-foreground">جاري فتح الفاتورة...</div>}
+      <OwnershipBar table="sale" id={currentInvId} className="mx-2 mt-1" />
       {/* ── Main Content: outer flex row (left-col + summary) ──────────── */}
       <div className="flex-1 flex overflow-hidden" dir="rtl">
       {touch && activeMainTab === "invoice" && (

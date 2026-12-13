@@ -1,4 +1,4 @@
-import { pgTable, serial, varchar, text, integer, smallint, boolean, decimal, timestamp, date, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { pgTable, serial, varchar, text, integer, smallint, time, boolean, decimal, timestamp, date, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
@@ -978,6 +978,11 @@ export const documentJournals = pgTable('document_journals', {
   warehouseId:   integer('warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
   /** The site whose database adds documents in this book; empty: its warehouse's site (see onesoft_journal_site). */
   siteId:        smallint('site_id'),
+  /** When a branch's documents in this book go to the head office (0165): immediate, hour, day, weekly or manual. */
+  transferMode:    varchar('transfer_mode', { length: 10 }).notNull().default('manual'),
+  /** For weekly: the day (0 = Sunday … 6 = Saturday) and time. */
+  transferWeekday: smallint('transfer_weekday').notNull().default(6),
+  transferTime:    time('transfer_time').notNull().default('00:00'),
   // ── الربط الإلكتروني فقط — لا ينشئ نقطة بيع تشغيلية موازية ────────────────
   zatcaPosUnitId: integer('zatca_pos_unit_id').references(() => zatcaPosUnits.id, { onDelete: 'set null' }),
   // ── الحسابات الافتراضية ───────────────────────────────────────────────────

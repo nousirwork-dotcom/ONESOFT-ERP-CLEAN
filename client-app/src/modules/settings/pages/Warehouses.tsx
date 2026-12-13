@@ -549,12 +549,6 @@ export default function Warehouses() {
                         <R label="الجزء الثابت" lw={72}>
                           <FI value={jd.fixedPart} onChange={v => setJournal(journalItem, { fixedPart: v })} placeholder="S01-" />
                         </R>
-                        <label className="flex items-center gap-1.5 cursor-pointer select-none shrink-0">
-                          <input type="checkbox" className="w-3.5 h-3.5 accent-indigo-600"
-                            checked={jd.transferOwnership}
-                            onChange={e => setJournal(journalItem, { transferOwnership: e.target.checked })} />
-                          <span className="text-[11px] text-slate-600">نقل الملكية أوتوماتيكي</span>
-                        </label>
                       </div>
                       <R label="إسم عربي">
                         <FI value={jd.nameAr} onChange={v => setJournal(journalItem, { nameAr: v })} placeholder={currentItem?.label} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import OwnershipBar from "@/shared/components/OwnershipBar";
 import { trpc } from "@/shared/lib/trpc";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
@@ -280,6 +281,7 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
   return (
       <div className="supply-receipt-window" dir="rtl">
         <div className="supply-receipt-subtitle">{edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
+        <OwnershipBar table="stock" id={edited?.id} className="mx-2 mt-1" />
         <div className="supply-receipt-scroll">
           <div className="supply-receipt-main-layout">
             <div className="supply-receipt-materials">

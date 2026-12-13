@@ -1,5 +1,6 @@
 import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import VoucherSheet from "@/shared/components/VoucherSheet";
+import OwnershipBar from "@/shared/components/OwnershipBar";
 import { toArabicWords } from "@/shared/lib/buildInvoiceHtml";
 import { printReport } from "@/modules/assets/pages/parts";
 import { buildVoucherHtml, escapeHtml } from "@/modules/accounting/lib/voucherHtml";
@@ -1229,6 +1230,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
             </div>
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-5 py-4">
+            <OwnershipBar table="entry" id={savedEntryId} />
       {toolWindow && savedEntryId && <EntryToolWindow kind={toolWindow} entryId={savedEntryId} entryNumber={savedEntryNumber}
         onClose={() => setToolWindow(null)}
         onOpen={row => {
@@ -1922,6 +1924,7 @@ function ReceiptVoucherPage() {
             onPrint={current ? () => printOf(current) : undefined}
             onClose={() => { setDirty(false); setShowForm(false); }}
             onSubmit={() => { handleSave(); }}>
+              <OwnershipBar table="receipt" id={editing?.id} className="mb-2" />
               {(() => {
                 const amount = parseFloat(form.amount) || 0;
                 const shown = amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -2128,6 +2131,7 @@ function PaymentVoucherPage() {
               <ArrowUpCircle className="w-4 h-4 text-destructive" /> {editing ? `تعديل سند صرف ${editing.number}` : "إضافة سند صرف"}
             </DialogTitle>
           </DialogHeader>
+          <OwnershipBar table="payment" id={editing?.id} />
           <div className="space-y-3">
             <div className="grid grid-cols-[1fr_2fr_1fr] gap-3">
               <div>

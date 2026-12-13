@@ -29,7 +29,9 @@ const DESIGN_GROUPS: Record<string, string> = { mine: "تصميماتي", standa
 /* ──────────────── types ──────────────── */
 type JournalForm = {
   nameAr: string; nameEn: string; fixedPart: string; docType: string;
-  transferOwnership: boolean; userGroup: string; user: string; warehouse: string; currency: string;
+  /** When a branch's documents go to the head office: immediate, hour, day, weekly or manual. */
+  transferMode: string; transferWeekday: string; transferTime: string;
+  userGroup: string; user: string; warehouse: string; currency: string;
   /** The book's own site, or "by-warehouse": its warehouse's. */
   site: string;
   systemOnly: boolean; autoSerial: boolean; firstNum: string; digits: string;
@@ -68,6 +70,7 @@ type DBJournal = {
   numberPrefix: string; firstNumber: number; lastNumber: number;
   increment: number; numDigits: number; includeYear: boolean; currentSeq: number;
   warehouseId?: number | null; siteId?: number | null; allowedUserGroup?: string | null; allowedUserId?: number | null;
+  transferMode?: string | null; transferWeekday?: number | null; transferTime?: string | null;
   printTemplate?: string | null; printTemplate2?: string | null;
   resetFrequency?: string | null;
   defaultCurrency?: string | null;
@@ -97,7 +100,7 @@ type DocComponent = {
 
 const EMPTY: JournalForm = {
   nameAr: "", nameEn: "", fixedPart: "", docType: "",
-  transferOwnership: false, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
+  transferMode: "manual", transferWeekday: "6", transferTime: "00:00", userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
   systemOnly: false, autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
   printOnSave: false, status: "ready", postingMethod: "normal",
@@ -678,7 +681,9 @@ function dbToForm(j: DBJournal): JournalForm {
     nameEn:            j.name2 ?? "",
     fixedPart:         j.numberPrefix ?? "",
     docType:           j.docType ?? "",
-    transferOwnership: false,
+    transferMode:      j.transferMode ?? "manual",
+    transferWeekday:   String(j.transferWeekday ?? 6),
+    transferTime:      (j.transferTime ?? "00:00").slice(0, 5),
     userGroup:         j.allowedUserGroup ?? "",
     user:              j.allowedUserId != null ? String(j.allowedUserId) : "",
     warehouse:         j.warehouseId != null ? String(j.warehouseId) : "",
@@ -1019,6 +1024,9 @@ export default function DocumentJournalsPage() {
       includeYear:    false,
       warehouseId:    form.warehouse ? parseInt(form.warehouse) : null,
       siteId:         form.site === "by-warehouse" ? null : parseInt(form.site),
+      transferMode:   form.transferMode as "immediate" | "hour" | "day" | "weekly" | "manual",
+      transferWeekday: parseInt(form.transferWeekday) || 0,
+      transferTime:   form.transferTime || "00:00",
       allowedUserGroup: form.userGroup || null,
       allowedUserId:  form.user ? parseInt(form.user) : null,
       printTemplate:  form.printTemplate || null,
@@ -1431,9 +1439,28 @@ export default function DocumentJournalsPage() {
                       ))}
                     </FS>
                   </R>
-                  <div className="flex items-center col-span-2">
-                    <CB label="نقل الملكية أوتوماتيكي" checked={form.transferOwnership} onChange={v => set("transferOwnership", v)} />
-                  </div>
+                  <R label="نقل الملكية">
+                    <FS id="transferMode" value={form.transferMode} onValueChange={v => set("transferMode", v)}>
+                      <SelectItem value="immediate">فورًا عند الحفظ</SelectItem>
+                      <SelectItem value="hour">بعد ساعة من الحفظ</SelectItem>
+                      <SelectItem value="day">بعد يوم من الحفظ</SelectItem>
+                      <SelectItem value="weekly">كل أسبوع</SelectItem>
+                      <SelectItem value="manual">يدوي (بزر «تسليم الآن»)</SelectItem>
+                    </FS>
+                  </R>
+                  {form.transferMode === "weekly" ? (
+                    <R label="يوم ووقت النقل">
+                      <div className="flex items-center gap-2">
+                        <select aria-label="يوم النقل" className="classic-input flex-1" value={form.transferWeekday} onChange={e => set("transferWeekday", e.target.value)}>
+                          {["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"].map((d, i) => <option key={i} value={String(i)}>{d}</option>)}
+                        </select>
+                        <input aria-label="وقت النقل" type="time" className="classic-input" dir="ltr" value={form.transferTime} onChange={e => set("transferTime", e.target.value)} />
+                      </div>
+                    </R>
+                  ) : <div />}
+                  <p className="col-span-2 text-[10px] text-slate-400">
+                    مستندات الفرع في هذا الدفتر تُنقل ملكيتها للمركز الرئيسي في هذا الموعد، محسوبًا من أول حفظ ولا يمتد بالتعديل. قبل الموعد يعدّلها الفرع حسب صلاحياته، وبعده تُقفل في الفرع ويراجعها المركز الرئيسي ويرحّلها.
+                  </p>
                 </div>
               </P>
 

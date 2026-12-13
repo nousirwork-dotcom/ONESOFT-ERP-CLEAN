@@ -1,5 +1,6 @@
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useState } from "react";
+import OwnershipBar from "@/shared/components/OwnershipBar";
 import { trpc } from "@/shared/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../../server-app/src/routers/index";
@@ -69,6 +70,7 @@ export default function StockIssueDialog({ type, edited, warehouses, products, o
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <OwnershipBar table="stock" id={edited?.id} />
         <DialogHeader><DialogTitle>{edited ? `تعديل السند ${edited.voucherNumber}` : isTransfer ? "سند تحويل جديد" : "سند صرف جديد"}</DialogTitle></DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">

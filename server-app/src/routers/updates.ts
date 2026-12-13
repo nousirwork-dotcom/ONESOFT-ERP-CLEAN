@@ -31,7 +31,7 @@ function readVersionFile(): CurrentVersionInfo {
     version:       APP_VERSION,
     build:         '20260630.001',
     releaseDate:   '2026-06-30',
-    schemaVersion: '0164_document_ownership',
+    schemaVersion: '0165_handover_modes',
     product:       'OneSoft ERP',
     channel:       'stable',
   };

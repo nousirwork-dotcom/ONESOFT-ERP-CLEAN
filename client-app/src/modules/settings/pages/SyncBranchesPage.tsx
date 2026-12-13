@@ -5,6 +5,7 @@ import { Input } from "@/core/ui/input";
 import { FormSection, FormWindow } from "@/shared/components/FormWindow";
 import { Field } from "@/modules/assets/pages/parts";
 import { trpc } from "@/shared/lib/trpc";
+import HandoverWindow from "./HandoverWindow";
 
 /**
  * Sync and branches (server: routers/sync.ts, migrations 0100, 0101 and 0163).
@@ -48,12 +49,17 @@ export default function SyncBranchesPage() {
   const utils = trpc.useUtils();
   const { data, isLoading, refetch, isFetching } = trpc.sync.status.useQuery();
   const [draft, setDraft] = useState<SiteDraft | null>(null);
+  const [handover, setHandover] = useState(false);
   const done = (message: string) => async () => { toast.success(message); await utils.sync.status.invalidate(); };
   const failed = (e: { message: string }) => toast.error(e.message);
   const saveSite = trpc.sync.saveSite.useMutation({ onSuccess: async () => { setDraft(null); await done("تم حفظ الموقع")(); }, onError: failed });
   const removeSite = trpc.sync.removeSite.useMutation({ onSuccess: done("تم حذف الموقع"), onError: failed });
   const setStatus = trpc.sync.setSiteStatus.useMutation({ onSuccess: done("تم تحديث حالة الموقع"), onError: failed });
   const setStoreSite = trpc.sync.setWarehouseSite.useMutation({ onSuccess: done("تم تحديث موقع المخزن"), onError: failed });
+  const transferDue = trpc.sync.transferDue.useMutation({
+    onSuccess: async (r) => { toast.success(r.transferred ? `سُلِّم ${r.transferred} مستند حان موعده` : "لا مستندات حان موعدها"); await utils.sync.invalidate(); },
+    onError: failed,
+  });
 
   if (isLoading || !data) {
     return <div className="p-6 text-center text-slate-400" style={{ fontFamily: "'Cairo', Tahoma, sans-serif" }}>جاري التحميل...</div>;
@@ -168,6 +174,21 @@ export default function SyncBranchesPage() {
           )}
         </div>
       </div>
+
+      {/* Handover: a branch server's documents go to the head office */}
+      {branch && (
+        <div className="border rounded mt-3 p-3 flex items-center gap-3" style={card}>
+          <div className="flex-1">
+            <div className="text-[11px] font-bold text-slate-600">نقل الملكية للمركز الرئيسي</div>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              كل مستند يُسلَّم تلقائيًا في موعد دفتره، وتُسلَّم مستندات الدفاتر اليدوية من هنا أو بزر «تسليم الآن» في المستند. بعد التسليم يراها الفرع ويطبعها فقط.
+            </p>
+          </div>
+          <button type="button" className="px-3 py-1 rounded border text-[11px]" disabled={transferDue.isPending} onClick={() => transferDue.mutate()}>تسليم ما حان موعده الآن</button>
+          <button type="button" className="px-3 py-1 rounded font-semibold text-white text-[11px]" style={{ background: "#406B93" }} onClick={() => setHandover(true)}>نقل الملكية…</button>
+        </div>
+      )}
+      {handover && <HandoverWindow onClose={() => setHandover(false)} />}
 
       {/* Sites */}
       <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>

@@ -71,6 +71,10 @@ const journalInputShape = {
   warehouseId:       z.number().nullable().optional(),
   /** The book's own site; empty: its warehouse's. */
   siteId:            z.number().int().min(0).nullable().optional(),
+  /** When a branch's documents go to the head office. */
+  transferMode:      z.enum(['immediate', 'hour', 'day', 'weekly', 'manual']).optional(),
+  transferWeekday:   z.number().int().min(0).max(6).optional(),
+  transferTime:      z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'وقت غير صحيح').optional(),
   salesAccountId:   z.number().nullable().optional(),
   cashAccountId:    z.number().nullable().optional(),
   creditAccountId:  z.number().nullable().optional(),

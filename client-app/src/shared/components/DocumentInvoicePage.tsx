@@ -3,6 +3,7 @@
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
+import OwnershipBar from "@/shared/components/OwnershipBar";
 import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
@@ -1386,6 +1387,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           </div>
         </div>
       )}
+      <OwnershipBar table={config.docCategory === "purchase" ? "purchase" : "sale"} id={navInvoiceId ?? savedInvoiceId} className="mx-2 mt-1" />
       {/* ── Unsaved Changes Guard ──────────────────────────────────────────────── */}
       <UnsavedChangesDialog
         open={showUnsaved}

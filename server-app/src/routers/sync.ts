@@ -25,6 +25,18 @@ const DOCUMENT_TABLES = {
   receipt: 'receipt_vouchers', payment: 'payment_vouchers', count: 'inventory_counts',
 } as const;
 
+/** Each document table's number, date and book columns. */
+const DOC_COLUMNS: Record<keyof typeof DOCUMENT_TABLES, { number: string; date: string; book: string }> = {
+  sale: { number: 'invoice_number', date: 'invoice_date', book: 'journal_id' },
+  purchase: { number: 'invoice_number', date: 'invoice_date', book: 'journal_id' },
+  entry: { number: 'entry_number', date: 'entry_date', book: 'journal_id' },
+  stock: { number: 'voucher_number', date: 'voucher_date', book: 'source_journal_id' },
+  receipt: { number: 'voucher_number', date: 'voucher_date', book: 'journal_id' },
+  payment: { number: 'voucher_number', date: 'voucher_date', book: 'journal_id' },
+  count: { number: 'count_number', date: 'created_at', book: 'journal_id' },
+};
+const docTable = z.enum(Object.keys(DOCUMENT_TABLES) as [keyof typeof DOCUMENT_TABLES, ...Array<keyof typeof DOCUMENT_TABLES>]);
+
 /** Sites are set at the head office; a branch database only shows them. */
 async function assertHeadOffice() {
   const [node] = rowsOf(await db.execute(sql`SELECT role FROM sync_node WHERE id = 1`));
@@ -224,7 +236,7 @@ export const syncRouter = router({
    */
   transferToHeadOffice: protectedProcedure
     .input(z.object({
-      table: z.enum(Object.keys(DOCUMENT_TABLES) as [keyof typeof DOCUMENT_TABLES, ...Array<keyof typeof DOCUMENT_TABLES>]),
+      table: docTable,
       ids: z.array(z.number().int().positive()).min(1).max(5000),
     }))
     .mutation(async ({ ctx, input }) => {
@@ -242,6 +254,73 @@ export const syncRouter = router({
         return { transferred, already: input.ids.length - transferred };
       });
     }),
+
+  /**
+   * Who owns a document, as its screen shows it: here (editable), the head
+   * office (handed over) or a branch (not handed over yet), and when it goes.
+   */
+  ownership: protectedProcedure
+    .input(z.object({ table: docTable, id: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const table = sql.identifier(DOCUMENT_TABLES[input.table]);
+      const [row] = rowsOf(await db.execute(sql`
+        SELECT d.owner_site_id, d.transfer_due_at, d.transferred_at, s.name AS owner_name,
+               onesoft_self_site() AS self_site, n.role, now() AS now
+        FROM ${table} d LEFT JOIN sync_sites s ON s.id = d.owner_site_id, sync_node n
+        WHERE d.id = ${input.id} AND d.org_id = ${ctx.user.orgId} AND n.id = 1
+      `));
+      if (!row) return null;
+      const owner = Number(row.owner_site_id);
+      const self = Number(row.self_site);
+      const due = iso(row.transfer_due_at);
+      return {
+        role: String(row.role) as 'standalone' | 'center' | 'branch',
+        owner,
+        ownerName: String(row.owner_name ?? 'المركز الرئيسي'),
+        here: owner === self && !(row.role === 'branch' && due && new Date(due) < new Date(String(row.now))),
+        dueAt: due,
+        transferredAt: iso(row.transferred_at),
+        serverNow: iso(row.now),
+      };
+    }),
+
+  /** A branch's documents not handed over yet, to hand over by book, period or number range. */
+  pendingHandover: protectedProcedure
+    .input(z.object({
+      table: docTable,
+      journalId: z.number().int().positive().optional(),
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      fromNumber: z.string().trim().max(100).optional(),
+      toNumber: z.string().trim().max(100).optional(),
+    }))
+    .query(async ({ ctx, input }) => {
+      const c = DOC_COLUMNS[input.table];
+      const t = sql.identifier(DOCUMENT_TABLES[input.table]);
+      const num = sql.identifier(c.number); const day = sql.identifier(c.date); const book = sql.identifier(c.book);
+      const rows = rowsOf(await db.execute(sql`
+        SELECT d.id, d.${num} AS number, to_char(d.${day}, 'YYYY-MM-DD') AS day, d.transfer_due_at, j.name AS book, d.${book} AS journal_id
+        FROM ${t} d LEFT JOIN document_journals j ON j.id = d.${book}
+        WHERE d.org_id = ${ctx.user.orgId}
+          AND d.owner_site_id = onesoft_self_site() AND d.owner_site_id <> 0
+          ${input.journalId ? sql`AND d.${book} = ${input.journalId}` : sql``}
+          ${input.fromDate ? sql`AND d.${day}::date >= ${input.fromDate}::date` : sql``}
+          ${input.toDate ? sql`AND d.${day}::date <= ${input.toDate}::date` : sql``}
+        ORDER BY d.${day}, d.id
+        LIMIT 5000
+      `));
+      // Number range compared naturally (S9 before S10).
+      const natural = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+      return rows
+        .map((row) => ({ id: Number(row.id), number: String(row.number ?? ''), day: String(row.day ?? ''), book: String(row.book ?? ''), journalId: row.journal_id == null ? null : Number(row.journal_id), dueAt: iso(row.transfer_due_at) }))
+        .filter((row) => (!input.fromNumber || natural(row.number, input.fromNumber) >= 0) && (!input.toNumber || natural(row.number, input.toNumber) <= 0));
+    }),
+
+  /** Hands over now what is due (the branch server also does this every minute). */
+  transferDue: protectedProcedure.mutation(async () => {
+    const [row] = rowsOf(await db.execute(sql`SELECT onesoft_transfer_due() AS moved`));
+    return { transferred: Number(row?.moved ?? 0) };
+  }),
 
   /** The site of a warehouse, and so of its books (0 = the head office). */
   setWarehouseSite: adminProcedure
