@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowUp, CheckCircle, ChevronDown, ChevronLeft, Download, Folder, FolderOpen, HardDrive, RefreshCw, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { FormSection, FormWindow } from "@/shared/components/FormWindow";
+import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -303,7 +304,7 @@ function LogsTab() {
               <td className={`${TD} font-semibold`}>{l.label}</td>
               <td className={`${TD} font-mono`}>{l.count.toLocaleString("en-US")}</td>
               <td className={`${TD} whitespace-nowrap`}>{when(l.oldest)}</td>
-              <td className={TD}><Input type="date" className="h-7 w-36 text-[11px]" value={before[l.key] ?? ""} onChange={(e) => setBefore({ ...before, [l.key]: e.target.value })} aria-label={`حذف ${l.label} قبل تاريخ`} /></td>
+              <td className={TD}><div className="w-36" aria-label={`حذف ${l.label} قبل تاريخ`}><DateSegmentInput value={before[l.key] ?? ""} onChange={(v) => setBefore({ ...before, [l.key]: v })} standalone className="h-7 text-[11px]" /></div></td>
               <td className={TD}>
                 <button type="button" className="px-2 py-0.5 rounded border inline-flex items-center gap-1 disabled:opacity-40" style={{ color: "#B23A2E", borderColor: "#E8B9B3" }} disabled={clear.isPending || !l.count}
                   onClick={() => {
