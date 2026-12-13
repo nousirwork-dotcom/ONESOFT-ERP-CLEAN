@@ -41,7 +41,8 @@ export function BranchKeyWindow({ site, onClose }: { site: { id: number; code: s
             <textarea readOnly dir="ltr" className={`${FIELD} h-20 py-1 font-mono text-[11px]`} value={token} onFocus={(e) => e.currentTarget.select()} />
           </Field>
           <div className="text-[11px] leading-6 text-slate-600" style={{ gridColumn: "1 / -1" }}>
-            على جهاز الفرع: ١) ثبّت البرنامج. ٢) استعد عليه نسخة احتياطية حديثة من قاعدة المركز الرئيسي. ٣) من «المزامنة والفروع» اضغط «تفعيل هذا الجهاز كسيرفر فرع» والصق المفتاح.
+            ١) خذ الآن — بعد إنشاء هذا المفتاح — نسخة احتياطية من قاعدة المركز الرئيسي (نسخة أقدم من المفتاح تُفقد ما تغيّر بينهما).
+            ٢) على جهاز الفرع: ثبّت البرنامج واستعد عليه هذه النسخة. ٣) من «المزامنة والفروع» اضغط «تفعيل هذا الجهاز كسيرفر فرع» والصق المفتاح.
             <button type="button" className="mr-2 underline" onClick={() => { navigator.clipboard?.writeText(token); toast.success("تم النسخ"); }}>نسخ المفتاح</button>
           </div>
         </FormSection>

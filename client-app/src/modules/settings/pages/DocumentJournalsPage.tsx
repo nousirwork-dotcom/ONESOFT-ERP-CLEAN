@@ -31,6 +31,8 @@ type JournalForm = {
   nameAr: string; nameEn: string; fixedPart: string; docType: string;
   /** When a branch's documents go to the head office: immediate, hour, day, weekly or manual. */
   transferMode: string; transferWeekday: string; transferTime: string;
+  /** A customers' or suppliers' book: the gathering account its parties open under. */
+  partyParent: number | null;
   userGroup: string; user: string; warehouse: string; currency: string;
   /** The book's own site, or "by-warehouse": its warehouse's. */
   site: string;
@@ -71,6 +73,7 @@ type DBJournal = {
   increment: number; numDigits: number; includeYear: boolean; currentSeq: number;
   warehouseId?: number | null; siteId?: number | null; allowedUserGroup?: string | null; allowedUserId?: number | null;
   transferMode?: string | null; transferWeekday?: number | null; transferTime?: string | null;
+  partyParentAccountId?: number | null;
   printTemplate?: string | null; printTemplate2?: string | null;
   resetFrequency?: string | null;
   defaultCurrency?: string | null;
@@ -100,7 +103,7 @@ type DocComponent = {
 
 const EMPTY: JournalForm = {
   nameAr: "", nameEn: "", fixedPart: "", docType: "",
-  transferMode: "manual", transferWeekday: "6", transferTime: "00:00", userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
+  transferMode: "manual", transferWeekday: "6", transferTime: "00:00", partyParent: null, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
   systemOnly: false, autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
   printOnSave: false, status: "ready", postingMethod: "normal",
@@ -312,6 +315,27 @@ function getGlobalVoucherTypeCodeMessage(
 /* ── مكوّن بحث الحساب (مثل المخازن) ── */
 const normalizeArDJ = (s: string) =>
   (s ?? "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+
+/** Opens an account for every customer (or supplier) saved without one: under its book's gathering account. */
+function OpenPartyAccounts({ kind, disabled }: { kind: "customer" | "supplier"; disabled: boolean }) {
+  const utils = trpc.useUtils();
+  const openAll = trpc.ownAccounts.openAll.useMutation({
+    onSuccess: async r => {
+      toast.success(r.opened ? `فُتح ${r.opened} حساب` : "لكل ملف حسابه");
+      await Promise.all([utils.ownAccounts.invalidate(), utils.accounts.invalidate()]);
+    },
+    onError: e => toast.error(e.message),
+  });
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <button type="button" className="px-3 py-1 rounded border text-[11px] disabled:opacity-40" disabled={disabled || openAll.isPending}
+        onClick={() => openAll.mutate({ kind })}>
+        فتح حسابات {kind === "customer" ? "العملاء" : "الموردين"} المحفوظين بلا حساب
+      </button>
+      <span className="text-[10px] text-slate-400">بعد حفظ الدفتر. كلٌّ تحت الحساب التجميعي لدفتره.</span>
+    </div>
+  );
+}
 
 function AccCodeSearch({
   allAccounts,
@@ -684,6 +708,7 @@ function dbToForm(j: DBJournal): JournalForm {
     transferMode:      j.transferMode ?? "manual",
     transferWeekday:   String(j.transferWeekday ?? 6),
     transferTime:      (j.transferTime ?? "00:00").slice(0, 5),
+    partyParent:       j.partyParentAccountId ?? null,
     userGroup:         j.allowedUserGroup ?? "",
     user:              j.allowedUserId != null ? String(j.allowedUserId) : "",
     warehouse:         j.warehouseId != null ? String(j.warehouseId) : "",
@@ -1027,6 +1052,7 @@ export default function DocumentJournalsPage() {
       transferMode:   form.transferMode as "immediate" | "hour" | "day" | "weekly" | "manual",
       transferWeekday: parseInt(form.transferWeekday) || 0,
       transferTime:   form.transferTime || "00:00",
+      partyParentAccountId: form.partyParent,
       allowedUserGroup: form.userGroup || null,
       allowedUserId:  form.user ? parseInt(form.user) : null,
       printTemplate:  form.printTemplate || null,
@@ -1913,6 +1939,26 @@ export default function DocumentJournalsPage() {
                   </tfoot>
                 </table>
               );
+              // A customers' or suppliers' book posts nothing: its one link is the gathering account.
+              if (form.docType === "customers_journal" || form.docType === "suppliers_journal") {
+                const what = form.docType === "customers_journal" ? "العملاء" : "الموردين";
+                const chosen = (chartAccounts as any[]).find(a => a.id === form.partyParent);
+                return (
+                  <div className="h-full overflow-y-auto p-4" dir="rtl">
+                    <P title={`الحساب التجميعي ${what === "العملاء" ? "للعملاء" : "للموردين"} (حساب الأستاذ)`}>
+                      <R label="الحساب التجميعي" lw={130}>
+                        <AccCodeSearch allAccounts={chartAccounts as any[]} selectedId={form.partyParent} onChange={v => set("partyParent", v)} />
+                      </R>
+                      <div className="text-[11px] text-slate-600 mr-[134px] mt-1">{chosen ? `${chosen.code} — ${chosen.name}` : "لم يُحدَّد بعد"}</div>
+                      <p className="text-[10px] text-slate-400 mt-2 leading-5">
+                        كل {what === "العملاء" ? "عميل" : "مورد"} يُضاف من هذا الدفتر يُرقَّم كوده من الدفتر، ويُفتح له حساب خاص تحت هذا الحساب، فيُجمَّع رصيده عليه في ميزان المراجعة.
+                        اختر حسابًا بلا قيود: يصير تجميعيًا لا يُقيَّد عليه مباشرة. وتغييره لا ينقل حسابات من أُضيفوا قبله.
+                      </p>
+                      <OpenPartyAccounts kind={form.docType === "customers_journal" ? "customer" : "supplier"} disabled={!editId || isDirty || !form.partyParent} />
+                    </P>
+                  </div>
+                );
+              }
               return (
                 <div className="h-full overflow-y-auto p-4 space-y-4" dir="rtl">
                   {ptConfig.types.length > 0 ? ptConfig.types.map(type => {

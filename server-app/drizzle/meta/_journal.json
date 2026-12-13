@@ -1163,6 +1163,13 @@
       "when": 1787210800000,
       "tag": "0166_sync_transport",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1787210900000,
+      "tag": "0167_party_books",
+      "breakpoints": true
     }
   ]
 }

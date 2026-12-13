@@ -69,6 +69,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
   const [tab, setTab] = useState<SupplierTab>("main");
   // After a new supplier is saved the window stays open on it.
   const [recordId, setRecordId] = useState<number | undefined>();
+  const [journalId, setJournalId] = useState<number | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -96,6 +97,7 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
     if (!open) return;
     setForm({ ...EMPTY, ...(editData ?? {}) });
     setRecordId(editData?.id);
+    setJournalId(((editData as { journalId?: number | null } | null | undefined)?.journalId) ?? null);
     setTab("main");
     setIsDirty(false);
   }, [open, editData]);
@@ -127,7 +129,10 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
     if (recordId) {
       await update.mutateAsync({ id: recordId, ...commonInput });
     } else {
-      setRecordId((await create.mutateAsync(commonInput)).id);
+      // The code the book gave shows on the card.
+      const made = await create.mutateAsync({ ...commonInput, journalId });
+      setRecordId(made.id);
+      if (made.code) setForm(f => ({ ...f, code: made.code ?? f.code }));
     }
     setIsDirty(false);
   };
@@ -220,6 +225,8 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
         <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "10px 12px" }}>
           {tab === "main" && (
             <PartyMainTab
+              journalId={journalId}
+              onJournalChange={setJournalId}
               entityType="supplier"
               form={{
                 code: form.code ?? "",

@@ -145,6 +145,37 @@ async function main() {
     await caller.posting.postSalesInvoice({ invoiceId: Number(standalone.id) });
     pass('standalone database can save and post in any journal');
 
+    // ── 0167: customers and suppliers added from their book ──
+    const gather = Number((await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES ($1, '1200', 'Customers B1', 'asset') RETURNING id`, [orgId])).rows[0].id);
+    const gatherHq = Number((await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES ($1, '1210', 'Customers HQ', 'asset') RETURNING id`, [orgId])).rows[0].id);
+    const custBook = Number((await q(client, `INSERT INTO document_journals (org_id, doc_type, code, name, warehouse_id, number_prefix, first_number, last_number, num_digits, include_year, auto_serial, current_seq, party_parent_account_id)
+      VALUES ($1, 'customers_journal', 'cu.01.', 'Customers B1', $2, 'cu.01.', 1, 9999, 4, false, true, 0, $3) RETURNING id`, [orgId, branchWh, gather])).rows[0].id);
+    const bare = await caller.customers.create({ name: 'From the only book' } as any);
+    assert(bare.code === 'cu.01.0001' && Number((bare as any).journalId) === custBook, `the only customers' book was not used: ${bare.code}`);
+    const own = (await q(client, `SELECT c.code, c.parent_id FROM customers p JOIN chart_of_accounts c ON c.id = p.account_id WHERE p.id = $1`, [bare.id])).rows[0];
+    assert(own && Number(own.parent_id) === gather && own.code === '1200-0001', `the account did not open under the book's: ${JSON.stringify(own)}`);
+    const second = await caller.customers.create({ name: 'Second', journalId: custBook } as any);
+    assert(second.code === 'cu.01.0002', `the book's numbering did not advance: ${second.code}`);
+    const typed = await caller.customers.create({ name: 'Own code', code: 'VIP-1', journalId: custBook } as any);
+    assert(typed.code === 'VIP-1' && Number((typed as any).journalId) === custBook, 'a typed code was replaced');
+    const hqBook = Number((await q(client, `INSERT INTO document_journals (org_id, doc_type, code, name, warehouse_id, number_prefix, first_number, last_number, num_digits, include_year, auto_serial, current_seq)
+      VALUES ($1, 'customers_journal', 'cu.00.', 'Customers HQ', $2, 'cu.00.', 1, 9999, 4, false, true, 0) RETURNING id`, [orgId, centerWh])).rows[0].id);
+    const which = await expectRefused(() => caller.customers.create({ name: 'Which book?' } as any), 'adding with two books and none chosen');
+    assert(which.includes('اختر دفتر العملاء'), `two books, no choice: ${which}`);
+    const byBranch = await caller.customers.create({ name: 'From an invoice of branch 1', warehouseId: branchWh } as any);
+    assert(byBranch.code === 'cu.01.0003', `the invoice's branch book was not used: ${byBranch.code}`);
+    const noParent = await expectRefused(() => caller.customers.create({ name: 'No gathering', journalId: hqBook } as any), 'a book with no gathering account');
+    assert(noParent.includes('الروابط المحاسبية'), `a book without its account: ${noParent}`);
+    await caller.documentJournals.update({ id: hqBook, partyParentAccountId: gatherHq } as any);
+    const gathered = (await q(client, `SELECT is_parent, allow_posting FROM chart_of_accounts WHERE id = $1`, [gatherHq])).rows[0];
+    assert(gathered.is_parent === true && gathered.allow_posting === false, 'the book\'s account did not become a gathering one');
+    const hqCustomer = await caller.customers.create({ name: 'Head office customer', journalId: hqBook } as any);
+    assert(hqCustomer.code === 'cu.00.0001', `the head office book's numbering: ${hqCustomer.code}`);
+    // The cash account has entries from the posting above: it cannot gather.
+    const used = await expectRefused(() => caller.documentJournals.update({ id: hqBook, partyParentAccountId: byCode.get('1100') } as any), 'an account with entries as a book\'s gathering account');
+    assert(used.includes('عليه قيود'), `an account with entries was taken: ${used}`);
+    pass('customers from their book: its numbering, its gathering account; the branch\'s book by its warehouse; refusals');
+
     // ── center role, branch warehouse registered to a branch server ──────────
     const branchNode = randomUUID();
     await q(client, `UPDATE sync_node SET role = 'center' WHERE id = 1`);
@@ -234,6 +265,13 @@ async function main() {
     );
     assert(branchMessage.includes('المركز'), `branch refusal message should name the center: ${branchMessage}`);
     pass('branch refused in a center journal');
+
+    // 5a'. a branch adds customers only from its site's book
+    const fromHqBook = await expectRefused(() => caller.customers.create({ name: 'Not here', journalId: hqBook } as any), 'a branch adding from the head office\'s customers book');
+    assert(fromHqBook.includes('تابع لموقع آخر'), `another site's customers book: ${fromHqBook}`);
+    const atBranch = await caller.customers.create({ name: 'Branch customer' } as any);
+    assert(atBranch.code?.startsWith('cu.01.'), `a branch's customer did not take its book: ${atBranch.code}`);
+    pass('a branch adds customers only from its own book');
 
     // 5b. a branch never moves a book or a warehouse to another site
     await expectRefused(() => q(client, `UPDATE warehouses SET site_id = NULL WHERE id = $1`, [branchWh]), 'branch moving its warehouse to the head office');

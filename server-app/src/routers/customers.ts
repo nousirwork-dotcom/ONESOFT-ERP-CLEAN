@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { customers } from '../schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
+import { assertPartyParent, partyBook, takeBookNumber } from '../services/partyBooks.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 async function assertGroup(orgId: number, groupId: number | null | undefined) {
@@ -47,13 +48,22 @@ export const customersRouter = router({
       recordPolicy: z.enum(['flexible', 'locked', 'protected']).optional(),
       foundationKey: z.string().optional(),
       includeInFoundation: z.boolean().optional(),
+      /** The customers' book it is added from; empty: the branch's (warehouseId), else the only one. */
+      journalId: z.number().int().positive().nullable().optional(),
+      warehouseId: z.number().int().positive().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { dealStartDate, dealEndDate, ...rest } = input;
+      const { dealStartDate, dealEndDate, journalId, warehouseId, ...rest } = input;
       await assertGroup(ctx.user.orgId, rest.groupId);
       return db.transaction(async (tx) => {
+      const client = tx as unknown as DbClient;
+      const book = await partyBook(client, ctx.user, 'customer', journalId, warehouseId);
+      if (book) assertPartyParent('customer', book);
+      const code = rest.code?.trim() || (book ? await takeBookNumber(client, ctx.user.orgId, book.id) : undefined);
       const [c] = await tx.insert(customers).values({
         ...rest,
+        code,
+        journalId: book?.id ?? null,
         customerType: rest.customerType ?? 'individual',
         priceLevel: rest.priceLevel ?? 1,
         maxDiscountPct: rest.maxDiscountPct ?? '0',
@@ -63,8 +73,8 @@ export const customersRouter = router({
         orgId: ctx.user.orgId,
         isActive: true,
       }).returning();
-      const client = tx as unknown as DbClient;
-      const opened = (await ownSettings(client, ctx.user.orgId)).openOnSave ? await openOwnAccount(client, ctx.user.orgId, 'customer', c.id) : null;
+      // From a book: always its own account, under the book's. Without one: as the old settings say.
+      const opened = book || (await ownSettings(client, ctx.user.orgId)).openOnSave ? await openOwnAccount(client, ctx.user.orgId, 'customer', c.id, !!book) : null;
       return { ...c, accountId: opened?.accountId ?? null };
       });
     }),

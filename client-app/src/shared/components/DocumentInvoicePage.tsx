@@ -378,6 +378,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     try {
       const created = await createSupplierMutation.mutateAsync({
         name,
+        warehouseId: warehouseId ?? undefined,
         supplierType: newSupplierType,
         phone: newSupplierPhone.trim() || undefined,
         email: newSupplierEmail.trim() || undefined,

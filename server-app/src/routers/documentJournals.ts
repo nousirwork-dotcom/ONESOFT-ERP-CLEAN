@@ -4,6 +4,9 @@ import { adminProcedure, router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { booksHere } from '../lib/permissions.js';
+import { makeParent } from '../services/ownAccounts.js';
+import { takeBookNumber } from '../services/partyBooks.js';
+import type { DbClient } from '../services/PostingEngine.js';
 import { branchCurrency } from '../services/baseCurrency.js';
 import {
   documentJournals,
@@ -71,6 +74,8 @@ const journalInputShape = {
   warehouseId:       z.number().nullable().optional(),
   /** The book's own site; empty: its warehouse's. */
   siteId:            z.number().int().min(0).nullable().optional(),
+  /** A customers' or suppliers' book: the gathering account its parties open under. */
+  partyParentAccountId: z.number().int().positive().nullable().optional(),
   /** When a branch's documents go to the head office. */
   transferMode:      z.enum(['immediate', 'hour', 'day', 'weekly', 'manual']).optional(),
   transferWeekday:   z.number().int().min(0).max(6).optional(),
@@ -445,6 +450,7 @@ export const documentJournalsRouter = router({
             tx,
           );
           const { recordPolicy: _rp, includeInFoundation: _if, ...inputData } = input;
+          if (inputData.partyParentAccountId) await makeParent(tx as unknown as DbClient, ctx.user.orgId, inputData.partyParentAccountId, inputData.docType === 'suppliers_journal' ? 'الموردين' : 'العملاء');
           const [row] = await tx.insert(documentJournals).values({
             ...inputData,
             defaultCurrency: inputData.defaultCurrency ?? await branchCurrency(tx, ctx.user.orgId, inputData.warehouseId),
@@ -503,6 +509,7 @@ export const documentJournalsRouter = router({
               tx,
             );
           }
+          if ((data as any).partyParentAccountId) await makeParent(tx as unknown as DbClient, ctx.user.orgId, (data as any).partyParentAccountId, 'الدفتر');
           const [row] = await tx.update(documentJournals)
             .set({ ...data, ...policyFields, updatedAt: new Date() } as any)
             .where(and(eq(documentJournals.id, id), eq(documentJournals.orgId, ctx.user.orgId)))

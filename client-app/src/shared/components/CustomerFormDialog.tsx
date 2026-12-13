@@ -123,6 +123,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
   const [form, setForm] = useState<CustomerData>(EMPTY);
   /* رقم السجل المفتوح: بعد حفظ عميل جديد تبقى النافذة مفتوحة عليه */
   const [recordId, setRecordId] = useState<number | undefined>();
+  const [journalId, setJournalId] = useState<number | null>(((editData as { journalId?: number | null } | null | undefined)?.journalId) ?? null);
   const [savedForm, setSavedForm] = useState<CustomerData>(EMPTY);
   const isDirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(savedForm), [form, savedForm]);
   const [isShaking, setIsShaking] = useState(false);
@@ -178,6 +179,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
     if (!open) return;
     setTab("main");
     setRecordId(editData?.id);
+    setJournalId(((editData as { journalId?: number | null } | null | undefined)?.journalId) ?? null);
     let loaded: CustomerData = EMPTY;
     if (editData) {
       loaded = {
@@ -256,7 +258,14 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
       foundationKey:      form.foundationKey?.trim() || undefined,
     };
     if (recordId) await update.mutateAsync({ id: recordId, ...payload });
-    else          setRecordId((await create.mutateAsync(payload)).id);
+    else {
+      // The code the book gave shows on the card.
+      const made = await create.mutateAsync({ ...payload, journalId });
+      setRecordId(made.id);
+      const saved = { ...form, code: made.code ?? form.code };
+      setForm(saved); setSavedForm(saved);
+      return;
+    }
     setSavedForm(form);
   };
 
@@ -457,6 +466,8 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
           {tab === "main" && (
             <PartyMainTab
               entityType="customer"
+              journalId={journalId}
+              onJournalChange={setJournalId}
               form={{
                 code: form.code,
                 name: form.name,

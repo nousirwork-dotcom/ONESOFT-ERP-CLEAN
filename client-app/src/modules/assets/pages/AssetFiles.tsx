@@ -65,10 +65,15 @@ function statusOf(a: Asset): ["off" | "draft" | "ok", string] {
 export function AssetGroups() {
   const utils = trpc.useUtils(); const { data } = trpc.fixedAssets.groups.useQuery(); const [editing, setEditing] = useState<GroupForm | null>(null);
   const remove = trpc.fixedAssets.removeGroup.useMutation({ onSuccess: () => { toast.success("تم حذف المجموعة"); void utils.fixedAssets.invalidate(); }, onError: failed });
+  // Each asset its own account under its group's asset account (and accumulated depreciation one).
+  const openAll = trpc.ownAccounts.openAll.useMutation({
+    onSuccess: async r => { if (r.skipped) toast.warning(`لم يُفتح ${r.skipped} حساب: حساب مجموعتها عليه قيود، فتبقى على حساب المجموعة`); else toast.success(r.opened ? `فُتح ${r.opened} حساب` : "لكل أصل حسابه"); await Promise.all([utils.fixedAssets.invalidate(), utils.accounts.invalidate()]); },
+    onError: failed,
+  });
   return (
     <Page>
       {editing && <GroupWindow group={editing} onClose={() => setEditing(null)} />}
-      <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">مجموعات الأصول الثابتة</h1><Button onClick={() => setEditing(NEW_GROUP())}><Plus className="ml-1 h-4 w-4" />مجموعة جديدة</Button></div>
+      <div className="flex items-center justify-between"><h1 className="!text-xl font-bold">مجموعات الأصول الثابتة</h1><div className="flex gap-2"><Button variant="outline" disabled={openAll.isPending} onClick={() => openAll.mutate({ kind: "asset" })}>فتح حسابات الأصول</Button><Button onClick={() => setEditing(NEW_GROUP())}><Plus className="ml-1 h-4 w-4" />مجموعة جديدة</Button></div></div>
       <ListTable heads={["رقم المجموعة", "المجموعة", "النوع", "أرقام الأصول", "التالي", "الأصول", "الحالة", ""]} empty={!data?.length && (data ? "لا توجد مجموعات. ابدأ بمجموعة جذرية مثل الأصول الثابتة، ثم فرعية مثل السيارات والأثاث." : "جاري التحميل...")}>
         {data && treeOf(data).map(g => { const next = Math.max(g.currentSeq + g.increment, g.firstNumber); return (
           <tr key={g.id} className="border-t"><td className="p-2 font-mono">{g.code}</td><td className="p-2 font-semibold" style={{ paddingRight: `${0.5 + (g.level - 1) * 1.5}rem` }}>{g.level > 1 && <span className="text-muted-foreground">↳ </span>}{g.name}</td><td className="p-2">{g.parentId ? `فرعي، مستوى ${g.level}` : "جذري"}</td>

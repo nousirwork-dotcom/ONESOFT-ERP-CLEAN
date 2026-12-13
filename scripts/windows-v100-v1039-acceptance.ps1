@@ -27,7 +27,7 @@ param(
 
   [string]$OldVersion = '1.0.0',
   [string]$NewVersion = '1.0.44',
-  [string]$ExpectedSchemaVersion = '0166_sync_transport',
+  [string]$ExpectedSchemaVersion = '0167_party_books',
   [string]$BaselineVersion = '',
   [string]$BaselineSchemaVersion = '0093_schema_compatibility_repair',
   [string]$InstallDir = 'C:\Program Files\OneSoft ERP',

@@ -23,7 +23,6 @@ export const menuSections = [
     children: [
       { id: "accounts-tree",  label: "شجرة الحسابات",    icon: BookOpen,  path: "/accounting/accounts" },
       { id: "account-ledger", label: "كشف حساب أستاذ",   icon: FileText,  path: "/accounting/ledger" },
-      { id: "own-accounts",   label: "حسابات الملفات",   icon: BookOpen,  path: "/accounting/own-accounts" },
     ],
   },
   {

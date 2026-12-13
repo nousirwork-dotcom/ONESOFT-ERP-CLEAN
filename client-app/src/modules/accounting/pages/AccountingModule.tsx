@@ -11,7 +11,6 @@ import { lineTax, splitGross } from "@/shared/lib/lineTax";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
-import { OwnAccountsSettings } from "./OwnAccountsSettings";
 import { printOut, usePrintStraight } from "@/shared/lib/print/directPrint";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, createContext, useContext } from "react";
@@ -5182,7 +5181,6 @@ function AccountingContent({ activeId, onSelect }: { activeId: MenuId; onSelect:
     case "opening-entry":      return <><JournalListPage onOpenEntry={() => undefined} /><JournalEntryPage voucherType="opening" onNavigateTo={onSelect} onClose={() => onSelect("journal-list")} /></>;
     case "closing-entry":      return <ClosingEntryPage />;
     case "accounts-tree":      return <ChartOfAccountsPage />;
-    case "own-accounts":       return <OwnAccountsSettings />;
     case "account-ledger":     return (
       <AccountLedgerPage
         initialAccountId={ledgerCtx?.accountId}
@@ -5298,7 +5296,6 @@ export function AccOpeningTab()         { return <AccSubPage activeId="opening-e
 export function AccClosingTab()         { return <AccSubPage activeId="closing-entry" />; }
 export function AccAccountsTab()        { return <AccSubPage activeId="accounts-tree" />; }
 export function AccLedgerTab()          { return <AccSubPage activeId="account-ledger" />; }
-export function AccOwnAccountsTab()     { return <AccSubPage activeId="own-accounts" />; }
 export function AccCostCentersTab()     { return <AccSubPage activeId="cost-centers-list" />; }
 export function AccAnalyticCodesTab()   { return <AccSubPage activeId="analytic-codes" />; }
 export function AccProductionCostTab()  { return <AccSubPage activeId="production-cost" />; }

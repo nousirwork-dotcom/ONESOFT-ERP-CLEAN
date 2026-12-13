@@ -22,6 +22,9 @@ interface Props {
   nameRef?: React.RefObject<HTMLInputElement | null>;
   /** The saved file: its account shows, or opens. */
   partyId?: number;
+  /** The customers'/suppliers' book it is added from (chosen on a new card, shown on a saved one). */
+  journalId?: number | null;
+  onJournalChange?: (id: number | null) => void;
 }
 
 const copy = {
@@ -47,7 +50,13 @@ const copy = {
   },
 } as const;
 
-export function PartyMainTab({ entityType, form, onChange, nameRef, partyId }: Props) {
+export function PartyMainTab({ entityType, form, onChange, nameRef, partyId, journalId, onJournalChange }: Props) {
+  const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType: entityType === "customer" ? "customers_journal" : "suppliers_journal" });
+  const book = books.find(b => b.id === journalId) ?? null;
+  // A new card takes the only book offered here.
+  React.useEffect(() => {
+    if (!partyId && journalId == null && books.length === 1 && onJournalChange) onJournalChange(books[0].id);
+  }, [partyId, journalId, books, onJournalChange]);
   const labels = copy[entityType];
   const isOrganization = form.partyType === "organization";
   const set = (key: keyof PartyMainForm, value: string) => onChange(key, value);
@@ -76,7 +85,16 @@ export function PartyMainTab({ entityType, form, onChange, nameRef, partyId }: P
 
       <ESection title="المعلومات الأساسية">
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 14px" }}>
-          <EField label={labels.code} hint="يُعبأ تلقائياً إن تُرك فارغاً">
+          {(books.length > 0 || journalId) && (
+            <EField label="الدفتر" hint={partyId ? "دفتر الإضافة لا يتغير بعد الحفظ" : "يُرقَّم الكود منه، ويُفتح الحساب تحت حسابه التجميعي"}>
+              <select aria-label="الدفتر" className="customer-field-input" disabled={!!partyId || !onJournalChange} value={journalId ?? ""}
+                onChange={e => onJournalChange?.(Number(e.target.value) || null)} style={{ height: 30, width: "100%" }}>
+                <option value="">{books.length > 1 ? "اختر الدفتر" : "بدون دفتر"}</option>
+                {books.map(b => <option key={b.id} value={b.id}>{b.numberPrefix ? `${b.numberPrefix} — ${b.name}` : b.name}</option>)}
+              </select>
+            </EField>
+          )}
+          <EField label={labels.code} hint={book && !partyId ? `يُرقَّم من دفتر «${book.name}» إن تُرك فارغاً` : "يُعبأ تلقائياً إن تُرك فارغاً"}>
             <EInput value={form.code ?? ""} onChange={v => set("code", v)} placeholder={labels.codePlaceholder} mono />
           </EField>
           <EField label={`${isOrganization ? labels.organizationName : labels.name} *`}>
@@ -130,21 +148,21 @@ export function PartyMainTab({ entityType, form, onChange, nameRef, partyId }: P
           </EField>
         </div>
       </ESection>
-      <OwnAccount kind={entityType} partyId={partyId} />
+      <OwnAccount kind={entityType} partyId={partyId} book={book} />
     </div>
   );
 }
 
 /** The file's own account in the chart: entries name it by its code. */
-function OwnAccount({ kind, partyId }: { kind: PartyEntityType; partyId?: number }) {
+function OwnAccount({ kind, partyId, book }: { kind: PartyEntityType; partyId?: number; book?: { name: string; partyParentAccountId?: number | null } | null }) {
   const utils = trpc.useUtils(); const { data: owners } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 }); const { data: settings } = trpc.ownAccounts.settings.useQuery(undefined, { staleTime: 60_000 });
   const open = trpc.ownAccounts.open.useMutation({ onSuccess: async () => { toast.success("فُتح الحساب"); await Promise.all([utils.ownAccounts.invalidate(), utils.accounts.invalidate()]); }, onError: e => toast.error(e.message) });
   const mine = owners?.find(o => o.kind === kind && o.partyId === partyId);
-  const parent = kind === "customer" ? settings?.customerParent : settings?.supplierParent;
+  const parent = (book?.partyParentAccountId ?? null) || (kind === "customer" ? settings?.customerParent : settings?.supplierParent);
   return (
     <ESection title="الحساب في الدليل">
       {mine ? <p style={{ fontSize: 13 }}>الحساب: <b dir="ltr" style={{ fontFamily: "monospace" }}>{mine.accountCode}</b> - {mine.accountName}</p>
-        : !parent ? <p style={{ fontSize: 12, color: "#777" }}>لم يُحدَّد الحساب التجميعي في «حسابات الملفات»، فيُقيَّد على الحساب العام في الدفتر.</p>
+        : !parent ? <p style={{ fontSize: 12, color: "#777" }}>{book ? `حدد الحساب التجميعي في «الروابط المحاسبية» لدفتر «${book.name}» قبل الحفظ.` : "لم يُحدَّد حساب تجميعي، فيُقيَّد على الحساب العام."}</p>
         : partyId ? <button type="button" className="customer-field-input" disabled={open.isPending} onClick={() => open.mutate({ kind, id: partyId })} style={{ height: 30, padding: "0 12px", cursor: "pointer", fontSize: 13 }}>فتح حساب في الدليل</button>
         : <p style={{ fontSize: 12, color: "#777" }}>{settings?.openOnSave ? "يُفتح حسابه في الدليل عند الحفظ." : "بعد الحفظ يمكن فتح حسابه في الدليل."}</p>}
     </ESection>

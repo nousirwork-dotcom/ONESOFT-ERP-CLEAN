@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { suppliers } from '../schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
+import { assertPartyParent, partyBook, takeBookNumber } from '../services/partyBooks.js';
 import type { DbClient } from '../services/PostingEngine.js';
 
 export const suppliersRouter = router({
@@ -26,6 +27,9 @@ export const suppliersRouter = router({
        recordPolicy: z.enum(["strict", "flexible", "foundation"]).optional(),
        foundationKey: z.string().optional(),
        includeInFoundation: z.boolean().optional(),
+      /** The suppliers' book it is added from; empty: the branch's (warehouseId), else the only one. */
+      journalId: z.number().int().positive().nullable().optional(),
+      warehouseId: z.number().int().positive().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const latest = await db.query.suppliers.findFirst({
@@ -35,9 +39,13 @@ export const suppliersRouter = router({
       });
       const nextNumber = (Number(latest?.code?.match(/(\d+)$/)?.[1] ?? 0) || 0) + 1;
       return db.transaction(async (tx) => {
+      const client = tx as unknown as DbClient;
+      const book = await partyBook(client, ctx.user, 'supplier', input.journalId, input.warehouseId);
+      if (book) assertPartyParent('supplier', book);
       const [supplier] = await tx.insert(suppliers).values({
         orgId: ctx.user.orgId,
-        code: input.code?.trim() || `SU-${String(nextNumber).padStart(3, '0')}`,
+        code: input.code?.trim() || (book ? await takeBookNumber(client, ctx.user.orgId, book.id) : `SU-${String(nextNumber).padStart(3, '0')}`),
+        journalId: book?.id ?? null,
         name: input.name.trim(),
         supplierType: input.supplierType,
         phone: input.phone?.trim() || undefined,
@@ -50,8 +58,7 @@ export const suppliersRouter = router({
          includeInFoundation: input.includeInFoundation,
         isActive: true,
       }).returning();
-      const client = tx as unknown as DbClient;
-      const opened = (await ownSettings(client, ctx.user.orgId)).openOnSave ? await openOwnAccount(client, ctx.user.orgId, 'supplier', supplier.id) : null;
+      const opened = book || (await ownSettings(client, ctx.user.orgId)).openOnSave ? await openOwnAccount(client, ctx.user.orgId, 'supplier', supplier.id, !!book) : null;
       return { ...supplier, accountId: opened?.accountId ?? null };
       });
     }),

@@ -323,6 +323,8 @@ export const customers = pgTable('customers', {
   orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
   /** Its own account in the chart, opened under the customers' parent. */
   accountId: integer('account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
+  /** The customers' book it was added from: its code's numbering and its account's gathering account (0167). */
+  journalId: integer('journal_id'),
   code: varchar('code', { length: 50 }),
   name: varchar('name', { length: 500 }).notNull(),
   phone: varchar('phone', { length: 50 }),
@@ -365,6 +367,8 @@ export const suppliers = pgTable('suppliers', {
   orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
   /** Its own account in the chart, opened under the suppliers' parent. */
   accountId: integer('account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
+  /** The suppliers' book it was added from (0167). */
+  journalId: integer('journal_id'),
   code: varchar('code', { length: 50 }),
   name: varchar('name', { length: 500 }).notNull(),
   supplierType: varchar('supplier_type', { length: 20 }).notNull().default('individual'),
@@ -978,6 +982,8 @@ export const documentJournals = pgTable('document_journals', {
   warehouseId:   integer('warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
   /** The site whose database adds documents in this book; empty: its warehouse's site (see onesoft_journal_site). */
   siteId:        smallint('site_id'),
+  /** A customers' or suppliers' book: the gathering account its parties' own accounts open under (0167). */
+  partyParentAccountId: integer('party_parent_account_id'),
   /** When a branch's documents in this book go to the head office (0165): immediate, hour, day, weekly or manual. */
   transferMode:    varchar('transfer_mode', { length: 10 }).notNull().default('manual'),
   /** For weekly: the day (0 = Sunday … 6 = Saturday) and time. */

@@ -3257,17 +3257,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   if (newCustType === 'organization' && !newCustTaxNum.trim()) {
                     toast.error("الرقم الضريبي مطلوب للمؤسسات"); return;
                   }
-                  let finalCode: string | undefined = undefined;
-                  if (journalCustomersJournalId && newCustCode) {
-                    try {
-                      finalCode = await nextJournalNumberMutation.mutateAsync({ journalId: journalCustomersJournalId });
-                    } catch {
-                      toast.error("تعذّر توليد كود العميل"); return;
-                    }
-                  }
+                  // The server numbers the customer from its book (the sales book's customers' book, else the invoice branch's).
                   createCustomerMutation.mutate({
                     name: newCustName.trim(),
-                    code: finalCode || undefined,
+                    code: undefined,
+                    journalId: journalCustomersJournalId ?? undefined,
+                    warehouseId: warehouseId ?? undefined,
                     phone: newCustPhone || undefined,
                     email: newCustEmail || undefined,
                     address: newCustType === 'individual' ? (newCustAddr || undefined) : undefined,

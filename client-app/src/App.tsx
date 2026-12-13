@@ -38,7 +38,7 @@ import ManufacturingModule, {
 } from "@/modules/manufacturing/pages/ManufacturingModule";
 import AccountingModule, {
   AccJournalTab, AccReceiptTab, AccPaymentTab, AccNewJournalTab, AccOpeningTab, AccClosingTab,
-  AccAccountsTab, AccLedgerTab, AccOwnAccountsTab, AccCostCentersTab, AccAnalyticCodesTab, AccProductionCostTab, AccCostAllocationTab,
+  AccAccountsTab, AccLedgerTab, AccCostCentersTab, AccAnalyticCodesTab, AccProductionCostTab, AccCostAllocationTab,
   AccTrialBalanceTab, AccIncomeTab, AccBalanceSheetTab, AccCashFlowTab,
 } from "@/modules/accounting/pages/AccountingModule";
 import HRModule, {
@@ -210,7 +210,6 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/accounting/closing":          AccClosingTab,
   "/accounting/accounts":         AccAccountsTab,
   "/accounting/ledger":           AccLedgerTab,
-  "/accounting/own-accounts":     AccOwnAccountsTab,
   "/accounting/cost-centers":     AccCostCentersTab,
   "/accounting/cost-allocation":  AccCostAllocationTab,
   "/accounting/analytic-codes":   AccAnalyticCodesTab,

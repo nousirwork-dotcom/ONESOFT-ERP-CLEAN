@@ -51,7 +51,7 @@ export async function saveOwnSettings(client: DbClient, orgId: number, s: OwnSet
  */
 export async function openOwnAccount(client: DbClient, orgId: number, kind: OwnKind, partyId: number, required = false): Promise<{ accountId: number; created: boolean } | null> {
   const table = sql.raw(TABLE[kind]); const column = sql.raw(COLUMN[kind]);
-  const [p] = await rows(client, sql`SELECT id, name, ${column} AS account_id${kind === 'asset' ? sql`, group_id` : kind === 'employee' ? sql`, parent_account_id` : sql``} FROM ${table} WHERE id = ${partyId} AND org_id = ${orgId} FOR UPDATE`);
+  const [p] = await rows(client, sql`SELECT id, name, ${column} AS account_id${kind === 'asset' ? sql`, group_id` : kind === 'employee' ? sql`, parent_account_id` : sql`, (SELECT j.party_parent_account_id FROM document_journals j WHERE j.id = journal_id) AS book_parent`} FROM ${table} WHERE id = ${partyId} AND org_id = ${orgId} FOR UPDATE`);
   if (!p) throw refuse('الملف غير موجود');
   const s = await ownSettings(client, orgId);
   if (kind === 'asset') {
@@ -71,7 +71,9 @@ export async function openOwnAccount(client: DbClient, orgId: number, kind: OwnK
     return opened;
   }
   if (p.account_id) return { accountId: n(p.account_id), created: false };
-  const parentId = kind === 'customer' ? s.customerParent : kind === 'supplier' ? s.supplierParent : (p.parent_account_id ? n(p.parent_account_id) : s.employeeParent);
+  // A customer or supplier opens under its book's account (0167), else the old general one.
+  const parentId = kind === 'employee' ? (p.parent_account_id ? n(p.parent_account_id) : s.employeeParent)
+    : (p.book_parent ? n(p.book_parent) : kind === 'customer' ? s.customerParent : s.supplierParent);
   if (!parentId) { if (required) throw refuse(kind === 'employee' ? 'حدد الحساب التجميعي لحسابات الموظفين في إعدادات الموارد البشرية أو في ملف الموظف' : `حدد الحساب الأب لحسابات ${kind === 'customer' ? 'العملاء' : 'الموردين'} في إعدادات حسابات الملفات`); return null; }
   return openUnder(client, orgId, kind, n(p.id), String(p.name), parentId, s.digits);
 }
