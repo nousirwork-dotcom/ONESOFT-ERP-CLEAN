@@ -29,10 +29,63 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 type Row = Record<string, unknown>;
 const rows = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as unknown as { rows: Row[] }).rows;
 
+/**
+ * The folder chosen on the screen is kept in the data folder, not the database:
+ * the recovery page must find the backups when the database cannot be opened,
+ * and a database recovered from a backup must not move them.
+ */
+const dirFile = () => path.join(getOnesoftDataDir(), 'backup-folder.json');
+
+/** The folder chosen on the screen, if any. */
+export function chosenBackupDir(): string | null {
+  try {
+    const dir = String((JSON.parse(fs.readFileSync(dirFile(), 'utf8')) as { dir?: unknown }).dir ?? '').trim();
+    return dir && path.isAbsolute(dir) ? dir : null;
+  } catch { return null; }
+}
+
+/** The configured folder, before any choice on the screen. */
+export function defaultBackupDir(): string {
+  return (process.env.BACKUP_DIR || ENV.backupDir || '').trim() || path.join(ROOT, 'backups');
+}
+
 export function backupDir(): string {
-  const dir = (process.env.BACKUP_DIR || ENV.backupDir || '').trim() || path.join(ROOT, 'backups');
+  const dir = chosenBackupDir() ?? defaultBackupDir();
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** A folder must exist (it is made) and take a file now, not on the night it is needed. */
+export function assertWritableDir(dir: string) {
+  if (!path.isAbsolute(dir)) throw new Error('اكتب المسار كاملًا، مثل D:\\OneSoftBackups');
+  fs.mkdirSync(dir, { recursive: true });
+  const probe = path.join(dir, `.onesoft-write-test-${process.pid}`);
+  fs.writeFileSync(probe, 'ok'); fs.rmSync(probe);
+}
+
+/** Chooses the backups folder (null: back to the configured one). Earlier backups stay where they are. */
+export function setBackupDir(dir: string | null) {
+  const value = dir?.trim() || null;
+  if (value) assertWritableDir(value);
+  fs.mkdirSync(path.dirname(dirFile()), { recursive: true });
+  if (value && path.resolve(value) !== path.resolve(defaultBackupDir())) fs.writeFileSync(dirFile(), JSON.stringify({ dir: value, at: new Date().toISOString() }, null, 2));
+  else if (fs.existsSync(dirFile())) fs.rmSync(dirFile());
+}
+
+/** «استعراض»: the server's drives, or a folder's subfolders (the folder is on the server, not the user's device). */
+export function browseFolders(at: string | null): { path: string | null; parent: string | null; folders: string[] } {
+  if (!at) {
+    if (process.platform !== 'win32') return browseFolders('/');
+    const drives = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `${l}:\\`).filter((d) => { try { return fs.existsSync(d); } catch { return false; } });
+    return { path: null, parent: null, folders: drives };
+  }
+  const dir = path.resolve(at);
+  const folders = fs.readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !e.name.startsWith('$') && !['System Volume Information', 'Recovery', 'Config.Msi'].includes(e.name))
+    .map((e) => path.join(dir, e.name))
+    .sort((a, b) => a.localeCompare(b));
+  const up = path.dirname(dir);
+  return { path: dir, parent: up === dir ? null : up, folders };
 }
 
 /** The connection of a database URL. */
@@ -72,12 +125,7 @@ export async function backupSettings(): Promise<BackupSettings> {
 }
 
 export async function saveBackupSettings(s: BackupSettings) {
-  if (s.secondDir) {
-    // The second folder must be writable now, not on the night it is needed.
-    fs.mkdirSync(s.secondDir, { recursive: true });
-    const probe = path.join(s.secondDir, `.onesoft-write-test-${process.pid}`);
-    fs.writeFileSync(probe, 'ok'); fs.rmSync(probe);
-  }
+  if (s.secondDir) assertWritableDir(s.secondDir);
   await db.execute(sql`
     INSERT INTO backup_settings (id, enabled, mode, daily_time, every_hours, weekday, month_day, keep_count, second_dir, updated_at)
     VALUES (1, ${s.enabled}, ${s.mode}, ${s.dailyTime}::time, ${s.everyHours}, ${s.weekday ?? 5}, ${s.monthDay ?? 1}, ${s.keepCount}, ${s.secondDir}, now())

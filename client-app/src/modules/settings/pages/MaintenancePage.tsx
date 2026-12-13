@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle, Database, Download, RefreshCw, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowUp, CheckCircle, Download, Folder, FolderOpen, HardDrive, RefreshCw, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { FormSection, FormWindow } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -58,8 +59,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function BackupTab() {
   const utils = trpc.useUtils();
   const q = trpc.backup.settings.useQuery(undefined, { refetchInterval: 30_000 });
-  const [form, setForm] = useState({ enabled: false, mode: "daily" as Mode, dailyTime: "02:00", everyHours: 6, weekday: 5, monthDay: 1, keepCount: 30, secondDir: "" });
-  useEffect(() => { if (q.data) setForm({ ...q.data.settings, weekday: q.data.settings.weekday ?? 5, monthDay: q.data.settings.monthDay ?? 1, secondDir: q.data.settings.secondDir ?? "" }); }, [q.data]);
+  const [form, setForm] = useState({ enabled: false, mode: "daily" as Mode, dailyTime: "02:00", everyHours: 6, weekday: 5, monthDay: 1, keepCount: 30, secondDir: "", mainDir: "" });
+  const [browsing, setBrowsing] = useState<"mainDir" | "secondDir" | null>(null);
+  useEffect(() => { if (q.data) setForm({ ...q.data.settings, weekday: q.data.settings.weekday ?? 5, monthDay: q.data.settings.monthDay ?? 1, secondDir: q.data.settings.secondDir ?? "", mainDir: q.data.dir }); }, [q.data]);
   const save = trpc.backup.saveSettings.useMutation({
     onSuccess: () => { toast.success("تم حفظ إعدادات النسخ التلقائي"); utils.backup.settings.invalidate(); },
     onError: (e) => toast.error(e.message),
@@ -113,15 +115,30 @@ function BackupTab() {
           <Input type="number" min={1} max={365} className="h-8 w-20 text-xs" value={form.keepCount} onChange={(e) => setForm({ ...form, keepCount: Number(e.target.value) })} />
           <span className="text-muted-foreground">تُحذف الأقدم تلقائيًا؛ النسخ اليدوية لا تُحذف.</span>
         </Field>
+        <Field label="مجلد النسخ الاحتياطية">
+          <Input dir="ltr" className="h-8 text-xs font-mono" required value={form.mainDir} onChange={(e) => setForm({ ...form, mainDir: e.target.value })} aria-label="مجلد النسخ الاحتياطية" />
+          <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1 shrink-0" onClick={() => setBrowsing("mainDir")}><FolderOpen className="w-3 h-3" />استعراض…</Button>
+        </Field>
+        {data && form.mainDir.trim() && form.mainDir.trim() !== data.dir && (
+          <p className="text-xs text-amber-700 ms-[10.5rem]">النسخ الجديدة ستُحفظ في المجلد الجديد بعد الحفظ؛ النسخ السابقة تبقى في «{data.dir}».</p>
+        )}
+        {data?.chosenDir && (
+          <p className="text-xs text-muted-foreground ms-[10.5rem]">
+            المجلد الافتراضي: <span dir="ltr" className="font-mono">{data.defaultDir}</span>
+            <button type="button" className="ms-2 underline" onClick={() => setForm({ ...form, mainDir: data.defaultDir })}>الرجوع إليه</button>
+          </p>
+        )}
         <Field label="مجلد ثانٍ لنسخة إضافية (اختياري)">
-          <Input dir="ltr" className="h-8 text-xs font-mono" placeholder="D:\OneSoftBackups" value={form.secondDir} onChange={(e) => setForm({ ...form, secondDir: e.target.value })} />
+          <Input dir="ltr" className="h-8 text-xs font-mono" placeholder="D:\OneSoftBackups" value={form.secondDir} onChange={(e) => setForm({ ...form, secondDir: e.target.value })} aria-label="مجلد ثانٍ لنسخة إضافية" />
+          <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1 shrink-0" onClick={() => setBrowsing("secondDir")}><FolderOpen className="w-3 h-3" />استعراض…</Button>
         </Field>
         <p className="text-xs text-muted-foreground">يُفضَّل أن يكون المجلد الثاني على قرص آخر أو جهاز آخر في الشبكة، حتى تبقى النسخ سليمة إن تعطل قرص السيرفر. كل نسخة يُتحقق من قراءتها كاملة بعد إنشائها.</p>
         <div className="flex justify-end">
           <Button size="sm" className="h-8 text-xs" disabled={save.isPending}
-            onClick={() => save.mutate({ ...form, secondDir: form.secondDir.trim() || null })}>حفظ</Button>
+            onClick={() => save.mutate({ ...form, secondDir: form.secondDir.trim() || null, mainDir: form.mainDir.trim() || null })}>حفظ</Button>
         </div>
-        {data && <p className="text-xs text-muted-foreground font-mono flex items-center gap-1"><Database className="w-3 h-3" />{data.dir}</p>}
+        {browsing && <FolderPicker start={form[browsing] || null} title={browsing === "mainDir" ? "اختيار مجلد النسخ الاحتياطية" : "اختيار المجلد الثاني"}
+          onPick={(dir) => { setForm({ ...form, [browsing]: dir }); setBrowsing(null); }} onClose={() => setBrowsing(null)} />}
       </Card>
 
       <Card className="border-border/50">
@@ -318,5 +335,41 @@ function RuntimeTab() {
       </div>
       <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => q.refetch()}><RefreshCw className="w-3 h-3" />تحديث السجلات</Button>
     </div>
+  );
+}
+
+/** «استعراض»: the server's folders — backups are written by the server, so the folder is on the server's machine. */
+function FolderPicker({ start, title, onPick, onClose }: { start: string | null; title: string; onPick: (dir: string) => void; onClose: () => void }) {
+  const [at, setAt] = useState<string | null>(start);
+  const q = trpc.backup.browse.useQuery({ path: at }, { retry: false });
+  // A folder typed but not made yet: start from the drives.
+  useEffect(() => { if (q.error && at === start && start) setAt(null); }, [q.error, at, start]);
+  const current = q.data?.path ?? null;
+  return (
+    <FormWindow icon={FolderOpen} title={title} submitLabel="اختيار هذا المجلد" saving={false} disabled={!current}
+      hint="المجلدات على جهاز السيرفر، لأن السيرفر هو الذي يكتب النسخ." onClose={onClose} onSubmit={() => current && onPick(current)}>
+      <FormSection title="المجلد">
+        <div style={{ gridColumn: "1 / -1" }} className="space-y-2 text-xs">
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" disabled={!current} onClick={() => setAt(q.data?.parent ?? null)}><ArrowUp className="w-3 h-3" />للأعلى</Button>
+            <span dir="ltr" className="font-mono flex-1 truncate rounded border bg-muted/40 px-2 py-1">{current ?? "هذا الجهاز"}</span>
+            <Button type="button" size="sm" className="h-7 text-xs" disabled={!current} onClick={() => current && onPick(current)}>اختيار هذا المجلد</Button>
+          </div>
+          {q.error && at && <p className="text-destructive">{q.error.message}</p>}
+          <div className="h-64 overflow-y-auto rounded border" role="listbox" aria-label="المجلدات">
+            {q.isLoading && <div className="p-3 text-muted-foreground">جارٍ التحميل...</div>}
+            {q.data?.folders.length === 0 && <div className="p-3 text-muted-foreground">لا توجد مجلدات فرعية</div>}
+            {q.data?.folders.map((dir) => (
+              <button key={dir} type="button" role="option" aria-selected={false} dir="ltr"
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-start font-mono hover:bg-muted" onDoubleClick={() => setAt(dir)} onClick={() => setAt(dir)}>
+                {current ? <Folder className="w-3.5 h-3.5 text-amber-600" /> : <HardDrive className="w-3.5 h-3.5 text-slate-500" />}
+                {current ? dir.split(/[\\/]/).filter(Boolean).pop() : dir}
+              </button>
+            ))}
+          </div>
+          <p className="text-muted-foreground">افتح المجلد المطلوب ثم اضغط «اختيار هذا المجلد» (أو «حفظ»). لمجلد جديد، اكتب مساره في الخانة مباشرة وسيُنشأ عند الحفظ.</p>
+        </div>
+      </FormSection>
+    </FormWindow>
   );
 }

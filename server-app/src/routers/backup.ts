@@ -10,7 +10,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
-import { backupDir as serviceBackupDir, backupSettings, listBackups as serviceList, nextBackupAt, recoverFrom, restartSoon, runBackup, saveBackupSettings } from '../services/backups.js';
+import { browseFolders, chosenBackupDir, defaultBackupDir, setBackupDir, backupDir as serviceBackupDir, backupSettings, listBackups as serviceList, nextBackupAt, recoverFrom, restartSoon, runBackup, saveBackupSettings } from '../services/backups.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT      = path.resolve(__dirname, '..', '..', '..');
@@ -68,7 +68,7 @@ export const backupRouter = router({
       SELECT id, kind, started_at, finished_at, file_name, size_bytes, verified, copied, ok, error FROM backup_runs ORDER BY started_at DESC LIMIT 20`)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
     const [last] = ((await db.execute(sql`SELECT max(started_at) AS at FROM backup_runs WHERE ok AND kind <> 'recover'`)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
     return {
-      settings, nextAt: next ? next.toISOString() : null, dir: serviceBackupDir(),
+      settings, nextAt: next ? next.toISOString() : null, dir: serviceBackupDir(), chosenDir: chosenBackupDir(), defaultDir: defaultBackupDir(),
       lastSuccessAt: last?.at ? new Date(String(last.at)).toISOString() : null,
       runs: runs.map((r) => ({ id: Number(r.id), kind: String(r.kind), startedAt: new Date(String(r.started_at)).toISOString(), fileName: r.file_name ? String(r.file_name) : null,
         size: r.size_bytes == null ? null : Number(r.size_bytes), verified: r.verified === true, copied: r.copied === true, ok: r.ok === true, error: r.error ? String(r.error) : null })),
@@ -81,12 +81,28 @@ export const backupRouter = router({
       weekday: z.number().int().min(0).max(6).default(5), monthDay: z.number().int().min(1).max(31).default(1), dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'وقت غير صحيح'),
       everyHours: z.number().int().min(1).max(24), keepCount: z.number().int().min(1).max(365),
       secondDir: z.string().trim().max(500).nullable(),
+      mainDir: z.string().trim().max(500).nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
-      try { await saveBackupSettings({ ...input, secondDir: input.secondDir || null }); }
+      const { mainDir, ...settings } = input;
+      if (mainDir !== undefined) {
+        try { setBackupDir(mainDir); }
+        catch (error) { throw new Error(`تعذّر استخدام مجلد النسخ: ${(error as Error).message}`); }
+      }
+      if (settings.secondDir && mainDir && settings.secondDir.trim().toLowerCase() === mainDir.trim().toLowerCase()) throw new Error('المجلد الثاني هو نفس مجلد النسخ؛ اختر مكانًا آخر');
+      try { await saveBackupSettings({ ...settings, secondDir: settings.secondDir || null }); }
       catch (error) { throw new Error(`تعذّر الكتابة في المجلد الثاني: ${(error as Error).message}`); }
       return { ok: true };
+    }),
+
+  /** «استعراض»: folders on the server, to choose a backups folder. */
+  browse: protectedProcedure
+    .input(z.object({ path: z.string().max(500).nullable() }))
+    .query(({ ctx, input }) => {
+      if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
+      try { return browseFolders(input.path); }
+      catch (error) { throw new Error(`تعذّر فتح المجلد: ${(error as Error).message}`); }
     }),
 
   delete: protectedProcedure

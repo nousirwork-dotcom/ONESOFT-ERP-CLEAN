@@ -189,6 +189,22 @@ async function main() {
     assert(after.role === 'center' && after.branch_package === null, `the head office with a stale key: ${JSON.stringify(after)}`);
     pass('the branch database: one file with its key; the copy starts as branch 3; the head office stays the head office');
 
+    // 10. the backups folder chosen on the screen: kept in the data folder, used by backups and the recovery list
+    const chosen = path.join(work, 'chosen folder');
+    svc.setBackupDir(chosen);
+    assert(svc.backupDir() === chosen && fs.existsSync(path.join(data, 'backup-folder.json')), `the chosen folder: ${svc.backupDir()}`);
+    const there = await svc.runBackup('manual', null);
+    assert(there.ok && fs.existsSync(path.join(chosen, there.name!)), 'a backup did not go to the chosen folder');
+    assert(svc.listBackups().some((b) => b.name === there.name), 'the recovery list does not read the chosen folder');
+    assert(fs.existsSync(path.join(backups, manual.name!)), 'earlier backups were moved');
+    const relative = (() => { try { svc.setBackupDir('relative\\folder'); return null; } catch (e) { return (e as Error).message; } })();
+    assert(relative && svc.backupDir() === chosen, `a relative folder was accepted: ${relative}`);
+    const browsed = svc.browseFolders(work);
+    assert(browsed.folders.includes(chosen) && browsed.parent === path.dirname(work), `browsing: ${JSON.stringify(browsed).slice(0, 300)}`);
+    svc.setBackupDir(null);
+    assert(svc.backupDir() === backups && !fs.existsSync(path.join(data, 'backup-folder.json')), 'back to the configured folder');
+    pass('the chosen backups folder: used by backups and the recovery list, earlier backups stay, relative paths refused, browsing, reset');
+
     console.log('[backups] BACKUPS ACCEPTANCE = PASS');
   } finally {
     await c.end();
