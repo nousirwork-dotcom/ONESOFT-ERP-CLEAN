@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { openOwnAccount, ownSettings, renameOwnAccount } from '../services/ownAccounts.js';
+import { makeParent, openOwnAccount, renameOwnAccount } from '../services/ownAccounts.js';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -32,6 +32,8 @@ const employeeInput = z.object({
   nationality: text(80), isSaudi: z.boolean(), idNumber: text(30), idExpiry: optionalDay, passport: text(30), passportExpiry: optionalDay, phone: text(30), email: text(150), birthDate: optionalDay,
   hireDate: day, contractEnd: optionalDay, basic: money, housing: money, transport: money, otherAllowance: money, gosi: z.boolean(), bank: text(100), iban: z.string().trim().max(40).regex(/^$|^[A-Z]{2}[0-9A-Z]{10,32}$/i, 'رقم الآيبان غير صحيح').default(''),
   annualLeaveDays: z.number().int().min(0).max(90), notes: text(1000), accountId: account.default(null),
+  // The gathering account the employee's own opens under; empty: the one the HR settings name.
+  parentAccountId: account.default(null),
 });
 const documentInput = z.object({
   id: id.optional(), kind: z.enum(['advance', 'plan', 'reward', 'penalty', 'leave', 'termination']), date: day, employeeId: id, month: month.nullable().default(null), amount: money.default(0), installment: money.default(0),
@@ -47,6 +49,7 @@ export const hrRouter = router({
   settings: protectedProcedure.query(({ ctx }) => settingsOf(db, ctx.user.orgId)),
   saveSettings: protectedProcedure.input(z.object({ salaryExpense: account, salaryPayable: account, advance: account, gosiExpense: account, gosiPayable: account, eosExpense: account, eosPayable: account, deduction: account, employeeParent: account.default(null), gosiSaudiEmployee: z.number().min(0).max(50), gosiSaudiEmployer: z.number().min(0).max(50), gosiForeignEmployer: z.number().min(0).max(50), gosiCeiling: money, monthDays: z.number().int().min(28).max(31) })).mutation(async ({ ctx, input: s }) => {
     await own(db, ctx.user.orgId, 'chart_of_accounts', [s.salaryExpense, s.salaryPayable, s.advance, s.gosiExpense, s.gosiPayable, s.eosExpense, s.eosPayable, s.deduction, s.employeeParent]);
+    await makeParent(db as unknown as DbClient, ctx.user.orgId, s.employeeParent, 'الموظفين');
     await db.execute(sql`INSERT INTO hr_settings (org_id, salary_expense_account_id, salary_payable_account_id, advance_account_id, gosi_expense_account_id, gosi_payable_account_id, eos_expense_account_id, eos_payable_account_id, deduction_account_id, employee_parent_account_id, gosi_saudi_employee, gosi_saudi_employer, gosi_foreign_employer, gosi_ceiling, month_days)
       VALUES (${ctx.user.orgId}, ${s.salaryExpense}, ${s.salaryPayable}, ${s.advance}, ${s.gosiExpense}, ${s.gosiPayable}, ${s.eosExpense}, ${s.eosPayable}, ${s.deduction}, ${s.employeeParent}, ${s.gosiSaudiEmployee}, ${s.gosiSaudiEmployer}, ${s.gosiForeignEmployer}, ${s.gosiCeiling}, ${s.monthDays})
       ON CONFLICT (org_id) DO UPDATE SET salary_expense_account_id = EXCLUDED.salary_expense_account_id, salary_payable_account_id = EXCLUDED.salary_payable_account_id, advance_account_id = EXCLUDED.advance_account_id, gosi_expense_account_id = EXCLUDED.gosi_expense_account_id, gosi_payable_account_id = EXCLUDED.gosi_payable_account_id, eos_expense_account_id = EXCLUDED.eos_expense_account_id, eos_payable_account_id = EXCLUDED.eos_payable_account_id, deduction_account_id = EXCLUDED.deduction_account_id, employee_parent_account_id = EXCLUDED.employee_parent_account_id, gosi_saudi_employee = EXCLUDED.gosi_saudi_employee, gosi_saudi_employer = EXCLUDED.gosi_saudi_employer, gosi_foreign_employer = EXCLUDED.gosi_foreign_employer, gosi_ceiling = EXCLUDED.gosi_ceiling, month_days = EXCLUDED.month_days`);
@@ -91,17 +94,18 @@ export const hrRouter = router({
     if (!e) throw refuse('الموظف غير موجود', 'NOT_FOUND');
     const history = (await rowsOf(db, sql`SELECT id, number, kind, status, to_char(doc_date, 'YYYY-MM-DD') AS day, month, amount, leave_type, days FROM hr_documents WHERE employee_id = ${input.id} UNION ALL SELECT d.id, d.number, d.kind, d.status, to_char(d.doc_date, 'YYYY-MM-DD'), d.month, l.net, NULL, l.days FROM hr_payroll_lines l JOIN hr_documents d ON d.id = l.document_id WHERE l.employee_id = ${input.id} ORDER BY 5 DESC, 1 DESC LIMIT 200`)).map((h) => ({ id: n(h.id), number: String(h.number), kind: h.kind as Kind, kindName: KIND_NAMES[h.kind as Kind], posted: h.status === 'posted', date: String(h.day), month: h.month ? String(h.month) : null, amount: n(h.amount), leaveType: h.leave_type ? String(h.leave_type) : null, days: n(h.days) }));
     return { id: n(e.id), code: String(e.code), name: String(e.name), nameEn: String(e.name_en), groupId: n(e.group_id), jobId: e.job_id ? n(e.job_id) : null, warehouseId: e.warehouse_id ? n(e.warehouse_id) : null, nationality: String(e.nationality), isSaudi: e.is_saudi === true, idNumber: String(e.id_number), idExpiry: e.id_day ? String(e.id_day) : null, passport: String(e.passport), passportExpiry: e.passport_day ? String(e.passport_day) : null, phone: String(e.phone), email: String(e.email), birthDate: e.birth_day ? String(e.birth_day) : null,
-      hireDate: String(e.hire), contractEnd: e.contract_day ? String(e.contract_day) : null, basic: n(e.basic), housing: n(e.housing), transport: n(e.transport), otherAllowance: n(e.other_allowance), gosi: e.gosi === true, bank: String(e.bank), iban: String(e.iban), annualLeaveDays: n(e.annual_leave_days), notes: String(e.notes), status: String(e.status), accountId: e.account_id ? n(e.account_id) : null, history };
+      hireDate: String(e.hire), contractEnd: e.contract_day ? String(e.contract_day) : null, basic: n(e.basic), housing: n(e.housing), transport: n(e.transport), otherAllowance: n(e.other_allowance), gosi: e.gosi === true, bank: String(e.bank), iban: String(e.iban), annualLeaveDays: n(e.annual_leave_days), notes: String(e.notes), status: String(e.status), accountId: e.account_id ? n(e.account_id) : null, parentAccountId: e.parent_account_id ? n(e.parent_account_id) : null, history };
   }),
   saveEmployee: protectedProcedure.input(employeeInput).mutation(({ ctx, input }) => db.transaction(async (tx) => {
     const client = tx as unknown as DbClient; const { orgId } = ctx.user;
-    await own(client, orgId, 'hr_groups', [input.groupId]); await own(client, orgId, 'hr_jobs', [input.jobId]); await own(client, orgId, 'warehouses', [input.warehouseId]); await own(client, orgId, 'chart_of_accounts', [input.accountId]);
+    await own(client, orgId, 'hr_groups', [input.groupId]); await own(client, orgId, 'hr_jobs', [input.jobId]); await own(client, orgId, 'warehouses', [input.warehouseId]); await own(client, orgId, 'chart_of_accounts', [input.accountId, input.parentAccountId]);
+    if (input.parentAccountId) await makeParent(client, orgId, input.parentAccountId, 'الموظفين');
     if (input.contractEnd && input.contractEnd < input.hireDate) throw refuse('نهاية العقد قبل تاريخ التعيين');
     await client.execute(sql`SELECT pg_advisory_xact_lock(7151, ${orgId})`);
     let code = input.code; if (!code) { const [row] = await rowsOf(client, sql`SELECT COALESCE(max(substring(code FROM '^EMP-([0-9]{1,9})$')::bigint), 0) + 1 AS next FROM employees WHERE org_id = ${orgId}`); code = `EMP-${String(n(row.next)).padStart(5, '0')}`; }
     const [same] = await rowsOf(client, sql`SELECT id FROM employees WHERE org_id = ${orgId} AND code = ${code} AND id <> ${input.id ?? 0}`); if (same) throw refuse('رقم الموظف مستخدم', 'CONFLICT');
-    const values = sql`${code}, ${input.name}, ${input.nameEn}, ${input.groupId}, ${input.jobId}, ${input.warehouseId}, ${input.nationality}, ${input.isSaudi}, ${input.idNumber}, ${input.idExpiry}::date, ${input.passport}, ${input.passportExpiry}::date, ${input.phone}, ${input.email}, ${input.birthDate}::date, ${input.hireDate}::date, ${input.contractEnd}::date, ${input.basic}, ${input.housing}, ${input.transport}, ${input.otherAllowance}, ${input.gosi}, ${input.bank}, ${input.iban.toUpperCase()}, ${input.annualLeaveDays}, ${input.notes}, ${input.accountId}`;
-    const columns = sql`code, name, name_en, group_id, job_id, warehouse_id, nationality, is_saudi, id_number, id_expiry, passport, passport_expiry, phone, email, birth_date, hire_date, contract_end, basic, housing, transport, other_allowance, gosi, bank, iban, annual_leave_days, notes, account_id`;
+    const values = sql`${code}, ${input.name}, ${input.nameEn}, ${input.groupId}, ${input.jobId}, ${input.warehouseId}, ${input.nationality}, ${input.isSaudi}, ${input.idNumber}, ${input.idExpiry}::date, ${input.passport}, ${input.passportExpiry}::date, ${input.phone}, ${input.email}, ${input.birthDate}::date, ${input.hireDate}::date, ${input.contractEnd}::date, ${input.basic}, ${input.housing}, ${input.transport}, ${input.otherAllowance}, ${input.gosi}, ${input.bank}, ${input.iban.toUpperCase()}, ${input.annualLeaveDays}, ${input.notes}, ${input.accountId}, ${input.parentAccountId}`;
+    const columns = sql`code, name, name_en, group_id, job_id, warehouse_id, nationality, is_saudi, id_number, id_expiry, passport, passport_expiry, phone, email, birth_date, hire_date, contract_end, basic, housing, transport, other_allowance, gosi, bank, iban, annual_leave_days, notes, account_id, parent_account_id`;
     if (input.id) {
       const [was] = await rowsOf(client, sql`SELECT to_char(hire_date, 'YYYY-MM-DD') AS hire FROM employees WHERE id = ${input.id} AND org_id = ${orgId} FOR UPDATE`); if (!was) throw refuse('الموظف غير موجود', 'NOT_FOUND');
       if (String(was.hire) !== input.hireDate) { const [paid] = await rowsOf(client, sql`SELECT 1 FROM hr_payroll_lines WHERE employee_id = ${input.id} LIMIT 1`); if (paid) throw refuse('للموظف رواتب صادرة: تاريخ التعيين ثابت', 'CONFLICT'); }
@@ -109,7 +113,8 @@ export const hrRouter = router({
       await client.execute(sql`UPDATE employees SET (${columns}) = (${values}) WHERE id = ${input.id}`); await renameOwnAccount(client, orgId, 'employee', input.id, String(old.name), input.name); return { id: input.id, code };
     }
     const [made] = await rowsOf(client, sql`INSERT INTO employees (org_id, ${columns}) VALUES (${orgId}, ${values}) RETURNING id`);
-    if (!input.accountId && (await ownSettings(client, orgId)).openOnSave) await openOwnAccount(client, orgId, 'employee', n(made.id));
+    // Every new employee gets an account of its own, as soon as there is a gathering account to open it under.
+    if (!input.accountId) await openOwnAccount(client, orgId, 'employee', n(made.id));
     return { id: n(made.id), code };
   })),
   /** An account of the employee's own, under the parent the settings name. */

@@ -12,7 +12,6 @@ type Settings = { customerParent: number | null; supplierParent: number | null; 
 const KINDS: Array<[Kind, keyof Settings, string, string]> = [
   ["customer", "customerParent", "العملاء", "مثل 1103 - العملاء"],
   ["supplier", "supplierParent", "الموردين", "مثل 2101 - الموردون"],
-  ["employee", "employeeParent", "الموظفين", "مثل 1105 - ذمم الموظفين"],
 ];
 
 /** A heading to gather a kind's accounts under: any account still without entries. */

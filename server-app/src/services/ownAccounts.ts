@@ -29,7 +29,7 @@ export async function ownSettings(client: DbClient, orgId: number): Promise<OwnS
  * A parent is a general, gathering account: nothing posts to it directly, every entry names the
  * party's own account under it. An account that already has entries of its own cannot become one.
  */
-async function makeParent(client: DbClient, orgId: number, accountId: number | null, what: string) {
+export async function makeParent(client: DbClient, orgId: number, accountId: number | null, what: string) {
   if (!accountId) return;
   const [a] = await rows(client, sql`SELECT id, code, name, (SELECT count(*) FROM journal_entry_lines l WHERE l.account_id = c.id) AS used FROM chart_of_accounts c WHERE id = ${accountId} AND org_id = ${orgId}`);
   if (!a) throw refuse(`الحساب الأب لـ${what} غير موجود`);
@@ -51,7 +51,7 @@ export async function saveOwnSettings(client: DbClient, orgId: number, s: OwnSet
  */
 export async function openOwnAccount(client: DbClient, orgId: number, kind: OwnKind, partyId: number, required = false): Promise<{ accountId: number; created: boolean } | null> {
   const table = sql.raw(TABLE[kind]); const column = sql.raw(COLUMN[kind]);
-  const [p] = await rows(client, sql`SELECT id, name, ${column} AS account_id${kind === 'asset' ? sql`, group_id` : sql``} FROM ${table} WHERE id = ${partyId} AND org_id = ${orgId} FOR UPDATE`);
+  const [p] = await rows(client, sql`SELECT id, name, ${column} AS account_id${kind === 'asset' ? sql`, group_id` : kind === 'employee' ? sql`, parent_account_id` : sql``} FROM ${table} WHERE id = ${partyId} AND org_id = ${orgId} FOR UPDATE`);
   if (!p) throw refuse('الملف غير موجود');
   const s = await ownSettings(client, orgId);
   if (kind === 'asset') {
@@ -71,8 +71,8 @@ export async function openOwnAccount(client: DbClient, orgId: number, kind: OwnK
     return opened;
   }
   if (p.account_id) return { accountId: n(p.account_id), created: false };
-  const parentId = kind === 'customer' ? s.customerParent : kind === 'supplier' ? s.supplierParent : s.employeeParent;
-  if (!parentId) { if (required) throw refuse(`حدد الحساب الأب لحسابات ${kind === 'customer' ? 'العملاء' : kind === 'supplier' ? 'الموردين' : 'الموظفين'} في إعدادات حسابات الملفات`); return null; }
+  const parentId = kind === 'customer' ? s.customerParent : kind === 'supplier' ? s.supplierParent : (p.parent_account_id ? n(p.parent_account_id) : s.employeeParent);
+  if (!parentId) { if (required) throw refuse(kind === 'employee' ? 'حدد الحساب التجميعي لحسابات الموظفين في إعدادات الموارد البشرية أو في ملف الموظف' : `حدد الحساب الأب لحسابات ${kind === 'customer' ? 'العملاء' : 'الموردين'} في إعدادات حسابات الملفات`); return null; }
   return openUnder(client, orgId, kind, n(p.id), String(p.name), parentId, s.digits);
 }
 

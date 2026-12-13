@@ -29,12 +29,13 @@ export function EmployeeSelect({ value, onChange, onlyActive = true, disabled }:
 export function HrSettings() {
   const utils = trpc.useUtils(); const { data } = trpc.hr.settings.useQuery(); const [typed, setTyped] = useState<NonNullable<typeof data> | null>(null);
   const s = typed ?? data; const set = (values: Partial<NonNullable<typeof data>>) => setTyped({ ...s!, ...values });
-  const save = trpc.hr.saveSettings.useMutation({ onSuccess: async () => { toast.success("تم حفظ الإعدادات"); setTyped(null); await utils.hr.invalidate(); }, onError: failed });
+  const save = trpc.hr.saveSettings.useMutation({ onSuccess: async () => { toast.success("تم حفظ الإعدادات"); setTyped(null); await Promise.all([utils.hr.invalidate(), utils.accounts.invalidate()]); }, onError: failed });
+  const openAll = trpc.ownAccounts.openAll.useMutation({ onSuccess: async r => { toast.success(r.opened ? `فُتح ${r.opened} حساب` : "لكل موظف حسابه"); await Promise.all([utils.hr.invalidate(), utils.accounts.invalidate(), utils.ownAccounts.invalidate()]); }, onError: failed });
   if (!s) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;
-  const acc = (key: "salaryExpense" | "salaryPayable" | "advance" | "employeeParent" | "gosiExpense" | "gosiPayable" | "eosExpense" | "eosPayable" | "deduction", label: string) => <Field label={label}><AccountSelect label={label} value={s[key]} onChange={v => set({ [key]: v })} /></Field>;
+  const acc = (key: "salaryExpense" | "salaryPayable" | "advance" | "employeeParent" | "gosiExpense" | "gosiPayable" | "eosExpense" | "eosPayable" | "deduction", label: string) => <Field label={label} hint={key === "employeeParent" ? "يُفتح تحته حساب كل موظف جديد، ما لم يُحدَّد له حساب تجميعي آخر في ملفه" : undefined}><AccountSelect label={label} gathering={key === "employeeParent"} value={s[key]} onChange={v => set({ [key]: v })} /></Field>;
   return (
     <FormPage icon={Settings} title="إعدادات الموارد البشرية" hint="الحسابات التي تُقيَّد عليها الرواتب والسلف والتأمينات ونهاية الخدمة، ونسب التأمينات الاجتماعية." saving={save.isPending} disabled={!typed} onSubmit={() => save.mutate(s)}>
-      <FormSection title="حسابات الرواتب">{acc("salaryExpense", "مصروف الرواتب (العام)")}{acc("salaryPayable", "الرواتب المستحقة")}{acc("advance", "سلف الموظفين (لمن لا حساب له)")}{acc("employeeParent", "الحساب الرئيسي لذمم الموظفين")}{acc("deduction", "الجزاءات والخصومات")}</FormSection>
+      <FormSection title="حسابات الرواتب">{acc("salaryExpense", "مصروف الرواتب (العام)")}{acc("salaryPayable", "الرواتب المستحقة")}{acc("advance", "سلف الموظفين (لمن لا حساب له)")}{acc("deduction", "الجزاءات والخصومات")}</FormSection>
       <FormSection title="التأمينات الاجتماعية" hint="النسبة من الأساسي والسكن حتى الحد الأعلى.">{acc("gosiExpense", "مصروف التأمينات (حصة المنشأة)")}{acc("gosiPayable", "التأمينات المستحقة")}
         <Field label="حصة الموظف السعودي %"><Input type="number" step="0.01" min={0} max={50} dir="ltr" value={s.gosiSaudiEmployee} onChange={e => set({ gosiSaudiEmployee: Number(e.target.value) })} /></Field>
         <Field label="حصة المنشأة عن السعودي %"><Input type="number" step="0.01" min={0} max={50} dir="ltr" value={s.gosiSaudiEmployer} onChange={e => set({ gosiSaudiEmployer: Number(e.target.value) })} /></Field>
@@ -42,6 +43,10 @@ export function HrSettings() {
         <Field label="الحد الأعلى للأجر الخاضع"><Input type="number" min={0} dir="ltr" value={s.gosiCeiling} onChange={e => set({ gosiCeiling: Number(e.target.value) })} /></Field></FormSection>
       <FormSection title="نهاية الخدمة وأيام الشهر">{acc("eosExpense", "مصروف مكافأة نهاية الخدمة")}{acc("eosPayable", "مستحقات نهاية الخدمة")}
         <Field label="أيام الشهر في حساب الراتب" hint="يوم الغياب = الراتب الشهري ÷ هذا العدد"><Input type="number" min={28} max={31} dir="ltr" value={s.monthDays} onChange={e => set({ monthDays: Number(e.target.value) })} /></Field></FormSection>
+      <FormSection title="ضبط الحسابات التجميعية للموظفين" hint="لكل موظف حساب خاص في الدليل يُفتح تحت حساب تجميعي، فيُجمَّع رصيده عليه ولا يُقيَّد على التجميعي مباشرة. ويُحدَّد لموظف بعينه حساب تجميعي آخر من تبويب الحسابات في ملفه.">
+        {acc("employeeParent", "الحساب التجميعي لحسابات الموظفين")}
+        <Field label="الموظفون المحفوظون بلا حساب" hint="يُفتح لكل منهم حسابه تحت الحساب التجميعي لملفه، أو تحت الحساب أعلاه"><div className="flex items-center"><Button type="button" variant="outline" size="sm" disabled={openAll.isPending || !!typed || !s.employeeParent} onClick={() => openAll.mutate({ kind: "employee" })}>فتح حسابات الموظفين</Button></div></Field>
+      </FormSection>
     </FormPage>
   );
 }
@@ -83,8 +88,8 @@ export function HrJobs() {
 }
 
 // ── The employee file ──
-type Form = { id?: number; code: string; name: string; nameEn: string; groupId: number | null; jobId: number | null; warehouseId: number | null; nationality: string; isSaudi: boolean; idNumber: string; idExpiry: string | null; passport: string; passportExpiry: string | null; phone: string; email: string; birthDate: string | null; hireDate: string; contractEnd: string | null; basic: number; housing: number; transport: number; otherAllowance: number; gosi: boolean; bank: string; iban: string; annualLeaveDays: number; notes: string; accountId: number | null };
-const NEW = (): Form => ({ code: "", name: "", nameEn: "", groupId: null, jobId: null, warehouseId: null, nationality: "", isSaudi: false, idNumber: "", idExpiry: null, passport: "", passportExpiry: null, phone: "", email: "", birthDate: null, hireDate: today(), contractEnd: null, basic: 0, housing: 0, transport: 0, otherAllowance: 0, gosi: true, bank: "", iban: "", annualLeaveDays: 21, notes: "", accountId: null });
+type Form = { id?: number; code: string; name: string; nameEn: string; groupId: number | null; jobId: number | null; warehouseId: number | null; nationality: string; isSaudi: boolean; idNumber: string; idExpiry: string | null; passport: string; passportExpiry: string | null; phone: string; email: string; birthDate: string | null; hireDate: string; contractEnd: string | null; basic: number; housing: number; transport: number; otherAllowance: number; gosi: boolean; bank: string; iban: string; annualLeaveDays: number; notes: string; accountId: number | null; parentAccountId: number | null };
+const NEW = (): Form => ({ code: "", name: "", nameEn: "", groupId: null, jobId: null, warehouseId: null, nationality: "", isSaudi: false, idNumber: "", idExpiry: null, passport: "", passportExpiry: null, phone: "", email: "", birthDate: null, hireDate: today(), contractEnd: null, basic: 0, housing: 0, transport: 0, otherAllowance: 0, gosi: true, bank: "", iban: "", annualLeaveDays: 21, notes: "", accountId: null, parentAccountId: null });
 
 export function EmployeeWindow({ id, records, onNew, onClose }: { id?: number; records?: FormRecords; onNew?: () => void; onClose: () => void }) {
   const utils = trpc.useUtils(); const { data: stored } = trpc.hr.employee.useQuery({ id: id! }, { enabled: !!id }); const { data: jobs } = trpc.hr.jobs.useQuery();
@@ -127,9 +132,12 @@ export function EmployeeWindow({ id, records, onNew, onClose }: { id?: number; r
           <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.gosi} onChange={e => set({ gosi: e.target.checked })} />مشترك في التأمينات الاجتماعية</label>
         </FormSection>
         </FormTab>
-      <FormTab id="account" label="الحساب والبنك">
-        <FormSection title="الحساب والبنك" hint="حساب الموظف تُصرف عليه السلف والعهد بسند صرف أو قيد، وتُرد إليه أقساطها من الراتب.">
-          <Field label="حساب الموظف"><div className="flex gap-2"><div className="min-w-0 flex-1"><AccountSelect label="حساب الموظف" value={form.accountId} onChange={accountId => set({ accountId })} /></div>{form.id && !form.accountId && <Button type="button" variant="outline" className="h-9 shrink-0" disabled={makeAccount.isPending} onClick={() => makeAccount.mutate({ employeeId: form.id! })}>إنشاء حساب</Button>}</div></Field>
+      <FormTab id="account" label="الحسابات">
+        <FormSection title="الحسابات" hint="حساب الموظف تُصرف عليه السلف والعهد بسند صرف أو قيد، وتُرد إليه أقساطها من الراتب. يُفتح عند الحفظ تحت الحساب التجميعي، فيُجمَّع رصيده عليه.">
+          <Field label="الحساب التجميعي (حساب الأستاذ)" hint={form.accountId ? "فُتح حساب الموظف، فلا يتغير حسابه التجميعي من هنا" : undefined}><AccountSelect label="الحساب التجميعي" gathering disabled={!!form.accountId} value={form.parentAccountId} onChange={parentAccountId => set({ parentAccountId })} empty="من إعدادات الموارد البشرية" /></Field>
+          <Field label="حساب الموظف"><div className="flex gap-2"><div className="min-w-0 flex-1"><AccountSelect label="حساب الموظف" value={form.accountId} onChange={accountId => set({ accountId })} empty={form.id ? "بدون" : "يُفتح عند الحفظ"} /></div>{form.id && !form.accountId && <Button type="button" variant="outline" className="h-9 shrink-0" disabled={makeAccount.isPending} onClick={() => makeAccount.mutate({ employeeId: form.id! })}>إنشاء حساب</Button>}</div></Field>
+        </FormSection>
+        <FormSection title="البنك">
           <Field label="البنك"><Input maxLength={100} value={form.bank} onChange={e => set({ bank: e.target.value })} /></Field>
           <Field label="رقم الآيبان"><Input maxLength={40} dir="ltr" placeholder="SA0000000000000000000000" value={form.iban} onChange={e => set({ iban: e.target.value.replace(/\s/g, "").toUpperCase() })} /></Field>
           <Field label="ملاحظات" wide><textarea className={`${FIELD} h-16 py-1`} maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></Field>

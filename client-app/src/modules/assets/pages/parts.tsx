@@ -21,10 +21,10 @@ export function Field({ label, children, wide, hint }: { label: string; children
 export const DateField = ({ value, onChange, label, disabled }: { value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) => <Field label={label}><DateSegmentInput value={value} onChange={onChange} standalone disabled={disabled} className="!h-9 w-full" /></Field>;
 
 /** Accounts that take entries: not the ones that only group others. */
-export function AccountSelect({ value, onChange, label, empty = "بدون" }: { value: number | null; onChange: (id: number | null) => void; label: string; empty?: string }) {
+export function AccountSelect({ value, onChange, label, empty = "بدون", gathering, disabled }: { value: number | null; onChange: (id: number | null) => void; label: string; empty?: string; /** A gathering account is picked: parents are offered too. */ gathering?: boolean; disabled?: boolean }) {
   const { data } = trpc.accounts.list.useQuery(undefined, { staleTime: 60_000 });
-  const accounts = (data ?? []).filter(a => !a.isParent || a.id === value);
-  return <select aria-label={label} className={FIELD} value={value ?? ""} onChange={e => onChange(Number(e.target.value) || null)}><option value="">{empty}</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}</select>;
+  const accounts = (data ?? []).filter(a => gathering || !a.isParent || a.id === value);
+  return <select aria-label={label} disabled={disabled} className={FIELD} value={value ?? ""} onChange={e => onChange(Number(e.target.value) || null)}><option value="">{empty}</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}{gathering && a.isParent ? " (تجميعي)" : ""}</option>)}</select>;
 }
 /** A cost center by its code, as entry lines carry it. */
 export function CostCenterSelect({ value, onChange }: { value: string; onChange: (code: string) => void }) {

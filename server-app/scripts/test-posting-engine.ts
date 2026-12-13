@@ -1532,9 +1532,9 @@ async function main() {
       await refused(() => hr.saveEmployee({ ...base, name: 'Bad', isSaudi: false, hireDate: '2030-01-01', basic: 1, housing: 0, transport: 0, otherAllowance: 0, iban: 'XX12' }), 'الآيبان', 'a wrong IBAN');
       const doc = (input: Record<string, unknown>) => hr.saveDocument({ month: null, amount: 0, installment: 0, leaveType: null, fromDate: null, toDate: null, counterAccountId: null, reason: null, description: '', opening: false, ...input } as Parameters<typeof hr.saveDocument>[0]);
       // An advance is paid by an ordinary entry on the employee's own account; its plan only schedules what pay takes back.
-      await refused(() => doc({ kind: 'plan', date: '2030-03-05', employeeId: sami.id, amount: 3000, installment: 1000 }), 'للموظف حساب', 'a plan without the employee account');
       const own = await hr.createEmployeeAccount({ employeeId: sami.id }); const ownCode = String((await q(client, 'SELECT code FROM chart_of_accounts WHERE id = $1', [own.accountId])).rows[0].code);
-      assert(own.created && ownCode === '1820-0001', 'an account of his own under the parent: ' + ownCode);
+      // A new employee opens his account on save, under the HR settings' gathering account.
+      assert(!own.created && ownCode === '1820-0001', 'an account of his own under the parent, opened on save: ' + ownCode);
       const { insertJournalEntry } = await import('../src/services/PostingEngine.js');
       await insertJournalEntry({ orgId, userId, date: new Date('2030-03-05T12:00:00'), description: 'Advance and custody', reference: 'T', sourceDocType: 'manual', sourceDocId: 0, sourceDocNumber: 'T', lines: [
         { accountId: own.accountId, accountCode: '', accountName: '', debit: '5000.0000', credit: '0.0000', description: 'advance 3000 + custody 2000' },
