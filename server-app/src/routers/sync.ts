@@ -19,6 +19,12 @@ function rowsOf(result: unknown): Array<Record<string, unknown>> {
 
 const iso = (value: unknown) => (value ? new Date(String(value)).toISOString() : null);
 
+/** The documents a branch owns until it hands them over (0164). */
+const DOCUMENT_TABLES = {
+  sale: 'sales_invoices', purchase: 'purchase_invoices', entry: 'journal_entries', stock: 'stock_vouchers',
+  receipt: 'receipt_vouchers', payment: 'payment_vouchers', count: 'inventory_counts',
+} as const;
+
 /** Sites are set at the head office; a branch database only shows them. */
 async function assertHeadOffice() {
   const [node] = rowsOf(await db.execute(sql`SELECT role FROM sync_node WHERE id = 1`));
@@ -209,6 +215,32 @@ export const syncRouter = router({
       `));
       if (!updated.length) throw new Error('الموقع غير موجود');
       return { success: true };
+    }),
+
+  /**
+   * A branch hands documents it owns over to the head office, which then
+   * reviews, edits and posts them; the branch only reads them from then on.
+   * The database refuses anything but the owning branch (0164).
+   */
+  transferToHeadOffice: protectedProcedure
+    .input(z.object({
+      table: z.enum(Object.keys(DOCUMENT_TABLES) as [keyof typeof DOCUMENT_TABLES, ...Array<keyof typeof DOCUMENT_TABLES>]),
+      ids: z.array(z.number().int().positive()).min(1).max(5000),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const table = DOCUMENT_TABLES[input.table];
+      const [mine] = rowsOf(await db.execute(sql`
+        SELECT count(*) AS n FROM ${sql.identifier(table)} WHERE id IN ${sql`(${sql.join(input.ids.map((id) => sql`${id}`), sql`, `)})`} AND org_id = ${ctx.user.orgId}
+      `));
+      if (Number(mine?.n ?? 0) !== new Set(input.ids).size) throw new Error('بعض المستندات غير موجودة');
+      return db.transaction(async (tx) => {
+        let transferred = 0;
+        for (const id of input.ids) {
+          const [row] = rowsOf(await tx.execute(sql`SELECT onesoft_transfer_to_head_office(${table}, ${id}, ${ctx.user.id}) AS moved`));
+          if (row?.moved === true) transferred++;
+        }
+        return { transferred, already: input.ids.length - transferred };
+      });
     }),
 
   /** The site of a warehouse, and so of its books (0 = the head office). */

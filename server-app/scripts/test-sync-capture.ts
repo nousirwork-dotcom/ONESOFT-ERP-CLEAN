@@ -185,6 +185,11 @@ async function main() {
     // Branches save, the center posts (decision 2026-12-06): post and unpost
     // are exercised with this database acting as the center, the warehouse
     // still owned by a branch. The center records them for the branch.
+    // The branch hands the invoice over (0164); the handover itself is a recorded change.
+    const beforeHandover = await lastOutboxId(client);
+    await caller.sync.transferToHeadOffice({ table: 'sale', ids: [invoiceId] });
+    assert((await outboxSince(client, beforeHandover)).some((c) => c.table_name === 'sales_invoices' && c.operation === 'UPDATE' && Number(c.row_data.owner_site_id) === 0), 'the handover was not recorded for the head office');
+    pass('the handover to the head office is recorded');
     await q(client, `UPDATE sync_node SET role = 'center', site_id = 0 WHERE id = 1`);
     await q(client, `UPDATE sync_sites SET node_id = gen_random_uuid() WHERE id = 1`);
     const beforePost = await lastOutboxId(client);
@@ -230,7 +235,8 @@ async function main() {
     await q(client, `UPDATE sales_invoices SET notes = 'applied from center' WHERE id = $1`, [invoiceId]);
     await q(client, 'COMMIT');
     assert((await lastOutboxId(client)) === beforeApply, 'a change applied with onesoft.sync_applying=on was echoed into the outbox');
-    await q(client, `UPDATE sales_invoices SET notes = 'local edit' WHERE id = $1`, [invoiceId]);
+    // The invoice itself was handed over (0164), so the local change is on one of its lines.
+    await q(client, `UPDATE sales_invoice_items SET product_name = product_name || ' ' WHERE invoice_id = $1`, [invoiceId]);
     assert((await lastOutboxId(client)) > beforeApply, 'a normal local change after the apply transaction was not recorded');
     pass('applied remote changes are not echoed; local changes still are');
 

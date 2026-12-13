@@ -1,5 +1,5 @@
 /**
- * Branch journal ownership acceptance (migrations 0101_branch_journal_ownership and 0163_sync_sites).
+ * Branch journal and document ownership acceptance (migrations 0101, 0163_sync_sites and 0164_document_ownership).
  *
  * Proves, through the real tRPC caller as an ADMIN user and through raw SQL:
  *   1. the center cannot save into a branch-owned journal (API and SQL),
@@ -165,14 +165,23 @@ async function main() {
       'raw SQL insert into a branch journal',
     );
     assert(sqlError.includes('تابع لموقع'), `raw SQL refusal message unexpected: ${sqlError}`);
-    await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'x' WHERE id = $1`, [standalone.id]), 'raw SQL update in a branch journal');
-    await expectRefused(() => caller.salesInvoices.delete({ id: Number(standalone.id) }), 'center deleting a branch invoice');
-    pass('center refused in branch journal via raw SQL insert, update and delete');
+    pass('center refused adding in a branch journal via raw SQL');
 
-    // 1c. … but the center posts and unposts the branch's documents
+    // 1b'. a document the branch owns (arrived through sync, not handed over): the center reads only
+    await q(client, 'BEGIN');
+    await q(client, `SELECT set_config('onesoft.sync_applying', 'on', true)`);
+    const arrived = Number((await q(client, `INSERT INTO sales_invoices (org_id, invoice_number, journal_id, warehouse_id, owner_site_id) VALUES ($1, 'ARRIVED', $2, $3, 1) RETURNING id`, [orgId, branchJournal, branchWh])).rows[0].id);
+    await q(client, 'COMMIT');
+    const editMessage = await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'x' WHERE id = $1`, [arrived]), 'center editing a document the branch owns');
+    assert(editMessage.includes('لم يُسلَّم'), `center edit refusal should say it is not handed over: ${editMessage}`);
+    await expectRefused(() => q(client, `DELETE FROM sales_invoices WHERE id = $1`, [arrived]), 'center deleting a document the branch owns');
+    await expectRefused(() => caller.sync.transferToHeadOffice({ table: 'sale', ids: [arrived] }), 'the center taking over a branch document');
+    pass('center reads, never edits, deletes or takes over, a document the branch has not handed over');
+
+    // 1c. … but the center posts and unposts the documents it owns, in a branch book too
     await caller.posting.unpostSalesInvoice({ invoiceId: Number(standalone.id), reason: 'center unpost' });
     await caller.posting.postSalesInvoice({ invoiceId: Number(standalone.id) });
-    pass('center can unpost and post a branch invoice (posting is central)');
+    pass('center unposts and posts a document it owns in a branch book (posting is central)');
 
     // 2. center keeps full use of its own journals
     const centerDoc = await caller.salesInvoices.create(invoice(centerJournal, centerWh, 'CENTER-OWN'));
@@ -232,15 +241,46 @@ async function main() {
     await expectRefused(() => caller.sync.setWarehouseSite({ warehouseId: branchWh, siteId: 0 }), 'branch setting a warehouse site through the API');
     pass('branch cannot change sites');
 
-    // 7. back on the center: the branch's saved invoice is posted centrally,
-    //    while its content stays read-only for the center
-    await q(client, `UPDATE sync_node SET role = 'center', site_id = 0 WHERE id = 1`);
-    await q(client, `UPDATE sync_sites SET node_id = $1 WHERE id = 1`, [branchNode]);
+    // 6. the branch's document is the branch's until it hands it over
+    const ownerOf = async (id: unknown) => Number((await q(client, `SELECT owner_site_id FROM sales_invoices WHERE id = $1`, [id])).rows[0].owner_site_id);
+    assert(await ownerOf(branchDoc.id) === 1, 'a document saved on a branch is not the branch\'s');
+    const asCenter = async () => {
+      await q(client, `UPDATE sync_node SET role = 'center', site_id = 0 WHERE id = 1`);
+      await q(client, `UPDATE sync_sites SET node_id = $1 WHERE id = 1`, [branchNode]);
+    };
+    const asBranch = async () => {
+      await q(client, `UPDATE sync_sites SET node_id = $1 WHERE id = 1`, [selfNode]);
+      await q(client, `UPDATE sync_node SET role = 'branch', site_id = 1 WHERE id = 1`);
+    };
+    await asCenter();
+    const earlyPost = await expectRefused(() => caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) }), 'center posting before the handover');
+    assert(earlyPost.includes('لم يُسلَّم'), `posting before the handover should say so: ${earlyPost}`);
+    assert((await q(client, `SELECT is_posted FROM sales_invoices WHERE id = $1`, [branchDoc.id])).rows[0].is_posted === false, 'a refused posting left the invoice posted');
+    pass('center does not post a document the branch has not handed over');
+
+    // 6b. only a handover changes the owner, and only by the owning branch
+    await asBranch();
+    const ownerMessage = await expectRefused(() => q(client, `UPDATE sales_invoices SET owner_site_id = 0 WHERE id = $1`, [branchDoc.id]), 'changing the owner by hand');
+    assert(ownerMessage.includes('ملكية'), `owner change refusal unexpected: ${ownerMessage}`);
+    const handed = await caller.sync.transferToHeadOffice({ table: 'sale', ids: [Number(branchDoc.id)] });
+    assert(handed.transferred === 1 && await ownerOf(branchDoc.id) === 0, 'the handover did not move the document to the head office');
+    const again = await caller.sync.transferToHeadOffice({ table: 'sale', ids: [Number(branchDoc.id)] });
+    assert(again.transferred === 0 && again.already === 1, 'handing over twice moved something');
+    const stamp = (await q(client, `SELECT transferred_at, transferred_by FROM sales_invoices WHERE id = $1`, [branchDoc.id])).rows[0];
+    assert(stamp.transferred_at && Number(stamp.transferred_by) === userId, 'the handover is not stamped with its time and user');
+    const lockedMessage = await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'late branch edit' WHERE id = $1`, [branchDoc.id]), 'branch editing after the handover');
+    assert(lockedMessage.includes('سُلِّم'), `branch edit after handover should say it was handed over: ${lockedMessage}`);
+    await expectRefused(() => caller.salesInvoices.delete({ id: Number(branchDoc.id) }), 'branch deleting after the handover');
+    pass('the owning branch hands over; then it reads only');
+
+    // 7. the head office reviews, edits and posts what it received
+    await asCenter();
+    await q(client, `UPDATE sales_invoices SET notes = 'reviewed at the head office' WHERE id = $1`, [branchDoc.id]);
     await caller.posting.postSalesInvoice({ invoiceId: Number(branchDoc.id) });
-    const centralPost = await q(client, `SELECT is_posted, posted_journal_entry_id FROM sales_invoices WHERE id = $1`, [branchDoc.id]);
-    assert(centralPost.rows[0].is_posted === true && centralPost.rows[0].posted_journal_entry_id, 'center did not post the branch invoice');
-    await expectRefused(() => q(client, `UPDATE sales_invoices SET notes = 'center edit' WHERE id = $1`, [branchDoc.id]), 'center editing a posted branch invoice');
-    pass('center posts the branch invoice; its content stays read-only at the center');
+    const centralPost = await q(client, `SELECT is_posted, posted_journal_entry_id, notes FROM sales_invoices WHERE id = $1`, [branchDoc.id]);
+    assert(centralPost.rows[0].is_posted === true && centralPost.rows[0].posted_journal_entry_id, 'center did not post the handed-over invoice');
+    assert(centralPost.rows[0].notes === 'reviewed at the head office', 'the head office edit was lost');
+    pass('the head office edits and posts the handed-over invoice');
 
     console.log('[journal-ownership] JOURNAL OWNERSHIP ACCEPTANCE = PASS');
   } finally {
