@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
+import { ENV } from '../env.js';
 import { REQUIRED_SCHEMA_VERSION } from '../schema-version.js';
 
 /**
@@ -102,6 +103,17 @@ async function seen(caller: Caller, clock: unknown) {
   await unrecorded(sql`UPDATE sync_sites SET last_seen_at = now(), clock_skew_seconds = ${Number.isFinite(skew) ? skew : null} WHERE id = ${caller.siteId}`);
 }
 
+/** «سجل عمليات المزامنة»: one line; entries older than 90 days go. Never fails the exchange. */
+export async function syncLog(event: string, fields: { site?: number | null; sent?: number; received?: number; ok?: boolean; detail?: string | null } = {}) {
+  try {
+    await db.execute(sql`INSERT INTO sync_log (site_id, event, sent, received, ok, detail)
+      VALUES (${fields.site ?? null}, ${event}, ${fields.sent ?? 0}, ${fields.received ?? 0}, ${fields.ok ?? true}, ${fields.detail ?? null})`);
+    await db.execute(sql`DELETE FROM sync_log WHERE at < now() - interval '90 days'`);
+  } catch (error) {
+    console.error('[sync] log:', error instanceof Error ? error.message : error);
+  }
+}
+
 /** POST /api/sync/push: a branch's recorded changes. */
 export async function pushHandler(req: Request, res: Response) {
   try {
@@ -110,9 +122,11 @@ export async function pushHandler(req: Request, res: Response) {
     if (caller.status === 'stopped') { res.status(423).json({ error: 'أوقف المركز الرئيسي هذا الفرع', stopped: true, serverNow: new Date().toISOString() }); return; }
     const changes = Array.isArray(req.body?.changes) ? (req.body.changes as Change[]) : [];
     const acked = await applyChanges(changes, caller.nodeId, caller.siteId);
+    if (changes.length) await syncLog('receive', { site: caller.siteId, received: changes.length });
     res.json({ acked, serverNow: new Date().toISOString() });
   } catch (error) {
     console.error('[sync] push failed:', error instanceof Error ? error.message : error);
+    await syncLog('receive', { ok: false, detail: error instanceof Error ? error.message : String(error) });
     res.status(500).json({ error: error instanceof Error ? error.message : 'فشل التطبيق' });
   }
 }
@@ -162,7 +176,7 @@ export async function pullHandler(req: Request, res: Response) {
 
 // ── Branch server: the exchange every 30 seconds ───────────────────────────
 
-type Node = { role: string; node_id: string; site_id: number; center_url: string | null; site_key: string | null; pull_cursor: string };
+type Node = { role: string; node_id: string; site_id: number; center_url: string | null; site_key: string | null; pull_cursor: string; last_error: string | null };
 
 async function call(node: Node, path: string, body: unknown) {
   const url = new URL(path, node.center_url!.endsWith('/') ? node.center_url! : `${node.center_url}/`);
@@ -181,7 +195,7 @@ async function call(node: Node, path: string, body: unknown) {
 
 /** One exchange with the head office: send, then receive. Returns what moved. */
 export async function syncOnce(): Promise<{ sent: number; received: number; stopped: boolean; error: string | null }> {
-  const [node] = rowsOf(await db.execute(sql`SELECT role, node_id, site_id, center_url, site_key, pull_cursor FROM sync_node WHERE id = 1`)) as unknown as Node[];
+  const [node] = rowsOf(await db.execute(sql`SELECT role, node_id, site_id, center_url, site_key, pull_cursor, last_error FROM sync_node WHERE id = 1`)) as unknown as Node[];
   if (node?.role !== 'branch' || !node.center_url || !node.site_key) return { sent: 0, received: 0, stopped: false, error: 'هذا الجهاز ليس سيرفر فرع مفعَّلًا' };
   let sent = 0; let received = 0; let stopped = false;
   const noteClock = async (serverNow: unknown) => {
@@ -232,9 +246,12 @@ export async function syncOnce(): Promise<{ sent: number; received: number; stop
       if (data.status === 'stopped') stopped = true;
       if (!data.more) break;
     }
+    if (sent || received) await syncLog('exchange', { site: Number(node.site_id), sent, received });
     return { sent, received, stopped, error: null };
   } catch (error) {
     const message = error instanceof Error ? (error.name === 'TimeoutError' ? 'لا رد من المركز الرئيسي' : error.message) : String(error);
+    // The same error every 30 seconds is one entry, not thousands.
+    if (message !== node.last_error) await syncLog('exchange', { site: Number(node.site_id), sent, received, ok: false, detail: message });
     await db.execute(sql`UPDATE sync_node SET last_error = ${message} WHERE id = 1`);
     return { sent, received, stopped, error: message };
   }
@@ -282,7 +299,7 @@ export async function issueBranchToken(siteId: number, centerUrl: string): Promi
     const [top] = rowsOf(await tx.execute(sql`SELECT COALESCE(max(id), 0) AS id FROM sync_outbox`));
     const token: Token = { v: 1, site: siteId, code: String(site.code), name: String(site.name), key, center: centerUrl, cursor: Number(top.id) };
     return `ONESOFT-BRANCH:${Buffer.from(JSON.stringify(token)).toString('base64url')}`;
-  });
+  }).then(async (text) => { await syncLog('key', { site: siteId, detail: `مفتاح جديد للموقع ${String(site.code)}` }); return text; });
 }
 
 export function readBranchToken(text: string): Token {
@@ -316,5 +333,49 @@ export async function activateBranch(text: string) {
     await tx.execute(sql`SELECT set_config('onesoft.sync_applying', 'on', true)`);
     await tx.execute(sql`UPDATE sync_sites SET node_id = (SELECT node_id FROM sync_node WHERE id = 1), registered_at = now() WHERE id = ${token.site}`);
     return { site: token.site, name: token.name, ranges: Number(moved.n) };
-  });
+  }).then(async (result) => { await syncLog('activate', { site: result.site, detail: `تفعيل سيرفر الفرع ${result.name}` }); return result; });
+}
+
+// ── «إنشاء قاعدة الفرع»: the key and the backup in one file, in the right order ──
+
+/**
+ * At the head office: a new key for the site, then a backup that carries it
+ * (sync_node.branch_package is set only while the backup is taken). The branch
+ * server, started from that file, activates itself (activatePackagedBranch).
+ */
+export async function createBranchDatabase(siteId: number, centerUrl: string, userId: number | null) {
+  const token = await issueBranchToken(siteId, centerUrl);
+  const { code } = readBranchToken(token);
+  const { runBackup } = await import('./backups.js');
+  await db.execute(sql`UPDATE sync_node SET branch_package = ${token} WHERE id = 1`);
+  try {
+    const result = await runBackup('branch', userId, code);
+    if (!result.name) throw new Error(`تعذّر إنشاء قاعدة الفرع: ${result.error}`);
+    await syncLog('branch_db', { site: siteId, detail: result.name });
+    return { name: result.name, size: result.size ?? 0, site: siteId, code };
+  } finally {
+    await db.execute(sql`UPDATE sync_node SET branch_package = NULL WHERE id = 1`);
+  }
+}
+
+/**
+ * At start: a database recovered from a branch file becomes that branch's
+ * server. A key left in any other database (a backup cut short) is dropped.
+ */
+export async function activatePackagedBranch() {
+  const [node] = rowsOf(await db.execute(sql`SELECT role, branch_package FROM sync_node WHERE id = 1`));
+  if (!node?.branch_package) return null;
+  const { activeRecovery } = await import('./backups.js');
+  const recovered = activeRecovery();
+  const fromBranchFile = recovered?.from.startsWith('branch_') && recovered.name === ENV.dbName;
+  try {
+    if (fromBranchFile && node.role !== 'branch') {
+      const result = await activateBranch(String(node.branch_package));
+      console.log(`[sync] activated as the branch server of site ${result.site} (${result.name}) from ${recovered!.from}`);
+      return result;
+    }
+    return null;
+  } finally {
+    await db.execute(sql`UPDATE sync_node SET branch_package = NULL WHERE id = 1`);
+  }
 }

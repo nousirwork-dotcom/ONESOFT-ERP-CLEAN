@@ -163,6 +163,27 @@ function devFallback(configExists: boolean): ConfigResult {
 
 // ── تحميل الإعدادات ───────────────────────────────────────────────────────────
 const _cfg = loadConfig();
+
+// A database recovered from a backup (services/backups.ts) takes over from the next start:
+// active-database.json in the data folder names it. The configured database stays as it was.
+(() => {
+  if (process.env['ONESOFT_FOUNDATION_ONLY'] === '1') return;
+  const dataDir = process.env['ONESOFT_DATA_DIR'] || (process.platform === 'win32'
+    ? path.join(process.env['PROGRAMDATA'] || 'C:\\ProgramData', 'OneSoft') : path.join(process.env['HOME'] ?? '/tmp', '.onesoft'));
+  const file = path.join(dataDir, 'active-database.json');
+  if (!fs.existsSync(file)) return;
+  try {
+    const name = String((JSON.parse(fs.readFileSync(file, 'utf-8')) as { name?: unknown }).name ?? '');
+    if (!/^[a-z0-9_]{1,63}$/.test(name) || !_cfg.dbUrl) return;
+    const url = new URL(_cfg.dbUrl);
+    url.pathname = `/${name}`;
+    _cfg.dbUrl = url.toString();
+    _cfg.dbName = name;
+    _cfg.urlSource = `${_cfg.urlSource} + active-database.json`;
+  } catch (e) {
+    console.warn(`[OneSoft] active-database.json تعذّر قراءته: ${e}`);
+  }
+})();
 const isProduction = (process.env['NODE_ENV'] ?? 'development') === 'production';
 
 // ── البانر التشخيصي — يُطبع دائماً حتى عند الفشل ──────────────────────────

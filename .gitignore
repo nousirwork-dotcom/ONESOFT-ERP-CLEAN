@@ -31,6 +31,9 @@ client-app/logs/
 *_backup_*
 # استثناء: ملفات المصدر التي تحتوي "backup" في اسمها
 !server-app/src/routers/backup.ts
+!server-app/src/services/backups.ts
+!server-app/scripts/test-backups.ts
+!server-app/drizzle/0168_backups_maintenance.sql
 
 # ── Database ──────────────────────────────────────────────
 *.sqlite

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Network } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/core/ui/input";
@@ -46,13 +46,26 @@ const badge = (tone: "hq" | "ok" | "off" | "stop") => ({
   stop: { background: "#FDE4E1", color: "#B23A2E" },
 }[tone]);
 
-export default function SyncBranchesPage() {
+/** A section the «المزامنة» menu opens the page at. */
+export type SyncFocus = "sites" | "role" | "status" | "handover";
+
+export default function SyncBranchesPage({ focus }: { focus?: SyncFocus } = {}) {
   const utils = trpc.useUtils();
   const { data, isLoading, refetch, isFetching } = trpc.sync.status.useQuery();
   const [draft, setDraft] = useState<SiteDraft | null>(null);
   const [handover, setHandover] = useState(false);
   const [keyFor, setKeyFor] = useState<{ id: number; code: string; name: string; hasKey: boolean } | null>(null);
   const [activating, setActivating] = useState(false);
+  const loaded = !!data;
+  useEffect(() => {
+    if (!focus || !loaded) return;
+    const el = document.getElementById(`sync-${focus}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    el.style.boxShadow = "0 0 0 2px #406B93";
+    const t = window.setTimeout(() => { el.style.boxShadow = ""; }, 2000);
+    return () => window.clearTimeout(t);
+  }, [focus, loaded]);
   const syncNow = trpc.sync.syncNow.useMutation({
     onSuccess: async (r) => {
       if (r.error) toast.error(r.error); else toast.success(`أُرسِل ${r.sent} واستُلم ${r.received}`);
@@ -121,7 +134,7 @@ export default function SyncBranchesPage() {
 
       <div className="grid gap-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
         {/* Role: shown, never chosen here */}
-        <div className="border rounded p-3" style={card}>
+        <div id="sync-role" className="border rounded p-3" style={card}>
           <div className="text-[11px] font-bold text-slate-600 mb-2">دور هذا الجهاز</div>
           <div className="flex items-center gap-2">
             <span className="rounded-full px-3 py-0.5 text-[12px] font-bold" style={badge(branch ? "ok" : "hq")}>
@@ -150,7 +163,7 @@ export default function SyncBranchesPage() {
         </div>
 
         {/* Status */}
-        <div className="border rounded p-3" style={card}>
+        <div id="sync-status" className="border rounded p-3" style={card}>
           <div className="text-[11px] font-bold text-slate-600 mb-2">حالة المزامنة</div>
           {branch && (
             <div className="mb-2 rounded p-2 text-[11px]" style={{ background: "#F4F7FB", border: "1px solid #D5E2F0" }}>
@@ -207,7 +220,7 @@ export default function SyncBranchesPage() {
 
       {/* Handover: a branch server's documents go to the head office */}
       {branch && (
-        <div className="border rounded mt-3 p-3 flex items-center gap-3" style={card}>
+        <div id="sync-handover" className="border rounded mt-3 p-3 flex items-center gap-3" style={card}>
           <div className="flex-1">
             <div className="text-[11px] font-bold text-slate-600">نقل الملكية للمركز الرئيسي</div>
             <p className="text-[10px] text-slate-400 mt-0.5">
@@ -218,12 +231,21 @@ export default function SyncBranchesPage() {
           <button type="button" className="px-3 py-1 rounded font-semibold text-white text-[11px]" style={{ background: "#406B93" }} onClick={() => setHandover(true)}>نقل الملكية…</button>
         </div>
       )}
+      {!branch && (
+        <div id="sync-handover" className="border rounded mt-3 p-3" style={card}>
+          <div className="text-[11px] font-bold text-slate-600">نقل الملكية للمركز الرئيسي</div>
+          <p className="text-[10px] text-slate-500 mt-1 leading-5">
+            مستندات الفروع تنتقل ملكيتها للمركز الرئيسي من سيرفر كل فرع، فيعدّلها ويرحّلها المحاسب هنا. موعد النقل (فوري، بعد ساعة، يوم، أسبوعي أو يدوي)
+            يُضبط لكل دفتر من «دفاتر المستندات» ← «نقل الملكية»، وما لم يُنقل بعد يظهر مستبعدًا في الترحيل اليومي.
+          </p>
+        </div>
+      )}
       {handover && <HandoverWindow onClose={() => setHandover(false)} />}
       {keyFor && <BranchKeyWindow site={keyFor} onClose={() => setKeyFor(null)} />}
       {activating && <ActivateBranchWindow onClose={() => setActivating(false)} />}
 
       {/* Sites */}
-      <div className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>
+      <div id="sync-sites" className="border rounded mt-3 overflow-hidden" style={{ borderColor: "var(--tone-DDD8CE)" }}>
         <div className="px-3 py-2 flex items-center" style={head}>
           <div className="flex-1 text-[11px] font-bold text-slate-600">
             المواقع
@@ -278,7 +300,7 @@ export default function SyncBranchesPage() {
                           onClick={() => setDraft({ id: s.id, code: s.code, name: s.name })}>تعديل</button>
                         {!hq && (
                           <button type="button" className="px-2 py-0.5 rounded border ml-1" onClick={() => setKeyFor({ id: s.id, code: s.code, name: s.name, hasKey: s.hasKey })}>
-                            مفتاح الفرع
+                            قاعدة الفرع ومفتاحه
                           </button>
                         )}
                         {!hq && (s.status === "active"

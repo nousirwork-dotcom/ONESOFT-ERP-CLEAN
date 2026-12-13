@@ -87,7 +87,7 @@ import PrintCenterPage from "@/modules/settings/pages/PrintCenterPage";
 import PrintAgent from "@/shared/components/PrintAgent";
 import RemindersPage from "@/modules/settings/pages/RemindersPage";
 import { AlertSettingsTab } from "@/modules/settings/pages/AlertSettingsPage";
-import SyncBranchesPage from "@/modules/settings/pages/SyncBranchesPage";
+import SyncLogPage, { SyncHandoverPage, SyncKeyPage, SyncSitesPage, SyncStatusPage } from "@/modules/settings/pages/SyncLogPage";
 import PostingOperationsPage from "@/modules/accounting/pages/PostingOperationsPage";
 import LoginPage from "@/core/auth/LoginPage";
 import BrandingSettingsPage from "@/modules/settings/pages/BrandingSettingsPage";
@@ -301,7 +301,11 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/doc-books":           CfgDocBooksTab,
   "/cfg/document-journals":   CfgDocumentJournalsTab,
   "/cfg/posting-settings":    PostingRulesPage,
-  "/cfg/sync":                SyncBranchesPage,
+  "/cfg/sync":                SyncSitesPage,
+  "/cfg/sync-key":            SyncKeyPage,
+  "/cfg/sync-handover":       SyncHandoverPage,
+  "/cfg/sync-status":         SyncStatusPage,
+  "/cfg/sync-log":            SyncLogPage,
   "/accounting/posting-center": PostingCenterPage,
   "/accounting/approvals": ApprovalsPage,
   "/accounting/posting-ops":  PostingOperationsPage,

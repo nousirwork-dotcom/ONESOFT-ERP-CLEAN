@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { router, protectedProcedure, adminProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { activateBranch, CLOCK_WARNING_SECONDS, issueBranchToken, syncOnce } from '../services/syncTransport.js';
+import { activateBranch, CLOCK_WARNING_SECONDS, createBranchDatabase, issueBranchToken, syncOnce } from '../services/syncTransport.js';
 
 /**
  * Branch sync settings and status (migrations 0100, 0101 and 0163).
@@ -182,6 +182,20 @@ export const syncRouter = router({
     .mutation(async ({ input }) => ({ token: await issueBranchToken(input.siteId, input.centerUrl) })),
 
   /** On a branch server (a restored copy of the head office's database): becomes its site's server. */
+  /** «سجل عمليات المزامنة»: the latest 200 entries. */
+  log: adminProcedure.query(async () => {
+    const found = ((await db.execute(sql`
+      SELECT l.id, l.at, l.site_id, s.name AS site_name, l.event, l.sent, l.received, l.ok, l.detail
+      FROM sync_log l LEFT JOIN sync_sites s ON s.id = l.site_id ORDER BY l.id DESC LIMIT 200`)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
+    return found.map((r) => ({ id: Number(r.id), at: new Date(String(r.at)).toISOString(), site: r.site_name ? String(r.site_name) : r.site_id == null ? null : String(r.site_id),
+      event: String(r.event), sent: Number(r.sent), received: Number(r.received), ok: r.ok === true, detail: r.detail ? String(r.detail) : null }));
+  }),
+
+  /** «إنشاء قاعدة الفرع»: one file, the backup with its key, for the branch server. */
+  createBranchDatabase: adminProcedure
+    .input(z.object({ siteId, centerUrl: z.string().trim().url('اكتب عنوان المركز الرئيسي كاملًا، مثل https://hq.example.com:3000').max(500) }))
+    .mutation(({ ctx, input }) => createBranchDatabase(input.siteId, input.centerUrl, ctx.user?.id ?? null)),
+
   activateBranch: adminProcedure
     .input(z.object({ token: z.string().trim().min(20).max(4000) }))
     .mutation(({ input }) => activateBranch(input.token)),

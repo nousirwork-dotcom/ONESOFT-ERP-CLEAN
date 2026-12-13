@@ -22,6 +22,7 @@ import { paymentMethodsRouter }     from './paymentMethods.js';
 import { zatcaRouter }              from './zatca.js';
 import { sourceCodeRouter }         from './sourceCode.js';
 import { backupRouter }             from './backup.js';
+import { maintenanceRouter }        from './maintenance.js';
 import { setupRouter }              from './setup.js';
 import { updatesRouter }            from './updates.js';
 import { brandingRouter }           from './branding.js';
@@ -171,6 +172,7 @@ const baseConfig = {
   zatca:               zatcaRouter,
   sourceCode:          sourceCodeRouter,
   backup:              backupRouter,
+  maintenance:         maintenanceRouter,
   setup:               setupRouter,
   updates:             updatesRouter,
   branding:            brandingRouter,

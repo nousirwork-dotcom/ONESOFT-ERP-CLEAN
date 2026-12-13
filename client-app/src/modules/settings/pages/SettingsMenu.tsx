@@ -84,14 +84,26 @@ export const menuSections = [
       { id: "warehouses-config",   label: "المخازن",             status: "partial", path: "/cfg/warehouses" },
       { id: "document-journals",   label: "دفاتر المستندات",     status: "partial", path: "/cfg/document-journals" },
       { id: "posting-settings",    label: "قواعد الترحيل",       status: "done", path: "/cfg/posting-settings" },
-      { id: "sync-branches",       label: "المزامنة والفروع",    status: "partial", path: "/cfg/sync" },
 
       { id: "license",             label: "الترخيص والتفعيل",               status: "done",    path: "/cfg/license" },
-      { id: "backup",              label: "النسخ الاحتياطي",                 status: "done",    path: "/cfg/backup" },
+      { id: "backup",              label: "الصيانة والإصلاح",               status: "done",    path: "/cfg/backup" },
       { id: "audit-log",           label: "سجل العمليات",                    status: "done",    path: "/cfg/audit-log" },
       { id: "system-info",         label: "معلومات النظام",                  status: "done",    path: "/cfg/system-info" },
       { id: "service-management",  label: "إدارة الخدمات والتشخيص",         status: "done",    path: "/cfg/service-management" },
       { id: "updates",             label: "التحديثات",                        status: "done",    path: "/cfg/updates" },
+    ],
+  },
+  {
+    id: "sync",
+    label: "المزامنة",
+    color: "#406B93",
+    emoji: "🔄",
+    children: [
+      { id: "sync-branches",  label: "المواقع والفروع",         status: "done", path: "/cfg/sync" },
+      { id: "sync-key",       label: "قاعدة الفرع ومفتاحه",      status: "done", path: "/cfg/sync-key" },
+      { id: "sync-handover",  label: "نقل الملكية",              status: "done", path: "/cfg/sync-handover" },
+      { id: "sync-status",    label: "حالة المزامنة",            status: "done", path: "/cfg/sync-status" },
+      { id: "sync-log",       label: "سجل عمليات المزامنة",      status: "done", path: "/cfg/sync-log" },
     ],
   },
   {

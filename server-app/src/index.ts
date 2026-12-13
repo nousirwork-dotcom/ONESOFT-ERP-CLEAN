@@ -153,6 +153,8 @@ app.post('/api/upload/logo', async (req, res) => {
 
 app.get('/api/pictures/:kind/:id', (req, res) => { void import('./lib/pictures.js').then(({ pictureHandler }) => pictureHandler(req, res)).catch((error) => { console.error('[pictures]', error instanceof Error ? error.message : error); if (!res.headersSent) res.status(500).end(); }); });
 app.get('/api/asset-photos/:id', (req, res) => { void import('./lib/pictures.js').then(({ assetPhotoHandler }) => assetPhotoHandler(req, res)).catch((error) => { console.error('[asset-photos]', error instanceof Error ? error.message : error); if (!res.headersSent) res.status(500).end(); }); });
+// The recovery page, while the database cannot be opened (services/recoveryPage.ts).
+(await import('./services/recoveryPage.js')).mountRecoveryPage(app, () => !startupReady && !!startupFailure);
 app.get('/api/health', (_req, res) => res.status(startupReady ? 200 : 503).json({
   status:    startupReady ? 'ok' : startupFailure ? 'migration_failed' : 'starting',
   ready:     startupReady,
@@ -592,7 +594,10 @@ try {
   await startMessaging();
   (await import('./services/pos.js')).startPos();
   (await import('./services/handover.js')).startHandover();
+  try { await (await import('./services/syncTransport.js')).activatePackagedBranch(); }
+  catch (error) { console.error('[sync] branch activation from the branch file failed:', error); }
   (await import('./services/syncTransport.js')).startSyncClient();
+  (await import('./services/backups.js')).startBackupScheduler();
 } catch (err) {
   console.error('[messaging] worker could not start:', err);
 }

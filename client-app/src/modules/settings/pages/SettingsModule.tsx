@@ -10,6 +10,8 @@ import { trpc } from "@/shared/lib/trpc";
 import Warehouses from "./Warehouses";
 import DocumentJournalsPage from "./DocumentJournalsPage";
 import SyncBranchesPage from "./SyncBranchesPage";
+import MaintenancePage from "./MaintenancePage";
+import SyncLogPage from "./SyncLogPage";
 import BrandingSettingsPage from "@/modules/settings/pages/BrandingSettingsPage";
 import LicenseActivationPage from "@/modules/license/pages/LicenseActivationPage";
 import { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
@@ -2108,180 +2110,6 @@ function SystemInfoPageEmbed() {
 
 // ─── Backup ────────────────────────────────────────────────────────────────────
 
-function BackupPage() {
-  const utils = trpc.useUtils();
-  const listQ     = trpc.backup.list.useQuery(undefined, { refetchInterval: 15_000 });
-  const dirQ      = trpc.backup.getDir.useQuery();
-  const logFilesQ = trpc.backup.getLogFiles.useQuery();
-  const logsQ     = trpc.backup.getLogs.useQuery({ lines: 300 });
-
-  const createM  = trpc.backup.create.useMutation({
-    onSuccess: (d) => { toast.success(`✅ تم إنشاء النسخة: ${d.name} (${d.sizeStr})`); utils.backup.list.invalidate(); },
-    onError:   (e) => toast.error(`❌ ${e.message}`),
-  });
-  const restoreM = trpc.backup.restore.useMutation({
-    onSuccess: () => { toast.success("✅ تمت الاستعادة بنجاح. أعد تحميل الصفحة."); utils.backup.list.invalidate(); },
-    onError:   (e) => toast.error(`❌ ${e.message}`),
-  });
-  const deleteM  = trpc.backup.delete.useMutation({
-    onSuccess: () => { toast.success("تم حذف النسخة"); utils.backup.list.invalidate(); },
-    onError:   (e) => toast.error(`❌ ${e.message}`),
-  });
-
-  const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'backups'|'logs'>('backups');
-
-  const backups   = listQ.data ?? [];
-  const logFiles  = logFilesQ.data ?? [];
-  const logLines  = logsQ.data?.lines ?? [];
-
-  return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">النسخ الاحتياطي والسجلات</h3>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="h-8 text-xs gap-1"
-            onClick={() => { listQ.refetch(); logFilesQ.refetch(); }}>
-            <RefreshCw className="w-3 h-3" /> تحديث
-          </Button>
-          <Button size="sm" className="h-8 text-xs gap-1"
-            disabled={createM.isPending}
-            onClick={() => createM.mutate({ label: 'backup' })}>
-            <Download className="w-3 h-3" />
-            {createM.isPending ? 'جارٍ النسخ...' : 'نسخ الآن'}
-          </Button>
-        </div>
-      </div>
-
-      {/* مجلد النسخ */}
-      {dirQ.data && (
-        <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2 font-mono flex items-center gap-2">
-          <Database className="w-3 h-3 shrink-0" />
-          مجلد النسخ: {dirQ.data.dir}
-        </div>
-      )}
-
-      {/* التبويبات */}
-      <div className="flex gap-1 border-b border-border/50">
-        {(['backups','logs'] as const).map(t => (
-          <button key={t}
-            className={`px-3 py-1.5 text-xs font-medium rounded-t transition-colors ${activeTab===t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-            onClick={() => setActiveTab(t)}>
-            {t==='backups' ? `📦 النسخ الاحتياطية (${backups.length})` : `📋 سجلات التشغيل`}
-          </button>
-        ))}
-      </div>
-
-      {/* === قسم النسخ === */}
-      {activeTab === 'backups' && (
-        <Card className="border-border/50">
-          {listQ.isLoading ? (
-            <div className="p-6 text-center text-xs text-muted-foreground">جارٍ التحميل...</div>
-          ) : backups.length === 0 ? (
-            <div className="p-6 text-center text-xs text-muted-foreground">
-              <Database className="w-8 h-8 mx-auto mb-2 opacity-30" />
-              لا توجد نسخ احتياطية بعد. اضغط "نسخ الآن" لإنشاء أول نسخة.
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-xs">اسم الملف</TableHead>
-                  <TableHead className="text-xs">الحجم</TableHead>
-                  <TableHead className="text-xs">التاريخ</TableHead>
-                  <TableHead className="text-xs">الإجراءات</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {backups.map(b => (
-                  <TableRow key={b.name}>
-                    <TableCell className="text-xs font-mono">{b.name}</TableCell>
-                    <TableCell className="text-xs">{b.sizeStr}</TableCell>
-                    <TableCell className="text-xs">{new Date(b.mtime).toLocaleString('ar-SA')}</TableCell>
-                    <TableCell>
-                      <div className="flex gap-2">
-                        <button
-                          className="text-amber-500 text-xs hover:underline disabled:opacity-40"
-                          disabled={restoreM.isPending}
-                          onClick={() => setConfirmRestore(b.name)}>
-                          استعادة
-                        </button>
-                        <button
-                          className="text-destructive text-xs hover:underline disabled:opacity-40"
-                          disabled={deleteM.isPending}
-                          onClick={() => {
-                            if (confirm(`حذف النسخة "${b.name}"؟`)) deleteM.mutate({ name: b.name });
-                          }}>
-                          حذف
-                        </button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </Card>
-      )}
-
-      {/* === قسم السجلات === */}
-      {activeTab === 'logs' && (
-        <div className="space-y-3">
-          {logFiles.length > 0 && (
-            <div className="flex gap-2 flex-wrap">
-              {logFiles.map(f => (
-                <Badge key={f.name} variant="outline" className="text-xs font-mono gap-1">
-                  {f.name} <span className="text-muted-foreground">({f.sizeStr})</span>
-                </Badge>
-              ))}
-            </div>
-          )}
-          <div className="bg-black/90 text-green-400 font-mono text-xs rounded p-3 h-64 overflow-y-auto">
-            {logLines.length === 0
-              ? <span className="text-muted-foreground">لا توجد سجلات اليوم</span>
-              : logLines.map((line, i) => (
-                <div key={i} className={`leading-5 ${line.includes('"ERROR"') ? 'text-red-400' : line.includes('"WARN"') ? 'text-yellow-400' : ''}`}>
-                  {line}
-                </div>
-              ))
-            }
-          </div>
-          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => logsQ.refetch()}>
-            <RefreshCw className="w-3 h-3" /> تحديث السجلات
-          </Button>
-        </div>
-      )}
-
-      {/* مربع تأكيد الاستعادة */}
-      {confirmRestore && (
-        <Dialog open onOpenChange={() => setConfirmRestore(null)}>
-          <DialogContent className="max-w-sm">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-amber-500">
-                <AlertTriangle className="w-4 h-4" /> تأكيد الاستعادة
-              </DialogTitle>
-            </DialogHeader>
-            <p className="text-sm">
-              سيتم استبدال بيانات قاعدة البيانات الحالية بالنسخة:<br/>
-              <span className="font-mono text-xs bg-muted px-1 rounded">{confirmRestore}</span>
-            </p>
-            <p className="text-xs text-destructive">⚠️ هذا الإجراء لا يمكن التراجع عنه</p>
-            <DialogFooter className="gap-2">
-              <Button variant="outline" size="sm" onClick={() => setConfirmRestore(null)}>إلغاء</Button>
-              <Button variant="destructive" size="sm"
-                disabled={restoreM.isPending}
-                onClick={() => { restoreM.mutate({ name: confirmRestore! }); setConfirmRestore(null); }}>
-                {restoreM.isPending ? 'جارٍ الاستعادة...' : 'استعادة الآن'}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
 // ─── Audit Log ─────────────────────────────────────────────────────────────────
 
 function AuditLogPage() {
@@ -3580,7 +3408,11 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "warehouses-config":    return <Warehouses />;
     case "document-journals":    return <DocumentJournalsPage />;
     case "posting-settings":     return <PostingRulesPage />;
-    case "sync-branches":        return <SyncBranchesPage />;
+    case "sync-branches":        return <SyncBranchesPage focus="sites" />;
+    case "sync-key":             return <SyncBranchesPage focus="sites" />;
+    case "sync-handover":        return <SyncBranchesPage focus="handover" />;
+    case "sync-status":          return <SyncBranchesPage focus="status" />;
+    case "sync-log":             return <SyncLogPage />;
     case "system-branding":      return <BrandingSettingsPage />;
     case "license":              return <LicenseActivationPage />;
 
@@ -3593,7 +3425,7 @@ function SettingsContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (
     case "electronic-invoicing-zatca": return <ElectronicInvoicingStandalone tab="zatca" />;
     case "qr-settings":          return <ElectronicInvoicingStandalone tab="qr" />;
     case "field-design":         return <FieldDesignPage />;
-    case "backup":               return <BackupPage />;
+    case "backup":               return <MaintenancePage />;
     case "audit-log":            return <AuditLogPage />;
     case "system-info":          return <SystemInfoPageEmbed />;
     case "service-management":   return <ServiceDiagnosticsPage />;

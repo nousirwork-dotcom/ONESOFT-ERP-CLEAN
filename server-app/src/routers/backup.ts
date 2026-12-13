@@ -4,56 +4,16 @@
  */
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
-import { ENV } from '../env.js';
 import { logger } from '../logger.js';
 import fs   from 'fs';
 import path from 'path';
-import { execSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { sql } from 'drizzle-orm';
+import { db } from '../db.js';
+import { backupDir as serviceBackupDir, backupSettings, listBackups as serviceList, nextBackupAt, recoverFrom, restartSoon, runBackup, saveBackupSettings } from '../services/backups.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT      = path.resolve(__dirname, '..', '..', '..');
-
-// ── مجلد النسخ الاحتياطي ──────────────────────────────────────────────────────
-function getBackupDir(): string {
-  const envDir = process.env.BACKUP_DIR;
-  if (envDir && envDir.trim()) return envDir.trim();
-  return path.join(ROOT, 'backups');
-}
-
-function ensureBackupDir(): string {
-  const dir = getBackupDir();
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-// ── اسم الملف بالتاريخ ────────────────────────────────────────────────────────
-function makeFileName(prefix = 'backup'): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${prefix}_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-}
-
-// ── قراءة قائمة النسخ ─────────────────────────────────────────────────────────
-function listBackups() {
-  const dir = getBackupDir();
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir)
-    .filter(f => f.endsWith('.sql') || f.endsWith('.dump') || f.endsWith('.zip'))
-    .map(f => {
-      const fp   = path.join(dir, f);
-      const stat = fs.statSync(fp);
-      return {
-        name:    f,
-        path:    fp,
-        size:    stat.size,
-        sizeStr: formatSize(stat.size),
-        mtime:   stat.mtime.toISOString(),
-        type:    f.endsWith('.zip') ? 'zip' : 'sql',
-      };
-    })
-    .sort((a, b) => b.mtime.localeCompare(a.mtime));
-}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024)       return `${bytes} B`;
@@ -61,111 +21,78 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// ── تنفيذ النسخ الاحتياطي ─────────────────────────────────────────────────────
-function dumpPostgres(outPath: string): void {
-  const url = new URL(ENV.dbUrl);
-  const env = {
-    ...process.env,
-    PGPASSWORD: url.password,
-  };
-  const args = [
-    '-h', url.hostname,
-    '-p', url.port || '5432',
-    '-U', url.username,
-    '-d', url.pathname.slice(1),
-    '-F', 'p',   // plain SQL
-    '-f', outPath,
-    '--no-password',
-  ];
-  const result = spawnSync('pg_dump', args, { env, encoding: 'utf-8' });
-  if (result.status !== 0) {
-    throw new Error(result.stderr || 'pg_dump failed');
-  }
-}
-
-function restorePostgres(dumpPath: string): void {
-  const url = new URL(ENV.dbUrl);
-  const env = {
-    ...process.env,
-    PGPASSWORD: url.password,
-  };
-  const args = [
-    '-h', url.hostname,
-    '-p', url.port || '5432',
-    '-U', url.username,
-    '-d', url.pathname.slice(1),
-    '-f', dumpPath,
-    '--no-password',
-    '--single-transaction',
-  ];
-  const result = spawnSync('psql', args, { env, encoding: 'utf-8' });
-  if (result.status !== 0) {
-    throw new Error(result.stderr || 'psql restore failed');
-  }
-}
-
 // ── Router ────────────────────────────────────────────────────────────────────
 export const backupRouter = router({
 
   list: protectedProcedure.query(async ({ ctx }) => {
     if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
-    return listBackups();
+    return serviceList().map((b) => ({ name: b.name, path: '', size: b.size, sizeStr: formatSize(b.size), mtime: b.mtime, type: 'sql', auto: b.auto }));
   }),
 
   getDir: protectedProcedure.query(async ({ ctx }) => {
     if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
-    return { dir: getBackupDir() };
+    return { dir: serviceBackupDir() };
   }),
 
+  /** «نسخ الآن»: a checked, compressed backup (and a copy in the second folder, if set). */
   create: protectedProcedure
     .input(z.object({ label: z.string().optional() }))
-    .mutation(async ({ ctx, input }) => {
+    .mutation(async ({ ctx }) => {
       if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
-      const dir  = ensureBackupDir();
-      const name = makeFileName(input.label ?? 'backup');
-      const file = path.join(dir, `${name}.sql`);
-
-      logger.info('backup', `creating backup: ${file}`);
-      try {
-        dumpPostgres(file);
-        const stat = fs.statSync(file);
-        logger.info('backup', `backup created: ${file} (${formatSize(stat.size)})`);
-        return { ok: true, name: path.basename(file), size: stat.size, sizeStr: formatSize(stat.size) };
-      } catch (err: any) {
-        logger.error('backup', `backup failed: ${err.message}`);
-        throw new Error(`فشل إنشاء النسخة الاحتياطية: ${err.message}`);
-      }
+      const result = await runBackup('manual', ctx.user.id);
+      if (!result.ok && !result.name) throw new Error(`فشل إنشاء النسخة الاحتياطية: ${result.error}`);
+      return { ok: result.ok, name: result.name, size: result.size ?? 0, sizeStr: formatSize(result.size ?? 0), warning: result.error ?? null };
     }),
 
+  /**
+   * «استعادة البيانات بمساعدة نسخة احتياطية سليمة»: the backup into a new
+   * database, checked, which the server uses from its restart. The database in
+   * use is kept as it was.
+   */
   restore: protectedProcedure
     .input(z.object({ name: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user?.role !== 'superadmin') throw new Error('يتطلب صلاحية المدير العام');
-      const dir  = getBackupDir();
-      const file = path.join(dir, input.name);
-      // path.resolve يُجرّد المسارات قبل المقارنة + path.sep يمنع هجوم prefix
-      // (مثال: /backups-evil يبدأ بـ /backups لكن ليس بـ /backups/)
-      const resolvedDir  = path.resolve(dir) + path.sep;
-      const resolvedFile = path.resolve(file);
-      if (!resolvedFile.startsWith(resolvedDir)) throw new Error('مسار غير صالح');
-      if (!fs.existsSync(file)) throw new Error('الملف غير موجود');
+      if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('يتطلب صلاحية مدير النظام');
+      logger.warn('backup', `recovery requested from ${input.name} by user ${ctx.user.id}`);
+      const result = await recoverFrom(input.name, ctx.user.id);
+      restartSoon();
+      return { ok: true, database: result.database };
+    }),
 
-      logger.warn('backup', `restoring from: ${file}`);
-      try {
-        restorePostgres(file);
-        logger.info('backup', 'restore completed');
-        return { ok: true };
-      } catch (err: any) {
-        logger.error('backup', `restore failed: ${err.message}`);
-        throw new Error(`فشل الاستعادة: ${err.message}`);
-      }
+  /** The automatic backup's settings, when it next runs, and the last backups' outcomes. */
+  settings: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
+    const settings = await backupSettings();
+    const next = await nextBackupAt(settings);
+    const runs = ((await db.execute(sql`
+      SELECT id, kind, started_at, finished_at, file_name, size_bytes, verified, copied, ok, error FROM backup_runs ORDER BY started_at DESC LIMIT 20`)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
+    const [last] = ((await db.execute(sql`SELECT max(started_at) AS at FROM backup_runs WHERE ok AND kind <> 'recover'`)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
+    return {
+      settings, nextAt: next ? next.toISOString() : null, dir: serviceBackupDir(),
+      lastSuccessAt: last?.at ? new Date(String(last.at)).toISOString() : null,
+      runs: runs.map((r) => ({ id: Number(r.id), kind: String(r.kind), startedAt: new Date(String(r.started_at)).toISOString(), fileName: r.file_name ? String(r.file_name) : null,
+        size: r.size_bytes == null ? null : Number(r.size_bytes), verified: r.verified === true, copied: r.copied === true, ok: r.ok === true, error: r.error ? String(r.error) : null })),
+    };
+  }),
+
+  saveSettings: protectedProcedure
+    .input(z.object({
+      enabled: z.boolean(), mode: z.enum(['daily', 'hours']), dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'وقت غير صحيح'),
+      everyHours: z.number().int().min(1).max(24), keepCount: z.number().int().min(1).max(365),
+      secondDir: z.string().trim().max(500).nullable(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
+      try { await saveBackupSettings({ ...input, secondDir: input.secondDir || null }); }
+      catch (error) { throw new Error(`تعذّر الكتابة في المجلد الثاني: ${(error as Error).message}`); }
+      return { ok: true };
     }),
 
   delete: protectedProcedure
     .input(z.object({ name: z.string() }))
     .mutation(async ({ ctx, input }) => {
       if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') throw new Error('غير مصرح');
-      const dir  = getBackupDir();
+      const dir  = serviceBackupDir();
       const file = path.join(dir, input.name);
       const resolvedDir2  = path.resolve(dir) + path.sep;
       const resolvedFile2 = path.resolve(file);
