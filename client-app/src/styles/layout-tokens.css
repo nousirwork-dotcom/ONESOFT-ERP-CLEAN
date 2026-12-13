@@ -129,6 +129,21 @@
   background: #ffffff !important;
 }
 
+.customer-form .customer-field-input {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+/* Its level's number is drawn over the right end of the list. */
+.customer-form select.customer-price-level {
+  padding-inline: 40px !important;
+}
+
+/* A value that is given, not typed: the code from its book. */
+.customer-form input.customer-field-input.customer-field-locked {
+  background: var(--muted) !important;
+}
+
 .customer-form textarea {
   height: auto !important;
   min-height: 64px !important;

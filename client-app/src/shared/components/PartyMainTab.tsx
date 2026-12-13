@@ -1,12 +1,6 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import React from "react";
 import { toast } from "sonner";
-import { Button } from "@/core/ui/button";
-import { Input } from "@/core/ui/input";
-import { Switch } from "@/core/ui/switch";
-import { FormSection } from "@/shared/components/FormWindow";
 import { trpc } from "@/shared/lib/trpc";
-
-/** What the customer's and the supplier's cards share, in the form window's look. */
 
 export type PartyEntityType = "customer" | "supplier";
 export type PartyType = "individual" | "organization";
@@ -21,105 +15,134 @@ export interface PartyMainForm {
   registrationNumber?: string;
 }
 
-export const PARTY_SELECT = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60";
-
-/** A field with its label above; `group` when it holds several controls, so the label names none of them. */
-export function PartyField({ label, hint, required, wide, group, children }: { label: string; hint?: string; required?: boolean; wide?: boolean; group?: boolean; children: ReactNode }) {
-  const Tag = group ? "div" : "label";
-  return (
-    <Tag className={`flex flex-col gap-1.5 text-sm ${wide ? "col-span-2" : ""}`} {...(group ? { role: "group", "aria-label": label } : {})}>
-      <span className="font-medium">{label}{required && <span className="text-destructive"> *</span>}</span>
-      {children}
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-    </Tag>
-  );
+interface Props {
+  entityType: PartyEntityType;
+  form: PartyMainForm;
+  onChange: (key: keyof PartyMainForm, value: string) => void;
+  nameRef?: React.RefObject<HTMLInputElement | null>;
+  /** It already has its code, which stays. */
+  coded: boolean;
+  /** The customers'/suppliers' book its code comes from. */
+  journalId: number | null;
 }
 
-/** One of a few choices, side by side. */
-export const Choice = ({ on, onClick, children, className = "" }: { on: boolean; onClick: () => void; children: ReactNode; className?: string }) => (
-  <button type="button" aria-pressed={on} onClick={onClick}
-    className={`rounded-md border px-3 py-1.5 text-sm ${on ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground"} ${className}`}>{children}</button>
-);
-
-/** A yes or no, as on the currency window. */
-export const SwitchRow = ({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (on: boolean) => void }) => (
-  <div className="flex items-center justify-between rounded-xl border bg-background px-4 py-3">
-    <label htmlFor={id} className="cursor-pointer text-sm font-medium">{label}</label>
-    <Switch id={id} checked={checked} onCheckedChange={onChange} />
-  </div>
-);
-
 const copy = {
-  customer: { who: "العميل", type: "نوع العميل", code: "كود العميل", name: "اسم العميل", phone: "رقم الجوال", books: "دفتر العملاء" },
-  supplier: { who: "المورد", type: "نوع المورد", code: "كود المورد", name: "اسم المورد", phone: "رقم جوال المورد", books: "دفتر الموردين" },
+  customer: {
+    typeTitle: "نوع العميل",
+    code: "كود العميل",
+    codePlaceholder: "مثال: CU-001",
+    name: "اسم العميل",
+    namePlaceholder: "أدخل اسم العميل...",
+    organizationName: "اسم المؤسسة",
+    phone: "رقم الجوال",
+    tax: "الرقم الضريبي",
+  },
+  supplier: {
+    typeTitle: "نوع المورد",
+    code: "كود المورد",
+    codePlaceholder: "مثال: SU-001",
+    name: "اسم المورد",
+    namePlaceholder: "أدخل اسم المورد...",
+    organizationName: "اسم المؤسسة",
+    phone: "رقم جوال المورد",
+    tax: "الرقم الضريبي",
+  },
 } as const;
+
+export function PartyMainTab({ entityType, form, onChange, nameRef, coded, journalId }: Props) {
+  const books = usePartyBooks(entityType);
+  const book = books.find(b => b.id === journalId) ?? null;
+  const labels = copy[entityType];
+  // The code is the book's next number, shown before saving; typed only where there is no book.
+  const next = trpc.documentJournals.previewNextNumber.useQuery({ journalId: journalId ?? 0 }, { enabled: !coded && !!journalId, staleTime: 0 });
+  const fromBook = coded ? !!journalId || books.length > 0 : books.length > 0;
+  const codeHint = coded ? "لا يتغير بعد الحفظ" : book ? `الرقم التالي في دفتر «${book.name}»` : books.length ? "اختر الفرع من تبويب «الحسابات»" : "لا يوجد دفتر: اكتب الكود";
+  const isOrganization = form.partyType === "organization";
+  const set = (key: keyof PartyMainForm, value: string) => onChange(key, value);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <ESection title={labels.typeTitle}>
+        <div style={{ display: "flex", gap: 8 }}>
+          <TypeBtn
+            active={!isOrganization}
+            label="🧾 فرد (فاتورة مبسطة)"
+            onClick={() => {
+              set("partyType", "individual");
+              set("taxNumber", "");
+            }}
+          />
+          <TypeBtn
+            active={isOrganization}
+            label="📋 مؤسسة (فاتورة ضريبية)"
+            onClick={() => set("partyType", "organization")}
+          />
+        </div>
+      </ESection>
+
+      <ESection title="المعلومات الأساسية">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 14px" }}>
+          <EField label={`${labels.code} *`} hint={codeHint}>
+            <EInput value={fromBook && !coded ? (book ? next.data ?? "" : "") : form.code ?? ""} onChange={v => set("code", v)} placeholder={fromBook ? "—" : labels.codePlaceholder} mono ltr readOnly={fromBook} />
+          </EField>
+          <EField label={`${isOrganization ? labels.organizationName : labels.name} *`}>
+            <EInput
+              inputRef={nameRef}
+              value={form.name ?? ""}
+              onChange={v => set("name", v)}
+              placeholder={isOrganization ? "اسم الشركة أو المؤسسة..." : labels.namePlaceholder}
+            />
+          </EField>
+          <EField label={labels.phone}>
+            <EInput value={form.phone ?? ""} onChange={v => set("phone", v)} placeholder="05xxxxxxxx" ltr />
+          </EField>
+          <EField label="البريد الإلكتروني">
+            <EInput value={form.email ?? ""} onChange={v => set("email", v)} placeholder="example@domain.com" ltr />
+          </EField>
+        </div>
+      </ESection>
+
+      <ESection
+        title="البيانات الضريبية والتجارية"
+        note={!isOrganization ? "تنطبق على المؤسسات فقط" : undefined}
+      >
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: "8px 14px",
+            opacity: isOrganization ? 1 : 0.4,
+            pointerEvents: isOrganization ? "auto" : "none",
+          }}
+        >
+          <EField label={`${labels.tax} *`}>
+            <EInput
+              value={form.taxNumber ?? ""}
+              onChange={v => set("taxNumber", v)}
+              placeholder="3xxxxxxxxxxxxxxxxx"
+              ltr
+              style={
+                isOrganization
+                  ? form.taxNumber?.trim()
+                    ? undefined
+                    : { borderColor: "var(--destructive)" }
+                  : undefined
+              }
+            />
+          </EField>
+          <EField label="رقم السجل التجاري">
+            <EInput value={form.registrationNumber ?? ""} onChange={v => set("registrationNumber", v)} placeholder="1010xxxxxx" ltr />
+          </EField>
+        </div>
+      </ESection>
+    </div>
+  );
+}
 
 /** A party's books on this database (those its user may add from). */
 export function usePartyBooks(entityType: PartyEntityType) {
   const { data: books = [] } = trpc.documentJournals.list.useQuery({ docType: entityType === "customer" ? "customers_journal" : "suppliers_journal" });
   return books;
-}
-
-interface MainProps {
-  entityType: PartyEntityType;
-  form: PartyMainForm;
-  onChange: (key: keyof PartyMainForm, value: string) => void;
-  nameRef?: RefObject<HTMLInputElement | null>;
-  partyId?: number;
-  /** It already has its code, which stays. */
-  coded: boolean;
-  /** The book its code comes from. */
-  journalId: number | null;
-}
-
-/**
- * The code: never typed where there are books, as it is the book's next number
- * (shown before saving); typed, and required, only where there is none.
- */
-function CodeField({ entityType, form, onChange, coded, journalId }: MainProps) {
-  const labels = copy[entityType];
-  const books = usePartyBooks(entityType);
-  const book = books.find(b => b.id === journalId) ?? null;
-  const next = trpc.documentJournals.previewNextNumber.useQuery({ journalId: journalId ?? 0 }, { enabled: !coded && !!journalId, staleTime: 0 });
-  if (coded && (journalId || books.length > 0)) return <PartyField label={labels.code} hint="لا يتغير بعد الحفظ."><Input readOnly dir="ltr" className="bg-muted/50 text-left font-mono" value={form.code ?? ""} /></PartyField>;
-  if (!coded && books.length > 0) return (
-    <PartyField label={labels.code} required hint={book ? `الرقم التالي في دفتر «${book.name}»، ويُثبَّت عند الحفظ.` : `اختر فرع ${labels.who} من تبويب «الحسابات» ليأخذ كوده من دفتره.`}>
-      <Input readOnly tabIndex={-1} dir="ltr" className="bg-muted/50 text-left font-mono" value={book ? next.data ?? "" : ""} placeholder={book ? "..." : "—"} />
-    </PartyField>
-  );
-  return (
-    <PartyField label={labels.code} required hint={`لا يوجد ${labels.books}: أنشئه من «دفاتر المستندات» ليُعطى الكود منه، أو اكتب الكود.`}>
-      <Input required dir="ltr" className="text-left font-mono" value={form.code ?? ""} onChange={e => onChange("code", e.target.value)} />
-    </PartyField>
-  );
-}
-
-export function PartyMainTab(props: MainProps) {
-  const { entityType, form, onChange, nameRef } = props;
-  const labels = copy[entityType];
-  const organization = form.partyType === "organization";
-  return (
-    <>
-      <div className="grid grid-cols-2 gap-3" role="group" aria-label={labels.type}>
-        <Choice className="py-2" on={!organization} onClick={() => { onChange("partyType", "individual"); onChange("taxNumber", ""); }}>فرد (فاتورة مبسطة)</Choice>
-        <Choice className="py-2" on={organization} onClick={() => onChange("partyType", "organization")}>مؤسسة (فاتورة ضريبية)</Choice>
-      </div>
-      <FormSection title="المعلومات الأساسية">
-        <CodeField {...props} />
-        <PartyField label={organization ? "اسم المؤسسة" : labels.name} required>
-          <Input ref={nameRef} required value={form.name ?? ""} onChange={e => onChange("name", e.target.value)} />
-        </PartyField>
-        <PartyField label={labels.phone}><Input dir="ltr" className="text-left" value={form.phone ?? ""} onChange={e => onChange("phone", e.target.value)} placeholder="05xxxxxxxx" /></PartyField>
-        <PartyField label="البريد الإلكتروني"><Input dir="ltr" className="text-left" value={form.email ?? ""} onChange={e => onChange("email", e.target.value)} placeholder="example@domain.com" /></PartyField>
-      </FormSection>
-      {organization && (
-        <FormSection title="البيانات الضريبية والتجارية" hint="تظهر في الفاتورة الضريبية.">
-          <PartyField label="الرقم الضريبي" required><Input required dir="ltr" className="text-left font-mono" value={form.taxNumber ?? ""} onChange={e => onChange("taxNumber", e.target.value)} placeholder="3xxxxxxxxxxxxx3" /></PartyField>
-          <PartyField label="رقم السجل التجاري"><Input dir="ltr" className="text-left font-mono" value={form.registrationNumber ?? ""} onChange={e => onChange("registrationNumber", e.target.value)} placeholder="1010xxxxxx" /></PartyField>
-        </FormSection>
-      )}
-    </>
-  );
 }
 
 /**
@@ -137,66 +160,139 @@ export function PartyAccountsTab({ entityType, partyId, coded, journalId, onJour
   // The branches that have a book here; a book with no warehouse belongs to the head office.
   const branchKey = (b: { warehouseId: number | null }) => (b.warehouseId == null ? "hq" : String(b.warehouseId));
   const branches = [...new Map(books.map(b => [branchKey(b), b.warehouseId == null ? "المركز الرئيسي" : (warehouses.find(w => w.id === b.warehouseId)?.name ?? `مخزن ${b.warehouseId}`)])).entries()];
-  const [branch, setBranch] = useState<string>(book ? branchKey(book) : "");
-  useEffect(() => { setBranch(book ? branchKey(book) : ""); }, [book?.id, partyId]);
+  const [branch, setBranch] = React.useState<string>(book ? branchKey(book) : "");
+  React.useEffect(() => { setBranch(book ? branchKey(book) : ""); }, [book?.id, partyId]);
   const branchBooks = books.filter(b => branchKey(b) === branch);
   const chooseBranch = (key: string) => {
     setBranch(key);
     const inBranch = books.filter(b => branchKey(b) === key);
     onJournalChange(inBranch.length === 1 ? inBranch[0].id : null);
   };
-  const named = (b: { name: string; numberPrefix: string | null }) => (b.numberPrefix ? `${b.numberPrefix} — ${b.name}` : b.name);
   const gathering = book?.partyParentAccountId ? accounts.find(a => a.id === book.partyParentAccountId) : null;
-  const { who } = copy[entityType];
+  const who = entityType === "customer" ? "العميل" : "المورد";
   return (
-    <>
-      <FormSection title="الفرع والربط" hint={`كل فرع له ${entityType === "customer" ? "عملاؤه" : "موردوه"}: الكود من دفتر الفرع، والحساب تحت حسابه التجميعي.`}>
-        <PartyField label={`فرع ${who}`} required={!coded && books.length > 0} hint={coded ? "لا يتغير بعد الحفظ." : undefined}>
-          <select className={PARTY_SELECT} required={!coded && books.length > 0} disabled={coded} value={branch}
-            onInvalid={e => e.currentTarget.setCustomValidity(`اختر فرع ${who} ليأخذ كوده من دفتره`)} onChange={e => { e.target.setCustomValidity(""); chooseBranch(e.target.value); }}>
-            <option value="">{coded ? "—" : branches.length ? "اختر الفرع" : "لا توجد دفاتر"}</option>
-            {branches.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
-        </PartyField>
-        {branchBooks.length > 1 && !coded ? (
-          <PartyField label="الدفتر" required hint="للفرع أكثر من دفتر: اختر واحدًا.">
-            <select className={PARTY_SELECT} required value={journalId ?? ""}
-              onInvalid={e => e.currentTarget.setCustomValidity("اختر الدفتر الذي يأخذ منه الكود")} onChange={e => { e.target.setCustomValidity(""); if (e.target.value) onJournalChange(Number(e.target.value)); }}>
-              <option value="">اختر الدفتر</option>
-              {branchBooks.map(b => <option key={b.id} value={b.id}>{named(b)}</option>)}
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <ESection title="الفرع والربط">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 14px" }}>
+          <EField label={`فرع ${who}`} hint={coded ? "لا يتغير بعد الحفظ" : `كل فرع له ${entityType === "customer" ? "عملاؤه" : "موردوه"}: يُرقَّم الكود من دفتر الفرع، ويأتي منه الحساب التجميعي`}>
+            <select aria-label={`فرع ${who}`} className="customer-field-input" disabled={coded} value={branch}
+              onChange={e => chooseBranch(e.target.value)} style={{ height: 30, width: "100%" }}>
+              <option value="">{coded ? "—" : branches.length ? "اختر الفرع" : "لا توجد دفاتر"}</option>
+              {branches.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
-          </PartyField>
-        ) : <PartyField label="الدفتر" hint="يأتي من الفرع."><Input readOnly tabIndex={-1} className="bg-muted/50" value={book ? named(book) : "—"} /></PartyField>}
-        <PartyField wide label="الحساب التجميعي (حساب الأستاذ)" hint="من «الروابط المحاسبية» للدفتر، ولا يُغيَّر هنا.">
-          <Input readOnly tabIndex={-1} className={`bg-muted/50 ${gathering || !book ? "" : "text-destructive"}`}
-            value={gathering ? `${gathering.code} — ${gathering.name}` : book ? `لم يُحدَّد في «الروابط المحاسبية» لدفتر «${book.name}»` : "—"} />
-        </PartyField>
-      </FormSection>
+          </EField>
+          <EField label="الدفتر" hint={branchBooks.length > 1 && !coded ? "للفرع أكثر من دفتر: اختر واحدًا" : "يأتي من الفرع"}>
+            {branchBooks.length > 1 && !coded ? (
+              <select aria-label="الدفتر" className="customer-field-input" value={journalId ?? ""} onChange={e => onJournalChange(Number(e.target.value) || null)} style={{ height: 30, width: "100%" }}>
+                <option value="">اختر الدفتر</option>
+                {branchBooks.map(b => <option key={b.id} value={b.id}>{b.numberPrefix ? `${b.numberPrefix} — ${b.name}` : b.name}</option>)}
+              </select>
+            ) : (
+              <div className="customer-field-input" style={{ height: 30, display: "flex", alignItems: "center", padding: "0 8px", background: "var(--muted)" }}>
+                {book ? (book.numberPrefix ? `${book.numberPrefix} — ${book.name}` : book.name) : "—"}
+              </div>
+            )}
+          </EField>
+          <EField label="الحساب التجميعي (حساب الأستاذ)" hint="من «الروابط المحاسبية» للدفتر، ولا يُغيَّر هنا">
+            <div className="customer-field-input" style={{ height: 30, display: "flex", alignItems: "center", padding: "0 8px", background: "var(--muted)", color: gathering || !book ? undefined : "#B45309" }}>
+              {gathering ? <span><b dir="ltr" style={{ fontFamily: "monospace" }}>{gathering.code}</b> — {gathering.name}</span>
+                : book ? `لم يُحدَّد في «الروابط المحاسبية» لدفتر «${book.name}»` : "—"}
+            </div>
+          </EField>
+        </div>
+      </ESection>
       <OwnAccount kind={entityType} partyId={partyId} book={book} />
-    </>
+    </div>
   );
 }
 
 /** The file's own account in the chart: entries name it by its code. */
 function OwnAccount({ kind, partyId, book }: { kind: PartyEntityType; partyId?: number; book?: { name: string; partyParentAccountId?: number | null } | null }) {
-  const utils = trpc.useUtils();
-  const { data: owners } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 });
-  const { data: settings } = trpc.ownAccounts.settings.useQuery(undefined, { staleTime: 60_000 });
-  const open = trpc.ownAccounts.open.useMutation({
-    onSuccess: async () => { toast.success("فُتح الحساب"); await Promise.all([utils.ownAccounts.invalidate(), utils.accounts.invalidate()]); },
-    onError: e => toast.error(e.message),
-  });
-  const mine = partyId ? owners?.find(o => o.kind === kind && o.partyId === partyId) : undefined;
+  const utils = trpc.useUtils(); const { data: owners } = trpc.ownAccounts.owners.useQuery(undefined, { staleTime: 30_000 }); const { data: settings } = trpc.ownAccounts.settings.useQuery(undefined, { staleTime: 60_000 });
+  const open = trpc.ownAccounts.open.useMutation({ onSuccess: async () => { toast.success("فُتح الحساب"); await Promise.all([utils.ownAccounts.invalidate(), utils.accounts.invalidate()]); }, onError: e => toast.error(e.message) });
+  const mine = owners?.find(o => o.kind === kind && o.partyId === partyId);
   const parent = (book?.partyParentAccountId ?? null) || (kind === "customer" ? settings?.customerParent : settings?.supplierParent);
-  const note = "text-sm text-muted-foreground";
   return (
-    <FormSection title={`حساب ${copy[kind].who} في الدليل`}>
-      <div className="col-span-2">
-        {mine ? <p className="text-sm">الحساب: <b dir="ltr" className="font-mono">{mine.accountCode}</b> — {mine.accountName}</p>
-          : !parent ? <p className={note}>{book ? `حدد الحساب التجميعي في «الروابط المحاسبية» لدفتر «${book.name}» قبل الحفظ.` : "لم يُحدَّد حساب تجميعي."}</p>
-          : partyId ? <Button type="button" variant="outline" disabled={open.isPending} onClick={() => open.mutate({ kind, id: partyId })}>فتح حساب في الدليل</Button>
-          : <p className={note}>{book || settings?.openOnSave ? "يُفتح حسابه في الدليل عند الحفظ." : "بعد الحفظ يمكن فتح حسابه في الدليل."}</p>}
+    <ESection title={`حساب ${kind === "customer" ? "العميل" : "المورد"} في الدليل`}>
+      {mine ? <p style={{ fontSize: 13 }}>الحساب: <b dir="ltr" style={{ fontFamily: "monospace" }}>{mine.accountCode}</b> - {mine.accountName}</p>
+        : !parent ? <p style={{ fontSize: 12, color: "#777" }}>{book ? `حدد الحساب التجميعي في «الروابط المحاسبية» لدفتر «${book.name}» قبل الحفظ.` : "لم يُحدَّد حساب تجميعي، فيُقيَّد على الحساب العام."}</p>
+        : partyId ? <button type="button" className="customer-field-input" disabled={open.isPending} onClick={() => open.mutate({ kind, id: partyId })} style={{ height: 30, padding: "0 12px", cursor: "pointer", fontSize: 13 }}>فتح حساب في الدليل</button>
+        : <p style={{ fontSize: 12, color: "#777" }}>{settings?.openOnSave ? "يُفتح حسابه في الدليل عند الحفظ." : "بعد الحفظ يمكن فتح حسابه في الدليل."}</p>}
+    </ESection>
+  );
+}
+
+function ESection({ title, children, note }: {
+  title: string;
+  children: React.ReactNode;
+  note?: string;
+}) {
+  return (
+    <div className="customer-section" style={{ border: "1px solid var(--border)", borderRadius: 4, overflow: "hidden", background: "color-mix(in srgb, var(--muted) 20%, var(--card))" }}>
+      <div style={{ borderBottom: "1px solid var(--border)", padding: "0 10px", minHeight: 28, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <span className="customer-section-title" style={{ fontSize: 10, lineHeight: "28px", fontWeight: 800, color: "var(--foreground)" }}>{title}</span>
+        {note && <span className="customer-section-note" style={{ fontSize: 9, color: "#777" }}>{note}</span>}
       </div>
-    </FormSection>
+      <div style={{ padding: "8px 10px" }}>{children}</div>
+    </div>
+  );
+}
+
+function EField({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <span className="customer-field-label" style={{ fontSize: 10, fontWeight: 700, color: "#42474b" }}>
+        {label}
+        {hint && <small style={{ fontSize: 8, fontWeight: 400, color: "#888", marginRight: 4 }}>({hint})</small>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function EInput({ value, onChange, placeholder, ltr, mono, inputRef, readOnly, style }: {
+  value: string; readOnly?: boolean;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  ltr?: boolean;
+  mono?: boolean;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      readOnly={readOnly}
+      tabIndex={readOnly ? -1 : undefined}
+      value={value}
+      onChange={e => onChange(e.target.value)}
+      placeholder={placeholder}
+      dir={ltr ? "ltr" : "rtl"}
+      className={`customer-field-input${readOnly ? " customer-field-locked" : ""}`}
+      style={{ height: 30, fontSize: 13, fontFamily: mono ? "monospace" : "inherit", ...style }}
+    />
+  );
+}
+
+function TypeBtn({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        flex: 1,
+        padding: "8px 12px",
+        borderRadius: 4,
+        cursor: "pointer",
+        border: `1px solid ${active ? "var(--primary)" : "var(--border)"}`,
+        background: active ? "var(--primary)" : "var(--background)",
+        color: active ? "var(--primary-foreground)" : "var(--muted-foreground)",
+        textAlign: "center",
+        fontSize: 12,
+        fontWeight: active ? 700 : 500,
+      }}
+    >
+      {label}
+    </button>
   );
 }
