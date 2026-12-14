@@ -41,7 +41,7 @@ type JournalForm = {
   userGroup: string; user: string; warehouse: string; currency: string;
   /** The book's own site, or "by-warehouse": its warehouse's. */
   site: string;
-  systemOnly: boolean; autoSerial: boolean; firstNum: string; digits: string;
+  autoSerial: boolean; firstNum: string; digits: string;
   lastNum: string; printTemplate: string; printTemplate2: string;
   printOnSave: boolean;
   resetFrequency: string;
@@ -108,7 +108,7 @@ type DocComponent = {
 const EMPTY: JournalForm = {
   nameAr: "", nameEn: "", fixedPart: "", docType: "",
   transferMode: "manual", transferWeekday: "6", transferTime: "00:00", partyParent: null, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
-  systemOnly: false, autoSerial: false, firstNum: "1", digits: "6",
+  autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
   printOnSave: false,
   resetFrequency: "none",
@@ -570,7 +570,6 @@ function dbToForm(j: DBJournal): JournalForm {
     user:              j.allowedUserId != null ? String(j.allowedUserId) : "",
     warehouse:         j.warehouseId != null ? String(j.warehouseId) : "",
     site:              j.siteId != null ? String(j.siteId) : "by-warehouse",
-    systemOnly:        false,
     autoSerial:        j.autoSerial ?? false,
     firstNum:          String(j.firstNumber ?? 1),
     digits:            String(j.numDigits ?? 6),
@@ -1315,9 +1314,6 @@ export default function DocumentJournalsPage() {
                     </R>
                   </div>
                   <BookGivenTo journalId={editId} limited={!!(form.userGroup || form.user)} />
-                  <div className="mt-2">
-                    <CB label="للمستندات التي يصدرها النظام فقط" checked={form.systemOnly} onChange={v => set("systemOnly", v)} />
-                  </div>
                 </P>
 
                 <P title="ربط العملاء والموردين بالدفتر">
