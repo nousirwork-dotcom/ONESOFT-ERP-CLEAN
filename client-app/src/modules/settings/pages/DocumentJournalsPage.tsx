@@ -43,7 +43,7 @@ type JournalForm = {
   site: string;
   systemOnly: boolean; autoSerial: boolean; firstNum: string; digits: string;
   lastNum: string; printTemplate: string; printTemplate2: string;
-  printOnSave: boolean; status: string; postingMethod: string;
+  printOnSave: boolean;
   resetFrequency: string;
   // ── ترقيم المسودات ──
   draftAutoSerial: boolean; draftFixedPart: string; draftFirstNum: string;
@@ -110,7 +110,7 @@ const EMPTY: JournalForm = {
   transferMode: "manual", transferWeekday: "6", transferTime: "00:00", partyParent: null, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
   systemOnly: false, autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
-  printOnSave: false, status: "ready", postingMethod: "normal",
+  printOnSave: false,
   resetFrequency: "none",
   draftAutoSerial: false, draftFixedPart: "DRAFT", draftFirstNum: "1",
   draftDigits: "6", draftLastNum: "999999", draftResetFrequency: "none",
@@ -578,8 +578,6 @@ function dbToForm(j: DBJournal): JournalForm {
     printTemplate:     j.printTemplate ?? "",
     printTemplate2:    j.printTemplate2 ?? "",
     printOnSave:       j.printOnSave ?? false,
-    status:            "ready",
-    postingMethod:     "normal",
     currency:          j.defaultCurrency ?? "",
     resetFrequency:    j.resetFrequency ?? "none",
     draftAutoSerial:   (j as any).draftAutoSerial ?? false,
@@ -1161,7 +1159,6 @@ export default function DocumentJournalsPage() {
                     </div>
                     {j.name2 && <span className="text-[10px] text-slate-400 truncate w-full" dir="ltr">{j.name2}</span>}
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">مستعد</span>
                       {j.autoSerial && (
                         <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">تسلسل تلقائي</span>
                       )}
@@ -1463,9 +1460,9 @@ export default function DocumentJournalsPage() {
               </P>
 
               {/* ── خيارات الطباعة ── */}
-              <div className="grid grid-cols-2 gap-3">
+              <div>
                 <P title="نماذج الطباعة">
-                  <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-x-5 gap-y-2.5">
                     <R label="النموذج الأساسي">
                       <FS id="printTemplate" value={form.printTemplate} onValueChange={v => set("printTemplate", v)}>
                         {(templates ?? []).filter(t => t.code === form.printTemplate).map(t => (
@@ -1488,28 +1485,7 @@ export default function DocumentJournalsPage() {
                     </R>
                     <div className="flex items-center gap-4 mt-1">
                       <CB label="طباعة مع الحفظ" checked={form.printOnSave} onChange={v => set("printOnSave", v)} />
-                      {(["ready", "pending"] as const).map((v, i) => (
-                        <label key={v} className="flex items-center gap-1.5 cursor-pointer select-none">
-                          <input type="radio" className="w-3.5 h-3.5 accent-primary"
-                            checked={form.status === v} onChange={() => set("status", v)} />
-                          <span className="text-[11px] text-slate-600">{["مستعد", "معلق"][i]}</span>
-                        </label>
-                      ))}
                     </div>
-                  </div>
-                </P>
-
-                <P title="أسلوب الترحيل">
-                  <div className="space-y-2 mt-0.5">
-                    {(["normal", "onSave", "immediate", "daily"] as const).map((v, idx) => (
-                      <label key={v} className="flex items-center gap-1.5 cursor-pointer select-none">
-                        <input type="radio" className="w-3.5 h-3.5 accent-primary"
-                          checked={form.postingMethod === v} onChange={() => set("postingMethod", v)} />
-                        <span className="text-[11px] text-slate-600">
-                          {["ترحيل طبيعي (يدوي)", "ترحيل مع الحفظ", "ترحيل فوري", "ترحيل يومي دفعة واحدة"][idx]}
-                        </span>
-                      </label>
-                    ))}
                   </div>
                 </P>
               </div>

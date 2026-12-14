@@ -1,5 +1,6 @@
 import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import VoucherSheet from "@/shared/components/VoucherSheet";
+import { usePrintOnSave } from "@/shared/hooks/usePrintOnSave";
 import { EntryRelationsCount, RelatedCount, RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
 import OwnershipBar from "@/shared/components/OwnershipBar";
@@ -633,6 +634,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const openingBooks     = (jeBooksQuery.data ?? []).filter(b => b.docType === "opening_entry");
   const jeBooks          = voucherType === "opening" && openingBooks.length ? openingBooks : (jeBooksQuery.data ?? []).filter(b => b.docType === "journal_entry");
 
+  const printOnSave = usePrintOnSave();
   const createMutation = trpc.journal.create.useMutation({
     onSuccess: (data) => {
       const postingError = "postingError" in data ? data.postingError : undefined;
@@ -645,6 +647,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       localStorage.removeItem(DRAFT_KEY);
       journalListQuery.refetch();
       nextNumberQuery.refetch();
+      void printOnSave(data, () => setPrinting(true));
       setDirty(false);
       saveResolveRef.current?.(true);
       saveResolveRef.current = null;
@@ -1539,6 +1542,12 @@ interface VoucherPrintData {
   notes?: string;
   voucherType: "receipt" | "payment";
 }
+type SavedVoucher = { id: number; voucherNumber: string; voucherDate: string | Date; receivedFrom?: string | null; paidTo?: string | null; amount: string | null; paymentMethod: string | null; description: string | null; notes: string | null };
+/** A saved voucher as the print window takes it. */
+const toPrint = (v: SavedVoucher, voucherType: VoucherPrintData["voucherType"]): VoucherPrintData => ({
+  id: v.id, voucherNumber: v.voucherNumber, voucherDate: v.voucherDate, party: v.receivedFrom ?? v.paidTo ?? "", amount: v.amount ?? "0",
+  paymentMethod: String(v.paymentMethod ?? "cash"), description: v.description ?? undefined, notes: v.notes ?? undefined, voucherType,
+});
 function VoucherPrintModal({ data, docType, onClose }: {
   data: VoucherPrintData;
   docType: "receipt_voucher" | "payment_voucher";
@@ -1763,6 +1772,7 @@ function ReceiptVoucherPage() {
   const costCentersQuery = trpc.costCenters.list.useQuery();
   const listQuery = trpc.receiptVouchers.list.useQuery();
   const ownership = useOwnershipOf("receipt", (listQuery.data ?? []).map(r => r.id));
+  const printOnSave = usePrintOnSave();
   const createMutation = trpc.receiptVouchers.create.useMutation({
     onSuccess: (data) => {
       if (data.postingError)
@@ -1773,6 +1783,7 @@ function ReceiptVoucherPage() {
       setShowForm(false);
       setForm(p => ({ ...p, party: "", receivedFrom: "", amount: "", description: "", checkNumber: "", notes: "" }));
       setDirty(false);
+      void printOnSave(data, () => setPrintVoucher(toPrint(data, "receipt")));
       saveResolveRef.current?.(true);
       saveResolveRef.current = null;
     },
@@ -1802,10 +1813,7 @@ function ReceiptVoucherPage() {
     setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
     setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
   };
-  const printOf = (v: Voucher) => setPrintVoucher({
-    id: v.id, voucherNumber: v.voucherNumber, voucherDate: v.voucherDate, party: v.receivedFrom ?? "", amount: v.amount ?? "0",
-    paymentMethod: String(v.paymentMethod ?? "cash"), description: v.description ?? undefined, notes: v.notes ?? undefined, voucherType: "receipt",
-  });
+  const printOf = (v: Voucher) => setPrintVoucher(toPrint(v, "receipt"));
   /** A new, empty voucher in the same window. */
   const newVoucher = () => {
     setEditing(null); setDirty(false);
@@ -1980,6 +1988,7 @@ function PaymentVoucherPage() {
   const accountsQuery = trpc.accounts.list.useQuery();
   const listQuery = trpc.paymentVouchers.list.useQuery();
   const ownership = useOwnershipOf("payment", (listQuery.data ?? []).map(r => r.id));
+  const printOnSave = usePrintOnSave();
   const createMutation = trpc.paymentVouchers.create.useMutation({
     onSuccess: (data) => {
       if (data.postingError)
@@ -1990,6 +1999,7 @@ function PaymentVoucherPage() {
       setShowForm(false);
       setForm(p => ({ ...p, party: "", paidTo: "", amount: "", description: "", checkNumber: "", notes: "" }));
       setDirty(false);
+      void printOnSave(data, () => setPrintVoucher(toPrint(data, "payment")));
       saveResolveRef.current?.(true);
       saveResolveRef.current = null;
     },
@@ -2107,19 +2117,7 @@ function PaymentVoucherPage() {
                     setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
                     setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
                   }} />
-                  <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => {
-                    setPrintVoucher({
-                      id: v.id,
-                      voucherNumber: v.voucherNumber,
-                      voucherDate: v.voucherDate,
-                      party: v.paidTo ?? "",
-                      amount: v.amount ?? "0",
-                      paymentMethod: String(v.paymentMethod ?? "cash"),
-                      description: v.description ?? undefined,
-                      notes: v.notes ?? undefined,
-                      voucherType: "payment",
-                    });
-                  }}><Printer className="w-3 h-3" /></Button>
+                  <Button variant="ghost" size="sm" className="h-6 text-xs" aria-label={`طباعة ${v.voucherNumber}`} onClick={() => setPrintVoucher(toPrint(v, "payment"))}><Printer className="w-3 h-3" /></Button>
                 </TableCell>
               </TableRow>
             ))}

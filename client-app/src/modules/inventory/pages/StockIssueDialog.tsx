@@ -27,7 +27,7 @@ type Props = {
   warehouses: Array<{ id: number; name: string }>;
   products: any[];
   onClose: () => void;
-  onSaved: (saved: { voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
+  onSaved: (saved: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
 };
 
 const localToday = () => {

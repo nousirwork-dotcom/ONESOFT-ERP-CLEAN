@@ -31,7 +31,7 @@ type Line = {
 type Props = {
   edited?: EditedVoucher;
   open: boolean; onClose: () => void; warehouses: Warehouse[];
-  suppliers: Supplier[]; products: Product[]; onSaved: (saved: { voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
+  suppliers: Supplier[]; products: Product[]; onSaved: (saved: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
   registerClose?: (closeRequest: () => void) => void;
 };
 

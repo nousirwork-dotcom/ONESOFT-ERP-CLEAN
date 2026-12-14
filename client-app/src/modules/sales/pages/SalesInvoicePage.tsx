@@ -14,6 +14,7 @@ import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Hand, LayoutList, Plus, Save, X } from "lucide-react";
 import { TouchPad, TouchSide, type TouchItem } from "../components/InvoiceTouchPanel";
+import { usePrintOnSave } from "@/shared/hooks/usePrintOnSave";
 import { RelatedCount } from "@/shared/components/RelatedDocuments";
 import { InvoiceRelatedDocs } from "../components/InvoiceReceipt";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
@@ -678,6 +679,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     },
   });
 
+  const printOnSave = usePrintOnSave();
   const updateMutation = trpc.salesInvoices.update.useMutation({
     onSuccess: (data) => {
       setIsPosted(data.isPosted ?? false);
@@ -1446,7 +1448,11 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         pendingCreatePayloadRef.current = null;
         if (data.invoiceNumber) setInvoiceNumber(data.invoiceNumber);
         setInvoiceStatus(isFullPaid ? "paid" : "confirmed");
+        // Issued now, with the seller's name and tax number on it: without them it is not printed.
+        setSellerLegalNameSnapshot(effectiveSellerLegalName);
+        setSellerTaxNumberSnapshot(effectiveSellerTaxNumber);
         setNavInvoiceId(draftId); // يُحفّز إعادة جلب بيانات الفاتورة المحدّثة
+        void printOnSave({ journalId: payload.journalId }, () => setShowPrintModal(true));
         return draftId;
       } catch (error) {
         skipUpdateToast.current = false;
@@ -1481,7 +1487,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       toast.error(`فشل حفظ الفاتورة: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
-  }, [updateMutation, createMutation, netTotal, customerId]);
+  }, [updateMutation, createMutation, netTotal, customerId, printOnSave, effectiveSellerLegalName, effectiveSellerTaxNumber]);
 
   // ── التحقق من أن الفاتورة الجديدة لا تحتوي على أي بيانات مُدخلة ──────────────
   const isInvoiceEmpty = useCallback(() => {

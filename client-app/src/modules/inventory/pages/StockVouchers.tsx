@@ -1,3 +1,4 @@
+import { usePrintOnSave } from "@/shared/hooks/usePrintOnSave";
 import { RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import { forDocuments } from "@/shared/lib/documentProducts";
@@ -78,11 +79,13 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
   const remove = trpc.stockVouchers.delete.useMutation(done("تم حذف السند"));
   const busy = post.isPending || unpost.isPending || remove.isPending;
   const warehouseName = (id: number | null) => (warehouses as any[]).find((w) => w.id === id)?.name ?? "—";
-  const saved = (voucher: { voucherNumber: string; isPosted: boolean; postingError?: string }) => {
+  const printOnSave = usePrintOnSave();
+  const saved = (voucher: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => {
     setCreating(false);
     void utils.stockVouchers.list.invalidate();
     if (voucher.postingError) toast.warning(`السند ${voucher.voucherNumber} اتحفظ، لكن الترحيل لم يتم`, { description: voucher.postingError, duration: 10000 });
     else toast.success(`تم حفظ السند ${voucher.voucherNumber}${voucher.isPosted ? " وترحيله" : ""}`);
+    void printOnSave(voucher, () => setPrintId(voucher.id));
   };
 
   return (
