@@ -1,3 +1,4 @@
+import { todayISO } from "@/shared/utils/dateUtils";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 /**
  * RePurchasesPage.tsx -- البيان التفصيلي للمشتريات (Phase 3c)
@@ -71,7 +72,7 @@ interface StmtForm {
   defaultTaxRate: string; notes: string;
 }
 const EMPTY_STMT: StmtForm = {
-  name: "", project: "", dateFrom: new Date().toISOString().split("T")[0], dateTo: new Date().toISOString().split("T")[0],
+  name: "", project: "", dateFrom: todayISO(), dateTo: todayISO(),
   defaultTaxRate: "15", notes: ""
 };
 
@@ -81,7 +82,7 @@ interface InvForm {
   notes: string; attachmentUrl: string;
 }
 const EMPTY_INV: InvForm = {
-  supplierName: "", supplierTaxId: "", invoiceDate: new Date().toISOString().split("T")[0], invoiceNumber: "",
+  supplierName: "", supplierTaxId: "", invoiceDate: todayISO(), invoiceNumber: "",
   totalValue: "", notes: "", attachmentUrl: ""
 };
 

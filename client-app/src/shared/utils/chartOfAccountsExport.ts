@@ -1,3 +1,4 @@
+import { todayISO } from "@/shared/utils/dateUtils";
 import { printOut } from "@/shared/lib/print/directPrint";
 import { footHtml, type PlacedSign } from "@/shared/lib/signatures";
 import * as XLSX from "xlsx";
@@ -150,7 +151,7 @@ export function exportToExcel(rows: FlatRow[], companyName: string, userName: st
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "شجرة الحسابات");
-  XLSX.writeFile(wb, `شجرة-الحسابات-${new Date().toISOString().split("T")[0]}.xlsx`);
+  XLSX.writeFile(wb, `شجرة-الحسابات-${todayISO()}.xlsx`);
 }
 
 // ── Word Export (HTML-based .doc) ─────────────────────────────────────────────
@@ -620,7 +621,7 @@ function esc(s: string) {
 }
 
 function ts() {
-  return new Date().toISOString().split("T")[0];
+  return todayISO();
 }
 
 function downloadBlob(content: string, filename: string, mimeType: string) {

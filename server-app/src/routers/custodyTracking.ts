@@ -295,7 +295,7 @@ export const custodyTrackingRouter = router({
             </tr>
             <tr>
               <td style="padding:4px 8px;font-weight:bold">تاريخ الكشف:</td>
-              <td style="padding:4px 8px">${new Date().toISOString().slice(0, 10)}</td>
+              <td style="padding:4px 8px">${new Date().toLocaleDateString('en-CA')}</td>
               <td style="padding:4px 8px;font-weight:bold">آخر تحديث:</td>
               <td style="padding:4px 8px">${record.updatedAt ? new Date(record.updatedAt).toLocaleString('ar-SA') : '—'}</td>
             </tr>

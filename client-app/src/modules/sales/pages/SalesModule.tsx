@@ -6,7 +6,7 @@ import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
-import { fmtDate } from "@/shared/utils/dateUtils";
+import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import CustomerFormDialog from "@/shared/components/CustomerFormDialog";
 import SalesInvoicePageNew from "./SalesInvoicePage";
 import SalesQuotation from "./SalesQuotation";
@@ -470,7 +470,7 @@ function SalesOverview({
 function SalesInvoicePage() {
   const [items, setItems] = useState<{ id: number; name: string; qty: number; price: number; discount: number }[]>([]);
   const [search, setSearch] = useState("");
-  const [invoiceFormDate, setInvoiceFormDate] = useState(new Date().toISOString().split("T")[0]);
+  const [invoiceFormDate, setInvoiceFormDate] = useState(todayISO());
   const { data: products } = trpc.products.list.useQuery({ search }, { select: forDocuments });
 
   const addItem = (p: any) => {
@@ -1666,7 +1666,7 @@ function DeliveryOrderPage() {
     { id: 3, name: "ماوس لاسلكي",            orderedQty: 20, deliveredQty: 20, unit: "قطعة" },
   ]);
   const [status, setStatus] = useState("pending");
-  const [doDate, setDoDate] = useState(new Date().toISOString().split("T")[0]);
+  const [doDate, setDoDate] = useState(todayISO());
 
   const statusOptions = [
     { value: "pending",   label: "معلق",        color: "bg-amber-100 text-amber-700" },
@@ -2173,7 +2173,7 @@ function SalesTransactionsView() {
 
 function SalesInvoiceListView() {
   const utils = trpc.useUtils();
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayISO();
   const [datePeriod, setDatePeriod] = useState("today");
   const [dateFrom, setDateFrom]     = useState(today);
   const [dateTo, setDateTo]         = useState(today);

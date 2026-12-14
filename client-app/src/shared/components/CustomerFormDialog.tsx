@@ -7,7 +7,7 @@ import { hides } from "@/shared/lib/rights";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
-import { fmtDate } from "@/shared/utils/dateUtils";
+import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
@@ -738,7 +738,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
                             <button key={String(opt.key)} type="button"
                               onClick={() => {
                                 if (!opt.key) setForm(f => ({ ...f, dealStartDate: null, dealEndDate: null }));
-                                else          setForm(f => ({ ...f, dealStartDate: f.dealStartDate || new Date().toISOString().slice(0,10) }));
+                                else          setForm(f => ({ ...f, dealStartDate: f.dealStartDate || todayISO() }));
                               }}
                               style={{
                                 flex: 1, padding: "8px 10px", borderRadius: 4, cursor: "pointer",

@@ -15,3 +15,6 @@ export function fmtDateTime(d: Date | string | null | undefined): string {
   if (isNaN(dt.getTime())) return "—";
   return `${fmtDate(dt)} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
 }
+
+/** Today on this computer's calendar, YYYY-MM-DD. toISOString() gives the day in Greenwich: yesterday, here, until 3 in the morning. */
+export const todayISO = () => fmtDate(new Date());

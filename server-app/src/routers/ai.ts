@@ -59,7 +59,7 @@ function buildSystemPrompt(user: User, contextText: string, canProposeTasks: boo
     parts.push('5. المستخدم لا يملك صلاحية اقتراح المهام — إذا طلب إنشاء مهمة فاعتذر بلطف واذكر أنه يحتاج صلاحية «اقتراح مهمة».');
   }
 
-  parts.push(`\nاسم المستخدم الحالي: ${user.name} (المعرّف #${user.id})\nتاريخ اليوم: ${new Date().toISOString().slice(0, 10)}`);
+  parts.push(`\nاسم المستخدم الحالي: ${user.name} (المعرّف #${user.id})\nتاريخ اليوم: ${new Date().toLocaleDateString('en-CA')}`);
 
   parts.push(contextText
     ? `\n=== بيانات النظام المتاحة لك ===\n${contextText}\n=== نهاية بيانات النظام ===`

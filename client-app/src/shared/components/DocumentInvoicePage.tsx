@@ -1,3 +1,4 @@
+import { todayISO } from "@/shared/utils/dateUtils";
 /**
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
@@ -258,7 +259,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
   // ── State ──────────────────────────────────────────────────────────────────
   const [invoiceNumber, setInvoiceNumber]             = useState("");
-  const [invoiceDate, setInvoiceDate]                 = useState(() => new Date().toISOString().split("T")[0]);
+  const [invoiceDate, setInvoiceDate]                 = useState(() => todayISO());
   const [dueDate, setDueDate]                         = useState("");
   const [partyId, setPartyId]                         = useState<number | null>(null);
   const [partyName, setPartyName]                     = useState("");

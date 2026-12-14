@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, KeyboardEvent } from "react";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
-import { fmtDate } from "@/shared/utils/dateUtils";
+import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -234,7 +234,7 @@ function QuotationForm({
 
   // Header
   const [quoteNumber, setQuoteNumber]   = useState("");
-  const [quoteDate, setQuoteDate]       = useState(() => new Date().toISOString().split("T")[0]);
+  const [quoteDate, setQuoteDate]       = useState(() => todayISO());
   const [validUntil, setValidUntil]     = useState("");
   const [customerId, setCustomerId]     = useState<number | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
@@ -703,7 +703,7 @@ function QuotationDetail({ id, onBack, onEdit }: { id: number; onBack: () => voi
     convertMutation.mutate({
       invoiceNumber: q.invoiceNumber?.replace("QT-", "INV-") || "INV-0001",
       invoiceType: "sale",
-      invoiceDate: new Date().toISOString().split("T")[0],
+      invoiceDate: todayISO(),
       customerId: q.customerId,
       customerName: q.customerName,
       currency: q.currency,

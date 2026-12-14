@@ -208,7 +208,7 @@ export const postingRouter = router({
           reference:       `INV-XFER-${Date.now()}`,
           sourceDocType:   'purchase_to_inventory',
           sourceDocId:     0,
-          sourceDocNumber: `PURCH-INV-${new Date().toISOString().slice(0, 10)}`,
+          sourceDocNumber: `PURCH-INV-${new Date().toLocaleDateString('en-CA')}`,
           lines,
           tx,
         });
@@ -327,7 +327,7 @@ export const postingRouter = router({
           reference:       `COGS-${Date.now()}`,
           sourceDocType:   'sales_cogs',
           sourceDocId:     0,
-          sourceDocNumber: `COGS-${new Date().toISOString().slice(0, 10)}`,
+          sourceDocNumber: `COGS-${new Date().toLocaleDateString('en-CA')}`,
           lines,
           tx,
         });

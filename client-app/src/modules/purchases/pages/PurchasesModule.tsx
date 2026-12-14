@@ -9,7 +9,7 @@ import ProductLookupCell, { type ProductLookupOption } from "@/shared/components
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
-import { fmtDate } from "@/shared/utils/dateUtils";
+import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import PurchaseInvoicePage from "./PurchaseInvoicePage";
 import DocumentWindow from "@/shared/components/DocumentWindow";
 import PurchaseReturnPage from "./PurchaseReturnPage";
@@ -487,7 +487,7 @@ function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
-    invoiceDate: new Date().toISOString().split("T")[0],
+    invoiceDate: todayISO(),
     supplierId: "",
     currency: "SAR", exchangeRate: "1.000000",
     analyticCode: "", notes: "", basedOn: "",

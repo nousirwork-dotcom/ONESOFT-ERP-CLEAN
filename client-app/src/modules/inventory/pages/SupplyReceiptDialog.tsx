@@ -1,3 +1,4 @@
+import { todayISO } from "@/shared/utils/dateUtils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import OwnershipBar from "@/shared/components/OwnershipBar";
@@ -34,7 +35,7 @@ type Props = {
   registerClose?: (closeRequest: () => void) => void;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayISO;
 const emptyLine = (): Line => ({ productCode: "", productName: "", unit: "", quantity: "1", unitCost: "", batchNumber: "", expiryDate: "" });
 const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchNumber", "expiryDate"] as const;
 type GridColumnKey = typeof editableColumns[number];

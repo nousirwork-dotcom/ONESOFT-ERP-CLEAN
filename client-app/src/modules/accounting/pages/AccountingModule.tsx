@@ -19,7 +19,7 @@ import ModuleShell from "@/shared/components/ModuleShell";
 import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
-import { fmtDate } from "@/shared/utils/dateUtils";
+import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import type { CSSProperties } from "react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import type { KeyboardEvent } from "react";
@@ -691,7 +691,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
   const [entryStatus,      setEntryStatus]      = useState<"new"|"draft"|"unposted"|"posted"|"cancelled">("new");
 
   // ── Form state ─────────────────────────────────────────────────────────────
-  const [entryDate,     setEntryDate]     = useState(new Date().toISOString().split("T")[0]);
+  const [entryDate,     setEntryDate]     = useState(todayISO());
   const [description,   setDescription]   = useState("");
   const [analyticCode,  setAnalyticCode]  = useState(""); // kept for backward compat (not shown)
   const [basedOn,       setBasedOn]       = useState("");
@@ -1004,7 +1004,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     setSavedEntryId(null); setSavedEntryNumber(""); setEntryStatus("new");
     setCurrentEntryId(null); setLoadEntryId(null); loadedRef.current = null;
     setDescription(d => `نسخة من: ${d}`);
-    setEntryDate(new Date().toISOString().split("T")[0]);
+    setEntryDate(todayISO());
     toast.info("تم إنشاء نسخة — راجع البيانات ثم احفظ");
   }, []);
 
@@ -1014,7 +1014,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     setCurrentEntryId(null); setLoadEntryId(null); loadedRef.current = null;
     setLines(prev => prev.map(l => ({ ...l, debit: l.credit, credit: l.debit })));
     setDescription(d => `عكس القيد: ${savedEntryNumber} — ${d}`);
-    setEntryDate(new Date().toISOString().split("T")[0]);
+    setEntryDate(todayISO());
     toast.info("تم قلب المدين والدائن — راجع ثم احفظ");
   }, [savedEntryId, savedEntryNumber]);
 
@@ -1786,7 +1786,7 @@ function ReceiptVoucherPage() {
   const [editing, setEditing] = useState<{ id: number; number: string } | null>(null);
   const [printVoucher, setPrintVoucher] = useState<VoucherPrintData | null>(null);
   const [form, setForm] = useState({
-    voucherDate: new Date().toISOString().split("T")[0],
+    voucherDate: todayISO(),
     receivedFrom: "", amount: "", paymentMethod: "cash" as const,
     bankAccount: "", checkNumber: "", description: "",
     accountId: "", contraAccountId: "", costCenterId: "", notes: "", journalId: "", party: "",
@@ -1808,7 +1808,7 @@ function ReceiptVoucherPage() {
   /** A new, empty voucher in the same window. */
   const newVoucher = () => {
     setEditing(null); setDirty(false);
-    setForm(p => ({ ...p, voucherDate: new Date().toISOString().split("T")[0], party: "", receivedFrom: "", amount: "", paymentMethod: "cash" as const, bankAccount: "", checkNumber: "", description: "", contraAccountId: "", costCenterId: "", notes: "" }));
+    setForm(p => ({ ...p, voucherDate: todayISO(), party: "", receivedFrom: "", amount: "", paymentMethod: "cash" as const, bankAccount: "", checkNumber: "", description: "", contraAccountId: "", costCenterId: "", notes: "" }));
     setMoney({ currency: "", exchangeRate: "" });
   };
 
@@ -2003,7 +2003,7 @@ function PaymentVoucherPage() {
   const [editing, setEditing] = useState<{ id: number; number: string } | null>(null);
   const [printVoucher, setPrintVoucher] = useState<VoucherPrintData | null>(null);
   const [form, setForm] = useState({
-    voucherDate: new Date().toISOString().split("T")[0],
+    voucherDate: todayISO(),
     paidTo: "", amount: "", paymentMethod: "cash" as const,
     bankAccount: "", checkNumber: "", description: "",
     accountId: "", contraAccountId: "", notes: "", journalId: "", party: "",

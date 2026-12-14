@@ -1,3 +1,4 @@
+import { todayISO } from "@/shared/utils/dateUtils";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
@@ -35,7 +36,7 @@ type Entry = {
 let _kc = 0;
 function newKey() { return `ek_${++_kc}`; }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayISO;
 
 function emptyEntry(sortOrder: number): Entry {
   return {
