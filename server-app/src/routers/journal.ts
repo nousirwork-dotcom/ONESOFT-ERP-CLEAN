@@ -3,6 +3,7 @@ import { assertAssetsFree } from '../services/fixedAssets.js';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { withAccountNow } from '../services/accountNames.js';
 import { journalEntries, journalEntryLines, chartOfAccounts, documentJournals, taxDefinitions, analyticCodes, costCenters } from '../schema.js';
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { nextEntryNumber, reserveDocumentNumber } from '../services/PostingEngine.js';
@@ -81,7 +82,7 @@ export const journalRouter = router({
         where: eq(journalEntryLines.entryId, input.id),
         orderBy: (l, { asc }) => [asc(l.sortOrder)],
       });
-      return { ...entry, lines };
+      return { ...entry, lines: await withAccountNow(lines) };
     }),
 
   nextNumber: protectedProcedure.query(({ ctx }) => nextEntryNumber(ctx.user.orgId)),

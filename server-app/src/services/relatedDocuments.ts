@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db.js';
+import { withAccountNow } from './accountNames.js';
 import {
   journalEntries, journalEntryLines, products, purchaseInvoiceItems, purchaseInvoices,
   salesInvoiceItems, salesInvoices, stockVoucherItems, stockVouchers,
@@ -103,7 +104,7 @@ export async function viewDocument(kind: DocKind, id: number, orgId: number): Pr
   if (kind === 'entry') {
     const entry = await entryOf(id, orgId);
     if (!entry) return null;
-    const lines = await db.query.journalEntryLines.findMany({ where: eq(journalEntryLines.entryId, entry.id), orderBy: [asc(journalEntryLines.sortOrder)] });
+    const lines = await withAccountNow(await db.query.journalEntryLines.findMany({ where: eq(journalEntryLines.entryId, entry.id), orderBy: [asc(journalEntryLines.sortOrder)] }));
     return { ...entryRow(entry), party: null, description: entry.description, items: [], accounts: lines.map((line) => ({ code: line.accountCode ?? '', name: line.accountName ?? '', description: line.description ?? '', debit: Number(line.debit), credit: Number(line.credit) })) };
   }
   if (kind === 'stock') {

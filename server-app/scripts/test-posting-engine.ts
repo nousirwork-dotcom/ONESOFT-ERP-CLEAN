@@ -1847,6 +1847,62 @@ async function main() {
     }
     pass('book links: the instant layer, posting, unposting, returns, services, Tabby; a missing link is refused by name');
 
+    // ── The chart: an account's code and place change, and the whole chart for another ──
+    {
+      const find = async (code: string) => (await q(client, 'SELECT * FROM chart_of_accounts WHERE org_id = $1 AND code = $2', [orgId, code])).rows[0];
+      const top: any = await caller.accounts.create({ code: '7', name: 'K top', accountType: 'expenses', nature: 'debit', isParent: true, allowPosting: false });
+      const mid: any = await caller.accounts.create({ code: '71', name: 'K mid', accountType: 'assets', nature: 'debit', parentId: top.id, isParent: true });
+      const leaf: any = await caller.accounts.create({ code: '7101', name: 'K leaf', nature: 'debit', parentId: mid.id }); const odd: any = await caller.accounts.create({ code: '9-X', name: 'K odd', nature: 'debit', parentId: mid.id });
+      assert(mid.accountType === 'expenses' && mid.allowPosting === false && leaf.level === 3, 'an account takes the type and the level of its place');
+      await refused(() => caller.accounts.update({ id: mid.id, code: '1100' }), 'مستخدم في', 'a code taken'); await refused(() => caller.accounts.update({ id: leaf.id, code: 'a b' }), 'حروف وأرقام', 'a code with a space');
+      await caller.accounts.update({ id: mid.id, code: '72', withChildren: true, name: 'K middle' });
+      assert((await find('7201')).id === leaf.id && (await find('9-X')).id === odd.id && (await find('72')).name === 'K middle', 'the codes under it follow, where they start with its own');
+      await refused(() => caller.accounts.update({ id: top.id, parentId: mid.id }), 'تحت نفسه', 'an account under itself'); await refused(() => caller.accounts.update({ id: mid.id, isParent: false }), 'تحت الحساب', 'a group with accounts made a leaf'); await refused(() => caller.accounts.update({ id: mid.id, parentId: acc.get('1100') }), 'لا يقبل', 'under a leaf');
+      const other: any = await caller.accounts.create({ code: '8', name: 'K other', accountType: 'revenue', nature: 'credit', isParent: true, allowPosting: false });
+      await caller.accounts.update({ id: mid.id, parentId: other.id }); assert((await find('7201')).account_type === 'revenue' && (await find('7201')).level === 3, 'what is under it moves with it');
+      // An entry reads with the account's code of today.
+      const cash = acc.get('1100')!; const line = (await q(client, 'SELECT entry_id FROM journal_entry_lines WHERE account_id = $1 LIMIT 1', [cash])).rows[0];
+      await caller.accounts.update({ id: cash, code: '1100-NEW' }); assert((await caller.journal.get({ id: Number(line.entry_id) })).lines.some((l: any) => l.accountId === cash && l.accountCode === '1100-NEW'), 'an old entry shows the new code'); await caller.accounts.update({ id: cash, code: '1100' });
+
+      // An account with movements is deleted only after another takes them.
+      const using = (await caller.accounts.usage({ id: cash })); assert(using.entries > 0 && !using.refused, 'what stands on an account is told');
+      const spare: any = await caller.accounts.create({ code: '1100-B', name: 'K spare', nature: 'debit', parentId: (await find('1100')).parent_id ?? undefined, accountType: 'assets' });
+      await refused(() => caller.accounts.delete({ id: cash }), 'يحل محله أولًا', 'an account with movements and no other in its place');
+      await refused(() => caller.accounts.delete({ id: cash, moveTo: mid.id }), 'لا يقبل القيود', 'a group in its place'); await refused(() => caller.accounts.delete({ id: cash, moveTo: cash }), 'غير موجود', 'itself in its place'); await refused(() => caller.accounts.delete({ id: mid.id }), 'حسابات أخرى', 'an account with others under it');
+      assert((await caller.accounts.delete({ id: odd.id })).moved === false && !(await find('9-X')), 'one nothing uses goes at once');
+      {
+        const { deleteAccount } = await import('../src/services/replaceChart.js'); const { db: one } = await import('../src/db.js'); const { sql: text } = await import('drizzle-orm');
+        await one.transaction(async (tx) => {
+          const on = async (id: number) => Number(((await tx.execute(text`SELECT count(*) AS n FROM journal_entry_lines WHERE account_id = ${id}`)) as any).rows[0].n); const had = await on(cash);
+          await deleteAccount(tx as never, orgId, cash, spare.id); assert(had > 0 && await on(spare.id) === had && await on(cash) === 0, 'its entries stand on the other');
+          throw new Error('undo');
+        }).catch((e: Error) => { if (e.message !== 'undo') throw e; });
+      }
+      await caller.accounts.delete({ id: spare.id });
+
+      const { chartPlan, replaceChart } = await import('../src/services/replaceChart.js'); const { buildChart, chartRowsOf } = await import('../../client-app/src/shared/lib/chartOfAccounts.js'); const { db: chartDb } = await import('../src/db.js');
+      const sheet = chartRowsOf([['بداية بادئة الكود', 'نهاية بادئة الكود', 'الاسم'], ['1', '1', 'الأصول'], ['1101', '1101', 'النقدية'], ['530100', '530199', 'أجور'], ['5', '5', 'مصروفات']])!;
+      const listed = chartRowsOf([['رمز', 'اسم الحساب'], ['110101', 'الصندوق'], ['', ''], ['530101', 'رواتب']])!; const small = buildChart([...sheet, ...listed]);
+      assert(small.map((a) => `${a.code}<${a.parentCode}`).join() === '1<null,5<null,1101<1,5301<5,110101<1101,530101<5301' && small.find((a) => a.code === '1101')!.isParent, 'a chart read from two sheets: ' + small.map((a) => a.code).join());
+      let wrong = ''; try { buildChart([{ code: '1', name: 'a' }, { code: '1', name: 'b' }]); } catch (e) { wrong = (e as Error).message; } assert(wrong.includes('مكرر'), 'a code twice in the list');
+      const full = buildChart([...['1 Assets', '2 Debts', '3 Owners', '4 Income', '5 Costs'].map((r) => ({ code: r[0], name: r.slice(2), isGroup: true })), { code: '10', name: 'Everything' }, { code: '40', name: 'All income' }, { code: '50', name: 'All costs' }]);
+      const plan = await chartPlan(chartDb as never, orgId, full); assert(plan.used.length > 5 && plan.used.some((u) => u.id === cash && u.entries > 0), 'the plan lists the used accounts');
+      const sums = async () => (await q(client, 'SELECT count(*) AS n, count(account_id) AS a, sum(debit) AS d, sum(credit) AS c FROM journal_entry_lines WHERE org_id = $1', [orgId])).rows[0]; const was = JSON.stringify(await sums()); const instantWas = (await q(client, 'SELECT sum(debit) AS d, sum(credit) AS c FROM pending_account_movements WHERE org_id = $1 AND account_id IS NOT NULL', [orgId])).rows[0];
+      await refused(() => chartDb.transaction((tx) => replaceChart(tx as never, orgId, full, {})), 'اختر مقابلًا', 'used accounts with no place');
+      await refused(() => chartDb.transaction((tx) => replaceChart(tx as never, orgId, [], {})), 'اختر مقابلًا', 'an empty chart under entries');
+      // Parents of own accounts go to a group, the rest to one account: the hardest case, all of them meeting. Undone after.
+      await chartDb.transaction(async (tx) => {
+        const places = Object.fromEntries(plan.used.map((u) => [u.id, u.uses.includes('الحسابات التجميعية') ? '1' : u.code.startsWith('4') ? '40' : '10']));
+        const done = await replaceChart(tx as never, orgId, full, places); const rows = async (t: string) => ((await tx.execute(t as never)) as any).rows;
+        const left = await rows(`SELECT count(*)::int AS n, count(*) FILTER (WHERE code LIKE 'old-%')::int AS old FROM chart_of_accounts WHERE org_id = ${orgId}`); assert(left[0].n === done.accounts && left[0].old === 0, 'only the new chart is left: ' + JSON.stringify([left, done]));
+        assert(JSON.stringify((await rows(`SELECT count(*) AS n, count(account_id) AS a, sum(debit) AS d, sum(credit) AS c FROM journal_entry_lines WHERE org_id = ${orgId}`))[0]) === was, 'the entries keep their amounts');
+        const instant = (await rows(`SELECT sum(debit) AS d, sum(credit) AS c FROM pending_account_movements WHERE org_id = ${orgId} AND account_id IS NOT NULL`))[0]; assert(near(Number(instant.d), Number(instantWas.d)) && near(Number(instant.c), Number(instantWas.c)), 'and so do the instant rows');
+        const dead = await rows(`SELECT count(*)::int AS n FROM document_journals j, jsonb_array_elements(COALESCE(j.payment_types_config->'accountLinks', '[]'::jsonb)) l WHERE j.org_id = ${orgId} AND l->>'accountId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chart_of_accounts a WHERE a.id = (l->>'accountId')::int)`); assert(dead[0].n === 0, 'the books link to the new accounts');
+        throw new Error('undo');
+      }).catch((e: Error) => { if (e.message !== 'undo') throw e; });
+    }
+    pass('the chart: codes and places change, entries follow; another chart takes its place with every entry on it');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, "INSERT INTO sync_sites (id, code, name) VALUES (18, 'B18', 'This branch')");

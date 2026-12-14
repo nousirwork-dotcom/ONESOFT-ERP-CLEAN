@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
+import { BASE_CHART } from '../base-chart.js';
+import { buildChart } from '../../../client-app/src/shared/lib/chartOfAccounts.js';
+import { runBackup } from '../services/backups.js';
+import { accountUsage, chartPlan, deleteAccount, replaceChart } from '../services/replaceChart.js';
 import { chartOfAccounts, costCenters, journalEntryLines } from '../schema.js';
 import { eq, and, asc, isNull, sql } from 'drizzle-orm';
 
@@ -13,20 +17,25 @@ const RECORD_TYPE_LABELS: Record<string, string> = {
   user:             'سجل مستخدم',
 };
 
-/** فحص إذا كان الحذف مسموحاً به بحسب نوع السجل */
-function assertCanDelete(recordType: string, name: string): void {
-  if (recordType === 'system_protected') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `لا يمكن حذف هذا السجل — سجل نظامي محمي (${name})` });
-  }
-  if (recordType === 'system_editable') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `لا يمكن حذف هذا السجل لوجود حركات أو بيانات مرتبطة به` });
-  }
+/** Letters, digits, dots and dashes: 110101, 110301-0001. */
+const accountCode = z.string().trim().min(1).max(50).regex(/^[\p{L}\p{N}][\p{L}\p{N}.\-]*$/u, 'كود الحساب حروف وأرقام فقط، ويقبل النقطة والشرطة');
+const amountText = z.string().regex(/^(\d+(\.\d{1,4})?)?$/, 'المبلغ غير صحيح');
+
+/** The program's own chart, none at all, or a list of codes and names. */
+const newChart = z.union([z.literal('base'), z.literal('empty'), z.array(z.object({
+  code: z.string().max(100), name: z.string().max(500), nameEn: z.string().max(500).optional(), isGroup: z.boolean().optional(),
+  type: z.enum(['assets', 'liabilities', 'equity', 'revenue', 'expenses']).optional(), nature: z.enum(['debit', 'credit']).optional(),
+})).min(1, 'الدليل الجديد بلا حسابات').max(20_000)]);
+function chartOf(chart: z.infer<typeof newChart>) {
+  if (chart === 'base') return BASE_CHART;
+  if (chart === 'empty') return [];
+  try { return buildChart(chart); } catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
 }
 
-/** فحص إذا كان التعديل مسموحاً به */
-function assertCanEdit(recordType: string, name: string): void {
-  if (recordType === 'system_protected') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `لا يمكن تعديل هذا السجل — سجل نظامي محمي (${name})` });
+/** The five roots keep their codes and places: every type of account is known by its root. Their names are free. */
+function assertCanEdit(recordType: string, name: string, changed: Record<string, unknown>): void {
+  if (recordType === 'system_protected' && ['code', 'parentId', 'isParent', 'nature', 'allowPosting'].some((key) => key in changed)) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `الحساب «${name}» حساب رئيسي محمي: يتغيّر اسمه وملاحظاته فقط` });
   }
 }
 
@@ -69,8 +78,8 @@ export const accountsRouter = router({
 
   create: protectedProcedure
     .input(z.object({
-      code:           z.string().min(1),
-      name:           z.string().min(1),
+      code:           accountCode,
+      name:           z.string().trim().min(1).max(500),
       nameEn:         z.string().optional(),
       accountType:    z.string().default('assets'),
       nature:         z.string().default('debit'),
@@ -81,25 +90,30 @@ export const accountsRouter = router({
       costCenterType: z.enum(['not_allowed', 'optional', 'mandatory']).default('not_allowed'),
       isActive:       z.boolean().default(true),
       notes:          z.string().optional(),
+      openingBalance: amountText.optional(),
+      openingBalanceType: z.enum(['debit', 'credit']).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const exists = await db.select({ id: chartOfAccounts.id }).from(chartOfAccounts)
         .where(and(eq(chartOfAccounts.orgId, ctx.user.orgId), eq(chartOfAccounts.code, input.code), eq(chartOfAccounts.isActive, true)))
         .limit(1);
       if (exists.length > 0) throw new TRPCError({ code: 'BAD_REQUEST', message: `كود الحساب "${input.code}" موجود بالفعل` });
+      let under: { level: number; accountType: string } | null = null;
       if (input.parentId) {
-        const parent = await db.select({ id: chartOfAccounts.id, isParent: chartOfAccounts.isParent }).from(chartOfAccounts)
+        const parent = await db.select({ id: chartOfAccounts.id, isParent: chartOfAccounts.isParent, level: chartOfAccounts.level, accountType: chartOfAccounts.accountType }).from(chartOfAccounts)
           .where(and(eq(chartOfAccounts.id, input.parentId), eq(chartOfAccounts.orgId, ctx.user.orgId)))
           .limit(1);
         if (!parent.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'الحساب الأب غير موجود' });
         if (!parent[0].isParent) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن إضافة حساب تحت حساب فرعي — الحساب الفرعي لا يقبل حسابات تحته' });
+        under = parent[0];
       }
       const insertData: Record<string, unknown> = {
         orgId: ctx.user.orgId,
         code: input.code, name: input.name,
-        accountType: input.accountType, nature: input.nature,
-        level: input.level, isParent: input.isParent,
-        allowPosting: input.allowPosting, costCenterType: input.costCenterType,
+        // Its type and its level are those of the place it stands in.
+        accountType: under?.accountType ?? input.accountType, nature: input.nature,
+        level: under ? under.level + 1 : 1, isParent: input.isParent,
+        allowPosting: !input.isParent && input.allowPosting, costCenterType: input.costCenterType,
         isActive: input.isActive,
         recordType: 'user',   // العميل يضيف سجلات مستخدم دائماً
         systemKey: null,
@@ -107,6 +121,7 @@ export const accountsRouter = router({
       if (input.nameEn)   insertData.nameEn   = input.nameEn;
       if (input.parentId) insertData.parentId  = input.parentId;
       if (input.notes)    insertData.notes     = input.notes;
+      if (input.openingBalance !== undefined) { insertData.openingBalance = input.openingBalance || '0'; insertData.openingBalanceType = input.openingBalanceType ?? input.nature; }
       const [account] = await db.insert(chartOfAccounts).values(insertData as any).returning();
       if (input.parentId) {
         await db.update(chartOfAccounts).set({ isParent: true })
@@ -115,98 +130,119 @@ export const accountsRouter = router({
       return account;
     }),
 
+  /**
+   * Any of an account's details, its code and its place in the tree included. What was
+   * posted to it stays on it: entries and links know an account by itself, not by its code.
+   */
   update: protectedProcedure
     .input(z.object({
       id:             z.number().int(),
-      name:           z.string().min(1).optional(),
-      nameEn:         z.string().optional(),
+      code:           accountCode.optional(),
+      /** The accounts under it whose codes start with its old code take its new one. */
+      withChildren:   z.boolean().default(false),
+      name:           z.string().trim().min(1).max(500).optional(),
+      nameEn:         z.string().max(500).optional(),
       notes:          z.string().optional(),
-      openingBalance: z.string().optional(),
-      openingBalanceType: z.string().optional(),
+      /** Null: the top of the tree. */
+      parentId:       z.number().int().nullable().optional(),
+      isParent:       z.boolean().optional(),
+      openingBalance: amountText.optional(),
+      openingBalanceType: z.enum(['debit', 'credit']).optional(),
       costCenterType: z.enum(['not_allowed', 'optional', 'mandatory']).optional(),
-      isActive:       z.boolean().optional(),
-      nature:         z.string().optional(),
+      nature:         z.enum(['debit', 'credit']).optional(),
       allowPosting:   z.boolean().optional(),
     }))
-    .mutation(async ({ ctx, input }) => {
-      const [acct] = await db
-        .select({ id: chartOfAccounts.id, recordType: chartOfAccounts.recordType, name: chartOfAccounts.name })
-        .from(chartOfAccounts)
-        .where(and(eq(chartOfAccounts.id, input.id), eq(chartOfAccounts.orgId, ctx.user.orgId)))
-        .limit(1);
+    .mutation(({ ctx, input }) => db.transaction(async (tx) => {
+      const orgId = ctx.user.orgId;
+      const refuse = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('chart_of_accounts'), ${orgId})`);
+      const all = await tx.select({
+        id: chartOfAccounts.id, code: chartOfAccounts.code, name: chartOfAccounts.name, parentId: chartOfAccounts.parentId, level: chartOfAccounts.level,
+        accountType: chartOfAccounts.accountType, isParent: chartOfAccounts.isParent, recordType: chartOfAccounts.recordType, nature: chartOfAccounts.nature,
+      }).from(chartOfAccounts).where(and(eq(chartOfAccounts.orgId, orgId), eq(chartOfAccounts.isActive, true)));
+      const account = all.find((row) => row.id === input.id);
+      if (!account) throw new TRPCError({ code: 'NOT_FOUND', message: 'الحساب غير موجود' });
+      const { id, code, withChildren, parentId, isParent, ...details } = input;
+      assertCanEdit(account.recordType ?? 'user', account.name ?? '', {
+        ...(code !== undefined && code !== account.code && { code }), ...(parentId !== undefined && parentId !== account.parentId && { parentId }), ...(isParent !== undefined && isParent !== account.isParent && { isParent }),
+        ...(details.nature && details.nature !== account.nature && { nature: 1 }), ...(details.allowPosting && { allowPosting: 1 }),
+      });
+      const under = new Set<number>([id]);
+      for (let size = 0; size !== under.size;) { size = under.size; for (const row of all) if (row.parentId && under.has(row.parentId)) under.add(row.id); }
+      under.delete(id);
+      const updates: Record<string, unknown> = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));
+      if (details.openingBalance === '') updates.openingBalance = '0';
 
-      if (!acct) throw new TRPCError({ code: 'NOT_FOUND', message: 'الحساب غير موجود' });
+      if (isParent !== undefined && isParent !== account.isParent) {
+        if (!isParent && under.size) throw refuse('تحت الحساب حسابات أخرى، فلا يصلح حسابًا فرعيًا');
+        if (isParent) {
+          const [posted] = await tx.select({ id: journalEntryLines.id }).from(journalEntryLines).where(eq(journalEntryLines.accountId, id)).limit(1);
+          if (posted) throw refuse('على الحساب قيود، فلا يصلح حسابًا عامًا تجميعيًا');
+        }
+        updates.isParent = isParent;
+      }
+      const gathers = isParent ?? account.isParent;
+      if (gathers && details.allowPosting) throw refuse('الحساب العام للتجميع ولا يقبل القيود مباشرة');
+      if (gathers) updates.allowPosting = false;
 
-      assertCanEdit(acct.recordType ?? 'user', acct.name ?? '');
-
-      // system_editable: يسمح فقط بتغيير الاسم والملاحظات
-      const { id: _id, ...updates } = input;
-      let safeUpdates: Record<string, unknown> = {};
-
-      if (acct.recordType === 'system_editable') {
-        if (input.name !== undefined)  safeUpdates.name   = input.name;
-        if (input.nameEn !== undefined) safeUpdates.nameEn = input.nameEn;
-        if (input.notes !== undefined)  safeUpdates.notes  = input.notes;
-      } else {
-        // system_flexible / user: كل الحقول المسموح بها
-        safeUpdates = Object.fromEntries(
-          Object.entries(updates).filter(([, v]) => v !== undefined)
-        );
+      if (parentId !== undefined && parentId !== account.parentId) {
+        const parent = parentId === null ? null : all.find((row) => row.id === parentId);
+        if (parent === undefined) throw refuse('الحساب الأب غير موجود');
+        if (parent && !parent.isParent) throw refuse('الحساب الفرعي لا يقبل حسابات تحته');
+        if (parent && (parent.id === id || under.has(parent.id))) throw refuse('لا يمكن وضع الحساب تحت نفسه أو تحت حساب من حساباته');
+        const level = parent ? parent.level + 1 : 1;
+        const accountType = parent?.accountType ?? account.accountType;
+        Object.assign(updates, { parentId, level, accountType });
+        for (const row of all) if (under.has(row.id)) await tx.update(chartOfAccounts).set({ level: row.level + level - account.level, accountType }).where(eq(chartOfAccounts.id, row.id));
       }
 
-      if (Object.keys(safeUpdates).length === 0) return { success: true };
+      const renamed = new Map<number, string>();
+      if (code !== undefined && code !== account.code) {
+        renamed.set(id, code);
+        if (withChildren) for (const row of all) if (under.has(row.id) && row.code.startsWith(account.code)) renamed.set(row.id, code + row.code.slice(account.code.length));
+        const taken = new Map<string, string>();
+        for (const row of all) if (!renamed.has(row.id)) taken.set(row.code, row.name);
+        for (const next of renamed.values()) {
+          if (next.length > 50) throw refuse(`الكود ${next} أطول من 50 خانة`);
+          if (taken.has(next)) throw refuse(`كود الحساب "${next}" مستخدم في «${taken.get(next)}»`);
+          taken.set(next, account.name);
+        }
+        for (const [rowId, next] of renamed) await tx.update(chartOfAccounts).set({ code: next }).where(eq(chartOfAccounts.id, rowId));
+      }
+      if (Object.keys(updates).length) await tx.update(chartOfAccounts).set(updates as any).where(eq(chartOfAccounts.id, id));
+      return { success: true, renamed: renamed.size };
+    })),
 
-      await db.update(chartOfAccounts).set(safeUpdates as any)
-        .where(and(eq(chartOfAccounts.id, input.id), eq(chartOfAccounts.orgId, ctx.user.orgId)));
+  /** The chart the program comes with. */
+  baseChart: protectedProcedure.query(() => BASE_CHART),
 
-      return { success: true };
+  /** What another chart in place of this one would do, before it is done. */
+  removeChartPlan: protectedProcedure
+    .input(z.object({ chart: newChart }))
+    .mutation(({ ctx, input }) => chartPlan(db, ctx.user.orgId, chartOf(input.chart))),
+
+  /** The chart goes and another takes its place; used accounts go where `places` says. A backup is taken first. */
+  removeChart: protectedProcedure
+    .input(z.object({ chart: newChart, places: z.record(z.string(), z.string().max(50)).default({}) }))
+    .mutation(async ({ ctx, input }) => {
+      const chart = chartOf(input.chart);
+      const backup = await runBackup('before', ctx.user.id);
+      if (!backup.ok) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: `لم يُستبدل الدليل لأن النسخة الاحتياطية لم تتم: ${backup.error ?? ''}` });
+      const done = await db.transaction((tx) => replaceChart(tx as never, ctx.user.orgId, chart, input.places, input.chart === 'base'));
+      return { ...done, backup: backup.name ?? null };
     }),
 
+  /** What stands on an account, asked before it is deleted. */
+  usage: protectedProcedure.input(z.object({ id: z.number().int() })).query(({ ctx, input }) => accountUsage(db, ctx.user.orgId, input.id)),
+
+  /** An account with movements goes only after `moveTo` has taken them. */
   delete: protectedProcedure
-    .input(z.object({ id: z.number() }))
+    .input(z.object({ id: z.number().int(), moveTo: z.number().int().optional() }))
     .mutation(async ({ ctx, input }) => {
-      const [acct] = await db
-        .select({
-          id:         chartOfAccounts.id,
-          name:       chartOfAccounts.name,
-          recordType: chartOfAccounts.recordType,
-        })
-        .from(chartOfAccounts)
-        .where(and(eq(chartOfAccounts.id, input.id), eq(chartOfAccounts.orgId, ctx.user.orgId)))
-        .limit(1);
-
-      if (!acct) throw new TRPCError({ code: 'NOT_FOUND', message: 'الحساب غير موجود' });
-
-      // فحص نوع السجل
-      assertCanDelete(acct.recordType ?? 'user', acct.name ?? '');
-
-      // فحص حسابات فرعية
-      const children = await db
-        .select({ id: chartOfAccounts.id })
-        .from(chartOfAccounts)
-        .where(and(
-          eq(chartOfAccounts.parentId, input.id),
-          eq(chartOfAccounts.orgId, ctx.user.orgId),
-          eq(chartOfAccounts.isActive, true),
-        ))
-        .limit(1);
-      if (children.length > 0) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن حذف هذا السجل لوجود حركات أو بيانات مرتبطة به' });
-      }
-
-      // فحص قيود محاسبية مرتبطة
-      const lines = await db
-        .select({ id: journalEntryLines.id })
-        .from(journalEntryLines)
-        .where(eq(journalEntryLines.accountId, input.id))
-        .limit(1);
-      if (lines.length > 0) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن حذف هذا السجل لوجود حركات أو بيانات مرتبطة به' });
-      }
-
-      await db.update(chartOfAccounts).set({ isActive: false })
-        .where(and(eq(chartOfAccounts.id, input.id), eq(chartOfAccounts.orgId, ctx.user.orgId)));
-      return { success: true };
+      const [account] = await db.select({ name: chartOfAccounts.name, recordType: chartOfAccounts.recordType }).from(chartOfAccounts)
+        .where(and(eq(chartOfAccounts.id, input.id), eq(chartOfAccounts.orgId, ctx.user.orgId))).limit(1);
+      if (account?.recordType === 'system_protected') throw new TRPCError({ code: 'BAD_REQUEST', message: `لا يمكن حذف الحساب الرئيسي «${account.name}»` });
+      return db.transaction((tx) => deleteAccount(tx as never, ctx.user.orgId, input.id, input.moveTo));
     }),
 
   import: protectedProcedure

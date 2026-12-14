@@ -1,13 +1,11 @@
 /**
  * The chart of accounts a new company starts with: the groups, which gather, and
- * the accounts under them, which are posted to. An account belongs to the
- * longest group code its own code starts with, and its type and nature follow
- * from where it stands.
+ * the accounts under them, which are posted to. Where each stands follows from its
+ * code (client-app/src/shared/lib/chartOfAccounts.ts).
  */
-export type BaseAccount = {
-  code: string; name: string; parentCode: string | null; level: number; isParent: boolean;
-  type: 'assets' | 'liabilities' | 'equity' | 'revenue' | 'expenses'; nature: 'debit' | 'credit';
-};
+import { buildChart, type ChartAccount } from '../../client-app/src/shared/lib/chartOfAccounts.js';
+
+export type BaseAccount = ChartAccount;
 
 const GROUPS: Array<[code: string, name: string]> = [
   ['1', 'الأصول'],
@@ -329,25 +327,7 @@ const ACCOUNTS: Array<[code: string, name: string]> = [
   ['550402', 'فائض صندوق فرع4'],
 ];
 
-const TYPES = { 1: 'assets', 2: 'liabilities', 3: 'equity', 4: 'revenue', 5: 'expenses' } as const;
-/** What stands against its own side: wear of assets, input tax, and what comes off sales or purchases. */
-const CONTRA = /^(4102|4103|5102|5103|210502|210503)/;
-const isContra = (code: string, name: string) => CONTRA.test(code) || (code.startsWith('12') && /^مجمع/.test(name)) || (code.startsWith('55') && /^فائض/.test(name));
-
-function build(): BaseAccount[] {
-  const groups = new Set(GROUPS.map(([code]) => code));
-  const made = new Map<string, BaseAccount>();
-  const rows = [...GROUPS.map((row) => ({ row, isParent: true })), ...ACCOUNTS.map((row) => ({ row, isParent: false }))];
-  // A group comes before what is under it: its code is shorter, and every account comes after the groups.
-  rows.sort((a, b) => Number(b.isParent) - Number(a.isParent) || a.row[0].length - b.row[0].length || (a.row[0] < b.row[0] ? -1 : 1));
-  for (const { row: [code, name], isParent } of rows) {
-    let parentCode: string | null = null;
-    for (let length = code.length - 1; length > 0 && !parentCode; length--) if (groups.has(code.slice(0, length))) parentCode = code.slice(0, length);
-    const type = TYPES[Number(code[0]) as keyof typeof TYPES];
-    const debit = (type === 'assets' || type === 'expenses') !== isContra(code, name);
-    made.set(code, { code, name, parentCode, level: parentCode ? made.get(parentCode)!.level + 1 : 1, isParent, type, nature: debit ? 'debit' : 'credit' });
-  }
-  return [...made.values()];
-}
-
-export const BASE_CHART: BaseAccount[] = build();
+export const BASE_CHART: BaseAccount[] = buildChart([
+  ...GROUPS.map(([code, name]) => ({ code, name, isGroup: true })),
+  ...ACCOUNTS.map(([code, name]) => ({ code, name })),
+]);

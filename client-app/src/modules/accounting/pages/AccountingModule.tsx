@@ -7,6 +7,8 @@ import { toArabicWords } from "@/shared/lib/buildInvoiceHtml";
 import { printReport } from "@/modules/assets/pages/parts";
 import { buildVoucherHtml, escapeHtml } from "@/modules/accounting/lib/voucherHtml";
 import { menuSections } from "./AccountingMenu";
+import AccountCard, { type AccountStart } from "./AccountCard";
+import ReplaceChartWindow, { DeleteAccountDialog } from "./ReplaceChartWindow";
 import { ColumnChooser, ColumnResizer, columnDrag, columnWidth, useColumnLayout, type ColumnDef } from "@/shared/components/ColumnChooser";
 import { lineTax, splitGross } from "@/shared/lib/lineTax";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
@@ -35,7 +37,7 @@ import {
   ArrowUpCircle, ArrowDownCircle, Upload, AlertCircle,
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
-  Eye, Copy, PowerOff, PlusCircle, MoreVertical, AlertTriangle, Save,
+  Eye, Copy, PlusCircle, MoreVertical, AlertTriangle, Save,
   ExternalLink, Zap,  
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
@@ -2279,41 +2281,21 @@ type TAccount = {
   systemKey?: string | null;
 };
 
-/** هل السجل محمي من الحذف تماماً؟ */
-const isDeleteProtected = (rt: string | null | undefined) =>
-  rt === 'system_protected' || rt === 'system_editable';
+/** The five roots: their codes and places are fixed, and they are never deleted. */
+const isRootAccount = (rt: string | null | undefined) => rt === 'system_protected';
 
-/** هل السجل محمي من التعديل تماماً؟ */
-const isEditProtected = (rt: string | null | undefined) =>
-  rt === 'system_protected';
-
-/** شارة نوع السجل النظامي */
-const RecordTypeBadge = ({ rt }: { rt: string | null | undefined }) => {
-  if (!rt || rt === 'user') return null;
-  const cfg: Record<string, { label: string; cls: string }> = {
-    system_protected: { label: '🔒 محمي',         cls: 'bg-red-100 text-red-700 border-red-200' },
-    system_editable:  { label: '🔐 نظامي',        cls: 'bg-amber-100 text-amber-700 border-amber-200' },
-    system_flexible:  { label: '⚙ مرن',           cls: 'bg-blue-100 text-blue-600 border-blue-200' },
-  };
-  const c = cfg[rt];
-  if (!c) return null;
-  return (
-    <span className={`text-[9px] px-1 py-0 rounded border font-medium shrink-0 ${c.cls}`}>
-      {c.label}
-    </span>
-  );
-};
+const RecordTypeBadge = ({ rt }: { rt: string | null | undefined }) => (isRootAccount(rt)
+  ? <span className="shrink-0 rounded border border-border bg-muted px-1 text-[10px] text-muted-foreground">رئيسي</span> : null);
 
 const TREE_INDENT = 18;
 
 const lvlBg = (l: number) => [
-  "", "bg-blue-50/70 border-b border-blue-100", "bg-slate-50/50 border-b border-slate-100",
-  "border-b border-slate-100/70", "border-b border-slate-100/50", "border-b border-slate-100/30"
-][Math.min(l, 5)] ?? "";
+  "", "bg-[var(--tone-EDE7DF)] border-b border-border", "bg-[var(--tone-F2F0EC)] border-b border-border/70",
+][Math.min(l, 5)] ?? "border-b border-border/50";
 
 const lvlText = (l: number) => [
-  "", "text-blue-900 font-black text-sm", "text-blue-700 font-bold text-xs",
-  "text-slate-700 font-semibold text-xs", "text-slate-600 text-xs", "text-slate-500 text-[11px]"
+  "", "text-primary font-bold text-sm", "text-foreground font-bold text-xs",
+  "text-foreground font-semibold text-xs", "text-foreground/90 text-xs", "text-foreground/80 text-xs"
 ][Math.min(l, 5)] ?? "text-xs";
 
 const treeTypeLabel = (t: string | null) =>
@@ -2323,14 +2305,15 @@ const treeTypeLabel = (t: string | null) =>
 type CtxMenuState = { account: TAccount; x: number; y: number } | null;
 
 function TreeContextMenu({
-  state, onClose, onAddChild, onView, onCopy, onDelete,
+  state, onClose, onAddChild, onView, onEdit, onCopy, onDelete,
 }: {
   state: CtxMenuState;
   onClose: () => void;
   onAddChild: (a: TAccount) => void;
   onView: (a: TAccount) => void;
+  onEdit: (a: TAccount) => void;
   onCopy: (a: TAccount) => void;
-  onDelete: (id: number, name: string, rt?: string | null) => void;
+  onDelete: (id: number) => void;
 }) {
   useEffect(() => {
     if (!state) return;
@@ -2349,7 +2332,7 @@ function TreeContextMenu({
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const menuW = 210;
-  const menuH = state.account.isParent ? 280 : 230;
+  const menuH = state.account.isParent ? 235 : 205;
   const x = state.x + menuW > vw ? state.x - menuW : state.x;
   const y = state.y + menuH > vh ? state.y - menuH : state.y;
 
@@ -2393,26 +2376,15 @@ function TreeContextMenu({
       )}
 
       {item(<Eye className="w-3.5 h-3.5 shrink-0" />, "عرض الحساب", () => onView(state.account))}
-      {item(<Edit2 className="w-3.5 h-3.5 shrink-0" />, "تعديل الحساب", () => {
-        toast.info("قريباً — تعديل الحساب");
-      })}
+      {item(<Edit2 className="w-3.5 h-3.5 shrink-0" />, "تعديل الحساب", () => onEdit(state.account))}
       {item(<Copy className="w-3.5 h-3.5 shrink-0" />, "نسخ الحساب", () => onCopy(state.account))}
-
-      {sep}
-
-      {item(
-        <PowerOff className="w-3.5 h-3.5 shrink-0" />,
-        "تعطيل الحساب",
-        () => toast.info("قريباً — تعطيل الحساب"),
-        "text-amber-700 hover:bg-amber-50",
-      )}
 
       {sep}
 
       {item(
         <Trash2 className="w-3.5 h-3.5 shrink-0" />,
         "حذف الحساب",
-        () => onDelete(state.account.id, state.account.name ?? "", state.account.recordType),
+        () => onDelete(state.account.id),
         "text-red-600 hover:bg-red-50",
       )}
     </div>
@@ -2420,12 +2392,13 @@ function TreeContextMenu({
 }
 
 // ─── Tree Node ────────────────────────────────────────────────────────────────
-function AccountTreeNode({ account, depth, selectedId, onSelect, onDelete, onContextMenu }: {
+function AccountTreeNode({ account, depth, selectedId, onSelect, onEdit, onDelete, onContextMenu }: {
   account: TAccount;
   depth: number;
   selectedId: number | null;
   onSelect: (a: TAccount) => void;
-  onDelete: (id: number, name: string, rt?: string | null) => void;
+  onEdit: (a: TAccount) => void;
+  onDelete: (id: number) => void;
   onContextMenu: (a: TAccount, e: React.MouseEvent) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -2442,16 +2415,19 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onDelete, onCon
     <>
       <div
         className={`flex items-center gap-1 py-1.5 cursor-pointer group transition-colors
-          ${lvlBg(lvl)} ${isSelected ? "!bg-blue-100 ring-1 ring-inset ring-blue-400" : "hover:!bg-blue-50/60"}`}
+          ${lvlBg(lvl)} ${isSelected ? "!bg-primary/10 ring-1 ring-inset ring-primary/50" : "hover:!bg-primary/5"}`}
         style={{ paddingRight: `${8 + depth * TREE_INDENT}px`, paddingLeft: "8px" }}
         onClick={() => onSelect(account)}
+        onDoubleClick={() => onEdit(account)}
         onContextMenu={e => { e.preventDefault(); onContextMenu(account, e); }}
       >
         {/* toggle */}
         <span className="w-4 h-4 shrink-0 flex items-center justify-center">
           {account.isParent ? (
             <button
-              className="w-4 h-4 flex items-center justify-center rounded hover:bg-blue-200/70 text-blue-500"
+              className="w-4 h-4 flex items-center justify-center rounded text-primary hover:bg-primary/10"
+              aria-label={`${expanded ? "طي" : "فتح"} ${account.name}`} aria-expanded={expanded}
+              onDoubleClick={e => e.stopPropagation()}
               onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
             >
               {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
@@ -2464,7 +2440,7 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onDelete, onCon
           ? (expanded
               ? <FolderOpen className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               : <Folder     className="w-3.5 h-3.5 text-amber-400 shrink-0" />)
-          : <FileText className="w-3 h-3 text-slate-300 shrink-0" />}
+          : <FileText className="w-3 h-3 text-muted-foreground shrink-0" />}
 
         {/* code */}
         <span className={`font-mono shrink-0 w-24 ${lvlText(lvl)}`}>{account.code}</span>
@@ -2477,33 +2453,23 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onDelete, onCon
 
         {/* meta — visible on hover */}
         <span className="hidden group-hover:flex items-center gap-1.5 shrink-0">
-          <span className="text-[10px] text-slate-400">{treeTypeLabel(account.accountType)}</span>
-          <span className={`text-[10px] px-1 rounded font-medium ${account.nature === "debit" ? "text-blue-600 bg-blue-50" : "text-red-600 bg-red-50"}`}>
-            {account.nature === "debit" ? "مدين" : "دائن"}
-          </span>
+          <span className="text-[10px] text-muted-foreground">{treeTypeLabel(account.accountType)} · {account.nature === "debit" ? "مدين" : "دائن"}</span>
         </span>
 
         {/* level pill */}
-        <span className="text-[10px] text-slate-300 w-4 text-center shrink-0">{account.level}</span>
+        <span className="text-[10px] text-muted-foreground w-4 text-center shrink-0">{account.level}</span>
 
-        {/* context menu trigger (hover) */}
-        <span className="opacity-0 group-hover:opacity-100 shrink-0 flex items-center gap-0.5">
-          <button
-            className="w-5 h-5 flex items-center justify-center rounded hover:bg-slate-200/80 text-slate-400 hover:text-slate-600"
-            onClick={e => { e.stopPropagation(); onContextMenu(account, e); }}
-            title="خيارات"
-          >
-            <MoreVertical className="w-3 h-3" />
+        <span className="flex shrink-0 items-center gap-1" onDoubleClick={e => e.stopPropagation()}>
+          <button type="button" aria-label={`تعديل ${account.code} ${account.name}`}
+            className="flex h-6 items-center gap-1 rounded border border-border bg-card px-2 text-[11px] text-primary hover:bg-primary/10"
+            onClick={e => { e.stopPropagation(); onEdit(account); }}>
+            <Edit2 className="h-3 w-3" aria-hidden /> تعديل
           </button>
-          {!account.isParent && !isDeleteProtected(account.recordType) && (
-            <button
-              className="text-red-300 hover:text-red-500"
-              onClick={e => { e.stopPropagation(); onDelete(account.id, account.name ?? ""); }}
-              title="حذف"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          )}
+          <button type="button" aria-label={`خيارات ${account.code} ${account.name}`} title="خيارات"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={e => { e.stopPropagation(); onContextMenu(account, e); }}>
+            <MoreVertical className="h-3.5 w-3.5" aria-hidden />
+          </button>
         </span>
       </div>
 
@@ -2516,7 +2482,7 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onDelete, onCon
             </div>
           : childrenQ.data?.map(child => (
               <AccountTreeNode key={child.id} account={child} depth={depth + 1}
-                selectedId={selectedId} onSelect={onSelect} onDelete={onDelete}
+                selectedId={selectedId} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete}
                 onContextMenu={onContextMenu} />
             ))
       )}
@@ -2524,10 +2490,11 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onDelete, onCon
   );
 }
 
-function AccountTreeRootView({ selectedId, onSelect, onDelete, onContextMenu }: {
+function AccountTreeRootView({ selectedId, onSelect, onEdit, onDelete, onContextMenu }: {
   selectedId: number | null;
   onSelect: (a: TAccount) => void;
-  onDelete: (id: number, name: string, rt?: string | null) => void;
+  onEdit: (a: TAccount) => void;
+  onDelete: (id: number) => void;
   onContextMenu: (a: TAccount, e: React.MouseEvent) => void;
 }) {
   const rootQ = trpc.accounts.children.useQuery({ parentId: null }, { staleTime: 30_000 });
@@ -2542,7 +2509,7 @@ function AccountTreeRootView({ selectedId, onSelect, onDelete, onContextMenu }: 
     <div>
       {rootQ.data?.map(account => (
         <AccountTreeNode key={account.id} account={account} depth={0}
-          selectedId={selectedId} onSelect={onSelect} onDelete={onDelete}
+          selectedId={selectedId} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete}
           onContextMenu={onContextMenu} />
       ))}
     </div>
@@ -2695,18 +2662,11 @@ function ExportOptionsDialog({
 // ─── Chart of Accounts (شجرة الحسابات) ───────────────────────────────────────
 function ChartOfAccountsPage() {
   const listQuery = trpc.accounts.list.useQuery();
-  const createMutation = trpc.accounts.create.useMutation({
-    onSuccess: () => { toast.success("تم إضافة الحساب"); listQuery.refetch(); setShowForm(false); },
-    onError: (e) => toast.error(e.message),
-  });
-  const deleteMutation = trpc.accounts.delete.useMutation({
-    onSuccess: () => { toast.success("تم حذف الحساب"); listQuery.refetch(); },
-    onError: (e) => toast.error(e.message),
-  });
+  const utils = trpc.useUtils();
   const importMutation = trpc.accounts.import.useMutation({
     onSuccess: (r) => {
       toast.success(`تم استيراد ${r.inserted} حساب${r.skipped > 0 ? ` (تم تجاهل ${r.skipped} مكرر)` : ""}`);
-      listQuery.refetch();
+      void utils.accounts.invalidate();
       setShowImport(false);
       setImportRows([]);
       setImportError(null);
@@ -2719,14 +2679,20 @@ function ChartOfAccountsPage() {
   const companyName = orgQuery.data?.name ?? "OneSoft ERP";
   const userName = user?.name ?? user?.username ?? "—";
 
-  const [showForm, setShowForm] = useState(false);
+  const [card, setCard] = useState<AccountStart | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [importRows, setImportRows] = useState<any[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"tree" | "table">("tree");
-  const [selectedAccount, setSelectedAccount] = useState<TAccount | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  // Read from the list, so that the panel shows an account as it is after a change.
+  const selectedAccount = listQuery.data?.find(a => a.id === selectedId) ?? null;
+  const deleting = listQuery.data?.find(a => a.id === deletingId) ?? null;
+  const parentIds = useMemo(() => new Set(listQuery.data?.map(a => a.parentId)), [listQuery.data]);
   const [showExport, setShowExport] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<CtxMenuState>(null);
 
@@ -2737,20 +2703,13 @@ function ChartOfAccountsPage() {
 
   const handleCtxAddChild = useCallback((parent: TAccount) => {
     setCtxMenu(null);
-    setForm({
-      ...initForm(),
-      parentId: String(parent.id),
-      accountLevelType: "sub",
-      accountType: (parent.accountType as any) ?? "assets",
-      nature: (parent.nature as any) ?? "debit",
-    });
-    setFormErrors({});
-    setShowForm(true);
+    setCard({ parentId: parent.id });
   }, []);
+  const handleEdit = useCallback((account: { id: number }) => { setCtxMenu(null); setCard({ id: account.id }); }, []);
 
   const handleCtxView = useCallback((account: TAccount) => {
     setCtxMenu(null);
-    setSelectedAccount(account);
+    setSelectedId(account.id);
   }, []);
 
   const handleCtxCopy = useCallback((account: TAccount) => {
@@ -2815,81 +2774,18 @@ function ChartOfAccountsPage() {
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "chart_of_accounts_template.csv"; a.click();
   };
-  type AccountLevelType = "root" | "general" | "sub";
-  type AccountFinType = "assets" | "liabilities" | "equity" | "revenue" | "expenses";
-  type NatureType = "debit" | "credit";
-  type CostCenterType = "not_allowed" | "optional" | "mandatory";
-
-  const initForm = () => ({
-    code: "", name: "", nameEn: "",
-    parentId: "",
-    accountLevelType: "sub" as AccountLevelType,
-    accountType: "assets" as AccountFinType,
-    nature: "debit" as NatureType,
-    costCenterType: "optional" as CostCenterType,
-    allowPosting: true,
-    status: "active" as "active" | "suspended",
-    openingDebit: "", openingCredit: "", openingDate: "", openingCostCenter: "",
-    notes: "",
-  });
-
-  const [form, setForm] = useState(initForm());
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const setF = (k: string, v: any) => {
-    setForm(p => {
-      const next = { ...p, [k]: v };
-      // Business rules
-      if (k === "accountLevelType") {
-        if (v === "root") { next.parentId = ""; next.allowPosting = false; }
-        if (v === "general") { next.allowPosting = false; }
-        if (v === "sub") { next.allowPosting = true; }
-      }
-      if (k === "parentId" && v !== "" && v !== "none") {
-        const parent = listQuery.data?.find(a => String(a.id) === v);
-        if (parent) {
-          const pLevel = parent.level ?? 1;
-          (next as any).computedLevel = pLevel + 1;
-        }
-      }
-      return next;
-    });
-    if (formErrors[k]) setFormErrors(p => { const n = { ...p }; delete n[k]; return n; });
-  };
-
-  const computedLevel = (() => {
-    if (form.parentId && form.parentId !== "none") {
-      const p = listQuery.data?.find(a => String(a.id) === form.parentId);
-      return (p?.level ?? 1) + 1;
-    }
-    return 1;
-  })();
-
-  const validateForm = () => {
-    const errs: Record<string, string> = {};
-    if (!form.code.trim()) errs.code = "كود الحساب مطلوب";
-    if (!form.name.trim()) errs.name = "اسم الحساب مطلوب";
-    if (form.accountLevelType !== "root" && (!form.parentId || form.parentId === "none"))
-      errs.parentId = "الحساب الأب مطلوب للحسابات غير الجذرية";
-    if (listQuery.data?.some(a => a.code === form.code.trim()))
-      errs.code = "كود الحساب مكرر — يرجى اختيار كود مختلف";
-    setFormErrors(errs);
-    return Object.keys(errs).length === 0;
-  };
-
   const filtered = listQuery.data?.filter(a =>
     !search || a.code?.includes(search) || a.name?.includes(search)
   ) ?? [];
 
   const typeLabel = (t: string) => ({ assets: "أصول", liabilities: "خصوم", equity: "حقوق ملكية", revenue: "إيرادات", expenses: "مصروفات" }[t] ?? t);
 
-  const handleTreeDelete = (id: number, name: string, rt?: string | null) => {
-    if (isDeleteProtected(rt)) {
-      toast.error(`لا يمكن حذف هذا الحساب — ${rt === 'system_protected' ? 'سجل نظامي محمي' : 'سجل نظامي أساسي'}`);
-      return;
-    }
-    if (confirm(`هل تريد حذف الحساب "${name}"؟`)) {
-      deleteMutation.mutate({ id });
-    }
+  /** Why an account cannot be deleted, or nothing: what is on it is asked about in the dialog. */
+  const keepReason = (a: { id: number; recordType?: string | null }) => (isRootAccount(a.recordType) ? "حساب رئيسي محمي" : parentIds.has(a.id) ? "تحته حسابات أخرى" : "");
+  const handleDelete = (id: number) => {
+    const account = listQuery.data?.find(a => a.id === id);
+    const reason = account && keepReason(account);
+    if (reason) toast.error(`لا يمكن حذف الحساب: ${reason}`); else setDeletingId(id);
   };
 
   return (
@@ -3022,7 +2918,10 @@ function ChartOfAccountsPage() {
           <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setShowImport(true)}>
             <Upload className="w-3 h-3" /> استيراد
           </Button>
-          <Button size="sm" className="h-7 text-xs gap-1" onClick={() => setShowForm(true)}>
+          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setReplacing(true)}>
+            <RefreshCw className="w-3 h-3" aria-hidden /> حذف الدليل واستبداله
+          </Button>
+          <Button size="sm" className="h-7 text-xs gap-1" disabled={!listQuery.data} onClick={() => setCard({ parentId: selectedAccount?.isParent ? selectedAccount.id : selectedAccount?.parentId })}>
             <Plus className="w-3 h-3" /> إضافة حساب
           </Button>
         </div>
@@ -3032,16 +2931,17 @@ function ChartOfAccountsPage() {
       {viewMode === "tree" && (
         <div className="flex gap-3">
           {/* tree panel */}
-          <Card className="border-border/60 flex-1 overflow-hidden">
+          <Card className="flex-1 gap-0 overflow-hidden border-border/60 py-0">
             <div className="bg-muted/30 px-3 py-1.5 border-b flex items-center gap-2 text-[11px] text-muted-foreground">
               <Network className="w-3 h-3" />
-              <span>اضغط على ▶ لفتح الحساب | اضغط على الاسم لعرض التفاصيل</span>
+              <span>اضغط على السهم لفتح الحساب، وعلى الاسم لعرض تفاصيله، ومرتين لتعديله</span>
             </div>
             <div className="overflow-y-auto max-h-[65vh]">
               <AccountTreeRootView
-                selectedId={selectedAccount?.id ?? null}
-                onSelect={setSelectedAccount}
-                onDelete={handleTreeDelete}
+                selectedId={selectedId}
+                onSelect={a => setSelectedId(a.id)}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
                 onContextMenu={handleTreeContextMenu}
               />
             </div>
@@ -3053,81 +2953,32 @@ function ChartOfAccountsPage() {
             onClose={() => setCtxMenu(null)}
             onAddChild={handleCtxAddChild}
             onView={handleCtxView}
+            onEdit={handleEdit}
             onCopy={handleCtxCopy}
-            onDelete={(id, name, rt) => { setCtxMenu(null); handleTreeDelete(id, name, rt); }}
+            onDelete={id => { setCtxMenu(null); handleDelete(id); }}
           />
 
           {/* detail panel */}
           {selectedAccount && (
-            <Card className="border-border/60 w-64 shrink-0 self-start sticky top-3">
-              <div className="bg-blue-600 text-white px-3 py-2 flex items-center justify-between rounded-t-lg">
-                <span className="text-xs font-bold">تفاصيل الحساب</span>
-                <button onClick={() => setSelectedAccount(null)} className="text-white/70 hover:text-white">
-                  <X className="w-3.5 h-3.5" />
-                </button>
+            <Card className="sticky top-3 w-64 shrink-0 gap-0 self-start overflow-hidden border-border/60 py-0">
+              <div className="flex items-center justify-between border-b border-border bg-[var(--tone-EDE7DF)] px-3 py-1.5">
+                <span className="text-xs font-bold text-primary">تفاصيل الحساب</span>
+                <button type="button" aria-label="إغلاق التفاصيل" onClick={() => setSelectedId(null)} className="text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
               </div>
-              <div className="p-3 space-y-2 text-xs" dir="rtl">
-                <div className="text-center">
-                  <span className="font-mono text-2xl font-black text-blue-700">{selectedAccount.code}</span>
-                  <p className="font-bold text-slate-800 mt-0.5">{selectedAccount.name}</p>
-                </div>
-                <div className="border-t pt-2 space-y-1.5">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">النوع</span>
-                    <Badge variant="outline" className="text-[10px]">{treeTypeLabel(selectedAccount.accountType)}</Badge>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">الطبيعة</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${selectedAccount.nature === "debit" ? "bg-blue-50 text-blue-700" : "bg-red-50 text-red-700"}`}>
-                      {selectedAccount.nature === "debit" ? "مدين" : "دائن"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">المستوى</span>
-                    <span className="font-bold text-slate-700">{selectedAccount.level}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">نوع الحساب</span>
-                    <span className={`text-[10px] font-medium ${selectedAccount.isParent ? "text-amber-600" : "text-emerald-600"}`}>
-                      {selectedAccount.isParent ? "🗂 مجمّع" : "📄 فرعي نهائي"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">يقبل ترحيل</span>
-                    <span className={selectedAccount.allowPosting ? "text-emerald-600" : "text-slate-400"}>
-                      {selectedAccount.allowPosting ? "نعم" : "لا"}
-                    </span>
-                  </div>
-                </div>
-                {/* نوع السجل */}
-                {selectedAccount.recordType && selectedAccount.recordType !== 'user' && (
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">نوع السجل</span>
-                    <RecordTypeBadge rt={selectedAccount.recordType} />
-                  </div>
-                )}
-
-                {!selectedAccount.isParent && !isDeleteProtected(selectedAccount.recordType) && (
-                  <Button
-                    variant="destructive" size="sm"
-                    className="w-full h-7 text-xs mt-2"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => handleTreeDelete(selectedAccount.id, selectedAccount.name ?? "", selectedAccount.recordType)}
-                  >
-                    <Trash2 className="w-3 h-3 ml-1" /> حذف الحساب
-                  </Button>
-                )}
-                {selectedAccount.isParent && (
-                  <p className="text-[10px] text-amber-600 flex items-center gap-1 bg-amber-50 rounded p-1.5 border border-amber-100">
-                    <AlertCircle className="w-3 h-3 shrink-0" /> لا يمكن حذف هذا الحساب لأنه يحتوي على حسابات فرعية
-                  </p>
-                )}
-                {!selectedAccount.isParent && isDeleteProtected(selectedAccount.recordType) && (
-                  <p className="text-[10px] text-slate-500 flex items-center gap-1 bg-slate-50 rounded p-1.5 border border-slate-200">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
-                    {selectedAccount.recordType === 'system_protected' ? 'سجل نظامي محمي — لا يمكن حذفه أو تعديله' : 'سجل نظامي أساسي — لا يمكن حذفه'}
-                  </p>
-                )}
+              <div className="p-3 text-xs" dir="rtl">
+                <p className="text-center font-mono text-xl font-bold text-primary">{selectedAccount.code}</p>
+                <p className="mb-2 text-center font-bold text-foreground">{selectedAccount.name}</p>
+                <dl className="divide-y divide-border/60 border-y border-border/60">
+                  {([
+                    ["التصنيف", treeTypeLabel(selectedAccount.accountType)], ["الطبيعة", selectedAccount.nature === "debit" ? "مدين" : "دائن"], ["المستوى", selectedAccount.level],
+                    ["نوع الحساب", isRootAccount(selectedAccount.recordType) ? "رئيسي" : selectedAccount.isParent ? "عام - تجميعي" : "فرعي"], ["يقبل القيود", selectedAccount.allowPosting ? "نعم" : "لا"],
+                  ] as const).map(([label, value]) => <div key={label} className="flex justify-between py-1.5"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium text-foreground">{value}</dd></div>)}
+                </dl>
+                <Button size="sm" className="mt-3 h-8 w-full gap-1 text-xs" onClick={() => handleEdit(selectedAccount)}><Edit2 className="h-3.5 w-3.5" aria-hidden /> تعديل الحساب</Button>
+                <Button size="sm" variant="outline" className="mt-1.5 h-8 w-full gap-1 text-xs text-destructive hover:text-destructive" disabled={!!keepReason(selectedAccount)} onClick={() => handleDelete(selectedAccount.id)}>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden /> حذف الحساب
+                </Button>
+                {keepReason(selectedAccount) && <p className="mt-1.5 text-center text-[11px] text-muted-foreground">لا يُحذف: {keepReason(selectedAccount)}</p>}
               </div>
             </Card>
           )}
@@ -3178,22 +3029,10 @@ function ChartOfAccountsPage() {
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  {a.isParent ? (
-                    <div title="لا يمكن الحذف — يحتوي على حسابات فرعية"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-amber-600 bg-amber-50 border border-amber-200 cursor-not-allowed select-none">
-                      <AlertCircle className="w-3 h-3" /> له أبناء
-                    </div>
-                  ) : (
-                    <Button variant="ghost" size="sm" className="h-6 text-xs text-destructive hover:text-destructive hover:bg-red-50"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (confirm(`هل تريد حذف الحساب "${a.name}" (${a.code})؟`)) {
-                          deleteMutation.mutate({ id: a.id });
-                        }
-                      }}>
-                      <Trash2 className="w-3 h-3" />
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    <Button variant="outline" size="sm" className="h-6 gap-1 px-2 text-xs text-primary" aria-label={`تعديل ${a.code} ${a.name}`} onClick={() => handleEdit(a)}><Edit2 className="h-3 w-3" aria-hidden /> تعديل</Button>
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-destructive hover:text-destructive" aria-label={`حذف ${a.code} ${a.name}`} title={keepReason(a) || "حذف"} disabled={!!keepReason(a)} onClick={() => handleDelete(a.id)}><Trash2 className="h-3 w-3" aria-hidden /></Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -3273,239 +3112,9 @@ function ChartOfAccountsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showForm} onOpenChange={v => { setShowForm(v); if (!v) { setForm(initForm()); setFormErrors({}); } }}>
-        <DialogContent className="max-w-2xl p-0 gap-0 rounded-xl shadow-2xl flex flex-col max-h-[90vh]" dir="rtl">
-
-          {/* ══ Header ══ */}
-          <div className="bg-gradient-to-l from-blue-800 to-blue-600 px-5 py-3 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
-              <BookOpen className="w-4 h-4 text-white" />
-            </div>
-            <div>
-              <h2 className="text-white text-sm font-bold leading-none">إضافة حساب جديد</h2>
-              <p className="text-blue-200 text-[10px] mt-0.5">شجرة الحسابات — دليل الحسابات</p>
-            </div>
-          </div>
-
-          {/* ══ Tabs ══ */}
-          <Tabs defaultValue="main" className="w-full flex flex-col flex-1 min-h-0">
-            <TabsList className="w-full justify-start rounded-none border-b bg-slate-50 h-9 px-4 gap-1 shrink-0">
-              <TabsTrigger value="main" className="text-xs h-7 rounded px-4 gap-1.5 data-[state=active]:bg-blue-600 data-[state=active]:text-white data-[state=active]:shadow-sm">
-                <FileText className="w-3 h-3" /> البيانات الرئيسية
-              </TabsTrigger>
-            </TabsList>
-
-            {/* ══ Tab 1: البيانات الرئيسية ══ */}
-            <TabsContent value="main" className="mt-0 overflow-y-auto flex-1" dir="rtl">
-              <div className="p-4 space-y-4">
-
-              {/* ── قسم: بيانات الحساب الأساسية ── */}
-              <div className="rounded-xl border border-blue-100 bg-blue-50/30 overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2 bg-blue-600/10 border-b border-blue-100">
-                  <div className="w-2 h-2 rounded-full bg-blue-600" />
-                  <span className="text-[11px] font-bold text-blue-800 tracking-wide">بيانات الحساب الأساسية</span>
-                </div>
-                <div className="p-4 grid grid-cols-2 gap-3" dir="rtl">
-                  {/* كود الحساب — يمين أولاً */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">كود الحساب <span className="text-red-500">*</span></Label>
-                    <Input
-                      value={form.code} onChange={e => setF("code", e.target.value)}
-                      className={`h-9 text-base font-mono font-bold tracking-widest border-2 text-blue-700 ${formErrors.code ? "border-red-400 bg-red-50" : "border-blue-200 bg-white focus:border-blue-500"}`}
-                      placeholder="1101" dir="ltr" />
-                    {formErrors.code && <p className="text-[10px] text-red-500 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{formErrors.code}</p>}
-                  </div>
-                  {/* نوع الحساب */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">نوع الحساب <span className="text-red-500">*</span></Label>
-                    <select value={form.accountLevelType} onChange={e => setF("accountLevelType", e.target.value)}
-                      style={{ height: 36, width: "100%", border: "2px solid #cbd5e1", borderRadius: 8, padding: "0 8px", fontSize: 12, background: "#fff", fontFamily: "'Cairo',Tahoma,sans-serif", color: "#1e293b" }}>
-                      <option value="root">🔷 جذري — حساب رئيسي بلا أب</option>
-                      <option value="general">🔶 عام — حساب تجميعي</option>
-                      <option value="sub">🟢 فرعي — يقبل الحركات</option>
-                    </select>
-                  </div>
-                  {/* اسم الحساب العربي — عرض كامل */}
-                  <div className="col-span-2 space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">اسم الحساب (عربي) <span className="text-red-500">*</span></Label>
-                    <Input
-                      value={form.name} onChange={e => setF("name", e.target.value)}
-                      className={`h-9 text-sm border-2 ${formErrors.name ? "border-red-400 bg-red-50" : "border-slate-200 bg-white focus:border-blue-400"}`}
-                      placeholder="اسم الحساب بالعربية" />
-                    {formErrors.name && <p className="text-[10px] text-red-500 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{formErrors.name}</p>}
-                  </div>
-                  {/* اسم الحساب الإنجليزي — عرض كامل */}
-                  <div className="col-span-2 space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">اسم الحساب (إنجليزي)</Label>
-                    <Input
-                      value={form.nameEn} onChange={e => setF("nameEn", e.target.value)}
-                      className="h-9 text-sm border-2 border-slate-200 bg-white focus:border-blue-400"
-                      placeholder="Account name in English" dir="ltr" />
-                  </div>
-                  {/* الحساب الأب */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">
-                      يصبّ في (الحساب الأب) {form.accountLevelType !== "root" && <span className="text-red-500">*</span>}
-                    </Label>
-                    <select
-                      value={form.parentId || "none"}
-                      onChange={e => setF("parentId", e.target.value === "none" ? "" : e.target.value)}
-                      disabled={form.accountLevelType === "root"}
-                      style={{ height: 36, width: "100%", border: `2px solid ${formErrors.parentId ? "#f87171" : "#cbd5e1"}`, borderRadius: 8, padding: "0 8px", fontSize: 12, background: form.accountLevelType === "root" ? "#f8fafc" : formErrors.parentId ? "#fef2f2" : "#fff", fontFamily: "'Cairo',Tahoma,sans-serif", color: "#1e293b", opacity: form.accountLevelType === "root" ? 0.4 : 1 }}>
-                      <option value="none">— بدون حساب أب —</option>
-                      {listQuery.data?.filter(a => a.isParent === true).map(a => (
-                        <option key={a.id} value={String(a.id)}>{a.code} — {a.name}</option>
-                      ))}
-                    </select>
-                    {form.accountLevelType === "root" && <p className="text-[10px] text-blue-500">الجذري لا يحتاج حساباً أباً</p>}
-                    {formErrors.parentId && <p className="text-[10px] text-red-500 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{formErrors.parentId}</p>}
-                  </div>
-                  {/* المستوى (auto) */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">المستوى (تلقائي)</Label>
-                    <div className="h-9 rounded-lg border-2 border-slate-200 bg-slate-50 px-3 flex items-center gap-2">
-                      <span className="text-xl font-black text-blue-600">{computedLevel}</span>
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {["","الأول","الثاني","الثالث","الرابع","الخامس"][computedLevel] ?? `المستوى ${computedLevel}`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* ── قسم: الخصائص والإعدادات ── */}
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/20 overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2 bg-emerald-600/10 border-b border-emerald-100">
-                  <div className="w-2 h-2 rounded-full bg-emerald-600" />
-                  <span className="text-[11px] font-bold text-emerald-800 tracking-wide">الخصائص والإعدادات</span>
-                </div>
-                <div className="p-4 grid grid-cols-2 gap-3" dir="rtl">
-                  {/* طبيعة الحساب */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">طبيعة الحساب</Label>
-                    <select value={form.nature} onChange={e => setF("nature", e.target.value)}
-                      style={{ height: 36, width: "100%", border: "2px solid #cbd5e1", borderRadius: 8, padding: "0 8px", fontSize: 12, background: "#fff", fontFamily: "'Cairo',Tahoma,sans-serif", color: "#1e293b" }}>
-                      <option value="debit">🔵 مدين</option>
-                      <option value="credit">🔴 دائن</option>
-                    </select>
-                  </div>
-                  {/* التصنيف المالي */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">التصنيف المالي</Label>
-                    <select value={form.accountType} onChange={e => setF("accountType", e.target.value)}
-                      style={{ height: 36, width: "100%", border: "2px solid #cbd5e1", borderRadius: 8, padding: "0 8px", fontSize: 12, background: "#fff", fontFamily: "'Cairo',Tahoma,sans-serif", color: "#1e293b" }}>
-                      <option value="assets">أصول</option>
-                      <option value="liabilities">خصوم</option>
-                      <option value="equity">حقوق ملكية</option>
-                      <option value="revenue">إيرادات</option>
-                      <option value="expenses">مصروفات</option>
-                    </select>
-                  </div>
-                  {/* مركز التكلفة */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">مركز التكلفة</Label>
-                    <select value={form.costCenterType} onChange={e => setF("costCenterType", e.target.value)}
-                      style={{ height: 36, width: "100%", border: "2px solid #cbd5e1", borderRadius: 8, padding: "0 8px", fontSize: 12, background: "#fff", fontFamily: "'Cairo',Tahoma,sans-serif", color: "#1e293b" }}>
-                      <option value="not_allowed">غير مسموح</option>
-                      <option value="optional">اختياري</option>
-                      <option value="mandatory">إجباري ⚠️</option>
-                    </select>
-                    {form.costCenterType === "mandatory" && (
-                      <p className="text-[10px] text-amber-600 flex items-center gap-1"><AlertCircle className="w-3 h-3" />يجب تحديد مركز تكلفة عند الترحيل</p>
-                    )}
-                  </div>
-                  {/* حالة الحساب */}
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-bold text-slate-700">حالة الحساب</Label>
-                    <select value={form.status} onChange={e => setF("status", e.target.value)}
-                      style={{ height: 36, width: "100%", border: `2px solid ${form.status === "active" ? "#6ee7b7" : "#fca5a5"}`, borderRadius: 8, padding: "0 8px", fontSize: 12, background: "#fff", fontFamily: "'Cairo',Tahoma,sans-serif", color: form.status === "active" ? "#059669" : "#dc2626" }}>
-                      <option value="active">✅ نشط</option>
-                      <option value="suspended">🔴 موقوف</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* يقبل الحركات اليومية */}
-                <div className={`mx-4 mb-4 rounded-lg border-2 p-3 flex items-start gap-3 transition-all ${form.accountLevelType === "sub" ? "border-emerald-300 bg-emerald-50" : "border-slate-100 bg-slate-50/60 opacity-50"}`}>
-                  <input
-                    id="allowPosting"
-                    type="checkbox"
-                    checked={form.allowPosting}
-                    disabled={form.accountLevelType !== "sub"}
-                    onChange={e => setF("allowPosting", e.target.checked)}
-                    className="w-4 h-4 mt-0.5 accent-emerald-600 cursor-pointer shrink-0" />
-                  <div>
-                    <label htmlFor="allowPosting" className={`text-xs font-bold cursor-pointer ${form.accountLevelType !== "sub" ? "text-slate-400" : "text-slate-700"}`}>
-                      يقبل الحركات اليومية (القيود المحاسبية)
-                    </label>
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      {form.accountLevelType === "root" ? "الجذري لا يقبل حركات مباشرة" : form.accountLevelType === "general" ? "العام للتجميع فقط — لا يقبل حركات مباشرة" : "الفرعي يقبل تسجيل القيود اليومية مباشرةً"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* ── قسم: ملاحظات ── */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/40 overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2 bg-slate-100 border-b border-slate-200">
-                  <div className="w-2 h-2 rounded-full bg-slate-400" />
-                  <span className="text-[11px] font-bold text-slate-600 tracking-wide">ملاحظات</span>
-                </div>
-                <div className="p-3">
-                  <Textarea
-                    value={form.notes}
-                    onChange={e => setF("notes", e.target.value)}
-                    className="w-full h-14 text-xs rounded-lg border-2 border-slate-200 px-3 py-2 resize-none bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-300"
-                    placeholder="ملاحظات إضافية على الحساب (اختياري)..." dir="rtl" />
-                </div>
-              </div>
-
-              </div>
-            </TabsContent>
-
-          </Tabs>
-
-          {/* ══ Footer ══ */}
-          <div className="border-t bg-slate-50 px-5 py-3 flex items-center justify-between gap-3">
-            <Button variant="outline" size="sm" className="h-8 text-xs px-4"
-              onClick={() => { setShowForm(false); setForm(initForm()); setFormErrors({}); }}>
-              <X className="w-3 h-3 ml-1" /> إغلاق
-            </Button>
-            <div className="flex items-center gap-2">
-              {Object.keys(formErrors).length > 0 && (
-                <span className="text-[10px] text-red-500 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" /> {Object.keys(formErrors).length} خطأ في البيانات
-                </span>
-              )}
-              <Button
-                size="sm"
-                className="h-8 text-xs px-6 gap-2 bg-blue-600 hover:bg-blue-700 shadow-sm"
-                disabled={createMutation.isPending}
-                onClick={() => {
-                  if (!validateForm()) return;
-                  createMutation.mutate({
-                    code: form.code.trim(),
-                    name: form.name.trim(),
-                    nameEn: form.nameEn.trim() || undefined,
-                    accountType: form.accountType,
-                    nature: form.nature,
-                    level: computedLevel,
-                    parentId: form.parentId && form.parentId !== "none" ? parseInt(form.parentId) : undefined,
-                    isParent: form.accountLevelType !== "sub",
-                    allowPosting: form.accountLevelType === "sub" ? form.allowPosting : false,
-                    costCenterType: form.costCenterType,
-                    isActive: form.status === "active",
-                    notes: form.notes.trim() || undefined,
-                  });
-                }}>
-                {createMutation.isPending
-                  ? <><RefreshCw className="w-3 h-3 animate-spin" /> جارٍ الحفظ...</>
-                  : <><Check className="w-3 h-3" /> حفظ الحساب</>}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {card && listQuery.data && <AccountCard start={card} accounts={listQuery.data} onDelete={a => setDeletingId(a.id)} onClose={() => setCard(null)} />}
+      {replacing && <ReplaceChartWindow onClose={() => { setReplacing(false); setSelectedId(null); }} />}
+      {deleting && listQuery.data && <DeleteAccountDialog account={deleting} accounts={listQuery.data} onClose={() => setDeletingId(null)} onDone={() => { setDeletingId(null); setCard(null); }} />}
 
       {/* ── Export Dialog ── */}
       <ExportOptionsDialog
