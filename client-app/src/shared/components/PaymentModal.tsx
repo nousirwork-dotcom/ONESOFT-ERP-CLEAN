@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import { trpc } from "@/shared/lib/trpc";
+import { supplierMethods } from "@/shared/lib/bookLinks";
 import { toast } from "sonner";
 
 // ─── Icon renderer ────────────────────────────────────────────────────────────
@@ -77,7 +78,11 @@ interface PaymentModalProps {
   invoiceNumber: string;
   invoiceTotal: number;
   currency?: string;
-  customerId?: number | null;
+  /** Who pays or is paid: a supplier, on a purchase or its return. */
+  party?: "customer" | "supplier";
+  partyId?: number | null;
+  /** A gift card pays a sale, not a return. */
+  withGift?: boolean;
   /** The invoice's book: a method it has no account for is shown closed. */
   journalId?: number | null;
   onSaveFirst?: (breakdown: Record<string, number>, giftCard?: string) => Promise<number | null>;
@@ -92,7 +97,9 @@ export default function PaymentModal({
   invoiceNumber,
   invoiceTotal,
   currency = "SAR",
-  customerId,
+  party = "customer",
+  partyId,
+  withGift = party === "customer",
   journalId,
   onSaveFirst,
   onConfirmed,
@@ -105,13 +112,13 @@ export default function PaymentModal({
   // A gift card or the customer's wallet, by its code.
   const [giftCode, setGiftCode] = useState("");
   const giftQ = trpc.loyalty.card.useQuery({ code: giftCode.trim() }, { enabled: open && giftCode.trim().length > 3, staleTime: 0, retry: false });
-  const ownerQ = trpc.loyalty.customer.useQuery({ customerId: customerId ?? 0 }, { enabled: open && !!customerId, staleTime: 0 });
+  const ownerQ = trpc.loyalty.customer.useQuery({ customerId: partyId ?? 0 }, { enabled: open && withGift && !!partyId, staleTime: 0 });
   useEffect(() => { setGiftCode(open ? ownerQ.data?.wallet ?? "" : ""); }, [open, ownerQ.data?.wallet]);
   const giftNote = giftCode.trim().length <= 3 || giftQ.isLoading ? "" : !giftQ.data ? "الكارت غير موجود أو موقوف" : giftQ.data.expired ? "الكارت منتهي" : `الرصيد ${giftQ.data.balance.toFixed(2)}`;
 
   // ─── payment methods ───────────────────────────────────────────────────────
   const methodsQ = trpc.paymentMethods.listActive.useQuery(undefined, { enabled: open });
-  const unlinkedQ = trpc.documentJournals.unlinkedMethods.useQuery({ journalId: journalId ?? 0, customerId }, { enabled: open && !!journalId, staleTime: 0 });
+  const unlinkedQ = trpc.documentJournals.unlinkedMethods.useQuery({ journalId: journalId ?? 0, partyId }, { enabled: open && !!journalId, staleTime: 0 });
   const unlinked = new Set(unlinkedQ.data ?? []);
   const seedMut = trpc.paymentMethods.seedDefaults.useMutation({
     onSuccess: () => methodsQ.refetch(),
@@ -195,10 +202,8 @@ export default function PaymentModal({
       setIsSavingFirst(true);
       try {
         const finalId = await onSaveFirst(breakdown, breakdown.GIFT ? giftCode.trim() : undefined);
-        if (!finalId) {
-          toast.error("تم تنفيذ الطلب دون إرجاع رقم الفاتورة؛ لم يتم إغلاق شاشة الدفع. راجع سجل الخادم أو أعد المحاولة.");
-          return;
-        }
+        // Not saved: the screen that saves has said why, and the payment stays as typed.
+        if (!finalId) return;
         toast.success("تم تسجيل الدفع بنجاح ✓");
         onConfirmed(paid, breakdown);
       } finally {
@@ -278,7 +283,8 @@ export default function PaymentModal({
 
   const paidPct = Math.min(100, (totalPaid / Math.max(invoiceTotal, 0.001)) * 100);
   // A card pays while the invoice is being saved, not after.
-  const methods  = (methodsQ.data ?? []).filter(m => m.code !== "GIFT" || !invoiceId);
+  type Method = NonNullable<typeof methodsQ.data>[number];
+  const methods = (party === "supplier" ? supplierMethods(methodsQ.data ?? []) as Method[] : methodsQ.data ?? []).filter(m => m.code !== "GIFT" || (withGift && !invoiceId));
   const isLoading = methodsQ.isLoading || (methods.length === 0 && seedMut.isPending);
   const isZeroTotal = invoiceTotal <= 0;
   const needsSave = !invoiceId && !!onSaveFirst;
@@ -293,7 +299,8 @@ export default function PaymentModal({
   })();
 
   const hasAccountMethod = (methodsQ.data ?? []).some(m => m.code === "ACCOUNT");
-  const canMoveToAccount = !!customerId && hasAccountMethod && !unlinked.has("ACCOUNT");
+  const partyName = party === "supplier" ? "المورد" : "العميل";
+  const canMoveToAccount = !!partyId && hasAccountMethod && !unlinked.has("ACCOUNT");
 
   return (
     <Dialog
@@ -339,7 +346,7 @@ export default function PaymentModal({
             شاشة الدفع
           </DialogTitle>
           <DialogDescription className="sr-only">
-            إدخال وتأكيد مبالغ الدفع وطرق السداد الخاصة بفاتورة المبيعات
+            إدخال وتأكيد مبالغ الدفع وطرق السداد الخاصة بالفاتورة
           </DialogDescription>
           <div className="flex items-center gap-2 mt-0.5">
             <p className="text-white/70 text-[11px]">فاتورة رقم: {invoiceNumber || "—"}</p>
@@ -499,26 +506,26 @@ export default function PaymentModal({
                 </div>
                 <div className="flex-1">
                   <div className="text-[12px] font-bold" style={{ color: canMoveToAccount ? "#C2410C" : "#94A3B8" }}>
-                    ترحيل {fmt(remaining)} {currency} على حساب العميل (آجل)
+                    ترحيل {fmt(remaining)} {currency} على حساب {partyName} (آجل)
                   </div>
-                  {!customerId && (
+                  {!partyId && (
                     <div className="text-[10px] text-orange-500 mt-0.5">
-                      يجب اختيار عميل أولاً لتسجيل رصيد آجل
+                      يجب اختيار {partyName} أولاً لتسجيل رصيد آجل
                     </div>
                   )}
-                  {customerId && !hasAccountMethod && (
+                  {partyId && !hasAccountMethod && (
                     <div className="text-[10px] text-orange-500 mt-0.5">
                       وسيلة "حساب العميل" غير مفعّلة في الإعدادات
                     </div>
                   )}
-                  {customerId && hasAccountMethod && unlinked.has("ACCOUNT") && (
+                  {partyId && hasAccountMethod && unlinked.has("ACCOUNT") && (
                     <div className="text-[10px] text-orange-500 mt-0.5">
-                      حساب العميل غير مربوط في دفتر الفاتورة
+                      حساب {partyName} غير مربوط في دفتر الفاتورة
                     </div>
                   )}
                   {canMoveToAccount && (
                     <div className="text-[10px] text-orange-600 mt-0.5">
-                      يُسجَّل كذمة مدينة على العميل
+                      {party === "supplier" ? "يُسجَّل على حساب المورد" : "يُسجَّل كذمة مدينة على العميل"}
                     </div>
                   )}
                 </div>

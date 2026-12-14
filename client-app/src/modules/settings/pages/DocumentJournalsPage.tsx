@@ -22,7 +22,7 @@ import { useAuth } from "@/core/hooks/useAuth";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/core/ui/alert-dialog";
-import { isStockBook, linkFields, sameSource, usualLinks } from "@/shared/lib/bookLinks";
+import { bookTable, linkFields, sameSource, usualLinks } from "@/shared/lib/bookLinks";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 
@@ -135,185 +135,18 @@ const EMPTY: JournalForm = {
   recordPolicy: "flexible", includeInFoundation: false, foundationKey: "",
 };
 
-/* ── أنواع السندات (sales journal only) ── */
-type PaymentTypeRow = { id: string; nameAr: string; nameEn: string; codeAr: string; codeEn: string; };
-type CodeContextMenuState = {
-  x: number;
-  y: number;
-  rowIndex: number;
-  field: "ar" | "en";
-} | null;
 type AccountLinkRow = { id: string; description: string; postingName: string; accountId: number | null; postingSide: string; };
-type VoucherTypeMaster = {
-  id: number;
-  orgId: number;
-  nameAr: string;
-  nameEn: string;
-  codeAr: string;
-  codeEn: string;
-  isActive: boolean;
-};
-type PTC = {
-  types: PaymentTypeRow[];
-  /** Legacy fallback retained for existing journals and older posting code. */
-  accountLinks: AccountLinkRow[];
-  /** Independent accounting links for every payment/document type. */
-  accountLinksByType: Record<string, AccountLinkRow[]>;
-};
-const DEFAULT_LINK_DESCRIPTIONS = [
-  "الصندوق / النقد",
-  "صافي المبيعات",
-  "الضريبة (VAT)",
-  "السلعة / التكلفة",
-  "ذمم العملاء (آجل)",
-  "الخصم الممنوح",
-  "مردود المبيعات",
-  "مصاريف أخرى",
-  "بند إضافي (1)",
-  "بند إضافي (2)",
-];
-const DEFAULT_ACCOUNT_LINKS: AccountLinkRow[] = [{
-  id: "default-1",
-  description: "",
-  postingName: "",
-  accountId: null,
-  postingSide: "",
-}];
-const cloneLinksForType = (links: AccountLinkRow[], typeId: string): AccountLinkRow[] =>
-  links.map((link, index) => ({ ...link, id: `${typeId}-${link.id || index + 1}` }));
+const blankLink = (id: string): AccountLinkRow => ({ id, description: "", postingName: "", accountId: null, postingSide: "" });
+const isBlankLink = (link: AccountLinkRow) => !link.postingName && link.accountId == null;
 
-const createEmptyPtConfig = (): PTC => ({
-  types: [],
-  accountLinks: DEFAULT_ACCOUNT_LINKS,
-  accountLinksByType: {},
-});
-
-function normalizeAccountLinks(rawLinks: unknown): AccountLinkRow[] {
-  const savedLinks: AccountLinkRow[] = Array.isArray(rawLinks) ? rawLinks : [];
-  const isLegacyUnconfiguredDefaults =
-    savedLinks.length > 1 &&
-    savedLinks.every((link, index) =>
-      link.description === DEFAULT_LINK_DESCRIPTIONS[index] &&
-      !link.postingName &&
-      link.accountId == null &&
-      !link.postingSide,
-    );
-  if (isLegacyUnconfiguredDefaults) {
-    return [{ ...DEFAULT_ACCOUNT_LINKS[0], id: savedLinks[0]?.id || "default-1" }];
-  }
-  const merged: AccountLinkRow[] = DEFAULT_ACCOUNT_LINKS.map((def, i) => {
-    const saved = savedLinks[i];
-    return saved ?? { ...def, id: `default-${i + 1}` };
-  });
-  return [...merged, ...savedLinks.slice(DEFAULT_ACCOUNT_LINKS.length)];
-}
-
-function normalizePtConfig(raw: any): PTC {
-  if (!raw) return createEmptyPtConfig();
-  const rawTypes: PaymentTypeRow[] = Array.isArray(raw.types) ? raw.types : [];
-  const legacyLinks = normalizeAccountLinks(raw.accountLinks);
-  const rawByType = raw.accountLinksByType && typeof raw.accountLinksByType === "object"
-    ? raw.accountLinksByType as Record<string, unknown>
-    : {};
-  const types = rawTypes;
-  const accountLinksByType = Object.fromEntries(
-    types.map((type, index) => {
-      const rawType = rawTypes[index];
-      const savedLinks = rawByType[rawType.id] ?? rawByType[type.id];
-      const source = Array.isArray(savedLinks) ? savedLinks : legacyLinks;
-      return [type.id, normalizeAccountLinks(source)];
-    }),
-  );
-  return { types, accountLinks: legacyLinks, accountLinksByType };
-}
-
-function resolveVoucherTypeMasters(types: PaymentTypeRow[], masters: VoucherTypeMaster[]): PTC["types"] {
-  return types.map(type => {
-    const byId = masters.find(master => String(master.id) === type.id);
-    const byCode = !byId && (type.codeEn.trim() || type.codeAr.trim())
-      ? masters.find(master =>
-          (type.codeEn.trim() && master.codeEn.trim().toLowerCase() === type.codeEn.trim().toLowerCase()) ||
-          (type.codeAr.trim() && master.codeAr.trim() === type.codeAr.trim()),
-        )
-      : undefined;
-    const master = byId ?? byCode;
-    return master
-      ? {
-          id: String(master.id),
-          nameAr: master.nameAr,
-          nameEn: master.nameEn,
-          codeAr: master.codeAr,
-          codeEn: master.codeEn,
-        }
-      : type;
-  });
-}
-
-function normalizePtConfigWithMasters(raw: any, masters: VoucherTypeMaster[]): PTC {
-  const base = normalizePtConfig(raw);
-  const resolvedTypes = resolveVoucherTypeMasters(base.types, masters);
-  const rawTypes: PaymentTypeRow[] = Array.isArray(raw?.types) ? raw.types : base.types;
-  const rawByType = raw?.accountLinksByType && typeof raw.accountLinksByType === "object"
-    ? raw.accountLinksByType as Record<string, unknown>
-    : {};
-  const accountLinksByType = Object.fromEntries(
-    resolvedTypes.map((type, index) => {
-      const oldId = rawTypes[index]?.id ?? type.id;
-      const savedLinks = rawByType[oldId] ?? rawByType[type.id];
-      const source = Array.isArray(savedLinks) ? savedLinks : base.accountLinks;
-      return [type.id, normalizeAccountLinks(source)];
-    }),
-  );
-  return {
-    ...base,
-    types: resolvedTypes,
-    accountLinksByType,
-  };
-}
-
-function getDuplicatePaymentTypeCodeMessage(types: PaymentTypeRow[]): string | null {
-  const arabicCodes = new Set<string>();
-  const englishCodes = new Set<string>();
-
-  for (const type of types) {
-    const codeAr = type.codeAr.trim();
-    const codeEn = type.codeEn.trim().toLowerCase();
-
-    if (codeAr) {
-      if (arabicCodes.has(codeAr)) return "الكود العربي مستخدم بالفعل في نوع سند آخر.";
-      arabicCodes.add(codeAr);
-    }
-    if (codeEn) {
-      if (englishCodes.has(codeEn)) return "الكود الإنجليزي مستخدم بالفعل في نوع سند آخر.";
-      englishCodes.add(codeEn);
-    }
-  }
-  return null;
-}
-
-function getGlobalVoucherTypeCodeMessage(
-  types: PaymentTypeRow[],
-  masters: VoucherTypeMaster[],
-): string | null {
-  const byArabicCode = new Map(
-    masters.filter(master => master.codeAr.trim()).map(master => [master.codeAr.trim(), master.id]),
-  );
-  const byEnglishCode = new Map(
-    masters.filter(master => master.codeEn.trim()).map(master => [master.codeEn.trim().toLowerCase(), master.id]),
-  );
-
-  for (const type of types) {
-    const id = Number(type.id);
-    const codeAr = type.codeAr.trim();
-    const codeEn = type.codeEn.trim().toLowerCase();
-    if (codeAr && byArabicCode.has(codeAr) && byArabicCode.get(codeAr) !== id) {
-      return "الكود العربي مستخدم بالفعل في نوع سند آخر.";
-    }
-    if (codeEn && byEnglishCode.has(codeEn) && byEnglishCode.get(codeEn) !== id) {
-      return "الكود الإنجليزي مستخدم بالفعل في نوع سند آخر.";
-    }
-  }
-  return null;
+/** The book's links as the one table the screen edits; `conflicts`, where its older cash and credit tables disagreed. */
+function linksOfBook(book: { paymentTypesConfig?: unknown; docType?: string | null }): { links: AccountLinkRow[]; conflicts: string[] } {
+  const { links, conflicts } = bookTable<AccountLinkRow>(book.paymentTypesConfig as any, book.docType ?? "");
+  return { links: links.length ? links.map((link, index) => ({
+    ...blankLink(""), ...link, id: `l${index + 1}`,
+    // The customer's account had other names; the list of sources has this one.
+    postingName: ["CUSTOMER_RECEIVABLE", "CUSTOMER_CODE"].includes(link.postingName) ? "ACCOUNT_AMOUNT" : link.postingName,
+  })) : [blankLink("l1")], conflicts };
 }
 
 /* ── مكوّن بحث الحساب (مثل المخازن) ── */
@@ -824,11 +657,12 @@ export default function DocumentJournalsPage() {
   const [showDelete, setShowDelete]     = useState(false);
   const [showReset, setShowReset]       = useState(false);
   const [resetMode, setResetMode]       = useState<"official" | "draft">("official");
-  const [ptConfig, setPtConfig]         = useState<PTC>(createEmptyPtConfig);
-  const [codeContextMenu, setCodeContextMenu] = useState<CodeContextMenuState>(null);
+  const [links, setLinks]               = useState<AccountLinkRow[]>([blankLink("l1")]);
+  const [linkConflicts, setLinkConflicts] = useState<string[]>([]);
+  const showLinks = useCallback((book: DBJournal) => { const table = linksOfBook(book as any); setLinks(table.links); setLinkConflicts(table.conflicts); }, []);
   /** The line marked among a voucher type's links: a new one goes above it. */
-  const [markedLink, setMarkedLink]     = useState<{ typeId: string; index: number } | null>(null);
-  const [activeTab, setActiveTab]       = useState<"basic" | "payment-types" | "accounting-links" | "issuance" | "options" | "doc-components">("basic");
+  const [markedLink, setMarkedLink]     = useState(-1);
+  const [activeTab, setActiveTab]       = useState<"basic" | "accounting-links" | "issuance" | "options" | "doc-components">("basic");
   const [docComponents, setDocComponents] = useState<DocComponent[]>([]);
   const [activeField, setActiveField]     = useState<ActiveFieldState>({ id: null, value: null, previewPage: null, previewLabel: null });
   const tabManager = useTabManager();
@@ -839,8 +673,6 @@ export default function DocumentJournalsPage() {
   const listQuery = trpc.documentJournals.list.useQuery();
   const allJournals: DBJournal[] = (listQuery.data ?? []) as DBJournal[];
   const typeJournals = useMemo(() => allJournals.filter(j => j.docType === selectedType), [allJournals, selectedType]);
-  const voucherTypesQuery = trpc.documentJournals.listVoucherTypes.useQuery();
-  const globalVoucherTypes = (voucherTypesQuery.data ?? []) as VoucherTypeMaster[];
 
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
@@ -922,9 +754,8 @@ export default function DocumentJournalsPage() {
     onSuccess: (row) => {
       toast.success("تم الحفظ");
       listQuery.refetch();
-      voucherTypesQuery.refetch();
       setEditId(row.id);
-      setPtConfig(normalizePtConfigWithMasters((row as any).paymentTypesConfig, globalVoucherTypes));
+      showLinks(row as DBJournal);
       setIsDirty(false);
     },
     onError: e => toast.error(e.message),
@@ -935,8 +766,7 @@ export default function DocumentJournalsPage() {
       toast.success(updated ? `تم الحفظ وتحديث حسابات ${updated} فاتورة غير مرحّلة` : "تم الحفظ");
       if (incomplete.length) toast.warning(`${incomplete.length} فاتورة ما زال ينقصها ربط: ${incomplete.slice(0, 5).join("، ")}${incomplete.length > 5 ? "…" : ""}`, { duration: 12_000 });
       listQuery.refetch();
-      voucherTypesQuery.refetch();
-      setPtConfig(normalizePtConfigWithMasters((row as any).paymentTypesConfig, globalVoucherTypes));
+      showLinks(row as DBJournal);
       setIsDirty(false);
     },
     onError: e => toast.error(e.message),
@@ -979,7 +809,7 @@ export default function DocumentJournalsPage() {
     setEditId(null);
     setForm({ ...EMPTY, docType: selectedType });
     setIsDirty(false);
-    setPtConfig(createEmptyPtConfig());
+    setLinks([blankLink("l1")]); setLinkConflicts([]);
     setDocComponents([]);
     setActiveTab("basic");
     setView("form");
@@ -988,89 +818,16 @@ export default function DocumentJournalsPage() {
   const openEdit = useCallback((j: DBJournal) => {
     setEditId(j.id);
     setForm(dbToForm(j));
-    setPtConfig(normalizePtConfigWithMasters((j as any).paymentTypesConfig, globalVoucherTypes));
+    showLinks(j);
     const oc2 = (j as any).optionsConfig ?? {};
     setDocComponents((oc2.documentComponents as DocComponent[]) ?? []);
     setIsDirty(false);
     setView("form");
-  }, [globalVoucherTypes]);
-
-  const addVoucherType = useCallback(() => {
-    const newId = `new-${Date.now()}`;
-    setPtConfig(p => {
-      const newType: PaymentTypeRow = { id: newId, nameAr: "", nameEn: "", codeAr: "", codeEn: "" };
-      const sourceLinks = p.accountLinksByType[p.types[0]?.id] ?? p.accountLinks;
-      return {
-        ...p,
-        types: [...p.types, newType],
-        accountLinksByType: {
-          ...p.accountLinksByType,
-          [newId]: cloneLinksForType(sourceLinks, newId),
-        },
-      };
-    });
-    setIsDirty(true);
-  }, []);
-
-  const openCodeContextMenu = useCallback((
-    event: React.MouseEvent,
-    rowIndex: number,
-    field: "ar" | "en",
-  ) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setCodeContextMenu({
-      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 300)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 300)),
-      rowIndex,
-      field,
-    });
-  }, []);
-
-  const applyVoucherMasterToType = useCallback((rowIndex: number, master: VoucherTypeMaster) => {
-    const target = ptConfig.types[rowIndex];
-    if (!target) return;
-    const masterId = String(master.id);
-    if (ptConfig.types.some((type, index) => index !== rowIndex && type.id === masterId)) {
-      toast.error("نوع السند مرتبط بالفعل بهذا الدفتر.");
-      return;
-    }
-
-    if (target.id !== masterId) {
-      setPtConfig(p => {
-        const oldId = p.types[rowIndex]?.id;
-        if (!oldId) return p;
-        const nextTypes = [...p.types];
-        nextTypes[rowIndex] = {
-          id: masterId,
-          nameAr: master.nameAr,
-          nameEn: master.nameEn,
-          codeAr: master.codeAr,
-          codeEn: master.codeEn,
-        };
-        const sourceLinks = p.accountLinksByType[oldId] ?? p.accountLinks;
-        const nextLinks = Object.fromEntries(
-          Object.entries(p.accountLinksByType).filter(([typeId]) => typeId !== oldId && typeId !== masterId),
-        );
-        nextLinks[masterId] = cloneLinksForType(sourceLinks, masterId);
-        return { ...p, types: nextTypes, accountLinksByType: nextLinks };
-      });
-      setIsDirty(true);
-    }
-    setCodeContextMenu(null);
-  }, [ptConfig.types]);
+  }, [showLinks]);
 
   const handleSave = async (): Promise<boolean> => {
     if (editId != null && !isDirty) { notifyNoChanges(); return true; }
     if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return false; }
-    const duplicateCodeMessage = getDuplicatePaymentTypeCodeMessage(ptConfig.types);
-    if (duplicateCodeMessage) { toast.error(duplicateCodeMessage); return false; }
-    const globalCodeMessage = getGlobalVoucherTypeCodeMessage(ptConfig.types, globalVoucherTypes);
-    if (globalCodeMessage) { toast.error(globalCodeMessage); return false; }
-    const primaryTypeId = ptConfig.types[0]?.id;
-    const primaryTypeLinks = primaryTypeId
-      ? (ptConfig.accountLinksByType[primaryTypeId] ?? ptConfig.accountLinks)
-      : ptConfig.accountLinks;
     const payload = {
       docType:        form.docType || selectedType,
       code:           form.fixedPart.trim() || form.nameAr.slice(0, 20) || "JRN",
@@ -1104,9 +861,8 @@ export default function DocumentJournalsPage() {
       draftResetFrequency: form.draftResetFrequency,
       customersJournal: (form.customersJournal && form.customersJournal !== "none") ? form.customersJournal : null,
       suppliersJournal: (form.suppliersJournal && form.suppliersJournal !== "none") ? form.suppliersJournal : null,
-      // Keep the legacy flat list for older posting paths; new posting uses
-      // accountLinksByType to select the links for the matching type.
-      paymentTypesConfig: { ...ptConfig, accountLinks: primaryTypeLinks },
+      // One table for the book: what a document carries takes its account from its line.
+      paymentTypesConfig: { types: [], accountLinks: links, accountLinksByType: {} },
       salesAccountId:    form.salesAccountId    ? parseInt(form.salesAccountId)    : null,
       cashAccountId:     form.cashAccountId     ? parseInt(form.cashAccountId)     : null,
       creditAccountId:   form.creditAccountId   ? parseInt(form.creditAccountId)   : null,
@@ -1461,7 +1217,6 @@ export default function DocumentJournalsPage() {
             <div className="flex items-center gap-0 shrink-0" style={{ borderBottom: "1px solid var(--border)", background: "color-mix(in srgb, var(--muted) 45%, var(--card))" }} dir="rtl">
               {[
                 { id: "basic",             label: "البيانات الأساسية" },
-                { id: "payment-types",     label: "أنواع السندات" },
                 { id: "accounting-links",  label: "الروابط المحاسبية" },
                 { id: "issuance",          label: "خصائص السندات المصدرة" },
                 { id: "options",           label: "خيارات" },
@@ -1759,113 +1514,6 @@ export default function DocumentJournalsPage() {
             </div>
             )}
 
-            {/* ── TAB: أنواع السندات ── */}
-            {activeTab === "payment-types" && (() => {
-              const thCls = "text-[10px] font-semibold text-muted-foreground px-2 py-1.5 text-right bg-muted/40 border-b border-border";
-              const tdCls = "px-1.5 py-1 border-b border-slate-100";
-              const cellInput = (
-                val: string,
-                onChange: (v: string) => void,
-                disabled = false,
-                onContextMenu?: (event: React.MouseEvent) => void,
-              ) => (
-                <div className="w-full">
-                  <Input value={val} onChange={e => onChange(e.target.value)}
-                    disabled={disabled}
-                    onContextMenu={onContextMenu}
-                    className="w-full h-6 text-[11px] text-black px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-primary/30 disabled:bg-slate-100 disabled:text-slate-500" />
-                </div>
-              );
-              const removeType = (idx: number) => {
-                setPtConfig(p => {
-                  const removedId = p.types[idx]?.id;
-                  return {
-                    ...p,
-                    types: p.types.filter((_, i) => i !== idx),
-                    accountLinksByType: Object.fromEntries(
-                      Object.entries(p.accountLinksByType).filter(([typeId]) => typeId !== removedId),
-                    ),
-                  };
-                });
-                setIsDirty(true);
-              };
-              const patchType = (idx: number, patch: Partial<PaymentTypeRow>) => {
-                setPtConfig(p => { const t = [...p.types]; t[idx] = { ...t[idx], ...patch }; return { ...p, types: t }; });
-                setIsDirty(true);
-              };
-              const addLink = () => {
-                const newId = String(Date.now());
-                setPtConfig(p => ({ ...p, accountLinks: [...p.accountLinks, { id: newId, description: "", postingName: "", accountId: null, postingSide: "" }] }));
-                setIsDirty(true);
-              };
-              const removeLink = (idx: number) => {
-                setPtConfig(p => ({ ...p, accountLinks: p.accountLinks.filter((_, i) => i !== idx) }));
-                setIsDirty(true);
-              };
-              const patchLink = (idx: number, patch: Partial<AccountLinkRow>) => {
-                setPtConfig(p => { const a = [...p.accountLinks]; a[idx] = { ...a[idx], ...patch }; return { ...p, accountLinks: a }; });
-                setIsDirty(true);
-              };
-              return (
-                <div className="h-full overflow-y-auto p-4 space-y-4" dir="rtl">
-
-                  {/* ─── جدول أنواع السندات المرتبطة بهذا الدفتر فقط ─── */}
-                  <P title="النوع">
-                    <table className="w-full border-collapse">
-                      <thead>
-                        <tr>
-                          <th className={thCls}>الاسم العربي</th>
-                          <th className={thCls}>الاسم الإنجليزي</th>
-                          <th className={thCls}>كود عربي</th>
-                          <th className={thCls}>كود إنجليزي</th>
-                          <th className="w-6 bg-muted/40 border-b border-border"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ptConfig.types.length > 0 ? ptConfig.types.map((row, i) => {
-                          return (
-                            <tr key={row.id} className="hover:bg-slate-50/50">
-                              <td className={tdCls}>{cellInput(row.nameAr, v => patchType(i, { nameAr: v }))}</td>
-                              <td className={tdCls}>{cellInput(row.nameEn, v => patchType(i, { nameEn: v }))}</td>
-                              <td className={tdCls}>
-                                {cellInput(row.codeAr, v => patchType(i, { codeAr: v }), false,
-                                  event => openCodeContextMenu(event, i, "ar"))}
-                              </td>
-                              <td className={tdCls}>
-                                {cellInput(row.codeEn, v => patchType(i, { codeEn: v }), false,
-                                  event => openCodeContextMenu(event, i, "en"))}
-                              </td>
-                              <td className={`${tdCls} text-center`}>
-                                <button onClick={() => removeType(i)} title="حذف"
-                                  className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
-                              </td>
-                            </tr>
-                          );
-                        }) : (
-                          <tr>
-                            <td colSpan={5} className="px-2 py-5 text-center text-[11px] text-slate-400">
-                              لا توجد أنواع سندات مرتبطة بهذا الدفتر.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <td colSpan={5} className="px-2 py-1.5">
-                            <button onClick={addVoucherType}
-                              className="text-[11px] text-primary hover:text-primary flex items-center gap-1">
-                              <span className="text-[14px] leading-none">+</span> إضافة نوع آخر
-                            </button>
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </P>
-
-                </div>
-              );
-            })()}
-
             {/* ── TAB: الروابط المحاسبية ── */}
             {activeTab === "accounting-links" && (() => {
               const thCls = "text-[10px] font-semibold text-muted-foreground px-2 py-1.5 text-right bg-muted/40 border-b border-border";
@@ -1875,56 +1523,33 @@ export default function DocumentJournalsPage() {
                   className="w-full h-6 text-[11px] px-1.5 border-slate-200 rounded bg-white focus-visible:ring-0 focus-visible:ring-offset-0 focus:border-primary/30" />
               );
               /** An empty line above the one given (after the last: at the end), which then is marked and takes the cursor. */
-              const insertLink = (typeId: string, at: number) => {
+              const insertLink = (at: number) => {
                 const newId = String(Date.now());
-                setPtConfig(p => {
-                  const links = [...(p.accountLinksByType[typeId] ?? [])];
-                  links.splice(at, 0, { id: newId, description: "", postingName: "", accountId: null, postingSide: "" });
-                  return { ...p, accountLinksByType: { ...p.accountLinksByType, [typeId]: links } };
-                });
-                setMarkedLink({ typeId, index: at });
+                setLinks(now => [...now.slice(0, at), blankLink(newId), ...now.slice(at)]);
+                setMarkedLink(at);
                 setIsDirty(true);
                 setTimeout(() => document.querySelector<HTMLInputElement>(`[data-link-row="${newId}"] input`)?.focus(), 50);
               };
-              const removeLink = (typeId: string, idx: number) => {
-                setPtConfig(p => ({
-                  ...p,
-                  accountLinksByType: {
-                    ...p.accountLinksByType,
-                    [typeId]: (p.accountLinksByType[typeId] ?? []).filter((_, i) => i !== idx),
-                  },
-                }));
-                setIsDirty(true);
-              };
-              const patchLink = (typeId: string, idx: number, patch: Partial<AccountLinkRow>) => {
-                setPtConfig(p => {
-                  const links = [...(p.accountLinksByType[typeId] ?? [])];
-                  links[idx] = { ...links[idx], ...patch };
-                  return { ...p, accountLinksByType: { ...p.accountLinksByType, [typeId]: links } };
-                });
-                setIsDirty(true);
-              };
+              const removeLink = (idx: number) => { setLinks(now => now.filter((_, i) => i !== idx)); setIsDirty(true); };
+              const patchLink = (idx: number, patch: Partial<AccountLinkRow>) => { setLinks(now => now.map((link, i) => (i === idx ? { ...link, ...patch } : link))); setIsDirty(true); };
               const bookType = form.docType || selectedType;
-              const isBlank = (link: AccountLinkRow) => !link.postingName && link.accountId == null;
               /** The sources this kind of book posts by; one already on a line stays listed. */
               const sourcesFor = (current: string) => {
-                const own = linkFields(bookType);
-                if (!own) return fieldDictList as any[];
-                return own.some(f => f.code === current) ? own : [...own, ...(fieldDictList as any[]).filter(f => f.code === current)];
+                const own = (linkFields(bookType, activeMethods) ?? fieldDictList) as any[];
+                if (!current || own.some(f => f.code === current)) return own;
+                const known = (fieldDictList as any[]).filter(f => f.code === current);
+                return [...own, ...(known.length ? known : [{ code: current, nameAr: "مصدر غير معروف", nameEn: "Unknown", fieldType: "Amount" }])];
               };
-              const addUsualLinks = (type: PaymentTypeRow) => {
-                const isCredit = [type.codeEn, type.codeAr, type.nameAr].some(v => ["credit", "cridt", "اجل"].includes(normalizeArDJ(v).trim()));
-                const usual = usualLinks(bookType, isCredit, activeMethods) ?? [];
-                setPtConfig(p => {
-                  const kept = (p.accountLinksByType[type.id] ?? []).filter(link => !isBlank(link));
-                  const missing = usual.filter(u => !kept.some(link => sameSource(link.postingName, u.postingName) && (!link.postingSide || link.postingSide === u.postingSide)));
-                  const added = missing.map((u, i) => ({ id: `${Date.now()}-${i}`, accountId: null, ...u }));
-                  return { ...p, accountLinksByType: { ...p.accountLinksByType, [type.id]: [...kept, ...added] } };
+              const addUsualLinks = () => {
+                setLinks(now => {
+                  const kept = now.filter(link => !isBlankLink(link));
+                  const missing = (usualLinks(bookType, activeMethods) ?? []).filter(u => !kept.some(link => sameSource(link.postingName, u.postingName) && (!link.postingSide || link.postingSide === u.postingSide)));
+                  return [...kept, ...missing.map((u, i) => ({ id: `${Date.now()}-${i}`, accountId: null, ...u }))];
                 });
                 setIsDirty(true);
               };
-              const renderLinksTable = (typeId: string, links: AccountLinkRow[]) => {
-                const marked = markedLink?.typeId === typeId && markedLink.index < links.length ? markedLink.index : -1;
+              const renderLinksTable = () => {
+                const marked = markedLink < links.length ? markedLink : -1;
                 return (
                 <table className="w-full" style={{ borderCollapse: "separate", borderSpacing: 0 }}>
                   <thead>
@@ -1946,8 +1571,8 @@ export default function DocumentJournalsPage() {
                         <tr key={row.id}
                           data-link-row={row.id}
                           style={{ background: marked === i ? "color-mix(in srgb, var(--primary) 8%, var(--card))" : even ? "var(--card)" : "color-mix(in srgb, var(--muted) 30%, var(--card))" }}
-                          onFocusCapture={() => setMarkedLink({ typeId, index: i })}
-                          onKeyDown={e => { if (e.ctrlKey && e.key === "Insert") { e.preventDefault(); e.stopPropagation(); insertLink(typeId, i); } }}
+                          onFocusCapture={() => setMarkedLink(i)}
+                          onKeyDown={e => { if (e.ctrlKey && e.key === "Insert") { e.preventDefault(); e.stopPropagation(); insertLink(i); } }}
                         >
                           <td role="rowheader" tabIndex={0} aria-selected={marked === i} aria-label={`السطر ${i + 1}${marked === i ? "، محدد" : ""}`}
                             title="انقر لتحديد السطر، ثم Ctrl+Insert أو «إدراج سطر» لإضافة سطر فوقه"
@@ -1955,12 +1580,12 @@ export default function DocumentJournalsPage() {
                             className={`cursor-pointer select-none whitespace-nowrap px-1 py-1 text-center text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${marked === i ? "bg-primary/15 font-bold text-primary" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
                             <span className="inline-flex items-center gap-0.5">{marked === i && <span aria-hidden>◀</span>}{i + 1}</span>
                           </td>
-                          <td className={tdCls}>{cellInput(row.description, v => patchLink(typeId, i, { description: v }))}</td>
+                          <td className={tdCls}>{cellInput(row.description, v => patchLink(i, { description: v }))}</td>
                           <td className="py-0" style={{ borderRight: "1px solid color-mix(in srgb, var(--border) 50%, transparent)", borderLeft: "1px solid color-mix(in srgb, var(--border) 50%, transparent)" }}>
                             <FieldCodeSearch
                               allFields={sourcesFor(row.postingName)}
                               selectedCode={row.postingName}
-                              onChange={v => patchLink(typeId, i, { postingName: v })}
+                              onChange={v => patchLink(i, { postingName: v })}
                               filterType="Amount"
                             />
                           </td>
@@ -1968,7 +1593,7 @@ export default function DocumentJournalsPage() {
                             <AccCodeSearch
                               allAccounts={chartAccounts as any[]}
                               selectedId={row.accountId}
-                              onChange={v => patchLink(typeId, i, { accountId: v })}
+                              onChange={v => patchLink(i, { accountId: v })}
                             />
                           </td>
                           <td className="px-2 py-1 text-[11px] text-slate-600 truncate" style={{ maxWidth: 160 }}>
@@ -1977,7 +1602,7 @@ export default function DocumentJournalsPage() {
                           <td className="py-0 px-1">
                             <select
                               value={row.postingSide}
-                              onChange={e => patchLink(typeId, i, { postingSide: e.target.value })}
+                              onChange={e => patchLink(i, { postingSide: e.target.value })}
                               className="w-full h-7 text-[11px] bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-primary/40 rounded px-1 cursor-pointer"
                               style={{ direction: "rtl" }}
                             >
@@ -1987,7 +1612,7 @@ export default function DocumentJournalsPage() {
                             </select>
                           </td>
                           <td className={`${tdCls} text-center`}>
-                            <button onClick={() => removeLink(typeId, i)}
+                            <button onClick={() => removeLink(i)}
                               className="w-5 h-5 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 text-[13px] leading-none flex items-center justify-center">×</button>
                           </td>
                         </tr>
@@ -1998,17 +1623,17 @@ export default function DocumentJournalsPage() {
                     <tr>
                       <td colSpan={7} className="px-2 py-1.5">
                         <div className="flex items-center gap-2">
-                          <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertLink(typeId, links.length)}>
+                          <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertLink(links.length)}>
                             <Plus className="w-3 h-3" /> إضافة سطر
                           </Button>
-                          <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" disabled={marked < 0} onClick={() => insertLink(typeId, marked)}
+                          <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" disabled={marked < 0} onClick={() => insertLink(marked)}
                             title={marked < 0 ? "انقر رقم سطر أولًا لتحديده" : "سطر فارغ فوق السطر المحدد (Ctrl+Insert)"}>
                             <Plus className="w-3 h-3" /> {marked < 0 ? "إدراج سطر" : `إدراج سطر فوق ${marked + 1}`}
                           </Button>
-                          {usualLinks(bookType, false) && (
+                          {usualLinks(bookType) && (
                             <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1"
                               title="يضيف السطور الناقصة ببيانها ومصدرها واتجاهها، وتختار أنت الحسابات"
-                              onClick={() => { const type = ptConfig.types.find(t => t.id === typeId); if (type) addUsualLinks(type); }}>
+                              onClick={addUsualLinks}>
                               <ListFilter className="w-3 h-3" /> السطور المعتادة
                             </Button>
                           )}
@@ -2041,80 +1666,30 @@ export default function DocumentJournalsPage() {
               }
               return (
                 <div className="h-full overflow-y-auto p-4 space-y-4" dir="rtl">
-                  {ptConfig.types.length > 0 && (
-                    <CopyLinks
-                      books={allJournals.filter(j => j.id !== editId && j.docType === bookType)}
-                      onCopy={book => {
-                        const source = normalizePtConfigWithMasters((book as any).paymentTypesConfig, globalVoucherTypes);
-                        const shown = isStockBook(bookType) ? ptConfig.types.slice(0, 1) : ptConfig.types;
-                        const copied = shown.flatMap(type => {
-                          const links = (source.accountLinksByType[type.id] ?? []).filter(link => !isBlank(link));
-                          return links.length ? [[type.id, cloneLinksForType(links, type.id)] as const] : [];
-                        });
-                        if (!copied.length) { toast.error("هذا الدفتر ليس فيه روابط لأنواع السندات نفسها"); return; }
-                        setPtConfig(p => ({ ...p, accountLinksByType: { ...p.accountLinksByType, ...Object.fromEntries(copied) } }));
-                        setMarkedLink(null);
-                        setIsDirty(true);
-                        toast.success("نُسخت الروابط. راجع الحسابات ثم احفظ الدفتر");
-                      }}
-                    />
+                  <CopyLinks
+                    books={allJournals.filter(j => j.id !== editId && j.docType === bookType)}
+                    onCopy={book => {
+                      const copied = linksOfBook(book as any).links.filter(link => !isBlankLink(link));
+                      if (!copied.length) { toast.error("هذا الدفتر بلا روابط"); return; }
+                      setLinks(copied);
+                      setLinkConflicts([]);
+                      setMarkedLink(-1);
+                      setIsDirty(true);
+                      toast.success("نُسخت الروابط. راجع الحسابات ثم احفظ الدفتر");
+                    }}
+                  />
+                  {linkConflicts.length > 0 && (
+                    <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] leading-6 text-amber-900">
+                      كان لهذا الدفتر جدولان، نقدًا وآجل، بحسابات مختلفة في: <b>{linkConflicts.join("، ")}</b>. المعروض حسابات جدول النقد. راجعها قبل الحفظ، فبعده يعمل الدفتر بجدول واحد.
+                    </p>
                   )}
-                  {ptConfig.types.length > 0 ? (isStockBook(bookType) ? ptConfig.types.slice(0, 1) : ptConfig.types).map(type => {
-                    const links = ptConfig.accountLinksByType[type.id] ?? [];
-                    return (
-                      <div
-                        key={type.id}
-                        className="rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
-                      >
-                        {!isStockBook(bookType) && <div className="grid grid-cols-5 gap-x-3 px-3 py-2 border-b border-border bg-muted/20 text-center" dir="rtl">
-                            <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">نوع السند</div>
-                              <div className="text-[12px] font-semibold text-foreground truncate">
-                                {type.nameAr || "نوع سند جديد"}
-                              </div>
-                            </div>
-                            <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">الاسم العربي</div>
-                              <div className="text-[12px] text-slate-700 truncate">
-                                {type.nameAr || <span className="text-slate-300">—</span>}
-                              </div>
-                            </div>
-                            <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">الاسم الإنجليزي</div>
-                              <div className="text-[12px] text-slate-600 truncate text-center" dir="ltr">
-                                {type.nameEn || <span className="text-slate-300">—</span>}
-                              </div>
-                            </div>
-                            <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">كود عربي</div>
-                              <div className="text-[12px] font-mono text-slate-600 truncate">
-                                {type.codeAr || <span className="text-slate-300">—</span>}
-                              </div>
-                            </div>
-                            <div className="min-w-0 text-center">
-                              <div className="text-[12px] font-medium text-muted-foreground mb-0.5">كود إنجليزي</div>
-                              <div className="text-[12px] font-mono text-slate-600 truncate text-center" dir="ltr">
-                                {type.codeEn || <span className="text-slate-300">—</span>}
-                              </div>
-                            </div>
-                        </div>}
-                        <div>
-                          <div className="px-3.5 py-2 border-b border-border">
-                            <span className="text-[13px] font-bold text-foreground">
-                              الروابط المحاسبية{type.nameAr && !isStockBook(bookType) ? ` — ${type.nameAr}` : ""}
-                            </span>
-                          </div>
-                          {renderLinksTable(type.id, links)}
-                        </div>
-                      </div>
-                    );
-                  }) : (
-                    <P title="الروابط المحاسبية">
-                      <div className="py-8 text-center text-[11px] text-slate-400">
-                        أضف نوع سند أولاً من تبويب «أنواع السندات» لتكوين روابطه المحاسبية.
-                      </div>
-                    </P>
-                  )}
+                  <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+                    <div className="border-b border-border px-3.5 py-2">
+                      <span className="text-[13px] font-bold text-foreground">الروابط المحاسبية</span>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">كل مبلغ في المستند يأخذ حسابه من سطره، والمبلغ الصفري لا يظهر. تعمل الروابط قبل الترحيل وبعده.</p>
+                    </div>
+                    {renderLinksTable()}
+                  </div>
                 </div>
               );
             })()}
@@ -2521,57 +2096,6 @@ export default function DocumentJournalsPage() {
             </DesktopWorkWindow>
           )}
       </div>
-
-      {/* ══ Voucher type context menu ══ */}
-      {codeContextMenu && (
-        <div
-          className="fixed inset-0 z-[120]"
-          onMouseDown={() => setCodeContextMenu(null)}
-          onContextMenu={event => { event.preventDefault(); setCodeContextMenu(null); }}
-        >
-          <div
-            className="absolute w-72 max-h-80 overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl"
-            style={{ left: codeContextMenu.x, top: codeContextMenu.y }}
-            dir="rtl"
-            onMouseDown={event => event.stopPropagation()}
-          >
-            <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-right">
-              <div className="text-[11px] font-semibold text-slate-700">أنواع السندات المركزية</div>
-              <div className="mt-0.5 text-[10px] text-slate-500">
-                اختر نوعًا مركزيًا لربطه بالصف الحالي
-              </div>
-            </div>
-            <div className="max-h-64 overflow-y-auto p-1">
-              {globalVoucherTypes.filter(master => (
-                codeContextMenu.field === "ar" ? master.codeAr.trim() : master.codeEn.trim()
-              )).length > 0 ? globalVoucherTypes
-                .filter(master => codeContextMenu.field === "ar" ? master.codeAr.trim() : master.codeEn.trim())
-                .map(master => (
-                <button
-                  key={master.id}
-                  type="button"
-                  className="flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-right hover:bg-primary/10"
-                  onClick={() => applyVoucherMasterToType(codeContextMenu.rowIndex, master)}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-[11px] font-medium text-slate-700">
-                      {(codeContextMenu.field === "ar" ? master.codeAr : master.codeEn) || "بدون كود"}
-                    </span>
-                    <span className="block truncate text-[10px] text-slate-400">
-                      {[master.nameAr, master.nameEn].filter(Boolean).join(" / ") || "بدون اسم"}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-[10px] text-primary">ربط</span>
-                </button>
-              )) : (
-                <div className="px-2.5 py-4 text-center text-[11px] text-slate-400">
-                  لا توجد أكواد مركزية مضافة لهذا الاتجاه.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ══ Central record navigation unsaved dialog ══ */}
       <Dialog

@@ -575,6 +575,8 @@ export const purchaseInvoices = pgTable('purchase_invoices', {
   paidAmount: decimal('paid_amount', { precision: 18, scale: 4 }).default('0'),
   remainingAmount: decimal('remaining_amount', { precision: 18, scale: 4 }).default('0'),
   paymentMethod: varchar('payment_method', { length: 20 }).default('cash'),
+  /** Paid by each method, by code; ACCOUNT is what stays owed to the supplier. */
+  paymentBreakdown: jsonb('payment_breakdown').$type<Record<string, number>>(),
   status: invoiceStatusEnum('status').notNull().default('draft'),
   notes: text('notes'),
   basedOnType: varchar('based_on_type', { length: 20 }),

@@ -21,6 +21,7 @@ import {
 import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { inBaseCurrency } from './baseCurrency.js';
 import { ownAccountOf } from './ownAccounts.js';
+import { bookTable } from '../../../client-app/src/shared/lib/bookLinks.js';
 
 /** The payment names on a sales book's links that mean the customer's account. */
 const ON_ACCOUNT = ['ACCOUNT', 'ACCOUNT_AMOUNT', 'CUSTOMER_RECEIVABLE', 'CUSTOMER_CODE'];
@@ -32,27 +33,27 @@ const PAYMENT_NAMES: Record<string, string[]> = {
   BANK: ['BANK', 'BANK_AMOUNT', 'BANK_TRANSFER'],
   ACCOUNT: ON_ACCOUNT,
 };
-const paymentNames = (code: string) => PAYMENT_NAMES[code] ?? [code, `${code}_AMOUNT`];
+export const paymentNames = (code: string) => PAYMENT_NAMES[code] ?? [code, `${code}_AMOUNT`];
 /** Links that take the whole invoice, or all that was paid, whatever the method. */
-const WHOLE_PAYMENT = ['TOTAL', 'PAID', 'PAYMENT_TOTAL'];
+export const WHOLE_PAYMENT = ['TOTAL', 'PAID', 'PAYMENT_TOTAL'];
 
 const nameOf = (link: AccountLinkConfig) => String(link.postingName ?? '').trim().toUpperCase();
 const isComplete = (link: AccountLinkConfig) => Boolean(link.accountId && link.postingName && link.postingSide);
 const debits = (links: AccountLinkConfig[], names: string[]) => links.find((link) => isComplete(link) && link.postingSide === 'debit' && names.includes(nameOf(link)));
 
-/** What was paid by each method; an invoice saved with no detail was paid one way. */
-function paymentsOf(invoice: typeof salesInvoices.$inferSelect): Record<string, number> {
+/** What was paid by each method, on a sale or a purchase; an invoice saved with no detail was paid one way. */
+export function paymentsOf(invoice: { paymentBreakdown?: unknown; paymentMethod?: string | null; total?: string | null }): Record<string, number> {
   const paid = Object.entries((invoice.paymentBreakdown ?? {}) as Record<string, number>).map(([code, value]) => [code.toUpperCase(), Number(value)] as const).filter(([, value]) => value > 0);
   if (paid.length) return Object.fromEntries(paid);
-  const method = { credit: 'ACCOUNT', bank: 'BANK', other: 'OTHER' }[String(invoice.paymentMethod)] ?? 'CASH';
+  const method = { credit: 'ACCOUNT', bank: 'BANK', check: 'CHECK', other: 'OTHER' }[String(invoice.paymentMethod)] ?? 'CASH';
   return { [method]: Number(invoice.total ?? 0) };
 }
 
-/**
- * The links of the invoice's own voucher type, with the payment lines only the
- * other type has: what is paid in cash on a credit sale goes where cash goes.
- */
-function salesLinks(config: PaymentTypesConfig | null | undefined, paymentMethod: unknown, methods: string[]): AccountLinkConfig[] {
+/** A book's links, as one table; where its older cash and credit tables disagree, the one of the invoice's kind, with the payment lines only the other has. */
+export function tableOf(book: { paymentTypesConfig?: unknown; docType?: string | null } | null | undefined, paymentMethod: unknown, methods: string[]): AccountLinkConfig[] {
+  const config = book?.paymentTypesConfig as PaymentTypesConfig | null | undefined;
+  const table = bookTable<AccountLinkConfig>(config, book?.docType ?? '');
+  if (!table.conflicts.length) return [...table.links];
   const links = [...getConfiguredAccountLinks(config, paymentMethod)];
   if (!links.some(isComplete) || debits(links, WHOLE_PAYMENT)) return links;
   for (const method of methods) {
@@ -63,14 +64,16 @@ function salesLinks(config: PaymentTypesConfig | null | undefined, paymentMethod
   return links;
 }
 
-/** The active payment methods a sales book has no account for: an invoice paid by one cannot be saved. */
-export function unlinkedPaymentMethods(book: typeof documentJournals.$inferSelect, methods: string[], ownCustomerAccount: boolean): string[] {
-  const config = book.paymentTypesConfig as PaymentTypesConfig | null;
+/** The payment methods a sales or purchase book has no account for: an invoice paid by one cannot be saved. */
+export function unlinkedPaymentMethods(book: typeof documentJournals.$inferSelect, methods: string[], ownPartyAccount: boolean): string[] {
+  const isPurchase = book.docType.startsWith('purchase_');
   return methods.filter((method) => {
-    if (method === 'GIFT' || (method === 'ACCOUNT' && ownCustomerAccount)) return false;
-    const links = salesLinks(config, method === 'ACCOUNT' ? 'credit' : 'cash', [method]);
-    if (!links.some(isComplete)) return !(method === 'ACCOUNT' ? book.creditAccountId : book.cashAccountId);
-    return !debits(links, [...WHOLE_PAYMENT, ...paymentNames(method)]);
+    if (method === 'GIFT' || (method === 'ACCOUNT' && ownPartyAccount)) return false;
+    const links = tableOf(book, method === 'ACCOUNT' ? 'credit' : 'cash', [method]);
+    if (!links.some(isComplete)) return !(method !== 'ACCOUNT' ? book.cashAccountId : isPurchase ? book.supplierAccountId : book.creditAccountId);
+    const names = [...WHOLE_PAYMENT, ...paymentNames(method)];
+    // A purchase return's book may be written either way round.
+    return !(isPurchase ? links.some((link) => isComplete(link) && names.includes(nameOf(link))) : debits(links, names));
   });
 }
 
@@ -424,13 +427,12 @@ export async function buildSalesInvoiceLines(
   }
   const ownCustomer = await ownAccountOf(db as unknown as DbClient, orgId, 'customer', invoice.customerId);
   if (ownCustomer && journal) journal = { ...journal, creditAccountId: ownCustomer };
-  const ptCfg = journal?.paymentTypesConfig as PaymentTypesConfig | null | undefined;
   const gift = Number((invoice.paymentBreakdown as Record<string, number> | null | undefined)?.GIFT ?? 0);
   const giftAccountId = gift > 0.001
     ? Number((await db.execute(sql`SELECT card_account_id FROM loyalty_settings WHERE org_id = ${orgId}`)).rows[0]?.card_account_id) || null : null;
   if (gift > 0.001 && !giftAccountId) throw new Error('حدد حساب كروت الهدايا من إعدادات الولاء');
   const payments = paymentsOf(invoice);
-  const configLinks = salesLinks(ptCfg, invoice.paymentMethod, Object.keys(payments))
+  const configLinks = tableOf(journal, invoice.paymentMethod, Object.keys(payments))
     .map((link) => (ownCustomer && link.accountId && ON_ACCOUNT.includes(nameOf(link)) ? { ...link, accountId: ownCustomer } : link));
 
   if (configLinks.some(isComplete)) {
@@ -662,7 +664,7 @@ export async function buildPurchaseInvoiceLines(
   const subtotal = Number(invoice.subtotal ?? 0);
   const taxAmount = Number(invoice.taxAmount ?? 0);
   const discountAmount = Number(invoice.discountAmount ?? 0);
-  const isCredit = invoice.paymentMethod === 'credit';
+  const onAccount = Math.min(total, paymentsOf(invoice).ACCOUNT ?? 0);
 
   const lines: PostingLine[] = [];
   const warnings: string[] = [];
@@ -707,20 +709,15 @@ export async function buildPurchaseInvoiceLines(
     });
   }
 
-  const creditAccId = isCredit
-    ? (journal?.supplierAccountId ?? null)
-    : (journal?.cashAccountId ?? null);
-  const creditAcc = creditAccId ? accMap.get(creditAccId) : null;
-  const defaultCreditName = isCredit ? 'ذمم الموردين' : 'الصندوق / النقد';
-  if (!creditAccId) warnings.push(isCredit ? 'حساب ذمم الموردين غير محدد في الدفتر' : 'حساب الصندوق غير محدد في الدفتر');
-  lines.push({
-    accountId: creditAccId,
-    accountCode: creditAcc?.code ?? '---',
-    accountName: creditAcc?.name ?? defaultCreditName,
-    debit: '0.0000',
-    credit: total.toFixed(4),
-    description: isCredit ? `مورد - ${invoice.supplierName ?? ''}` : `سداد نقدي - ${invoice.invoiceNumber}`,
-  });
+  for (const part of [
+    { value: total - onAccount, accountId: journal?.cashAccountId ?? null, name: 'الصندوق / النقد', missing: 'حساب الصندوق غير محدد في الدفتر', description: `سداد نقدي - ${invoice.invoiceNumber}` },
+    { value: onAccount, accountId: journal?.supplierAccountId ?? null, name: 'ذمم الموردين', missing: 'حساب ذمم الموردين غير محدد في الدفتر', description: `مورد - ${invoice.supplierName ?? ''}` },
+  ]) {
+    if (part.value < 0.005 && (total >= 0.005 || part.value < 0 || part.name !== 'الصندوق / النقد')) continue;
+    const account = part.accountId ? accMap.get(part.accountId) : null;
+    if (!part.accountId) warnings.push(part.missing);
+    lines.push({ accountId: part.accountId, accountCode: account?.code ?? '---', accountName: account?.name ?? part.name, debit: '0.0000', credit: part.value.toFixed(4), description: part.description });
+  }
 
   // A purchase return is the mirror image of a purchase: the supplier (or cash)
   // is debited and purchases, input VAT and the discount are reversed.

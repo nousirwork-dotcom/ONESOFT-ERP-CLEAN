@@ -5,7 +5,7 @@ import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { booksHere } from '../lib/permissions.js';
 import { makeParent, ownAccountOf } from '../services/ownAccounts.js';
-import { countUnposted, linksOf, refreshUnposted, salesBook } from '../services/bookLinks.js';
+import { countMoved, refreshUnposted, salesBook } from '../services/bookLinks.js';
 import { takeBookNumber } from '../services/partyBooks.js';
 import { unlinkedPaymentMethods, type DbClient } from '../services/PostingEngine.js';
 import { branchCurrency } from '../services/baseCurrency.js';
@@ -484,19 +484,21 @@ export const documentJournalsRouter = router({
       const book = await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, input.id), eq(documentJournals.orgId, ctx.user.orgId)) });
       if (!book || !INVOICE_BOOKS.includes(book.docType)) return { count: 0 };
       const { id: _id, ...typed } = input;
-      const same = linksOf(book) === linksOf({ ...book, ...typed } as typeof book);
-      return { count: same ? 0 : await countUnposted(db, book, ctx.user.orgId) };
+      return { count: await countMoved(db, book, { ...book, ...typed } as typeof book, ctx.user.orgId) };
     }),
 
   /** The payment methods the book has no account for: shown closed on the payment screen. */
   unlinkedMethods: protectedProcedure
-    .input(z.object({ journalId: z.number(), customerId: z.number().nullish() }))
+    .input(z.object({ journalId: z.number(), /** The customer, or the supplier of a purchase. */ partyId: z.number().nullish() }))
     .query(async ({ ctx, input }) => {
       const orgId = ctx.user.orgId;
       const book = await salesBook(db, await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, input.journalId), eq(documentJournals.orgId, orgId)) }) ?? null, orgId);
       if (!book) return [];
       const methods = await db.select({ code: paymentMethods.code }).from(paymentMethods).where(and(eq(paymentMethods.orgId, orgId), eq(paymentMethods.isActive, true)));
-      return unlinkedPaymentMethods(book, methods.map((method) => method.code), Boolean(await ownAccountOf(db, orgId, 'customer', input.customerId ?? null)));
+      const isPurchase = book.docType.startsWith('purchase_');
+      const codes = new Set(methods.map((method) => method.code));
+      if (isPurchase) codes.add('CHECK');
+      return unlinkedPaymentMethods(book, [...codes], Boolean(await ownAccountOf(db, orgId, isPurchase ? 'supplier' : 'customer', input.partyId ?? null)));
     }),
 
   update: protectedProcedure
@@ -545,9 +547,9 @@ export const documentJournalsRouter = router({
             .returning();
           // Its unposted invoices follow the new links at once, when the user has agreed to their number.
           const client = tx as unknown as DbClient;
-          const count = INVOICE_BOOKS.includes(row.docType) && linksOf(current) !== linksOf(row) ? await countUnposted(client, row, ctx.user.orgId) : 0;
+          const count = INVOICE_BOOKS.includes(row.docType) ? await countMoved(client, current, row, ctx.user.orgId) : 0;
           if (count && !confirmed) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: `تغيير الروابط يحدّث حسابات ${count} فاتورة غير مرحّلة في هذا الدفتر. وافق على التحديث أولًا` });
-          const refreshed = count ? await refreshUnposted(client, row, ctx.user.orgId) : null;
+          const refreshed = count ? await refreshUnposted(client, current, row, ctx.user.orgId) : null;
           return { ...row, refreshed };
         });
       } catch (error) {

@@ -206,6 +206,22 @@ async function resolvePurchaseWarehouseId(
   throw new Error('لم يتم تحديد المخزن/الفرع — يجب اختيار دفتر مرتبط بمخزن');
 }
 
+const paymentsInput = z.record(z.string().max(50), z.number().min(0));
+
+/** What an invoice paid by these methods says of itself. */
+function paidHow(payments: Record<string, number> | undefined, supplierId: number | null | undefined) {
+  const used = Object.entries(payments ?? {}).filter(([, value]) => value > 0);
+  if (!used.length) return {};
+  const owed = used.reduce((sum, [code, value]) => (code === 'ACCOUNT' ? sum + value : sum), 0);
+  if (owed > 0.005 && !supplierId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'السداد على حساب المورد (آجل) يتطلب اختيار المورد' });
+  return {
+    paymentBreakdown: Object.fromEntries(used),
+    paymentMethod: owed > 0.005 ? 'credit' as const : 'cash' as const,
+    paidAmount: used.reduce((sum, [code, value]) => (code === 'ACCOUNT' ? sum : sum + value), 0).toFixed(4),
+    remainingAmount: owed.toFixed(4),
+  };
+}
+
 export const purchasesRouter = router({
   // قائمة فواتير المشتريات
   list: protectedProcedure
@@ -318,6 +334,8 @@ export const purchasesRouter = router({
       paidAmount: z.string().default('0'),
       remainingAmount: z.string().default('0'),
       paymentMethod: z.enum(['cash', 'bank', 'credit', 'check', 'other']).default('cash'),
+      /** Paid by each method, by code; ACCOUNT is what stays owed. The paid and remaining amounts follow it. */
+      paymentBreakdown: paymentsInput.optional(),
       status: z.enum(['draft', 'confirmed', 'cancelled', 'paid']).default('confirmed'),
       notes: z.string().optional(),
       basedOnType: z.string().optional(),
@@ -344,6 +362,7 @@ export const purchasesRouter = router({
       const { items: rawItems, dueDate, ...invoiceData } = input;
       const orgId = ctx.user.orgId;
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
+      Object.assign(invoiceData, paidHow(invoiceData.paymentBreakdown, invoiceData.supplierId));
       if (invoiceData.invoiceType === 'debit_note') {
         throw new TRPCError({
           code: 'BAD_REQUEST',
@@ -405,6 +424,7 @@ export const purchasesRouter = router({
       total: z.string().optional(),
       paidAmount: z.string().optional(),
       remainingAmount: z.string().optional(),
+      paymentBreakdown: paymentsInput.optional(),
       status: z.enum(['draft', 'confirmed', 'cancelled', 'paid']).optional(),
       notes: z.string().optional(),
       basedOnType: z.string().optional(),
@@ -443,6 +463,10 @@ export const purchasesRouter = router({
       if (existing?.isPosted)
         throw new Error('لا يمكن تعديل مستند مرحَّل — يجب فك الترحيل أولاً');
       const items = rawItems ? await resolveInvoiceTaxItems(rawItems, ctx.user.orgId) : undefined;
+      // Paid one way, it is still paid so at its new total; paid more than one, the parts are to be given again.
+      const before = Object.keys(existing?.paymentBreakdown ?? {});
+      const payments = rest.paymentBreakdown ?? (rest.total && before.length === 1 ? { [before[0]]: Number(rest.total) } : undefined);
+      Object.assign(rest, paidHow(payments, rest.supplierId ?? existing?.supplierId));
       const resolvedWarehouseId = await resolvePurchaseWarehouseId(
         db,
         rest.warehouseId ?? existing?.warehouseId,

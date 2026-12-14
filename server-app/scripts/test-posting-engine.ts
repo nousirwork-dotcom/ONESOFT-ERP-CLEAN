@@ -1710,10 +1710,10 @@ async function main() {
       const before = [await count('purchase_invoices'), await count('pending_account_movements'), await count('pending_stock_movements')];
       const onCredit = () => buy('LP1', { paymentMethod: 'credit' }, [[good, 10, 100]]);
       await refused(onCredit, 'لا يمكن حفظ المستند', 'a credit purchase with no credit links');
-      await refused(onCredit, 'نوع السند «آجل»', 'a credit purchase never takes the cash links');
+      await refused(onCredit, 'حساب المورد (آجل)', 'a credit purchase never takes the cash links');
       const withCredit = (credit: unknown[]) => ({ types, accountLinks: buying(boxAcc), accountLinksByType: { 1: buying(boxAcc), 2: credit } });
       const setLinks = (id: number, config: unknown, refreshUnposted?: boolean) => caller.documentJournals.update({ id, paymentTypesConfig: config, refreshUnposted } as any) as Promise<any>;
-      const noTax = withCredit(buying(vendorAcc).filter((l) => l.postingName !== 'TAX'));
+      const noTax = { types, accountLinks: [], accountLinksByType: Object.fromEntries(Object.entries(withCredit(buying(vendorAcc)).accountLinksByType).map(([id, set]: any) => [id, set.filter((l: any) => l.postingName !== 'TAX')])) };
       await setLinks(buyBook, noTax);
       await refused(onCredit, 'الروابط الناقصة: الضريبة', 'the missing link is named');
       assert(JSON.stringify(before) === JSON.stringify([await count('purchase_invoices'), await count('pending_account_movements'), await count('pending_stock_movements')]), 'a refused purchase leaves nothing');
@@ -1767,7 +1767,7 @@ async function main() {
       await refused(() => sell(), 'طريقة السداد', 'a payment method with no account');
       await is(boxAcc, box.instant, box.posted, 'nothing of it in the box');
       await q(client, "INSERT INTO payment_methods (org_id, code, name_ar) SELECT $1, c, c FROM unnest(ARRAY['CASH', 'TABBY']) c WHERE NOT EXISTS (SELECT 1 FROM payment_methods WHERE org_id = $1 AND code = c)", [orgId]);
-      const closedMethods = await caller.documentJournals.unlinkedMethods({ journalId: sellBook });
+      const closedMethods = await caller.documentJournals.unlinkedMethods({ journalId: sellBook, partyId: null });
       assert(closedMethods.includes('TABBY') && !closedMethods.includes('CASH'), 'Tabby shows closed, cash open: ' + closedMethods);
       await setLinks(sellBook, { types: types.slice(0, 1), accountLinks: selling, accountLinksByType: { 1: selling } });
       assert(!(await caller.documentJournals.unlinkedMethods({ journalId: sellBook })).includes('TABBY'), 'linked, Tabby opens');
@@ -1804,6 +1804,38 @@ async function main() {
       await setLinks(sellBook, { types, accountLinks: selling, accountLinksByType: { 1: selling, 2: owing } }, true);
       await sell({ paymentMethod: 'credit', paidAmount: '200', remainingAmount: '300', paymentBreakdown: { CASH: 200, ACCOUNT: 300 } });
       await is(boxAcc, was[0].instant + 200, was[0].posted, 'the part paid in cash'); await is(vendorAcc, was[1].instant + 300, was[1].posted, 'the part on account');
+
+      // One table, with a line for each amount: a purchase paid in cash, by the bank, by cheque and the rest owed takes each from its own line.
+      const { bookTable } = await import('../../client-app/src/shared/lib/bookLinks.js');
+      const merged = bookTable({ types, accountLinks: buying(boxAcc), accountLinksByType: { 1: buying(boxAcc), 2: buying(vendorAcc) } }, 'purchase_invoice');
+      assert(!merged.conflicts.length && merged.links.map((l) => l.postingName + ':' + l.accountId).join() === `PURCHASES:${buyAcc},TAX:${vatAcc},DISCOUNT:${discountAcc},CASH_AMOUNT:${boxAcc},ACCOUNT_AMOUNT:${vendorAcc}`, 'the two older tables read as one: ' + JSON.stringify(merged));
+      assert(bookTable({ types, accountLinks: [], accountLinksByType: { 1: [link('NETSALES', 'credit', salesAcc)], 2: [link('NETSALES', 'credit', costAcc)] } }, 'sales_invoice').conflicts.length === 1, 'tables that disagree say so');
+      const oneTable = (links: unknown[]) => ({ types: [], accountLinks: links, accountLinksByType: {} });
+      const paidBy = [link('PURCHASES', 'debit', buyAcc), link('TAX', 'debit', vatAcc), link('DISCOUNT', 'credit', discountAcc), link('CASH_AMOUNT', 'credit', boxAcc), link('BANK_AMOUNT', 'credit', tabbyAcc), link('ACCOUNT_AMOUNT', 'credit', vendorAcc)];
+      const mixBook = await createJournal('purchase_invoice', 'LMX', { issuanceConfig: issuance(inBook, 'stock_receipt_items'), paymentTypesConfig: oneTable(paidBy) });
+      const vendor = Number((await q(client, "INSERT INTO suppliers (org_id, code, name) VALUES ($1, 'L-V', 'L vendor') RETURNING id", [orgId])).rows[0].id);
+      const mix = (number: string, paymentBreakdown: Record<string, number>, extra: Record<string, unknown> = {}) => buy(number, { journalId: mixBook, supplierId: vendor, paymentBreakdown, ...extra }, [[good, 10, 100]]);
+      await refused(() => mix('LM0', { CASH: 150, CHECK: 1000 }), 'طريقة السداد «شيك»', 'a cheque with no line');
+      await refused(() => mix('LM0', { CASH: 150, BANK: 900 }), 'لا يساوي إجمالي', 'payments short of the total');
+      await refused(() => mix('LM0', { ACCOUNT: 1150 }, { supplierId: undefined }), 'اختيار المورد', 'owed to nobody');
+      const closedHere = await caller.documentJournals.unlinkedMethods({ journalId: mixBook, partyId: vendor });
+      assert(closedHere.includes('CHECK') && !closedHere.some((c: string) => ['CASH', 'BANK', 'ACCOUNT'].includes(c)), 'the cheque shows closed: ' + closedHere);
+      const at = async () => ({ box: await balance(boxAcc), bank: await balance(tabbyAcc), vendor: await balance(vendorAcc), buy: await balance(buyAcc), stock: await balance(stockAcc) }); const b0 = await at();
+      const m1 = await mix('LM1', { CASH: 150, BANK: 600, ACCOUNT: 400 });
+      const row = (await q(client, 'SELECT payment_method, paid_amount, remaining_amount FROM purchase_invoices WHERE id = $1', [m1])).rows[0];
+      assert(row.payment_method === 'credit' && near(Number(row.paid_amount), 750) && near(Number(row.remaining_amount), 400), 'the invoice says what is paid and what is owed: ' + JSON.stringify(row));
+      const b1 = await at();
+      assert(near(b1.box.instant, b0.box.instant - 150) && near(b1.bank.instant, b0.bank.instant - 600) && near(b1.vendor.instant, b0.vendor.instant - 400) && near(b1.buy.instant, b0.buy.instant + 1000), 'each payment on its own account before posting: ' + JSON.stringify([b0, b1]));
+      await caller.posting.postPurchaseInvoice({ invoiceId: m1 }); const b2 = await at();
+      assert(near(b2.box.posted, b0.box.posted - 150) && near(b2.bank.posted, b0.bank.posted - 600) && near(b2.vendor.posted, b0.vendor.posted - 400) && near(b2.box.instant, b0.box.instant) && near(b2.stock.posted, b0.stock.posted + 1000), 'and the same after it: ' + JSON.stringify(b2));
+      // Two methods on one account are one instant row; the same links stored either way move nothing.
+      await setLinks(mixBook, oneTable([...paidBy, link('CARD_AMOUNT', 'credit', tabbyAcc)])); await mix('LM2', { CARD: 150, BANK: 1000 }); const b3 = await at();
+      assert(near(b3.bank.instant, b2.bank.instant - 1150), 'card and bank on one account: ' + b3.bank.instant);
+      const asTypes = { types, accountLinks: [], accountLinksByType: { 1: [...paidBy, link('CARD_AMOUNT', 'credit', tabbyAcc)], 2: [link('ACCOUNT_AMOUNT', 'credit', vendorAcc)] } };
+      assert((await caller.documentJournals.linksImpact({ id: mixBook, paymentTypesConfig: asTypes as any })).count === 0, 'the same links as types ask nothing');
+      const mixBack = await createJournal('purchase_return', 'LMB', { issuanceConfig: issuance(outBook, 'stock_issue_items'), paymentTypesConfig: oneTable(paidBy) });
+      const r1 = await mix('LM3', { CASH: 150, ACCOUNT: 1000 }, { invoiceType: 'return', journalId: mixBack }); await caller.posting.postPurchaseInvoice({ invoiceId: r1 }); const b4 = await at();
+      assert(near(b4.box.posted, b2.box.posted + 150) && near(b4.vendor.posted, b2.vendor.posted + 1000), 'a return gives back part in cash and takes the rest off what is owed: ' + JSON.stringify(b4));
 
       // Manual vouchers need the other side by COST itself; a book with no links moves stock without an entry, as before.
       const { stockAccounts } = await import('../src/services/bookLinks.js'); const { db: testDb_ } = await import('../src/db.js');

@@ -3010,7 +3010,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             invoiceNumber={pendingPayInvoiceNumber}
             invoiceTotal={pendingPayTotal}
             currency={currency}
-            customerId={customerId}
+            partyId={customerId}
             journalId={journalId}
             onSaveFirst={!pendingPayInvoiceId ? saveForPayment : undefined}
             onConfirmed={(paidAmt, breakdown) => {

@@ -4,6 +4,8 @@
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
 import OwnershipBar from "@/shared/components/OwnershipBar";
+import PaymentModal from "@/shared/components/PaymentModal";
+import { supplierMethods } from "@/shared/lib/bookLinks";
 import { RelatedDocumentsWindow } from "@/shared/components/RelatedDocuments";
 import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
@@ -294,6 +296,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const [documentStatus, setDocumentStatus]       = useState<"draft" | "confirmed" | "paid" | "cancelled">("draft");
   const [showPostingPreview, setShowPostingPreview] = useState(false);
   const [showRelated, setShowRelated] = useState(false);
+  // An invoice or a return is paid on the payment screen as it is saved, one way or more; an order or a quotation is not paid.
+  const isPaid = config.docCategory === "purchase" ? ["invoice", "return"].includes(config.invoiceType) : ["return", "credit_note"].includes(config.invoiceType);
+  const [payments, setPayments] = useState<Record<string, number>>({});
+  const [showPayment, setShowPayment] = useState(false);
+  const paymentMethodsQuery = trpc.paymentMethods.listActive.useQuery(undefined, { enabled: isPaid });
   const [purchaseBranchMenuOpen, setPurchaseBranchMenuOpen] = useState(false);
   const [purchaseBranchEditMode, setPurchaseBranchEditMode] = useState(false);
   const [purchaseBranchEditText, setPurchaseBranchEditText] = useState("");
@@ -544,6 +551,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     setCurrency(inv.currency ?? "SAR");
     setExchangeRate(inv.exchangeRate ?? "1.000");
     setPaymentType((inv.paymentMethod ?? "cash") as PaymentType);
+    setPayments((inv.paymentBreakdown as Record<string, number> | null) ?? {});
     setNotes(inv.notes ?? "");
     setPaidAmountOverride(inv.paidAmount ?? "");
     setSavedInvoiceId(inv.id);
@@ -780,8 +788,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   }, 0);
 
   const netTotal = subtotal - totalDiscount + totalTax;
-  const paidAmount = paymentType === "cash" ? netTotal : parseFloat(paidAmountOverride || "0");
+  const paidAmount = isPaid ? Math.max(0, netTotal - (payments.ACCOUNT ?? (paymentType === "credit" ? netTotal : 0))) : paymentType === "cash" ? netTotal : parseFloat(paidAmountOverride || "0");
   const remainingAmount = Math.max(0, netTotal - paidAmount);
+
+  /** Read here, chosen on the payment screen. */
+  const paidText = !savedInvoiceId ? "يُحدَّد عند الحفظ"
+    : Object.entries(payments).filter(([, value]) => value > 0).map(([code, value]) => `${code === "ACCOUNT" ? "آجل" : (config.docCategory === "purchase" ? supplierMethods(paymentMethodsQuery.data ?? []) : paymentMethodsQuery.data ?? []).find(m => m.code === code)?.nameAr ?? code} ${fmt(value)}`).join(" + ")
+      || (paymentType === "credit" ? "آجل" : "نقدي");
+  const paidHow = <input readOnly tabIndex={-1} value={paidText} title={paidText} aria-label="السداد" className="classic-input w-full text-right" style={{ background: "var(--muted)" }} />;
 
   // Quotations and orders show the customer the discounts the invoice will have.
   const { data: automatic, pending: discountsPending } = useAutomaticDiscounts({
@@ -1100,38 +1114,38 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     return true;
   };
 
-  const handleSave = useCallback(async () => {
-    if (isStoredDocument()) return;
+  const handleSave = useCallback(async (paidBy?: Record<string, number>): Promise<number | null> => {
+    if (isStoredDocument()) return null;
     if (config.docCategory === "purchase" && !branchId) {
       toast.error("يجب اختيار الفرع أولًا لتحديد المخزن ودفتر المستند");
-      return;
+      return null;
     }
-    if (!invoiceNumber.trim()) { toast.error("رقم المستند مطلوب"); return; }
+    if (!invoiceNumber.trim()) { toast.error("رقم المستند مطلوب"); return null; }
     if (config.requireReference && !basedOnNum.trim()) {
-      toast.error("مرجع المستند الأصلي مطلوب"); return;
+      toast.error("مرجع المستند الأصلي مطلوب"); return null;
     }
     if (config.requireReason && !notes.trim()) {
-      toast.error("سبب الإصدار مطلوب"); return;
+      toast.error("سبب الإصدار مطلوب"); return null;
     }
     const validLines = lines.filter(l => l.productName.trim() !== "");
-    if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return; }
-    if (discountsPending) { toast.info("بيحسب الخصومات، احفظ تاني بعد ثانية"); return; }
+    if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل"); return null; }
+    if (discountsPending) { toast.info("بيحسب الخصومات، احفظ تاني بعد ثانية"); return null; }
     for (const l of validLines) {
       if (l.isFree) continue;
       if (!l.unitPrice || parseFloat(l.unitPrice) === 0) {
-        toast.error(`سعر الصنف "${l.productName}" يجب أن يكون أكبر من صفر`); return;
+        toast.error(`سعر الصنف "${l.productName}" يجب أن يكون أكبر من صفر`); return null;
       }
       if (!l.quantity || parseFloat(l.quantity) === 0) {
-        toast.error(`كمية الصنف "${l.productName}" يجب أن تكون أكبر من صفر`); return;
+        toast.error(`كمية الصنف "${l.productName}" يجب أن تكون أكبر من صفر`); return null;
       }
     }
     const selectedDocType = docTypeId
       ? (docTypesQuery.data ?? []).find((dt: any) => String(dt.id) === docTypeId)
       : null;
     if (selectedDocType) {
-      if (selectedDocType.requireNote && !notes.trim()) { toast.error("يجب إدخال ملاحظة للمستند"); return; }
-      if (selectedDocType.requireCustomerCode && !partyId) { toast.error(`يجب اختيار ${config.partyLabel}`); return; }
-      if (selectedDocType.requireEmployeeCode && !salesperson.trim()) { toast.error("يجب إدخال كود الموظف"); return; }
+      if (selectedDocType.requireNote && !notes.trim()) { toast.error("يجب إدخال ملاحظة للمستند"); return null; }
+      if (selectedDocType.requireCustomerCode && !partyId) { toast.error(`يجب اختيار ${config.partyLabel}`); return null; }
+      if (selectedDocType.requireEmployeeCode && !salesperson.trim()) { toast.error("يجب إدخال كود الموظف"); return null; }
       if (selectedDocType.noStockDispatch && warehouseId) {
         for (const line of validLines) {
           if (!line.productId) continue;
@@ -1139,22 +1153,28 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           const available = Number(inv?.totalQuantity ?? 0);
           const requested = parseFloat(line.quantity) || 0;
           if (requested > available) {
-            toast.error(`⛔ لا يوجد رصيد كافٍ للصنف "${line.productName}"\nالمتاح: ${available.toFixed(3)} — المطلوب: ${requested.toFixed(3)}`); return;
+            toast.error(`⛔ لا يوجد رصيد كافٍ للصنف "${line.productName}"\nالمتاح: ${available.toFixed(3)} — المطلوب: ${requested.toFixed(3)}`); return null;
           }
         }
       }
     }
+    // Everything is right but how it is paid: the payment screen comes back here with that.
+    if (isPaid && !paidBy) { setShowPayment(true); return null; }
+    const owed = paidBy?.ACCOUNT ?? 0;
+    if (owed > 0.005 && !partyId) { toast.error(`السداد على حساب ${config.partyLabel} (آجل) يتطلب اختيار ${config.partyLabel}`); return null; }
     let finalInvoiceNumber = invoiceNumber;
     if (journalId && config.docCategory !== "purchase") {
       try {
         finalInvoiceNumber = await nextJournalNumberMutation.mutateAsync({ journalId });
         setInvoiceNumber(finalInvoiceNumber);
-      } catch { toast.error("تعذّر حجز رقم المستند من الدفتر"); return; }
+      } catch { toast.error("تعذّر حجز رقم المستند من الدفتر"); return null; }
     }
-    const paid      = paymentType === "cash" ? fmt(netTotal) : fmt(paidAmount);
-    const remaining = paymentType === "cash" ? "0.000" : fmt(remainingAmount);
-    const payMethod = paymentType === "cash" ? "cash" : "credit";
-    const status    = paymentType === "cash" ? "paid" : (remainingAmount <= 0 ? "paid" : "confirmed");
+    // On account is owed, not paid.
+    const isCash = paidBy ? owed <= 0.005 : paymentType === "cash";
+    const paid      = paidBy ? fmt(netTotal - owed) : isCash ? fmt(netTotal) : fmt(paidAmount);
+    const remaining = paidBy ? fmt(owed) : isCash ? "0.000" : fmt(remainingAmount);
+    const payMethod = isCash ? "cash" : "credit";
+    const status    = isCash ? "paid" : (!paidBy && remainingAmount <= 0 ? "paid" : "confirmed");
     const itemsPayload = validLines.map((l, idx) => ({
       productId: l.productId, productCode: l.productCode || undefined, productName: l.productName,
       unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice,
@@ -1171,23 +1191,27 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       taxAmount: fmt(totalTax), total: fmt(netTotal),
       paidAmount: paid, remainingAmount: remaining,
       paymentMethod: payMethod as any, status: status as any,
+      ...(paidBy ? { paymentBreakdown: paidBy } : {}),
       notes: notes || undefined,
       basedOnType: basedOnType || undefined,
       basedOnNumber: basedOnNum || undefined,
       ...(config.docCategory === "sales" && sourceDocumentId ? { sourceDocumentId } : {}),
       items: itemsPayload,
     };
-    if (config.docCategory === "sales") {
-      salesCreateMutation.mutate({ ...common, customerId: partyId ?? undefined, customerName: partyName || undefined } as any);
-    } else {
-      purchaseCreateMutation.mutate({
-        ...common,
-        supplierId: partyId ?? undefined,
-        supplierName: partyName || undefined,
-        supplierInvoiceNumber: supplierInvoiceNumber || undefined,
-      });
-    }
+    try {
+      const saved = config.docCategory === "sales"
+        ? await salesCreateMutation.mutateAsync({ ...common, customerId: partyId ?? undefined, customerName: partyName || undefined } as any)
+        : await purchaseCreateMutation.mutateAsync({
+            ...common,
+            supplierId: partyId ?? undefined,
+            supplierName: partyName || undefined,
+            supplierInvoiceNumber: supplierInvoiceNumber || undefined,
+          });
+      if (paidBy) { setPayments(paidBy); setPaymentType(payMethod); }
+      return saved.id ?? null;
+    } catch { return null; } // the mutation says why
   }, [
+    isPaid,
     invoiceNumber, invoiceDate, dueDate, partyId, partyName, supplierInvoiceNumber,
     warehouseId, currency, exchangeRate, paymentType, paidAmount, remainingAmount,
     notes, lines, subtotal, totalDiscount, totalTax, netTotal, sourceDocumentId,
@@ -1204,7 +1228,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     setZatcaQrCodeSnapshot(""); setZatcaPhase2(false);
     setErpMode("new");
     setBasedOnType(""); setBasedOnNum(""); setBasedOnTrigger("");
-    setPaidAmountOverride("");
+    setPaidAmountOverride(""); setPayments({}); setPaymentType("cash");
     if (journalId) {
       utils.documentJournals.previewNextNumber.fetch({ journalId })
         .then(p => { if (p) setInvoiceNumber(p); })
@@ -1218,7 +1242,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     setPartyId(null); setPartyName(""); setSupplierInvoiceNumber("");
      setWarehouseId(null); setBranchId(null); setPaymentType("cash"); money.choose("", true);
     setBasedOnType(""); setBasedOnNum(""); setBasedOnTrigger("");
-    setNotes(""); setDueDate(""); setSalesperson(""); setPaidAmountOverride("");
+    setNotes(""); setDueDate(""); setSalesperson(""); setPaidAmountOverride(""); setPayments({});
     setErpMode("new"); setJournalWarehouseId(null);
     setSavedInvoiceId(null); setNavInvoiceId(null); setIsPosted(false); setDocumentStatus("draft"); setShowPostingPreview(false);
     setSellerLegalNameSnapshot(""); setSellerTaxNumberSnapshot("");
@@ -1626,7 +1650,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   title={money.isForeign ? `المعادل: ${fmt(netTotal * money.rate)} ${money.base}` : "العملة الأساسية"}
                   onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
               </PurchaseField>
-              <PurchaseField label="نوع السند">
+              <PurchaseField label={(docTypesQuery.data ?? []).length || !isPaid ? "نوع السند" : "السداد"}>
                 {(() => {
                   const allDocTypes = docTypesQuery.data ?? [];
                   const filteredDocTypes = journalId ? allDocTypes.filter((dt: any) => dt.journal === String(journalId)) : allDocTypes;
@@ -1644,7 +1668,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                       placeholder="بدون اختيار"
                       className="classic-input w-full text-right"
                     />
-                  ) : (
+                  ) : isPaid ? paidHow : (
                     <ContextSelectInput
                       value={paymentType}
                       onChange={value => setPaymentType(value as PaymentType)}
@@ -1819,7 +1843,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         <div className={`${styles.formGrid6} gap-x-2 gap-y-1`}>
 
           {/* نوع السند */}
-          <HF label="نوع السند">
+          <HF label={(docTypesQuery.data ?? []).length || !isPaid ? "نوع السند" : "السداد"}>
             {(() => {
               const allDocTypes = docTypesQuery.data ?? [];
               const filteredDocTypes = journalId ? allDocTypes.filter((dt: any) => dt.journal === String(journalId)) : allDocTypes;
@@ -1845,6 +1869,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   </div>
                 );
               }
+              if (isPaid) return paidHow;
               return (
                 <select value={paymentType} onChange={e => { setPaymentType(e.target.value as PaymentType); setPaidAmountOverride(""); }}
                   className="classic-input w-full"
@@ -2167,10 +2192,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             <div style={{ width: 1, height: 28, background: "#b0a89a", margin: "0 12px" }} />
             <div className="flex items-center gap-3">
               <TF label="الصافي" value={fmt(netTotal)} highlight />
-              {paymentType === "cash" ? (
+              {isPaid && !savedInvoiceId ? null : isPaid || paymentType === "cash" ? (
                 <>
-                  <TF label="مدفوع نقداً" value={fmt(netTotal)} color="#16A34A" />
-                  <TF label="المتبقي" value="0.000" />
+                  <TF label={isPaid ? "المدفوع" : "مدفوع نقداً"} value={fmt(paidAmount)} color="#16A34A" />
+                  <TF label={isPaid ? "آجل" : "المتبقي"} value={fmt(remainingAmount)} />
                 </>
               ) : (
                 <>
@@ -2206,6 +2231,23 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       `}</style>
 
       {showRelated && savedInvoiceId && <RelatedDocumentsWindow doc={{ kind: config.docCategory, id: savedInvoiceId }} title={invoiceNumber} onClose={() => setShowRelated(false)} />}
+
+      {isPaid && (
+        <PaymentModal
+          open={showPayment}
+          onClose={() => setShowPayment(false)}
+          invoiceId={null}
+          invoiceNumber={invoiceNumber}
+          invoiceTotal={Math.round(netTotal * 100) / 100}
+          currency={currency}
+          party={config.docCategory === "purchase" ? "supplier" : "customer"}
+          partyId={partyId}
+          withGift={false}
+          journalId={journalId}
+          onSaveFirst={handleSave}
+          onConfirmed={() => setShowPayment(false)}
+        />
+      )}
 
       {/* ── Posting Preview ───────────────────────────────────────────────── */}
       {showPostingPreview && savedInvoiceId && (

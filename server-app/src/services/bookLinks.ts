@@ -1,7 +1,8 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { chartOfAccounts, documentJournals, pendingAccountMovements, purchaseInvoices, salesInvoices } from '../schema.js';
+import { bookTable } from '../../../client-app/src/shared/lib/bookLinks.js';
+import { chartOfAccounts, documentJournals, paymentMethods, pendingAccountMovements, purchaseInvoices, salesInvoices } from '../schema.js';
 import {
-  buildPurchaseInvoiceLines, buildSalesPostingLines, getConfiguredAccountLinks, resolveDocTypeAccounts, resolveDocTypeAccountsByJournal,
+  buildPurchaseInvoiceLines, buildSalesPostingLines, paymentNames, paymentsOf, resolveDocTypeAccounts, resolveDocTypeAccountsByJournal, tableOf, WHOLE_PAYMENT,
   type AccountLinkConfig, type DbClient, type PaymentTypesConfig, type PostingLine,
 } from './PostingEngine.js';
 import { inBaseCurrency } from './baseCurrency.js';
@@ -24,21 +25,9 @@ const codeOf = (link: AccountLinkConfig) => String(link.postingName ?? '').trim(
 const isUsed = (link: AccountLinkConfig) => Boolean(codeOf(link) || link.accountId);
 const bookName = (book: Pick<Book, 'name'>) => `دفتر «${String(book.name).replace(/ـ/g, '')}»`;
 
-/** Every set of links in the book: one per voucher type, and the older flat list. */
-function allLinks(book: Book): AccountLinkConfig[][] {
-  const config = book.paymentTypesConfig as PaymentTypesConfig | null;
-  const groups = config?.accountLinksByType ?? {};
-  const order = (config?.types ?? []).map((type) => String(type.id));
-  const sets = [...order, ...Object.keys(groups).filter((id) => !order.includes(id))].map((id) => groups[id]);
-  return [...sets, config?.accountLinks].filter((set): set is AccountLinkConfig[] => Array.isArray(set));
-}
-
 const PURCHASES = ['PURCHASES', 'NETSALES', 'TOTAL_EXCLUSIVE_VAT'];
 const TAX = ['TAX', 'TOTAL_VAT'];
 const DISCOUNT = ['DISCOUNT', 'DISCOUNT_AMOUNT'];
-const TOTAL = ['TOTAL'];
-const CASH = ['CASH', 'CASH_AMOUNT', 'BANK_AMOUNT', 'PAID', 'PAYMENT_TOTAL'];
-const ON_ACCOUNT = ['ACCOUNT', 'ACCOUNT_AMOUNT'];
 
 export type DocumentEntry = {
   lines: PostingLine[];
@@ -48,33 +37,36 @@ export type DocumentEntry = {
 
 /** The entry of a purchase invoice or return, from its book. */
 export async function purchaseEntry(tx: DbClient, stored: PurchaseInvoice, book: Book | null, orgId: number): Promise<DocumentEntry> {
-  if (!book || !allLinks(book).some((set) => set.some(isUsed))) {
+  if (!book || !bookTable(book.paymentTypesConfig as PaymentTypesConfig | null, book.docType).links.length) {
     const { lines, warnings } = await buildPurchaseInvoiceLines(stored, book, orgId);
     return { lines, problems: warnings };
   }
   const invoice = inBaseCurrency(stored);
   const isReturn = invoice.invoiceType === 'return';
-  const isCredit = invoice.paymentMethod === 'credit';
-  const config = book.paymentTypesConfig as PaymentTypesConfig;
-  // Each voucher type has its own links: a credit purchase never borrows the cash ones.
-  const methods = isCredit ? ['credit'] : [invoice.paymentMethod, 'cash'];
-  const links = (methods.map((method) => getConfiguredAccountLinks(config, method)).find((set) => set !== config.accountLinks)
-    ?? (config.types?.length ? [] : config.accountLinks ?? [])).filter(isUsed);
-  const supplierAccount = isCredit ? await ownAccountOf(tx, orgId, 'supplier', invoice.supplierId) : null;
+  const payments = paymentsOf(invoice);
+  const links = tableOf(book, invoice.paymentMethod, Object.keys(payments)).filter(isUsed);
+  const supplierAccount = payments.ACCOUNT ? await ownAccountOf(tx, orgId, 'supplier', invoice.supplierId) : null;
   const problems: string[] = [];
-  if (!links.length) problems.push(`روابط نوع السند «${isCredit ? 'آجل' : 'نقدا'}»`);
+  const total = Number(invoice.total ?? 0);
+  // One line for the whole total, as older books have it, or a line for each way it was paid.
+  const whole = links.some((link) => WHOLE_PAYMENT.includes(codeOf(link)) && link.accountId);
+  const methodRows = whole ? [] : await tx.select({ code: paymentMethods.code, nameAr: paymentMethods.nameAr }).from(paymentMethods).where(eq(paymentMethods.orgId, orgId));
+  const methodName = (code: string) => (code === 'ACCOUNT' ? 'حساب المورد (آجل)' : `طريقة السداد «${methodRows.find((row) => row.code === code)?.nameAr ?? (code === 'CHECK' ? 'شيك' : code)}»`);
 
   const parts = [
-    { name: 'المشتريات', codes: [PURCHASES], side: 'debit', value: Number(invoice.subtotal ?? 0) },
-    { name: 'الضريبة', codes: [TAX], side: 'debit', value: Number(invoice.taxAmount ?? 0) },
-    { name: 'الخصم', codes: [DISCOUNT], side: 'credit', value: Number(invoice.discountAmount ?? 0) },
-    isCredit
-      ? { name: 'المورد', codes: [ON_ACCOUNT, TOTAL], side: 'credit', value: Number(invoice.total ?? 0), account: supplierAccount }
-      : { name: 'الصندوق', codes: [CASH, TOTAL], side: 'credit', value: Number(invoice.total ?? 0) },
-  ] as Array<{ name: string; codes: string[][]; side: 'debit' | 'credit'; value: number; account?: number | null }>;
+    { name: 'المشتريات', codes: PURCHASES, side: 'debit', value: Number(invoice.subtotal ?? 0) },
+    { name: 'الضريبة', codes: TAX, side: 'debit', value: Number(invoice.taxAmount ?? 0) },
+    { name: 'الخصم', codes: DISCOUNT, side: 'credit', value: Number(invoice.discountAmount ?? 0) },
+    ...(whole
+      ? [{ name: 'إجمالي السداد', codes: WHOLE_PAYMENT, side: 'credit', value: total, account: Object.keys(payments).join() === 'ACCOUNT' ? supplierAccount : null }]
+      : Object.entries(payments).map(([code, value]) => ({ name: methodName(code), codes: paymentNames(code), side: 'credit', value, account: code === 'ACCOUNT' ? supplierAccount : null }))),
+  ] as Array<{ name: string; codes: string[]; side: 'debit' | 'credit'; value: number; account?: number | null }>;
+  const paid = Object.values(payments).reduce((sum, value) => sum + value, 0);
+  if (whole && Object.keys(payments).length > 1) problems.push('سطر لكل طريقة سداد (الدفتر فيه سطر واحد للإجمالي)');
+  if (!whole && Math.abs(paid - total) >= 0.01) problems.push('المبلغ الموزع على طرق السداد لا يساوي إجمالي الفاتورة');
 
   const found = parts.filter((part) => part.value !== 0).map((part) => {
-    const matches = part.codes.map((codes) => links.filter((link) => codes.includes(codeOf(link)))).find((set) => set.length) ?? [];
+    const matches = links.filter((link) => part.codes.includes(codeOf(link)));
     const link = matches[0];
     const accountId = part.account ?? (link?.accountId || null);
     if (matches.length > 1) problems.push(`${part.name} (له أكثر من سطر)`);
@@ -167,18 +159,22 @@ export async function writeSalesAccountRows(tx: DbClient, invoice: SalesInvoice,
   ));
   if (!inAccounts(invoice)) return;
   const { lines } = await salesEntry(tx, invoice, givenBook ?? await bookOf(tx, invoice.journalId, orgId), orgId);
-  // One row per account, as the table holds them; what has no account keeps its own name.
+  await insertAccountRows(tx, lines, { orgId, sourceDocType, sourceDocId: invoice.id, sourceDocNumber: invoice.invoiceNumber, movementDate: invoice.invoiceDate, name: 'فاتورة مبيعات' });
+}
+
+/** One row per account, as the table holds them; what has no account keeps its own name. */
+async function insertAccountRows(tx: DbClient, lines: PostingLine[], { name, ...source }: { orgId: number; sourceDocType: string; sourceDocId: number; sourceDocNumber: string; movementDate: Date; name: string }) {
   const rows = new Map<string, typeof pendingAccountMovements.$inferInsert>();
   for (const line of lines) {
     if (Number(line.debit) === 0 && Number(line.credit) === 0) continue;
     const key = line.accountId ? String(line.accountId) : `none:${line.description}`;
     const previous = rows.get(key);
     rows.set(key, {
-      orgId, sourceDocType, sourceDocId: invoice.id, sourceDocNumber: invoice.invoiceNumber, movementDate: invoice.invoiceDate,
+      ...source,
       accountId: line.accountId ?? null,
       debit: (Number(previous?.debit ?? 0) + Number(line.debit)).toFixed(4),
       credit: (Number(previous?.credit ?? 0) + Number(line.credit)).toFixed(4),
-      description: previous?.description ?? line.description ?? `فاتورة مبيعات ${invoice.invoiceNumber}`,
+      description: previous?.description ?? line.description ?? `${name} ${source.sourceDocNumber}`,
       status: 'unposted', updatedAt: new Date(),
     });
   }
@@ -195,29 +191,17 @@ export async function writePurchaseAccountRows(tx: DbClient, invoice: PurchaseIn
   if (purchaseStockDirection(invoice.invoiceType) === 0) return;
   const book = givenBook ?? await bookOf(tx, invoice.journalId, orgId);
   const { lines } = await purchaseEntry(tx, invoice, book, orgId);
-  const rows = lines.filter((line) => Number(line.debit) !== 0 || Number(line.credit) !== 0).map((line) => ({
-    orgId,
-    sourceDocType: 'purchase_invoice',
-    sourceDocId: invoice.id,
-    sourceDocNumber: invoice.invoiceNumber,
-    movementDate: invoice.invoiceDate,
-    accountId: line.accountId ?? null,
-    debit: line.debit,
-    credit: line.credit,
-    description: line.description ?? `فاتورة مشتريات ${invoice.invoiceNumber}`,
-    status: 'unposted' as const,
-    updatedAt: new Date(),
-  }));
-  if (rows.length) await tx.insert(pendingAccountMovements).values(rows);
+  await insertAccountRows(tx, lines, { orgId, sourceDocType: 'purchase_invoice', sourceDocId: invoice.id, sourceDocNumber: invoice.invoiceNumber, movementDate: invoice.invoiceDate, name: 'فاتورة مشتريات' });
 }
 
-/** What a book says about accounts: two books alike here make the same entries. */
-export function linksOf(book: Pick<Book, 'paymentTypesConfig' | 'cashAccountId' | 'salesAccountId' | 'creditAccountId' | 'taxAccountId' | 'discountAccountId'>): string {
+/** What a book says about accounts: two books alike here make the same entries, however their links are stored. */
+export function linksOf(book: Pick<Book, 'docType' | 'paymentTypesConfig' | 'cashAccountId' | 'salesAccountId' | 'creditAccountId' | 'taxAccountId' | 'discountAccountId'>): string {
   const config = book.paymentTypesConfig as PaymentTypesConfig | null;
   // A line still without its source or its account posts nothing yet.
-  const bare = (links: AccountLinkConfig[] | undefined) => (links ?? []).filter((link) => codeOf(link) && link.accountId).map((link) => [codeOf(link), link.postingSide || '', link.accountId || 0]);
+  const bare = (links: AccountLinkConfig[] | undefined) => (links ?? []).filter((link) => codeOf(link) && link.accountId).map((link) => `${codeOf(link).replace(/_AMOUNT$/, '')}|${link.postingSide || ''}|${link.accountId}`).sort();
+  const { links, conflicts } = bookTable<AccountLinkConfig>(config, book.docType);
   return JSON.stringify([
-    config?.types?.length ? config.types.map((type) => bare(config.accountLinksByType?.[String(type.id)] ?? config.accountLinks)) : bare(config?.accountLinks),
+    conflicts.length ? (config?.types ?? []).map((type) => bare(config?.accountLinksByType?.[String(type.id)] ?? config?.accountLinks)) : bare(links),
     book.cashAccountId ?? 0, book.salesAccountId ?? 0, book.creditAccountId ?? 0, book.taxAccountId ?? 0, book.discountAccountId ?? 0,
   ]);
 }
@@ -244,15 +228,37 @@ async function unpostedOf(tx: DbClient, book: Book, orgId: number) {
   return { sales: invoices.filter((invoice) => ids.has(invoice.id)), purchases: [] };
 }
 
-/** How many invoices changing the book's links would move to other accounts. */
-export async function countUnposted(tx: DbClient, book: Book, orgId: number): Promise<number> {
-  const { sales, purchases } = await unpostedOf(tx, book, orgId);
+/** The unposted invoices that the book's links, changed from `before` to `after`, take off the accounts they show on now. */
+async function movedBy(tx: DbClient, before: Book, after: Book, orgId: number) {
+  if (linksOf(before) === linksOf(after)) return { sales: [], purchases: [] };
+  type Row = { accountId?: number | null; debit: string; credit: string };
+  const accounts = (rows: Row[]) => {
+    const sums = new Map<number, [number, number]>();
+    for (const row of rows) { const [debit, credit] = sums.get(row.accountId ?? 0) ?? [0, 0]; sums.set(row.accountId ?? 0, [debit + Number(row.debit), credit + Number(row.credit)]); }
+    return [...sums].filter(([, [debit, credit]]) => debit || credit).map(([id, [debit, credit]]) => `${id}:${debit.toFixed(2)}:${credit.toFixed(2)}`).sort().join();
+  };
+  const { sales, purchases } = await unpostedOf(tx, after, orgId);
+  const ids = [...sales, ...purchases].map((invoice) => invoice.id);
+  const shown = new Map<string, Row[]>();
+  for (const row of ids.length ? await tx.select().from(pendingAccountMovements).where(and(
+    eq(pendingAccountMovements.orgId, orgId), eq(pendingAccountMovements.status, 'unposted'), inArray(pendingAccountMovements.sourceDocId, ids),
+  )) : []) shown.set(`${row.sourceDocType}:${row.sourceDocId}`, [...(shown.get(`${row.sourceDocType}:${row.sourceDocId}`) ?? []), row]);
+  const moves = async (type: string, id: number, entry: Promise<DocumentEntry>) => accounts(shown.get(`${type}:${id}`) ?? []) !== accounts((await entry).lines);
+  const moved = { sales: [] as SalesInvoice[], purchases: [] as PurchaseInvoice[] };
+  for (const invoice of sales) if (await moves(salesPendingSourceType(invoice.invoiceType), invoice.id, salesEntry(tx, invoice, after, orgId))) moved.sales.push(invoice);
+  for (const invoice of purchases) if (await moves('purchase_invoice', invoice.id, purchaseEntry(tx, invoice, after, orgId))) moved.purchases.push(invoice);
+  return moved;
+}
+
+/** How many invoices the change would move: asked of the user before it is saved. */
+export async function countMoved(tx: DbClient, before: Book, after: Book, orgId: number): Promise<number> {
+  const { sales, purchases } = await movedBy(tx, before, after, orgId);
   return sales.length + purchases.length;
 }
 
 /** After a book's links change: its unposted invoices show on the new accounts at once. Posted ones stay as they were posted. */
-export async function refreshUnposted(tx: DbClient, book: Book, orgId: number): Promise<{ updated: number; incomplete: string[] }> {
-  const { sales, purchases } = await unpostedOf(tx, book, orgId);
+export async function refreshUnposted(tx: DbClient, before: Book, book: Book, orgId: number): Promise<{ updated: number; incomplete: string[] }> {
+  const { sales, purchases } = await movedBy(tx, before, book, orgId);
   const incomplete: string[] = [];
   for (const invoice of sales) {
     await writeSalesAccountRows(tx, invoice, orgId, book);
@@ -281,8 +287,8 @@ const OTHER_SIDE: Record<StockSource, string> = { purchase: 'المشتريات'
 export async function stockAccounts(
   tx: DbClient, orgId: number, book: Book, source: StockSource, moving: 'in' | 'out',
 ): Promise<{ stock: number; other: number } | null> {
-  const links = allLinks(book).map((set) => set.filter(isUsed)).find((set) => set.length);
-  if (links) {
+  const { links } = bookTable<AccountLinkConfig>(book.paymentTypesConfig as PaymentTypesConfig | null, book.docType);
+  if (links.length) {
     const codes = ['COST', ...(source === 'purchase' ? ['PURCHASE_COST'] : source === 'sale' ? ['SALES_COST'] : [])];
     const lines = links.filter((link) => codes.includes(codeOf(link)));
     const bookMoves = book.docType.includes('issue') ? 'out' : 'in';
