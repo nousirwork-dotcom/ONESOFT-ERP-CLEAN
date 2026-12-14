@@ -45,8 +45,8 @@ const schemaRepairTag = '0093_schema_compatibility_repair';
 const requiredSystemAccounts = [
   { code: '110101', name: 'نقدية بالصندوق فرع 1' },
   { code: '110103', name: 'نقدية بالصندوق فرع 3' },
-  { code: '210501', name: 'ضريبة مخرجات' },
-  { code: '410101', name: 'مبيعات فرع 1' },
+  { code: '210501', name: 'مخرجات ضريبة القيمة المضافة(المبيعات)' },
+  { code: '410101', name: 'اجمالى المبيعات فرع1' },
 ] as const;
 
 const adminUrl = process.env.DATABASE_URL ?? (() => {
