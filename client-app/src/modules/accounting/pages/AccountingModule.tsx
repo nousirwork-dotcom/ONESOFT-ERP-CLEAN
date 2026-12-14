@@ -1,6 +1,6 @@
 import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import VoucherSheet from "@/shared/components/VoucherSheet";
-import { RelatedDocuments } from "@/shared/components/RelatedDocuments";
+import { EntryRelationsCount, RelatedCount, RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import { toArabicWords } from "@/shared/lib/buildInvoiceHtml";
@@ -1216,7 +1216,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     { id: "post", label: "ترحيل القيد", enabled: !!actions.approve?.stateEnabled, disabledReason: actions.approve?.disabledReason, onClick: actions.approve?.onClick },
     { id: "unpost", label: "إلغاء ترحيل القيد", enabled: !!actions.cancel?.stateEnabled, disabledReason: actions.cancel?.disabledReason, onClick: actions.cancel?.onClick },
     { id: "suspend", label: "تعليق ترحيل القيد", enabled: false, disabledReason: "القيد يُرحَّل أو يُحفظ مسودة؛ لا تعليق له" },
-    { id: "related", label: "مستندات مرتبطة", separatorBefore: true, enabled: !!savedEntryId, disabledReason: unsaved, onClick: () => setToolWindow("related") },
+    { id: "related", label: "مستندات مرتبطة", separatorBefore: true, enabled: !!savedEntryId, disabledReason: unsaved,
+      badge: savedEntryId && (FROM_INVOICE.includes(sourceDocType) ? <RelatedCount doc={{ kind: "entry", id: savedEntryId }} /> : <EntryRelationsCount entryId={savedEntryId} />), onClick: () => setToolWindow("related") },
     { id: "activity", label: "نشاط المستخدمين", enabled: !!savedEntryId, disabledReason: unsaved, onClick: () => setToolWindow("activity") },
     { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "المرفقات لم تُفعَّل بعد في البرنامج" },
   ];

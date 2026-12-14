@@ -249,7 +249,7 @@ export function UnifiedBottomToolbar({
                       await tool.onClick?.();
                     }}
                   >
-                    <span>{tool.label}</span>
+                    <span className="inline-flex items-center gap-1.5">{tool.label}{enabled && tool.badge}</span>
                     <ToolIcon size={16} strokeWidth={2} />
                   </button>
                 </div>

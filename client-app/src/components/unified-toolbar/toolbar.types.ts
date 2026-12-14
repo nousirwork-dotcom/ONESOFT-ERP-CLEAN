@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export type ToolbarActionId =
   | "save"
   | "draft"
@@ -50,5 +52,7 @@ export interface ToolbarToolItem {
   enabled?: boolean;
   disabledReason?: string;
   separatorBefore?: boolean;
+  /** Beside the label, drawn only while the menu is open: e.g. how many documents the tool leads to. */
+  badge?: ReactNode;
   onClick?: () => void | Promise<void>;
 }

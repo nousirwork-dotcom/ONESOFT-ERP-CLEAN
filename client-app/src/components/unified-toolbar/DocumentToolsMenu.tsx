@@ -24,6 +24,8 @@ export interface DocumentToolsMenuProps {
   onAction?: (action: DocumentToolsAction) => void;
   /** The screen's own list of related documents; left out, an empty table. */
   related?: React.ReactNode;
+  /** How many they are, beside the tool. */
+  relatedCount?: React.ReactNode;
   /** What posting and unposting do on this screen, in place of the menu's preview. */
   onPost?: () => void;
   onUnpost?: () => void;
@@ -173,6 +175,7 @@ export function useDocumentToolsMenu({
   isAr,
   onAction,
   related,
+  relatedCount,
   onPost,
   onUnpost,
 }: DocumentToolsMenuProps) {
@@ -217,9 +220,10 @@ export function useDocumentToolsMenu({
       enabled: !disabledReason(id),
       disabledReason: disabledReason(id),
       separatorBefore: index === 4,
+      badge: id === "related" ? relatedCount : undefined,
       onClick: () => (id === "post" && onPost ? onPost() : id === "unpost" && onUnpost ? onUnpost() : open(id)),
     })),
-    [disabledReason, lang, open, onPost, onUnpost],
+    [disabledReason, lang, open, onPost, onUnpost, relatedCount],
   );
 
   const renderDialog = () => {

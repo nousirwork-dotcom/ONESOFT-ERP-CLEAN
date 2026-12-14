@@ -46,6 +46,21 @@ export function RelatedDocuments({ doc, extra, onOpen }: { doc: DocRef; /** Rows
   );
 }
 
+const CountBadge = ({ count }: { count: number }) => (count > 0
+  ? <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold tabular-nums text-primary-foreground" aria-label={`عددها ${count}`}>{count}</span> : null);
+
+/** How many related documents there are, for the tools menu: asked each time the menu opens; none, nothing. */
+export function RelatedCount({ doc, extra = 0 }: { doc: DocRef; /** Rows of the screen's own. */ extra?: number }) {
+  const { data } = trpc.documentTools.related.useQuery({ kind: doc.kind, id: doc.id }, { staleTime: 0 });
+  return data ? <CountBadge count={data.length + extra} /> : null;
+}
+
+/** The same for an entry no invoice or stock voucher made, whose related documents are listed apart. */
+export function EntryRelationsCount({ entryId }: { entryId: number }) {
+  const { data } = trpc.documentTools.journalEntryRelations.useQuery({ documentId: entryId }, { staleTime: 0 });
+  return data ? <CountBadge count={data.rows.length} /> : null;
+}
+
 /** One document to read, with its related ones under it; going from one to another keeps the way back. */
 export function DocumentViewWindow({ first, onClose }: { first: DocRef; onClose: () => void }) {
   const [trail, setTrail] = useState<DocRef[]>([first]);

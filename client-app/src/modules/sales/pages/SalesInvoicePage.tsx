@@ -14,6 +14,7 @@ import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Hand, LayoutList, Plus, Save, X } from "lucide-react";
 import { TouchPad, TouchSide, type TouchItem } from "../components/InvoiceTouchPanel";
+import { RelatedCount } from "@/shared/components/RelatedDocuments";
 import { InvoiceRelatedDocs } from "../components/InvoiceReceipt";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { toast } from "sonner";
@@ -1828,6 +1829,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     isBusy:     createMutation.isPending || updateMutation.isPending,
   }), [erpMode, isDirty, savedInvoiceId, isPosted, createMutation.isPending, updateMutation.isPending, navHasRecord, navHasPrevious, navHasNext]);
 
+  const hasReceipt = paidAmount > 0.005;
+  const relatedCount = useMemo(() => (savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: "sales", id: savedInvoiceId }} extra={hasReceipt ? 1 : 0} />), [savedInvoiceId, hasReceipt]);
   const documentTools = useDocumentToolsMenu({
     documentType: "sales_invoice",
     documentTypeLabel: "فاتورة مبيعات",
@@ -1839,8 +1842,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     isAr,
     onPost: sipHandlers.preview,
     onUnpost: sipHandlers.cancel,
+    relatedCount,
     // The receipt of what was paid on the invoice, numbered as the invoice.
-    related: savedInvoiceId === null ? undefined : <InvoiceRelatedDocs invoiceId={savedInvoiceId} receipt={paidAmount > 0.005 ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
+    related: savedInvoiceId === null ? undefined : <InvoiceRelatedDocs invoiceId={savedInvoiceId} receipt={hasReceipt ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
   });
   const toolbarTools = documentTools.tools;
 

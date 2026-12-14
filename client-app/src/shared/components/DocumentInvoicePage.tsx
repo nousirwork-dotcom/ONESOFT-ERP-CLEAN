@@ -7,7 +7,7 @@ import { forDocuments } from "@/shared/lib/documentProducts";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import PaymentModal from "@/shared/components/PaymentModal";
 import { supplierMethods } from "@/shared/lib/bookLinks";
-import { RelatedDocumentsWindow } from "@/shared/components/RelatedDocuments";
+import { RelatedCount, RelatedDocumentsWindow } from "@/shared/components/RelatedDocuments";
 import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
@@ -1396,7 +1396,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       { id: "post", label: "ترحيل المستند", enabled: canPost && hasSaved && !isPosted, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : undefined, onClick: () => { if (!_tbRef.current.savedInvoiceId) { toast.warning("يجب حفظ المستند أولاً"); return; } _tbRef.current.setShowPostingPreview(true); } },
       { id: "unpost", label: "إلغاء ترحيل المستند", enabled: canPost && hasSaved && isPosted, disabledReason: !canPost ? "غير متاح" : !isPosted ? "المستند غير مرحّل" : undefined, onClick: () => { const s = _tbRef.current; if (!s.savedInvoiceId) return; if (window.confirm("هل أنت متأكد من إلغاء ترحيل هذا المستند؟")) s.unpostMutation.mutate({ invoiceId: s.savedInvoiceId! }); } },
       { id: "suspend", label: "تعليق الترحيل", enabled: false, disabledReason: "قريباً" },
-      { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", onClick: () => setShowRelated(true) },
+      { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", badge: savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: config.docCategory, id: savedInvoiceId }} />, onClick: () => setShowRelated(true) },
       { id: "activity", label: "نشاط المستخدمين", enabled: false, disabledReason: "قريباً" },
       { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "قريباً" },
     ];
