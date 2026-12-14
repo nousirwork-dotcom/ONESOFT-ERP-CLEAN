@@ -1,3 +1,4 @@
+import { Popover, PopoverAnchor, PopoverContent } from "@/core/ui/popover";
 import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
 import { DesktopWorkWindow } from "@/components/work-window";
@@ -195,6 +196,28 @@ function CopyLinks({ books, onCopy }: { books: DBJournal[]; onCopy: (book: DBJou
   );
 }
 
+/**
+ * A cell's search results, above the cell (below it where there is no room above).
+ * Drawn outside the table, whose edge would cut them; the cell's input keeps the focus.
+ */
+function CellResults({ open, anchor, hi, width, hint, onClose, children }: {
+  open: boolean; anchor: React.RefObject<HTMLDivElement | null>; /** The highlighted result, kept in view. */ hi: number; width: number; hint: string; onClose: () => void; children: React.ReactNode;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { list.current?.querySelector("[data-hi=true]")?.scrollIntoView({ block: "nearest" }); }, [hi]);
+  return (
+    <Popover open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <PopoverAnchor virtualRef={anchor as React.RefObject<HTMLDivElement>} />
+      <PopoverContent side="top" align="start" sideOffset={2} collisionPadding={8} dir="rtl" style={{ width }} className="overflow-hidden rounded-lg p-0 shadow-xl"
+        onOpenAutoFocus={e => e.preventDefault()} onCloseAutoFocus={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}
+        onInteractOutside={e => { if (anchor.current?.contains(e.target as Node)) e.preventDefault(); }}>
+        <div ref={list} className="max-h-64 overflow-y-auto">{children}</div>
+        <div className="border-t border-slate-100 bg-slate-50 px-2 py-1 text-[10px] text-slate-500">{hint}</div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function AccCodeSearch({
   allAccounts,
   selectedId,
@@ -227,14 +250,6 @@ function AccCodeSearch({
 
   useEffect(() => { setHi(0); }, [filtered]);
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
   const pick = (a: any) => { onChange(a.id); setQ(a.code ?? ""); setOpen(false); };
   const clear = () => { onChange(null); setQ(""); setOpen(false); };
 
@@ -258,9 +273,7 @@ function AccCodeSearch({
         placeholder="كود..."
         className="h-5 w-full text-[10px] px-1.5 border-0 bg-transparent outline-none focus:bg-primary/10 font-mono text-slate-700 placeholder:text-slate-300"
       />
-      {open && (
-        <div className="absolute top-full right-0 z-[9990] mt-0.5 w-72 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden" dir="rtl">
-          <div className="overflow-y-auto max-h-48">
+      <CellResults open={open} anchor={wrapRef} hi={hi} width={300} hint="↑↓ تنقل · Enter اختيار" onClose={() => setOpen(false)}>
             <button
               onMouseDown={clear}
               className="w-full flex items-center gap-2 px-2 py-1 text-[11px] text-slate-400 hover:bg-slate-50 transition-colors"
@@ -269,17 +282,14 @@ function AccCodeSearch({
             </button>
             {filtered.length === 0 && <div className="text-[11px] text-center text-slate-400 py-3">لا نتائج</div>}
             {filtered.map((a: any, idx: number) => (
-              <button key={a.id} onMouseDown={() => pick(a)}
+              <button key={a.id} data-hi={idx === hi} onMouseDown={() => pick(a)}
                 className={`w-full flex items-center gap-2 px-2 py-1 text-[11px] transition-colors ${idx === hi ? "bg-primary/10" : "hover:bg-slate-50"}`}
               >
                 <span className="font-mono text-[10px] text-slate-400 w-16 text-left shrink-0">{a.code}</span>
                 <span className="flex-1 text-right truncate text-slate-700">{a.name}</span>
               </button>
             ))}
-          </div>
-          <div className="px-2 py-1 border-t border-slate-100 bg-slate-50 text-[9px] text-slate-400">↑↓ تنقل · Enter اختيار</div>
-        </div>
-      )}
+      </CellResults>
     </div>
   );
 }
@@ -322,14 +332,6 @@ function FieldCodeSearch({
 
   useEffect(() => { setHi(0); }, [filtered]);
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
   const pick = (f: any) => { onChange(f.code); setQ(f.code); setOpen(false); };
   const clear = () => { onChange(""); setQ(""); setOpen(false); };
 
@@ -371,16 +373,14 @@ function FieldCodeSearch({
           />
         </div>
       )}
-      {open && (
-        <div className="absolute top-full right-0 z-[9990] mt-0.5 w-80 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden" dir="rtl">
-          <div className="overflow-y-auto max-h-52">
+      <CellResults open={open} anchor={wrapRef} hi={hi} width={340} hint="↑↓ تنقل · Enter اختيار · بحث بالكود أو الاسم" onClose={() => setOpen(false)}>
             <button onMouseDown={clear}
               className="w-full flex items-center gap-2 px-2 py-1.5 text-[11px] text-slate-400 hover:bg-slate-50 border-b border-slate-100">
               — بدون حقل —
             </button>
             {filtered.length === 0 && <div className="text-[11px] text-center text-slate-400 py-3">لا نتائج</div>}
             {filtered.map((f: any, idx: number) => (
-              <button key={f.id} onMouseDown={() => pick(f)}
+              <button key={f.id} data-hi={idx === hi} onMouseDown={() => pick(f)}
                 className={`w-full flex items-center gap-2 px-2 py-1.5 text-[11px] transition-colors ${idx === hi ? "bg-primary/10" : "hover:bg-slate-50"}`}
               >
                 <span className="font-mono text-[10px] text-slate-500 w-24 text-left shrink-0">{f.code}</span>
@@ -388,10 +388,7 @@ function FieldCodeSearch({
                 <span className="text-[9px] text-slate-400 shrink-0">{f.fieldType}</span>
               </button>
             ))}
-          </div>
-          <div className="px-2 py-1 border-t border-slate-100 bg-slate-50 text-[9px] text-slate-400">↑↓ تنقل · Enter اختيار · بحث بالكود أو الاسم</div>
-        </div>
-      )}
+      </CellResults>
     </div>
   );
 }
