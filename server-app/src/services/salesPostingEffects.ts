@@ -14,12 +14,11 @@ import {
 } from '../schema.js';
 import { db } from '../db.js';
 import {
-  buildSalesPostingLines,
   insertJournalEntry,
-  resolveDocTypeAccountsByJournal,
   reserveDocumentNumber,
   validateAccounts,
 } from './PostingEngine.js';
+import { requiredStockAccounts, salesPendingSourceType, writeSalesAccountRows } from './bookLinks.js';
 import { lacksStock } from '../lib/stockGuard.js';
 import {
   averageCostForPosting, costOfOversold, applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine,
@@ -34,11 +33,6 @@ const isReturnDocument = (invoiceType: string | null | undefined) =>
 
 const affectsStock = (invoiceType: string | null | undefined) =>
   invoiceType === 'sale' || isReturnDocument(invoiceType);
-
-/** source_doc_type of a sales document's rows in pending_account/stock_movements. */
-export function salesPendingSourceType(invoiceType: string | null | undefined): 'sales_return' | 'sales_invoice' {
-  return isReturnDocument(invoiceType as SalesInvoice['invoiceType']) ? 'sales_return' : 'sales_invoice';
-}
 
 const sourceTypeFor = (invoice: SalesInvoice) => salesPendingSourceType(invoice.invoiceType);
 
@@ -56,47 +50,7 @@ export async function syncUnpostedSalesEffects(
   const before = await removeUnpostedSalesEffects(tx, invoice, orgId);
 
   const sourceDocType = sourceTypeFor(invoice);
-  const journal = invoice.journalId
-    ? await tx.query.documentJournals.findFirst({
-        where: and(eq(documentJournals.id, invoice.journalId), eq(documentJournals.orgId, orgId)),
-      })
-    : null;
-  const { lines } = await buildSalesPostingLines(invoice, journal, orgId);
-
-  const accountRowMap = new Map<string, {
-    orgId: number;
-    sourceDocType: string;
-    sourceDocId: number;
-    sourceDocNumber: string;
-    movementDate: Date;
-    accountId: number | null;
-    debit: string;
-    credit: string;
-    description: string;
-    status: 'unposted';
-    updatedAt: Date;
-  }>();
-  for (const line of lines) {
-    if (Number(line.debit) === 0 && Number(line.credit) === 0) continue;
-    const accountId = line.accountId ?? null;
-    const key = accountId == null ? `null:${line.description ?? ''}` : String(accountId);
-    const previous = accountRowMap.get(key);
-    accountRowMap.set(key, {
-      orgId,
-      sourceDocType,
-      sourceDocId: invoice.id,
-      sourceDocNumber: invoice.invoiceNumber,
-      movementDate: invoice.invoiceDate,
-      accountId,
-      debit: (Number(previous?.debit ?? 0) + Number(line.debit ?? 0)).toFixed(4),
-      credit: (Number(previous?.credit ?? 0) + Number(line.credit ?? 0)).toFixed(4),
-      description: previous?.description ?? line.description ?? `فاتورة مبيعات ${invoice.invoiceNumber}`,
-      status: 'unposted',
-      updatedAt: new Date(),
-    });
-  }
-  const accountRows = [...accountRowMap.values()];
-  if (accountRows.length) await tx.insert(pendingAccountMovements).values(accountRows);
+  await writeSalesAccountRows(tx, invoice, orgId);
 
   if (!affectsStock(invoice.invoiceType) || !invoice.warehouseId) return;
 
@@ -268,12 +222,9 @@ async function getStockJournal(
   if (!journal || journal.docType !== expectedDocType) {
     throw new Error(`دفتر سند المخزون المحدد في خصائص السندات المصدرة غير صالح (${expectedDocType})`);
   }
-  const docTypeAccounts = await resolveDocTypeAccountsByJournal(journal.id, orgId, tx);
-  const inventoryAccountId = docTypeAccounts?.inventoryAccountId ?? journal.inventoryAccountId;
-  const cogsAccountId = docTypeAccounts?.cogsAccountId ?? journal.cogsAccountId;
-  if (!inventoryAccountId || !cogsAccountId) {
-    throw new Error('دفتر سند المخزون يجب أن يحدد روابط حساب المخزون وتكلفة المبيعات');
-  }
+  const { stock: inventoryAccountId, other: cogsAccountId } = await requiredStockAccounts(
+    tx, orgId, journal, 'sale', isReturnDocument(invoice.invoiceType) ? 'in' : 'out',
+  );
 
   const cogsIssuance = readIssuanceConfig(journal.issuanceConfig);
   const cogsJournalId = Number(cogsIssuance.journalBookId);

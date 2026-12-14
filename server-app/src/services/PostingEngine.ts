@@ -25,6 +25,55 @@ import { ownAccountOf } from './ownAccounts.js';
 /** The payment names on a sales book's links that mean the customer's account. */
 const ON_ACCOUNT = ['ACCOUNT', 'ACCOUNT_AMOUNT', 'CUSTOMER_RECEIVABLE', 'CUSTOMER_CODE'];
 
+/** Every name a payment method's amount goes by on a book's links. */
+const PAYMENT_NAMES: Record<string, string[]> = {
+  CASH: ['CASH', 'CASH_AMOUNT'],
+  CARD: ['CARD', 'CARD_AMOUNT', 'VISA'],
+  BANK: ['BANK', 'BANK_AMOUNT', 'BANK_TRANSFER'],
+  ACCOUNT: ON_ACCOUNT,
+};
+const paymentNames = (code: string) => PAYMENT_NAMES[code] ?? [code, `${code}_AMOUNT`];
+/** Links that take the whole invoice, or all that was paid, whatever the method. */
+const WHOLE_PAYMENT = ['TOTAL', 'PAID', 'PAYMENT_TOTAL'];
+
+const nameOf = (link: AccountLinkConfig) => String(link.postingName ?? '').trim().toUpperCase();
+const isComplete = (link: AccountLinkConfig) => Boolean(link.accountId && link.postingName && link.postingSide);
+const debits = (links: AccountLinkConfig[], names: string[]) => links.find((link) => isComplete(link) && link.postingSide === 'debit' && names.includes(nameOf(link)));
+
+/** What was paid by each method; an invoice saved with no detail was paid one way. */
+function paymentsOf(invoice: typeof salesInvoices.$inferSelect): Record<string, number> {
+  const paid = Object.entries((invoice.paymentBreakdown ?? {}) as Record<string, number>).map(([code, value]) => [code.toUpperCase(), Number(value)] as const).filter(([, value]) => value > 0);
+  if (paid.length) return Object.fromEntries(paid);
+  const method = { credit: 'ACCOUNT', bank: 'BANK', other: 'OTHER' }[String(invoice.paymentMethod)] ?? 'CASH';
+  return { [method]: Number(invoice.total ?? 0) };
+}
+
+/**
+ * The links of the invoice's own voucher type, with the payment lines only the
+ * other type has: what is paid in cash on a credit sale goes where cash goes.
+ */
+function salesLinks(config: PaymentTypesConfig | null | undefined, paymentMethod: unknown, methods: string[]): AccountLinkConfig[] {
+  const links = [...getConfiguredAccountLinks(config, paymentMethod)];
+  if (!links.some(isComplete) || debits(links, WHOLE_PAYMENT)) return links;
+  for (const method of methods) {
+    if (debits(links, paymentNames(method))) continue;
+    const other = debits(getConfiguredAccountLinks(config, method === 'ACCOUNT' ? 'credit' : 'cash'), paymentNames(method));
+    if (other) links.push(other);
+  }
+  return links;
+}
+
+/** The active payment methods a sales book has no account for: an invoice paid by one cannot be saved. */
+export function unlinkedPaymentMethods(book: typeof documentJournals.$inferSelect, methods: string[], ownCustomerAccount: boolean): string[] {
+  const config = book.paymentTypesConfig as PaymentTypesConfig | null;
+  return methods.filter((method) => {
+    if (method === 'GIFT' || (method === 'ACCOUNT' && ownCustomerAccount)) return false;
+    const links = salesLinks(config, method === 'ACCOUNT' ? 'credit' : 'cash', [method]);
+    if (!links.some(isComplete)) return !(method === 'ACCOUNT' ? book.creditAccountId : book.cashAccountId);
+    return !debits(links, [...WHOLE_PAYMENT, ...paymentNames(method)]);
+  });
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // Types
 // ══════════════════════════════════════════════════════════════════════════════
@@ -43,6 +92,8 @@ export type PostingLine = {
 export type PostingResult = {
   lines:        PostingLine[];
   warnings:     string[];
+  /** What the book lacks for this document, by name: it is neither saved nor posted. */
+  problems:     string[];
   totalDebit:   string;
   totalCredit:  string;
   isBalanced:   boolean;
@@ -343,6 +394,7 @@ export async function buildLinesFromAccountLinks(
   return {
     lines,
     warnings,
+    problems: [],
     totalDebit:  totalDebit.toFixed(4),
     totalCredit: totalCredit.toFixed(4),
     isBalanced,
@@ -357,7 +409,7 @@ export async function buildSalesInvoiceLines(
   invoice: typeof salesInvoices.$inferSelect,
   journal: typeof documentJournals.$inferSelect | null,
   orgId: number,
-) {
+): Promise<PostingResult> {
   invoice = inBaseCurrency(invoice);
   // A sales debit note increases the customer's receivable. It is not a
   // payment/settlement document, so account-links and the legacy fallback must
@@ -377,87 +429,55 @@ export async function buildSalesInvoiceLines(
   const giftAccountId = gift > 0.001
     ? Number((await db.execute(sql`SELECT card_account_id FROM loyalty_settings WHERE org_id = ${orgId}`)).rows[0]?.card_account_id) || null : null;
   if (gift > 0.001 && !giftAccountId) throw new Error('حدد حساب كروت الهدايا من إعدادات الولاء');
-  const configLinks = getConfiguredAccountLinks(ptCfg, invoice.paymentMethod).map((link) => (ownCustomer && link.accountId && ON_ACCOUNT.includes(String(link.postingName ?? '').toUpperCase()) ? { ...link, accountId: ownCustomer } : link));
-  const hasConfiguredLinks = configLinks.some(l => l.accountId && l.postingName && l.postingSide);
+  const payments = paymentsOf(invoice);
+  const configLinks = salesLinks(ptCfg, invoice.paymentMethod, Object.keys(payments))
+    .map((link) => (ownCustomer && link.accountId && ON_ACCOUNT.includes(nameOf(link)) ? { ...link, accountId: ownCustomer } : link));
 
-  if (hasConfiguredLinks) {
-    if (giftAccountId && !configLinks.some((link) => link.accountId && link.postingName?.toUpperCase() === 'GIFT')) {
+  if (configLinks.some(isComplete)) {
+    if (giftAccountId && !debits(configLinks, ['GIFT'])) {
       configLinks.push({ accountId: giftAccountId, postingName: 'GIFT', postingSide: 'debit', description: 'كارت هدية / محفظة' });
     }
-    const result = await buildLinesFromAccountLinks(configLinks, invoice, orgId);
-
-    if (!result.isBalanced) {
-      const debit  = Number(result.totalDebit);
-      const credit = Number(result.totalCredit);
-      const shortfall = credit - debit;
-
-      if (shortfall > 0.001) {
-        const breakdown = invoice.paymentBreakdown as Record<string, number> | null | undefined;
-
-        const orgPayMethods = await db.select({ code: paymentMethods.code, nameAr: paymentMethods.nameAr })
-          .from(paymentMethods)
-          .where(eq(paymentMethods.orgId, orgId));
-
-        const uncoveredMethods: string[] = [];
-        if (breakdown) {
-          for (const pm of orgPayMethods) {
-            const amt = Number(breakdown[pm.code] ?? 0);
-            if (amt > 0.001) {
-              const knownAliases: Record<string, string[]> = {
-                CASH:    ['CASH', 'CASH_AMOUNT'],
-                CARD:    ['CARD', 'CARD_AMOUNT', 'VISA'],
-                BANK:    ['BANK', 'BANK_AMOUNT', 'BANK_TRANSFER'],
-                ACCOUNT: ['ACCOUNT', 'ACCOUNT_AMOUNT', 'CUSTOMER_RECEIVABLE', 'CUSTOMER_CODE'],
-                TAMARA:  ['TAMARA', 'TAMARA_AMOUNT'],
-                TABBY:   ['TABBY', 'TABBY_AMOUNT'],
-                OTHER:   ['OTHER', 'OTHER_AMOUNT'],
-              };
-              const aliases = knownAliases[pm.code] ?? [pm.code];
-              const isCovered = configLinks.some(l =>
-                l.accountId && l.postingName &&
-                aliases.some(a => a === l.postingName.toUpperCase())
-              );
-              if (!isCovered) uncoveredMethods.push(pm.nameAr ?? pm.code);
-            }
-          }
-        }
-
-        if (uncoveredMethods.length > 0) {
-          const labels = uncoveredMethods.join('، ');
-          const cashAccId = journal?.cashAccountId ?? null;
-          if (cashAccId) {
-            result.warnings.push(
-              `وسائل الدفع التالية ليس لها حساب مُضبَّط في الدفتر: ${labels} — تمت إضافة الفرق (${shortfall.toFixed(3)}) إلى حساب الصندوق الافتراضي`
-            );
-          } else {
-            result.warnings.push(
-              `وسائل الدفع التالية ليس لها حساب مُضبَّط في الدفتر: ${labels} (${shortfall.toFixed(3)}) — يُرجى إضافة رابط محاسبي لكل وسيلة في إعدادات الدفتر`
-            );
-          }
-        }
-
-        const cashAccId = journal?.cashAccountId ?? null;
-        if (cashAccId) {
-          const cashAccs = await db.query.chartOfAccounts.findMany({
-            where: (a, { eq }) => eq(a.id, cashAccId),
-          });
-          const cashAcc = cashAccs[0];
-          result.lines.push({
-            accountId:   cashAccId,
-            accountCode: cashAcc?.code ?? '---',
-            accountName: cashAcc?.name ?? 'الصندوق / النقد',
-            debit:  shortfall.toFixed(4),
-            credit: '0.0000',
-            description: `مدفوعات إضافية - ${invoice.invoiceNumber}`,
-          });
-        }
-
-        const newTotal = (debit + shortfall).toFixed(4);
-        result.totalDebit  = cashAccId ? newTotal : result.totalDebit;
-        result.isBalanced  = cashAccId ? true : false;
-      }
+    if (ownCustomer && payments.ACCOUNT && !debits(configLinks, [...WHOLE_PAYMENT, ...ON_ACCOUNT])) {
+      configLinks.push({ accountId: ownCustomer, postingName: 'ACCOUNT', postingSide: 'debit', description: 'ذمة العميل' });
     }
+    const result = await buildLinesFromAccountLinks(configLinks, { ...invoice, paymentBreakdown: payments }, orgId);
+    if (result.isBalanced) return result;
 
+    // What no line takes is shown without an account and named: never put in the cash box.
+    const methodRows = await db.select({ code: paymentMethods.code, nameAr: paymentMethods.nameAr }).from(paymentMethods).where(eq(paymentMethods.orgId, orgId));
+    const methodName = (code: string) => (code === 'ACCOUNT' ? 'حساب العميل (آجل)' : `طريقة السداد «${methodRows.find((row) => row.code === code)?.nameAr ?? code}»`);
+    const whole = debits(configLinks, WHOLE_PAYMENT);
+    const parts = [
+      ...Object.entries(payments).filter(([code]) => !whole || (code === 'ACCOUNT' && nameOf(whole) !== 'TOTAL'))
+        .map(([code, value]) => ({ label: methodName(code), names: paymentNames(code), side: 'debit', value })),
+      { label: 'المبيعات', names: ['NETSALES', 'TOTAL_EXCLUSIVE_VAT'], side: 'credit', value: Number(invoice.subtotal ?? 0) },
+      { label: 'الضريبة', names: ['TAX', 'TOTAL_VAT'], side: 'credit', value: Number(invoice.taxAmount ?? 0) },
+      { label: 'الخصم', names: ['DISCOUNT', 'DISCOUNT_AMOUNT'], side: 'debit', value: Number(invoice.discountAmount ?? 0) },
+    ];
+    for (const part of parts) {
+      const named = configLinks.filter((link) => part.names.includes(nameOf(link)));
+      if (part.value < 0.005 || named.some((link) => isComplete(link) && link.postingSide === part.side)) continue;
+      const broken = named.find((link) => !link.accountId) ? ' (السطر بلا حساب)' : named.length ? ` (اتجاه القيد يجب أن يكون ${part.side === 'debit' ? 'مدين' : 'دائن'})` : '';
+      result.problems.push(`${part.label}${broken}`);
+      if (named.some(isComplete)) continue;
+      const value = part.value.toFixed(4);
+      result.lines.push({
+        accountId: null, accountCode: '---', accountName: `${part.label} — بدون حساب`,
+        debit: part.side === 'debit' ? value : '0.0000', credit: part.side === 'debit' ? '0.0000' : value,
+        description: `${part.label} - ${invoice.invoiceNumber}`,
+      });
+    }
+    const sum = (side: 'debit' | 'credit') => result.lines.reduce((total, line) => total + Number(line[side]), 0);
+    result.totalDebit = sum('debit').toFixed(4);
+    result.totalCredit = sum('credit').toFixed(4);
+    result.isBalanced = Math.abs(sum('debit') - sum('credit')) < 0.01;
+    if (!result.problems.length) {
+      const paid = Object.values(payments).reduce((total, value) => total + value, 0);
+      result.problems.push(Math.abs(paid - Number(invoice.total ?? 0)) >= 0.01
+        ? 'المبلغ الموزع على طرق السداد لا يساوي إجمالي الفاتورة'
+        : 'المدين لا يساوي الدائن: راجع اتجاه السطور وعدم تكرارها');
+    }
+    result.warnings.push(...result.problems.map((problem) => `رابط ناقص في الدفتر: ${problem}`));
     return result;
   }
 
@@ -585,7 +605,7 @@ export async function buildSalesInvoiceLines(
   const totalCredit = lines.reduce((s, l) => s + Number(l.credit), 0);
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.001;
 
-  return { lines, warnings, totalDebit: totalDebit.toFixed(4), totalCredit: totalCredit.toFixed(4), isBalanced };
+  return { lines, warnings, problems: [...warnings], totalDebit: totalDebit.toFixed(4), totalCredit: totalCredit.toFixed(4), isBalanced };
 }
 
 /** Returns the actual posting direction, including the reversal required by

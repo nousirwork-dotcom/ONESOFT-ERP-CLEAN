@@ -14,30 +14,12 @@ import {
   purchaseInvoices, purchaseInvoiceItems, documentJournals, warehouses,
   pendingAccountMovements, pendingStockMovements, inventory, products,
 } from '../schema.js';
-import { buildPurchaseInvoiceLines } from '../services/PostingEngine.js';
+import { assertPurchaseLinked, writePurchaseAccountRows } from '../services/bookLinks.js';
 import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { documentCurrency } from '../services/baseCurrency.js';
 import { purchaseLineNetCost, purchaseStockDirection } from '../services/costing.js';
 
 type PurchaseClient = typeof db | any;
-
-async function getPurchasePostingContext(invoice: any, orgId: number) {
-  const journal = invoice.journalId
-    ? await db.query.documentJournals.findFirst({
-        where: and(eq(documentJournals.id, invoice.journalId), eq(documentJournals.orgId, orgId)),
-      })
-    : null;
-  return {
-    journal,
-    effectiveJournal: {
-      purchaseAccountId: journal?.purchaseAccountId ?? null,
-      supplierAccountId: journal?.supplierAccountId ?? null,
-      cashAccountId: journal?.cashAccountId ?? null,
-      taxAccountId: journal?.taxAccountId ?? null,
-      discountAccountId: journal?.discountAccountId ?? null,
-    },
-  };
-}
 
 export async function syncUnpostedPurchaseEffects(
   tx: PurchaseClient,
@@ -75,39 +57,17 @@ export async function syncUnpostedPurchaseEffects(
     }
   }
 
-  await tx.delete(pendingAccountMovements).where(and(
-    eq(pendingAccountMovements.orgId, orgId),
-    eq(pendingAccountMovements.sourceDocType, sourceType),
-    eq(pendingAccountMovements.sourceDocId, invoice.id),
-  ));
   await tx.delete(pendingStockMovements).where(and(
     eq(pendingStockMovements.orgId, orgId),
     eq(pendingStockMovements.sourceDocType, sourceType),
     eq(pendingStockMovements.sourceDocId, invoice.id),
   ));
 
+  await writePurchaseAccountRows(tx, invoice, orgId);
+
   // Orders (and any type other than invoice/return) have no stock or account effect.
   const direction = purchaseStockDirection(invoice.invoiceType);
   if (direction === 0) return;
-
-  const { effectiveJournal } = await getPurchasePostingContext(invoice, orgId);
-  const { lines } = await buildPurchaseInvoiceLines(invoice, effectiveJournal, orgId);
-  const accountRows = lines
-    .filter((line) => Number(line.debit) !== 0 || Number(line.credit) !== 0)
-    .map((line) => ({
-      orgId,
-      sourceDocType: sourceType,
-      sourceDocId: invoice.id,
-      sourceDocNumber: invoice.invoiceNumber,
-      movementDate: invoice.invoiceDate,
-      accountId: line.accountId ?? null,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description ?? `فاتورة مشتريات ${invoice.invoiceNumber}`,
-      status: 'unposted' as const,
-      updatedAt: new Date(),
-    }));
-  if (accountRows.length) await tx.insert(pendingAccountMovements).values(accountRows);
 
   const stockItems = items.filter((item) => item.productId);
   if (!stockItems.length || !invoice.warehouseId) return;
@@ -422,6 +382,7 @@ export const purchasesRouter = router({
         const savedItems = await tx.query.purchaseInvoiceItems.findMany({
           where: eq(purchaseInvoiceItems.invoiceId, invoice.id),
         });
+        await assertPurchaseLinked(tx, invoice, orgId);
         if (!await holdPurchase(tx, ctx.user, invoice)) await syncUnpostedPurchaseEffects(tx, invoice, savedItems, orgId);
         return invoice;
       });
@@ -519,6 +480,7 @@ export const purchasesRouter = router({
         const updatedItems = await tx.query.purchaseInvoiceItems.findMany({
           where: eq(purchaseInvoiceItems.invoiceId, id),
         });
+        await assertPurchaseLinked(tx, updated, ctx.user.orgId);
         if (!await holdPurchase(tx, ctx.user, updated)) await syncUnpostedPurchaseEffects(tx, updated, updatedItems, ctx.user.orgId);
       });
       return { success: true, ...(await postAfterSave(ctx.user, 'purchase', id)) };

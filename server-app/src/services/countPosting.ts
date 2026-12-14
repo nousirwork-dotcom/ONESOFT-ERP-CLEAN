@@ -6,7 +6,8 @@ import {
 } from '../schema.js';
 import { averageCostForPosting } from './costing.js';
 import { enterPostingMode } from './postingMode.js';
-import { insertJournalEntry, resolveDocTypeAccountsByJournal, validateAccounts, type DbClient } from './PostingEngine.js';
+import { insertJournalEntry, validateAccounts, type DbClient } from './PostingEngine.js';
+import { stockAccounts } from './bookLinks.js';
 import { moveQuantity } from './stockVoucherPosting.js';
 import type { PostingHooks, PostingUser } from './documentPosters.js';
 
@@ -68,13 +69,11 @@ export async function countAccounts(tx: DbClient, count: Count) {
   const book = await tx.query.documentJournals.findFirst({
     where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, count.orgId)),
   });
-  const typeAccounts = await resolveDocTypeAccountsByJournal(count.journalId, count.orgId, tx);
-  const stock = typeAccounts?.inventoryAccountId ?? book?.inventoryAccountId ?? null;
-  const difference = typeAccounts?.cogsAccountId ?? book?.cogsAccountId ?? null;
-  if (!stock && !difference) return null;
-  if (!stock || !difference) throw new Error('دفتر الجرد يحتاج حساب المخزون وحساب التكلفة (فروق الجرد) معًا');
-  const target = Number((book?.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId);
-  return { stock, difference, journalId: target || count.journalId };
+  if (!book) return null;
+  const accounts = await stockAccounts(tx, count.orgId, book, 'manual', 'in');
+  if (!accounts) return null;
+  const target = Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId);
+  return { stock: accounts.stock, difference: accounts.other, journalId: target || count.journalId };
 }
 
 export async function postCount(user: PostingUser, input: { invoiceId: number }, hooks: PostingHooks = {}) {

@@ -1,5 +1,6 @@
 import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
 import VoucherSheet from "@/shared/components/VoucherSheet";
+import { RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import { toArabicWords } from "@/shared/lib/buildInvoiceHtml";
@@ -501,6 +502,9 @@ const SOURCE_DOC_PAGE: Record<string, MenuId> = {
   payment_voucher:  "payment-voucher",
 };
 
+/** Entries made by posting an invoice or a stock voucher: their related documents are the invoice's. */
+const FROM_INVOICE = ["sales_invoice", "sales_return", "credit_note", "debit_note", "purchase_invoice", "purchase_return", "sales_cogs", "sales_return_cogs", "stock_receipt", "stock_issue", "stock_voucher"];
+
 /** What is typed in an entry's lines: dark brown, apart from the labels and the computed amounts. */
 const ENTRY_TEXT = "text-[#5c3a1e]";
 
@@ -558,8 +562,8 @@ const ENTRY_STATUS_NAMES: Record<string, string> = { draft: "مسودة", unpost
 type EntryRelation = { documentType: string; documentId: number | null; documentNumber: string | null; relationType: string; date: string | Date | null };
 
 /** «مستندات مرتبطة» and «نشاط المستخدمين» of a saved entry, in a window over it. */
-function EntryToolWindow({ kind, entryId, entryNumber, onClose, onOpen }: { kind: "related" | "activity"; entryId: number; entryNumber: string; onClose: () => void; onOpen: (row: EntryRelation) => void }) {
-  const related = trpc.documentTools.journalEntryRelations.useQuery({ documentId: entryId }, { enabled: kind === "related" });
+function EntryToolWindow({ kind, entryId, entryNumber, fromInvoice, onClose, onOpen }: { kind: "related" | "activity"; /** Made by posting an invoice or a stock voucher. */ fromInvoice: boolean; entryId: number; entryNumber: string; onClose: () => void; onOpen: (row: EntryRelation) => void }) {
+  const related = trpc.documentTools.journalEntryRelations.useQuery({ documentId: entryId }, { enabled: kind === "related" && !fromInvoice });
   const activity = trpc.documentTools.journalEntryActivity.useQuery({ documentId: entryId }, { enabled: kind === "activity" });
   const day = (d: string | Date | null) => d ? String(typeof d === "string" ? d : d.toISOString()).slice(0, 10) : "-";
   const loading = kind === "related" ? related.isLoading : activity.isLoading;
@@ -567,10 +571,11 @@ function EntryToolWindow({ kind, entryId, entryNumber, onClose, onOpen }: { kind
   const failed = (kind === "related" ? related.error : activity.error)?.message;
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent dir="rtl" className="max-w-2xl rounded-2xl p-0">
+      <DialogContent dir="rtl" className="max-w-4xl rounded-2xl p-0 sm:max-w-4xl">
         <DialogHeader className="border-b px-4 py-2 text-right"><DialogTitle className="text-base">{kind === "related" ? "مستندات مرتبطة" : "نشاط المستخدمين"} — {entryNumber}</DialogTitle></DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto p-4">
-          {loading ? <p className="py-6 text-center text-sm text-muted-foreground">جارٍ التحميل...</p>
+          {kind === "related" && fromInvoice ? <RelatedDocuments doc={{ kind: "entry", id: entryId }} />
+            : loading ? <p className="py-6 text-center text-sm text-muted-foreground">جارٍ التحميل...</p>
             : failed ? <p role="alert" className="py-6 text-center text-sm text-destructive">تعذّر جلب البيانات: {failed}</p>
             : kind === "related" ? (
             <ListTable heads={["نوع المستند", "رقم المستند", "التاريخ", "العلاقة", ""]} empty={!related.data?.rows.length && "لا توجد مستندات مرتبطة بهذا القيد."}>
@@ -1231,7 +1236,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-5 py-4">
             <OwnershipBar table="entry" id={savedEntryId} />
-      {toolWindow && savedEntryId && <EntryToolWindow kind={toolWindow} entryId={savedEntryId} entryNumber={savedEntryNumber}
+      {toolWindow && savedEntryId && <EntryToolWindow kind={toolWindow} entryId={savedEntryId} entryNumber={savedEntryNumber} fromInvoice={FROM_INVOICE.includes(sourceDocType)}
         onClose={() => setToolWindow(null)}
         onOpen={row => {
           setToolWindow(null);
@@ -1308,6 +1313,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                     onClick={() => {
                       const page = SOURCE_DOC_PAGE[sourceDocType];
                       if (page && onNavigateTo) { onNavigateTo(page); }
+                      else if (savedEntryId && FROM_INVOICE.includes(sourceDocType)) setToolWindow("related");
                       else toast.info(`المستند: ${sourceDocNumber}`);
                     }}
                     className="h-7 w-full flex items-center gap-1.5 text-xs px-2 bg-amber-50/40 border border-amber-200/60 rounded-md text-amber-700 hover:bg-amber-100 hover:text-amber-800 transition-colors font-mono"

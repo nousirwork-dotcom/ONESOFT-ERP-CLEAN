@@ -236,7 +236,7 @@ export function useCentralRecordNavigation<
     setShowUnsavedDialog(false);
   }, []);
 
-  const handlers = useMemo(() => ({
+  const steps: CentralRecordNavigationResult<Id>["handlers"] = {
     first: () => {
       if (hasRecord && !isLoading) requestRecordNavigation(recordIds[0]);
     },
@@ -257,16 +257,18 @@ export function useCentralRecordNavigation<
     last: () => {
       if (hasRecord && !isLoading) requestRecordNavigation(recordIds[recordIds.length - 1]);
     },
-  }), [
-    currentIndex,
-    currentRecordId,
-    hasNext,
-    hasPrevious,
-    hasRecord,
-    isLoading,
-    recordIds,
-    requestRecordNavigation,
-  ]);
+  };
+
+  // The handlers stay the same functions for the screen's life and do what the last render says. Screens build their
+  // command bar from them: new ones at each render registered the bar again, which rendered the screen again, without end.
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+  const handlers = useMemo<typeof steps>(() => ({
+    first: () => stepsRef.current.first(),
+    previous: () => stepsRef.current.previous(),
+    next: () => stepsRef.current.next(),
+    last: () => stepsRef.current.last(),
+  }), []);
 
   return {
     currentRecordId,

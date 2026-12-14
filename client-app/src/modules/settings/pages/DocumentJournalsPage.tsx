@@ -19,6 +19,10 @@ import {
 import { toast } from "sonner";
 import { notifyNoChanges } from "@/shared/hooks/useSavedForm";
 import { useAuth } from "@/core/hooks/useAuth";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/core/ui/alert-dialog";
+import { isStockBook, linkFields, sameSource, usualLinks } from "@/shared/lib/bookLinks";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 
@@ -333,6 +337,27 @@ function OpenPartyAccounts({ kind, disabled }: { kind: "customer" | "supplier"; 
         فتح حسابات {kind === "customer" ? "العملاء" : "الموردين"} المحفوظين بلا حساب
       </button>
       <span className="text-[10px] text-slate-400">بعد حفظ الدفتر. كلٌّ تحت الحساب التجميعي لدفتره.</span>
+    </div>
+  );
+}
+
+/** Takes the links of another book of the same kind, for a new branch's book. */
+function CopyLinks({ books, onCopy }: { books: DBJournal[]; onCopy: (book: DBJournal) => void }) {
+  const [bookId, setBookId] = useState("");
+  const book = books.find(j => String(j.id) === bookId);
+  if (!books.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+      <label htmlFor="copy-links-from" className="text-[12px] text-foreground">نسخ الروابط من دفتر</label>
+      <select id="copy-links-from" value={bookId} onChange={e => setBookId(e.target.value)}
+        className="h-7 min-w-[220px] rounded border border-border bg-background px-1.5 text-[12px] text-foreground focus:outline-none focus:ring-1 focus:ring-primary/40">
+        <option value="">— اختر الدفتر —</option>
+        {books.map(j => <option key={j.id} value={j.id}>{j.numberPrefix ? `${j.numberPrefix} — ${j.name}` : j.name}</option>)}
+      </select>
+      <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" disabled={!book} onClick={() => book && onCopy(book)}>
+        <Copy className="w-3 h-3" /> نسخ
+      </Button>
+      <span className="text-[11px] text-muted-foreground">تحلّ محل روابط هذا الدفتر، ولا تُحفظ إلا بحفظه.</span>
     </div>
   );
 }
@@ -886,6 +911,12 @@ export default function DocumentJournalsPage() {
 
   const { data: currencies = [] } = trpc.currencies.list.useQuery();
 
+  const { data: activeMethods = [] } = trpc.paymentMethods.listActive.useQuery();
+  const utils = trpc.useUtils();
+  /** Asked before links that move unposted invoices are saved; refused, nothing is saved. */
+  const [linksQuestion, setLinksQuestion] = useState<{ count: number; answer: (yes: boolean) => void } | null>(null);
+  const answerLinks = (yes: boolean) => { linksQuestion?.answer(yes); setLinksQuestion(null); };
+
   /* ── mutations ── */
   const createMut = trpc.documentJournals.create.useMutation({
     onSuccess: (row) => {
@@ -900,7 +931,9 @@ export default function DocumentJournalsPage() {
   });
   const updateMut = trpc.documentJournals.update.useMutation({
     onSuccess: (row) => {
-      toast.success("تم الحفظ");
+      const { updated = 0, incomplete = [] } = row.refreshed ?? {};
+      toast.success(updated ? `تم الحفظ وتحديث حسابات ${updated} فاتورة غير مرحّلة` : "تم الحفظ");
+      if (incomplete.length) toast.warning(`${incomplete.length} فاتورة ما زال ينقصها ربط: ${incomplete.slice(0, 5).join("، ")}${incomplete.length > 5 ? "…" : ""}`, { duration: 12_000 });
       listQuery.refetch();
       voucherTypesQuery.refetch();
       setPtConfig(normalizePtConfigWithMasters((row as any).paymentTypesConfig, globalVoucherTypes));
@@ -1131,7 +1164,12 @@ export default function DocumentJournalsPage() {
     };
     try {
       if (editId != null) {
-        await updateMut.mutateAsync({ id: editId, ...payload });
+        const { paymentTypesConfig, salesAccountId, cashAccountId, creditAccountId, taxAccountId, discountAccountId } = payload;
+        const { count } = await utils.documentJournals.linksImpact.fetch(
+          { id: editId, paymentTypesConfig: paymentTypesConfig as any, salesAccountId, cashAccountId, creditAccountId, taxAccountId, discountAccountId }, { staleTime: 0 },
+        ).catch((error: Error) => { toast.error(error.message); throw error; });
+        if (count && !await new Promise<boolean>(answer => setLinksQuestion({ count, answer }))) return false;
+        await updateMut.mutateAsync({ id: editId, ...payload, refreshUnposted: count > 0 });
       } else {
         await createMut.mutateAsync(payload);
       }
@@ -1866,6 +1904,25 @@ export default function DocumentJournalsPage() {
                 });
                 setIsDirty(true);
               };
+              const bookType = form.docType || selectedType;
+              const isBlank = (link: AccountLinkRow) => !link.postingName && link.accountId == null;
+              /** The sources this kind of book posts by; one already on a line stays listed. */
+              const sourcesFor = (current: string) => {
+                const own = linkFields(bookType);
+                if (!own) return fieldDictList as any[];
+                return own.some(f => f.code === current) ? own : [...own, ...(fieldDictList as any[]).filter(f => f.code === current)];
+              };
+              const addUsualLinks = (type: PaymentTypeRow) => {
+                const isCredit = [type.codeEn, type.codeAr, type.nameAr].some(v => ["credit", "cridt", "اجل"].includes(normalizeArDJ(v).trim()));
+                const usual = usualLinks(bookType, isCredit, activeMethods) ?? [];
+                setPtConfig(p => {
+                  const kept = (p.accountLinksByType[type.id] ?? []).filter(link => !isBlank(link));
+                  const missing = usual.filter(u => !kept.some(link => sameSource(link.postingName, u.postingName) && (!link.postingSide || link.postingSide === u.postingSide)));
+                  const added = missing.map((u, i) => ({ id: `${Date.now()}-${i}`, accountId: null, ...u }));
+                  return { ...p, accountLinksByType: { ...p.accountLinksByType, [type.id]: [...kept, ...added] } };
+                });
+                setIsDirty(true);
+              };
               const renderLinksTable = (typeId: string, links: AccountLinkRow[]) => {
                 const marked = markedLink?.typeId === typeId && markedLink.index < links.length ? markedLink.index : -1;
                 return (
@@ -1901,7 +1958,7 @@ export default function DocumentJournalsPage() {
                           <td className={tdCls}>{cellInput(row.description, v => patchLink(typeId, i, { description: v }))}</td>
                           <td className="py-0" style={{ borderRight: "1px solid color-mix(in srgb, var(--border) 50%, transparent)", borderLeft: "1px solid color-mix(in srgb, var(--border) 50%, transparent)" }}>
                             <FieldCodeSearch
-                              allFields={fieldDictList as any[]}
+                              allFields={sourcesFor(row.postingName)}
                               selectedCode={row.postingName}
                               onChange={v => patchLink(typeId, i, { postingName: v })}
                               filterType="Amount"
@@ -1948,6 +2005,13 @@ export default function DocumentJournalsPage() {
                             title={marked < 0 ? "انقر رقم سطر أولًا لتحديده" : "سطر فارغ فوق السطر المحدد (Ctrl+Insert)"}>
                             <Plus className="w-3 h-3" /> {marked < 0 ? "إدراج سطر" : `إدراج سطر فوق ${marked + 1}`}
                           </Button>
+                          {usualLinks(bookType, false) && (
+                            <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1"
+                              title="يضيف السطور الناقصة ببيانها ومصدرها واتجاهها، وتختار أنت الحسابات"
+                              onClick={() => { const type = ptConfig.types.find(t => t.id === typeId); if (type) addUsualLinks(type); }}>
+                              <ListFilter className="w-3 h-3" /> السطور المعتادة
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1977,14 +2041,32 @@ export default function DocumentJournalsPage() {
               }
               return (
                 <div className="h-full overflow-y-auto p-4 space-y-4" dir="rtl">
-                  {ptConfig.types.length > 0 ? ptConfig.types.map(type => {
+                  {ptConfig.types.length > 0 && (
+                    <CopyLinks
+                      books={allJournals.filter(j => j.id !== editId && j.docType === bookType)}
+                      onCopy={book => {
+                        const source = normalizePtConfigWithMasters((book as any).paymentTypesConfig, globalVoucherTypes);
+                        const shown = isStockBook(bookType) ? ptConfig.types.slice(0, 1) : ptConfig.types;
+                        const copied = shown.flatMap(type => {
+                          const links = (source.accountLinksByType[type.id] ?? []).filter(link => !isBlank(link));
+                          return links.length ? [[type.id, cloneLinksForType(links, type.id)] as const] : [];
+                        });
+                        if (!copied.length) { toast.error("هذا الدفتر ليس فيه روابط لأنواع السندات نفسها"); return; }
+                        setPtConfig(p => ({ ...p, accountLinksByType: { ...p.accountLinksByType, ...Object.fromEntries(copied) } }));
+                        setMarkedLink(null);
+                        setIsDirty(true);
+                        toast.success("نُسخت الروابط. راجع الحسابات ثم احفظ الدفتر");
+                      }}
+                    />
+                  )}
+                  {ptConfig.types.length > 0 ? (isStockBook(bookType) ? ptConfig.types.slice(0, 1) : ptConfig.types).map(type => {
                     const links = ptConfig.accountLinksByType[type.id] ?? [];
                     return (
                       <div
                         key={type.id}
                         className="rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
                       >
-                        <div className="grid grid-cols-5 gap-x-3 px-3 py-2 border-b border-border bg-muted/20 text-center" dir="rtl">
+                        {!isStockBook(bookType) && <div className="grid grid-cols-5 gap-x-3 px-3 py-2 border-b border-border bg-muted/20 text-center" dir="rtl">
                             <div className="min-w-0 text-center">
                               <div className="text-[12px] font-medium text-muted-foreground mb-0.5">نوع السند</div>
                               <div className="text-[12px] font-semibold text-foreground truncate">
@@ -2015,11 +2097,11 @@ export default function DocumentJournalsPage() {
                                 {type.codeEn || <span className="text-slate-300">—</span>}
                               </div>
                             </div>
-                        </div>
+                        </div>}
                         <div>
                           <div className="px-3.5 py-2 border-b border-border">
                             <span className="text-[13px] font-bold text-foreground">
-                              الروابط المحاسبية{type.nameAr ? ` — ${type.nameAr}` : ""}
+                              الروابط المحاسبية{type.nameAr && !isStockBook(bookType) ? ` — ${type.nameAr}` : ""}
                             </span>
                           </div>
                           {renderLinksTable(type.id, links)}
@@ -2569,6 +2651,22 @@ export default function DocumentJournalsPage() {
         </DialogContent>
       </Dialog>
 
+
+      <AlertDialog open={!!linksQuestion} onOpenChange={open => { if (!open) answerLinks(false); }}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-right">تحديث حسابات الفواتير غير المرحّلة</AlertDialogTitle>
+            <AlertDialogDescription className="text-right leading-7">
+              تغيّرت روابط الدفتر. ستنتقل حسابات <b className="text-foreground">{linksQuestion?.count}</b> فاتورة غير مرحّلة في هذا الدفتر إلى الروابط الجديدة.
+              الفواتير المرحّلة لا تتغيّر. إذا لم توافق فلن تُحفظ تعديلات الدفتر.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:justify-start">
+            <AlertDialogAction onClick={() => answerLinks(true)}>موافق، حدّث واحفظ</AlertDialogAction>
+            <AlertDialogCancel>رجوع</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

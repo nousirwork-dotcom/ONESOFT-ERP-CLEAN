@@ -61,7 +61,7 @@ async function main() {
     const accounts = await q(client, `INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES
       ($1, '1100', 'Cash', 'asset'), ($1, '1300', 'Inventory', 'asset'), ($1, '1400', 'VAT In', 'asset'),
       ($1, '2200', 'VAT Out', 'liability'), ($1, '4100', 'Sales', 'income'),
-      ($1, '5000', 'Purchases', 'expense'), ($1, '5100', 'COGS', 'expense') RETURNING id, code`, [orgId]);
+      ($1, '5000', 'Purchases', 'expense'), ($1, '5100', 'COGS', 'expense'), ($1, '5900', 'Purchase Discount', 'income') RETURNING id, code`, [orgId]);
     const acc = new Map(accounts.rows.map((row: { id: number; code: string }) => [row.code, Number(row.id)]));
     const customerId = Number((await q(client, `INSERT INTO customers (org_id, code, name) VALUES ($1, 'CUS-COST', 'Cost Customer') RETURNING id`, [orgId])).rows[0].id);
     const productId = Number((await q(client, `INSERT INTO products (org_id, code, name, unit, item_type, sale_price, purchase_price) VALUES ($1, 'SKU-COST', 'Cost Item', 'pcs', 'stock', '1000', '100') RETURNING id`, [orgId])).rows[0].id);
@@ -87,6 +87,7 @@ async function main() {
       issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: purchaseEntryBook,
         inventoryDocType: 'stock_receipt_items', inventoryDocBookId: receiptBook },
     });
+    await q(client, 'UPDATE document_journals SET discount_account_id = $2 WHERE id = $1', [purchaseBook, acc.get('5900')]);
     // Sales: invoice -> sales entry + stock issue -> COGS entry
     const salesEntryBook = await createJournal('journal_entry', 'SJ');
     const cogsBook = await createJournal('journal_entry', 'CG');

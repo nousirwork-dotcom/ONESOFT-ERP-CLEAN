@@ -78,6 +78,8 @@ interface PaymentModalProps {
   invoiceTotal: number;
   currency?: string;
   customerId?: number | null;
+  /** The invoice's book: a method it has no account for is shown closed. */
+  journalId?: number | null;
   onSaveFirst?: (breakdown: Record<string, number>, giftCard?: string) => Promise<number | null>;
   onConfirmed: (paidAmount: number, breakdown: Record<string, number>) => void;
 }
@@ -91,6 +93,7 @@ export default function PaymentModal({
   invoiceTotal,
   currency = "SAR",
   customerId,
+  journalId,
   onSaveFirst,
   onConfirmed,
 }: PaymentModalProps) {
@@ -108,6 +111,8 @@ export default function PaymentModal({
 
   // ─── payment methods ───────────────────────────────────────────────────────
   const methodsQ = trpc.paymentMethods.listActive.useQuery(undefined, { enabled: open });
+  const unlinkedQ = trpc.documentJournals.unlinkedMethods.useQuery({ journalId: journalId ?? 0, customerId }, { enabled: open && !!journalId, staleTime: 0 });
+  const unlinked = new Set(unlinkedQ.data ?? []);
   const seedMut = trpc.paymentMethods.seedDefaults.useMutation({
     onSuccess: () => methodsQ.refetch(),
   });
@@ -288,7 +293,7 @@ export default function PaymentModal({
   })();
 
   const hasAccountMethod = (methodsQ.data ?? []).some(m => m.code === "ACCOUNT");
-  const canMoveToAccount = !!customerId && hasAccountMethod;
+  const canMoveToAccount = !!customerId && hasAccountMethod && !unlinked.has("ACCOUNT");
 
   return (
     <Dialog
@@ -405,6 +410,8 @@ export default function PaymentModal({
           {methods.map((method) => {
             const val = amounts[method.code] ?? "";
             const hasVal = parseFloat(val) > 0;
+            // One already typed, or saved before the link was taken off, can still be cleared.
+            const closed = unlinked.has(method.code);
             const textColor   = method.color   ?? "#64748B";
             const bgColor     = method.bgColor  ?? "#F8FAFC";
             const borderColor = method.color    ?? "#94A3B8";
@@ -424,6 +431,7 @@ export default function PaymentModal({
                   <div className="font-semibold text-[12px]" style={{ color: hasVal ? textColor : "#374151" }}>
                     {method.nameAr}
                   </div>
+                  {closed && <p id={`unlinked-${method.code}`} className="text-[10px] font-semibold text-red-700">غير مربوطة بحساب في دفتر الفاتورة</p>}
                   {method.icon === "card" && <CardBadge />}
                   {method.code === "GIFT" && <>
                     <input aria-label="كود كارت الهدية" placeholder="كود الكارت" dir="ltr" maxLength={40} value={giftCode} onChange={e => setGiftCode(e.target.value)} disabled={isBusy}
@@ -437,14 +445,16 @@ export default function PaymentModal({
                   onChange={(e) => setAmount(method.code, e.target.value)}
                   className="w-28 h-8 text-left text-[12px] font-mono border-slate-200 focus:border-[#406B93]"
                   dir="ltr"
-                  disabled={isBusy || isZeroTotal}
+                  aria-label={`المبلغ: ${method.nameAr}`}
+                  aria-describedby={closed ? `unlinked-${method.code}` : undefined}
+                  disabled={isBusy || isZeroTotal || (closed && !hasVal)}
                 />
                 <Button
                   size="sm" variant="ghost"
                   className="h-8 px-2 text-[11px] text-slate-500 hover:text-[#406B93] flex-shrink-0"
                   onClick={() => fillFull(method.code)}
                   title="ملء المتبقي"
-                  disabled={isBusy || isZeroTotal}
+                  disabled={isBusy || isZeroTotal || closed}
                 >
                   كامل
                 </Button>
@@ -499,6 +509,11 @@ export default function PaymentModal({
                   {customerId && !hasAccountMethod && (
                     <div className="text-[10px] text-orange-500 mt-0.5">
                       وسيلة "حساب العميل" غير مفعّلة في الإعدادات
+                    </div>
+                  )}
+                  {customerId && hasAccountMethod && unlinked.has("ACCOUNT") && (
+                    <div className="text-[10px] text-orange-500 mt-0.5">
+                      حساب العميل غير مربوط في دفتر الفاتورة
                     </div>
                   )}
                   {canMoveToAccount && (

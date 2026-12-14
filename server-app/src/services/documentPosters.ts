@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { eq, and, inArray, sql, isNull } from 'drizzle-orm';
 import { db } from '../db.js';
 import { enterPostingMode } from './postingMode.js';
-import { ownAccountOf } from './ownAccounts.js';
 import {
   applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine, averageCostForPosting,
   purchaseLineNetCost, purchaseStockDirection,
@@ -10,16 +9,17 @@ import {
 import {
   salesInvoices, salesInvoiceItems, purchaseInvoices, purchaseInvoiceItems,
   journalEntries, documentJournals, documentRelations, unpostAudit,
-  pendingAccountMovements, pendingStockMovements, stockVouchers, stockVoucherItems,
+  pendingAccountMovements, pendingStockMovements, products, stockVouchers, stockVoucherItems,
 } from '../schema.js';
 import {
-  resolveDocTypeAccounts, resolveDocTypeAccountsByJournal, buildSalesPostingLines, buildPurchaseInvoiceLines,
-  validateAccounts, insertJournalEntry, reserveDocumentNumber, getConfiguredAccountLinks,
-  type DbClient, type PaymentTypesConfig,
+  validateAccounts, insertJournalEntry, reserveDocumentNumber, type DbClient,
 } from './PostingEngine.js';
 import {
-  deleteSalesStockMovement, postSalesStockMovement, syncUnpostedSalesEffects, salesPendingSourceType,
+  deleteSalesStockMovement, postSalesStockMovement, syncUnpostedSalesEffects,
 } from './salesPostingEffects.js';
+import {
+  assertEntryComplete, purchaseEntry, requiredStockAccounts, salesEntry, salesPendingSourceType, writePurchaseAccountRows, writeSalesAccountRows,
+} from './bookLinks.js';
 import { assertJournalAccess, assertSalesPermission, assertWarehouseAccess, type SalesUser } from '../lib/salesPermissions.js';
 
 /**
@@ -45,7 +45,7 @@ type IssuanceConfig = {
   inventoryDocBookId?: string | number | null;
 };
 
-function parseIssuanceConfig(value: unknown): Required<IssuanceConfig> {
+function parseIssuanceConfig(value: unknown, isReturn: boolean): Required<IssuanceConfig> {
   const config = (value && typeof value === 'object' ? value : {}) as IssuanceConfig;
   const journalBookId = Number(config.journalBookId);
   const inventoryDocBookId = Number(config.inventoryDocBookId);
@@ -53,7 +53,8 @@ function parseIssuanceConfig(value: unknown): Required<IssuanceConfig> {
       !config.inventoryDocType || !Number.isInteger(inventoryDocBookId)) {
     throw new Error('لا يمكن الترحيل: خصائص السندات المصدرة غير مكتملة في دفتر فاتورة المشتريات');
   }
-  if (!config.inventoryDocType.includes('receipt')) {
+  // A return goes out of the stock: by an issues book, or by the receipts book in reverse.
+  if (!config.inventoryDocType.includes('receipt') && !(isReturn && config.inventoryDocType.includes('issue'))) {
     throw new Error('لا يمكن ترحيل فاتورة مشتريات إلى نوع مستند مخزون غير توريد');
   }
   return {
@@ -106,40 +107,9 @@ export async function postSalesDocument(user: PostingUser, input: { invoiceId: n
 
   const salesIssuance = parseSalesIssuanceConfig(journal?.issuanceConfig);
 
-  const docTypeAccs = invoice.docTypeId
-    ? await resolveDocTypeAccounts(invoice.docTypeId, orgId)
-    : invoice.journalId
-      ? await resolveDocTypeAccountsByJournal(invoice.journalId, orgId)
-      : null;
-
-  const effectiveJournal = {
-    ...(journal ?? {}),
-    cashAccountId:     docTypeAccs?.cashAccountId     ?? journal?.cashAccountId     ?? null,
-    salesAccountId:    docTypeAccs?.salesAccountId    ?? journal?.salesAccountId    ?? null,
-    creditAccountId:   docTypeAccs?.creditAccountId   ?? journal?.creditAccountId   ?? null,
-    taxAccountId:      docTypeAccs?.taxAccountId      ?? journal?.taxAccountId      ?? null,
-    discountAccountId: docTypeAccs?.discountAccountId ?? journal?.discountAccountId ?? null,
-    postingMode:       journal?.postingMode ?? 'manual',
-  } as typeof documentJournals.$inferSelect;
-
-  const ptCfg = journal?.paymentTypesConfig as PaymentTypesConfig | null | undefined;
-  const hasFieldLinks = getConfiguredAccountLinks(ptCfg, invoice.paymentMethod)
-    .some(l => l.accountId && l.postingName && l.postingSide);
-
-  if (!hasFieldLinks) {
-    const isCredit = invoice.paymentMethod === 'credit';
-    const missingAccounts: string[] = [];
-    if (!effectiveJournal.salesAccountId) missingAccounts.push('حساب المبيعات/الإيرادات');
-    if (isCredit  && !effectiveJournal.creditAccountId && !(await ownAccountOf(db as never, orgId, 'customer', invoice.customerId))) missingAccounts.push('حساب ذمم العملاء (آجل)');
-    if (!isCredit && !effectiveJournal.cashAccountId)   missingAccounts.push('حساب الصندوق/النقد');
-    if (missingAccounts.length > 0)
-      throw new Error(
-        `لا يمكن ترحيل المستند لعدم اكتمال الروابط المحاسبية\nالحسابات الناقصة: ${missingAccounts.join('، ')}`
-      );
-  }
-
-  const { lines, isBalanced } = await buildSalesPostingLines(invoice, effectiveJournal, orgId);
-  if (!isBalanced) throw new Error('لا يمكن ترحيل المستند: المدين لا يساوي الدائن في القيد المحاسبي');
+  const entryPlan = await salesEntry(db, invoice, journal ?? null, orgId);
+  assertEntryComplete(entryPlan, journal ?? null);
+  const { lines } = entryPlan;
 
   await validateAccounts(lines.map(l => l.accountId));
 
@@ -421,15 +391,8 @@ export async function unpostSalesDocument(user: PostingUser, input: { invoiceId:
           inArray(documentRelations.id, relationIds),
         ));
     }
-    await tx.update(pendingAccountMovements)
-      .set({ status: 'unposted', linkedJournalEntryId: null, linkedStockVoucherId: null, updatedAt: new Date() })
-      .where(and(
-        eq(pendingAccountMovements.orgId, orgId),
-        // Only this sales document's rows, not a purchase sharing the id.
-        eq(pendingAccountMovements.sourceDocType, salesPendingSourceType(invoice.invoiceType)),
-        eq(pendingAccountMovements.sourceDocId, invoice.id),
-        eq(pendingAccountMovements.status, 'linked'),
-      ));
+    // Back in the instant layer on the book's links as they are now.
+    await writeSalesAccountRows(tx, invoice, orgId);
     await tx.update(pendingStockMovements)
       .set({ status: 'unposted', linkedJournalEntryId: null, linkedStockVoucherId: null, updatedAt: new Date() })
       .where(and(
@@ -473,6 +436,117 @@ export async function unpostSalesDocument(user: PostingUser, input: { invoiceId:
   });
 }
 
+/** The stock voucher a purchase (or its return) makes at posting, its cost and its entry. */
+async function movePurchasedStock(tx: DbClient, opts: {
+  user: PostingUser;
+  invoice: typeof purchaseInvoices.$inferSelect;
+  isPurchaseReturn: boolean;
+  stockBook: typeof documentJournals.$inferSelect;
+  stockItems: Array<typeof purchaseInvoiceItems.$inferSelect>;
+  inventoryDocType: string;
+}) {
+  const { user, invoice, isPurchaseReturn, stockBook, stockItems, inventoryDocType } = opts;
+  const orgId = user.orgId;
+  const stockAccounts = await requiredStockAccounts(tx, orgId, stockBook, 'purchase', isPurchaseReturn ? 'out' : 'in');
+  await validateAccounts([stockAccounts.stock, stockAccounts.other]);
+
+  const { number: stockNumber } = await reserveDocumentNumber(stockBook.id, orgId, tx);
+  const [stockVoucher] = await tx.insert(stockVouchers).values({
+    orgId,
+    voucherNumber: stockNumber,
+    type: isPurchaseReturn ? 'issue' : 'receipt',
+    voucherDate: invoice.invoiceDate,
+    warehouseId: invoice.warehouseId,
+    branchId: null,
+    supplierId: invoice.supplierId,
+    reason: isPurchaseReturn
+      ? `صرف أصناف مردود مشتريات ${invoice.invoiceNumber}`
+      : `توريد أصناف من فاتورة مشتريات ${invoice.invoiceNumber}`,
+    notes: invoice.notes,
+    totalCost: '0',
+    status: 'confirmed',
+    userId: user.id,
+    sourceDocType: 'purchase_invoice',
+    sourceDocId: invoice.id,
+    sourceDocNumber: invoice.invoiceNumber,
+    sourceJournalId: stockBook.id,
+  }).returning();
+  // Posting is where the warehouse average moves (0102, services/costing.ts).
+  // A purchase line enters at its net cost (after discount, before VAT),
+  // under a row lock, and its effect is recorded so an unpost can restore
+  // the previous average exactly. A purchase return goes out at the
+  // average and does not change it.
+  const costBase = { orgId, warehouseId: invoice.warehouseId ?? null };
+  const costLines = [];
+  for (const item of stockItems) {
+    const quantity = Math.abs(Number(item.quantity));
+    const unitCost = isPurchaseReturn
+      ? await averageCostForPosting(tx, { ...costBase, productId: item.productId! })
+      : purchaseLineNetCost(item).unitCost * Number(invoice.baseRate);
+    costLines.push({ productId: item.productId!, quantity, unitCost });
+  }
+  const effects = isPurchaseReturn
+    ? costLines.map(() => null)
+    : await applyReceiptsOnPost(tx, costBase, costLines);
+  let stockTotalValue = 0;
+  const voucherItemRows = stockItems.map((item, index) => {
+    const { quantity, unitCost } = costLines[index];
+    const effect = effects[index];
+    stockTotalValue += quantity * unitCost;
+    return {
+      voucherId: stockVoucher.id,
+      orgId,
+      productId: item.productId,
+      productName: item.productName,
+      quantity: quantity.toFixed(4),
+      unitCost: unitCost.toFixed(4),
+      totalCost: (quantity * unitCost).toFixed(4),
+      sortOrder: index,
+      avgCostBefore: effect ? effect.avgCostBefore.toFixed(4) : null,
+      avgCostAfter: effect ? effect.avgCostAfter.toFixed(4) : null,
+      postedQtyBefore: effect ? effect.postedQtyBefore.toFixed(4) : null,
+    };
+  });
+  await tx.insert(stockVoucherItems).values(voucherItemRows);
+  const stockTotal = stockTotalValue.toFixed(4);
+  await tx.update(stockVouchers).set({ totalCost: stockTotal }).where(eq(stockVouchers.id, stockVoucher.id));
+
+  const inventoryLine = {
+    accountId: stockAccounts.stock,
+    accountCode: '',
+    accountName: 'المخزون',
+    debit: isPurchaseReturn ? '0.0000' : stockTotal,
+    credit: isPurchaseReturn ? stockTotal : '0.0000',
+    description: isPurchaseReturn ? `صرف مخزون مردود مشتريات ${stockNumber}` : `مخزون سند التوريد ${stockNumber}`,
+  };
+  const purchasesLine = {
+    accountId: stockAccounts.other,
+    accountCode: '',
+    accountName: 'إجمالي المشتريات',
+    debit: isPurchaseReturn ? stockTotal : '0.0000',
+    credit: isPurchaseReturn ? '0.0000' : stockTotal,
+    description: `تسوية مشتريات سند ${stockNumber}`,
+  };
+  const stockLines = isPurchaseReturn ? [purchasesLine, inventoryLine] : [inventoryLine, purchasesLine];
+  const stockEntry = await insertJournalEntry({
+    orgId,
+    userId: user.id,
+    date: invoice.invoiceDate,
+    description: `قيد سند ${isPurchaseReturn ? 'صرف' : 'توريد'} ${stockNumber} من ${isPurchaseReturn ? 'مردود' : 'فاتورة'} ${invoice.invoiceNumber}`,
+    reference: stockNumber,
+    sourceDocType: isPurchaseReturn ? 'stock_issue' : 'stock_receipt',
+    sourceDocId: stockVoucher.id,
+    sourceDocNumber: stockNumber,
+    lines: stockLines,
+    // Numbered by the entry book set in the stock book, as with sales; without one, by the stock book itself.
+    journalId: Number((stockBook.issuanceConfig as IssuanceConfig | null)?.journalBookId) || stockBook.id,
+    generatedDocType: inventoryDocType,
+    tx,
+  });
+  await tx.update(stockVouchers).set({ generatedJournalEntryId: stockEntry.id }).where(eq(stockVouchers.id, stockVoucher.id));
+  return { voucherId: stockVoucher.id, voucherNumber: stockNumber, entryId: stockEntry.id, entryNumber: stockEntry.entryNumber };
+}
+
 export async function postPurchaseDocument(user: PostingUser, input: { invoiceId: number; reason?: string }, hooks: PostingHooks = {}) {
   const orgId = user.orgId;
   const invoice = await db.query.purchaseInvoices.findFirst({
@@ -494,26 +568,9 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
     throw new Error('لا يُرحَّل من المشتريات إلا فاتورة المشتريات ومردود المشتريات');
   const isPurchaseReturn = stockDirection < 0;
 
-  const effectiveJournal = {
-    purchaseAccountId: journal?.purchaseAccountId ?? null,
-    supplierAccountId: journal?.supplierAccountId ?? null,
-    cashAccountId:     journal?.cashAccountId     ?? null,
-    taxAccountId:      journal?.taxAccountId      ?? null,
-    discountAccountId: journal?.discountAccountId ?? null,
-  };
-
-  const isCredit = invoice.paymentMethod === 'credit';
-  const missingAccounts: string[] = [];
-  if (!effectiveJournal.purchaseAccountId) missingAccounts.push('حساب المشتريات');
-  if (isCredit  && !effectiveJournal.supplierAccountId && !(await ownAccountOf(db as never, orgId, 'supplier', invoice.supplierId))) missingAccounts.push('حساب ذمم الموردين (آجل)');
-  if (!isCredit && !effectiveJournal.cashAccountId)     missingAccounts.push('حساب الصندوق/النقد');
-  if (missingAccounts.length > 0)
-    throw new Error(
-      `لا يمكن ترحيل المستند لعدم اكتمال الروابط المحاسبية\nالحسابات الناقصة: ${missingAccounts.join('، ')}`
-    );
-
-  const { lines, isBalanced } = await buildPurchaseInvoiceLines(invoice, effectiveJournal, orgId);
-  if (!isBalanced) throw new Error('لا يمكن ترحيل المستند: المدين لا يساوي الدائن في القيد المحاسبي');
+  const entryPlan = await purchaseEntry(db, invoice, journal ?? null, orgId);
+  assertEntryComplete(entryPlan, journal ?? null);
+  const { lines } = entryPlan;
 
   await validateAccounts(lines.map(l => l.accountId));
 
@@ -534,7 +591,7 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
       throw new Error('إشعار المدين مستند مبيعات صادر ولا يجوز ترحيله من مسار المشتريات');
     }
 
-    const issuance = parseIssuanceConfig(journal?.issuanceConfig);
+    const issuance = parseIssuanceConfig(journal?.issuanceConfig, isPurchaseReturn);
     const outputJournal = await tx.query.documentJournals.findFirst({
       where: and(
         eq(documentJournals.id, Number(issuance.journalBookId)),
@@ -555,19 +612,18 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
     if (!stockBook || stockBook.docType !== issuance.inventoryDocType) {
       throw new Error('دفتر مستند المخزون الناتج لا يطابق نوع المستند المحدد في خصائص السندات المصدرة');
     }
-    if (!stockBook.warehouseId || stockBook.warehouseId !== invoice.warehouseId) {
+    const invoiceItems = await tx.query.purchaseInvoiceItems.findMany({
+      where: eq(purchaseInvoiceItems.invoiceId, invoice.id),
+    });
+    const productIds = invoiceItems.map((item) => item.productId).filter((id): id is number => Boolean(id));
+    const stockProducts = new Set((productIds.length ? await tx.query.products.findMany({
+      where: and(eq(products.orgId, orgId), inArray(products.id, productIds), eq(products.itemType, 'stock')), columns: { id: true },
+    }) : []).map((product) => product.id));
+    // Services and free-text lines never enter the stock: their value stays in purchases.
+    const stockItems = invoiceItems.filter((item) => item.productId && stockProducts.has(item.productId) && Number(item.quantity) !== 0);
+    if (stockItems.length && (!stockBook.warehouseId || stockBook.warehouseId !== invoice.warehouseId)) {
       throw new Error('دفتر سند التوريد يجب أن يكون مرتبطًا بنفس مخزن فاتورة المشتريات');
     }
-    const stockDocTypeAccs = await resolveDocTypeAccountsByJournal(stockBook.id, orgId);
-    const stockAccounts = {
-      inventoryAccountId: stockDocTypeAccs?.inventoryAccountId ?? stockBook.inventoryAccountId ?? null,
-      purchaseAccountId: stockDocTypeAccs?.purchaseAccountId ?? stockBook.purchaseAccountId ?? null,
-    };
-    if (!stockAccounts.inventoryAccountId || !stockAccounts.purchaseAccountId) {
-      throw new Error('دفتر/تعريف ترحيل سند التوريد يجب أن يحدد حساب المخزون وحساب المشتريات');
-    }
-    await validateAccounts([stockAccounts.inventoryAccountId, stockAccounts.purchaseAccountId]);
-
     const entry = await insertJournalEntry({
       orgId,
       userId:          user.id,
@@ -583,112 +639,17 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
       tx,
     });
 
-    const { number: stockNumber } = await reserveDocumentNumber(stockBook.id, orgId, tx);
-    const invoiceItems = await tx.query.purchaseInvoiceItems.findMany({
-      where: eq(purchaseInvoiceItems.invoiceId, invoice.id),
-    });
-    const stockItems = invoiceItems.filter((item) => item.productId && Number(item.quantity) !== 0);
-    if (!stockItems.length) throw new Error('لا يمكن إنشاء سند توريد: الفاتورة لا تحتوي أصنافًا مخزنية');
-    const [stockVoucher] = await tx.insert(stockVouchers).values({
-      orgId,
-      voucherNumber: stockNumber,
-      type: isPurchaseReturn ? 'issue' : 'receipt',
-      voucherDate: invoice.invoiceDate,
-      warehouseId: invoice.warehouseId,
-      branchId: null,
-      supplierId: invoice.supplierId,
-      reason: isPurchaseReturn
-        ? `صرف أصناف مردود مشتريات ${invoice.invoiceNumber}`
-        : `توريد أصناف من فاتورة مشتريات ${invoice.invoiceNumber}`,
-      notes: invoice.notes,
-      totalCost: '0',
-      status: 'confirmed',
-      userId: user.id,
-      sourceDocType: 'purchase_invoice',
-      sourceDocId: invoice.id,
-      sourceDocNumber: invoice.invoiceNumber,
-      sourceJournalId: stockBook.id,
-    }).returning();
-    // Posting is where the warehouse average moves (0102, services/costing.ts).
-    // A purchase line enters at its net cost (after discount, before VAT),
-    // under a row lock, and its effect is recorded so an unpost can restore
-    // the previous average exactly. A purchase return goes out at the
-    // average and does not change it.
-    const costBase = { orgId, warehouseId: invoice.warehouseId ?? null };
-    const costLines = [];
-    for (const item of stockItems) {
-      const quantity = Math.abs(Number(item.quantity));
-      const unitCost = isPurchaseReturn
-        ? await averageCostForPosting(tx, { ...costBase, productId: item.productId! })
-        : purchaseLineNetCost(item).unitCost * Number(invoice.baseRate);
-      costLines.push({ productId: item.productId!, quantity, unitCost });
-    }
-    const effects = isPurchaseReturn
-      ? costLines.map(() => null)
-      : await applyReceiptsOnPost(tx, costBase, costLines);
-    let stockTotalValue = 0;
-    const voucherItemRows = stockItems.map((item, index) => {
-      const { quantity, unitCost } = costLines[index];
-      const effect = effects[index];
-      stockTotalValue += quantity * unitCost;
-      return {
-        voucherId: stockVoucher.id,
-        orgId,
-        productId: item.productId,
-        productName: item.productName,
-        quantity: quantity.toFixed(4),
-        unitCost: unitCost.toFixed(4),
-        totalCost: (quantity * unitCost).toFixed(4),
-        sortOrder: index,
-        avgCostBefore: effect ? effect.avgCostBefore.toFixed(4) : null,
-        avgCostAfter: effect ? effect.avgCostAfter.toFixed(4) : null,
-        postedQtyBefore: effect ? effect.postedQtyBefore.toFixed(4) : null,
-      };
-    });
-    await tx.insert(stockVoucherItems).values(voucherItemRows);
-    const stockTotal = stockTotalValue.toFixed(4);
-    await tx.update(stockVouchers).set({ totalCost: stockTotal }).where(eq(stockVouchers.id, stockVoucher.id));
-
-    const inventoryLine = {
-      accountId: stockAccounts.inventoryAccountId,
-      accountCode: '',
-      accountName: 'المخزون',
-      debit: isPurchaseReturn ? '0.0000' : stockTotal,
-      credit: isPurchaseReturn ? stockTotal : '0.0000',
-      description: isPurchaseReturn ? `صرف مخزون مردود مشتريات ${stockNumber}` : `مخزون سند التوريد ${stockNumber}`,
-    };
-    const purchasesLine = {
-      accountId: stockAccounts.purchaseAccountId,
-      accountCode: '',
-      accountName: 'إجمالي المشتريات',
-      debit: isPurchaseReturn ? stockTotal : '0.0000',
-      credit: isPurchaseReturn ? '0.0000' : stockTotal,
-      description: `تسوية مشتريات سند ${stockNumber}`,
-    };
-    const stockLines = isPurchaseReturn ? [purchasesLine, inventoryLine] : [inventoryLine, purchasesLine];
-    const stockEntry = await insertJournalEntry({
-      orgId,
-      userId: user.id,
-      date: invoice.invoiceDate,
-      description: `قيد سند ${isPurchaseReturn ? 'صرف' : 'توريد'} ${stockNumber} من ${isPurchaseReturn ? 'مردود' : 'فاتورة'} ${invoice.invoiceNumber}`,
-      reference: stockNumber,
-      sourceDocType: isPurchaseReturn ? 'stock_issue' : 'stock_receipt',
-      sourceDocId: stockVoucher.id,
-      sourceDocNumber: stockNumber,
-      lines: stockLines,
-      journalId: stockBook.id,
-      generatedDocType: issuance.inventoryDocType,
-      tx,
-    });
-    await tx.update(stockVouchers).set({ generatedJournalEntryId: stockEntry.id }).where(eq(stockVouchers.id, stockVoucher.id));
+    const stock = stockItems.length
+      ? await movePurchasedStock(tx, { user, invoice, isPurchaseReturn, stockBook, stockItems, inventoryDocType: issuance.inventoryDocType })
+      : null;
 
     const [updatedInvoice] = await tx.update(purchaseInvoices)
       .set({
         isPosted: true,
         postedAt: new Date(),
         postedJournalEntryId: entry.id,
-        generatedStockVoucherId: stockVoucher.id,
-        generatedStockJournalEntryId: stockEntry.id,
+        generatedStockVoucherId: stock?.voucherId ?? null,
+        generatedStockJournalEntryId: stock?.entryId ?? null,
         updatedAt: new Date(),
       })
       .where(and(eq(purchaseInvoices.id, invoice.id), eq(purchaseInvoices.orgId, orgId), eq(purchaseInvoices.isPosted, false)))
@@ -696,7 +657,7 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
     if (!updatedInvoice) throw new Error('الفاتورة تغيرت حالتها أثناء الترحيل');
 
     await tx.update(pendingAccountMovements)
-      .set({ status: 'linked', linkedJournalEntryId: entry.id, linkedStockVoucherId: stockVoucher.id, updatedAt: new Date() })
+      .set({ status: 'linked', linkedJournalEntryId: entry.id, linkedStockVoucherId: stock?.voucherId ?? null, updatedAt: new Date() })
       .where(and(
         eq(pendingAccountMovements.orgId, orgId),
         eq(pendingAccountMovements.sourceDocType, 'purchase_invoice'),
@@ -704,7 +665,7 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
         eq(pendingAccountMovements.status, 'unposted'),
       ));
     await tx.update(pendingStockMovements)
-      .set({ status: 'linked', linkedJournalEntryId: stockEntry.id, linkedStockVoucherId: stockVoucher.id, updatedAt: new Date() })
+      .set({ status: 'linked', linkedJournalEntryId: stock?.entryId ?? null, linkedStockVoucherId: stock?.voucherId ?? null, updatedAt: new Date() })
       .where(and(
         eq(pendingStockMovements.orgId, orgId),
         eq(pendingStockMovements.sourceDocType, 'purchase_invoice'),
@@ -717,10 +678,10 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
       success: true,
       journalEntryId: entry.id,
       entryNumber: entry.entryNumber,
-      stockVoucherId: stockVoucher.id,
-      stockVoucherNumber: stockNumber,
-      stockJournalEntryId: stockEntry.id,
-      stockEntryNumber: stockEntry.entryNumber,
+      stockVoucherId: stock?.voucherId ?? null,
+      stockVoucherNumber: stock?.voucherNumber ?? null,
+      stockJournalEntryId: stock?.entryId ?? null,
+      stockEntryNumber: stock?.entryNumber ?? null,
     };
   });
 }
@@ -767,6 +728,8 @@ export async function unpostPurchaseDocument(user: PostingUser, input: { invoice
         eq(pendingAccountMovements.sourceDocId, invoice.id),
         accountLinkCondition,
       ));
+    // The links may have changed since it was posted: unposted, it shows on those of today.
+    await writePurchaseAccountRows(tx, invoice, orgId);
     const stockLinkCondition = invoice.generatedStockJournalEntryId != null
       ? eq(pendingStockMovements.linkedJournalEntryId, invoice.generatedStockJournalEntryId)
       : isNull(pendingStockMovements.linkedJournalEntryId);

@@ -4,9 +4,10 @@ import { adminProcedure, router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
 import { booksHere } from '../lib/permissions.js';
-import { makeParent } from '../services/ownAccounts.js';
+import { makeParent, ownAccountOf } from '../services/ownAccounts.js';
+import { countUnposted, linksOf, refreshUnposted, salesBook } from '../services/bookLinks.js';
 import { takeBookNumber } from '../services/partyBooks.js';
-import type { DbClient } from '../services/PostingEngine.js';
+import { unlinkedPaymentMethods, type DbClient } from '../services/PostingEngine.js';
 import { branchCurrency } from '../services/baseCurrency.js';
 import {
   documentJournals,
@@ -17,6 +18,7 @@ import {
   zatcaPosUnits,
   warehouses,
   documentVoucherTypes,
+  paymentMethods,
 } from '../schema.js';
 import { assertCanUpdate, assertCanDelete, deriveFoundationKey } from '../lib/foundation-framework.js';
 
@@ -108,6 +110,9 @@ const journalInputShape = {
   recordPolicy:         z.enum(['protected', 'editable', 'flexible']).optional(),
   includeInFoundation:  z.boolean().optional(),
 };
+
+/** Books whose invoices stand in the accounts before posting. */
+const INVOICE_BOOKS = ['sales_invoice', 'sales_return', 'credit_note', 'debit_note', 'purchase_invoice', 'purchase_return'];
 
 const ZATCA_JOURNAL_ROLES: Record<string, string> = {
   sales_invoice: 'دفتر فاتورة المبيعات',
@@ -470,12 +475,36 @@ export const documentJournalsRouter = router({
       }
     }),
 
+  /** How many unposted invoices the links, as typed now, would move: asked before saving the book. */
+  linksImpact: protectedProcedure
+    .input(z.object({ id: z.number(), paymentTypesConfig: z.record(z.string(), z.any()).nullable() }).extend({
+      cashAccountId: z.number().nullish(), salesAccountId: z.number().nullish(), creditAccountId: z.number().nullish(), taxAccountId: z.number().nullish(), discountAccountId: z.number().nullish(),
+    }))
+    .query(async ({ ctx, input }) => {
+      const book = await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, input.id), eq(documentJournals.orgId, ctx.user.orgId)) });
+      if (!book || !INVOICE_BOOKS.includes(book.docType)) return { count: 0 };
+      const { id: _id, ...typed } = input;
+      const same = linksOf(book) === linksOf({ ...book, ...typed } as typeof book);
+      return { count: same ? 0 : await countUnposted(db, book, ctx.user.orgId) };
+    }),
+
+  /** The payment methods the book has no account for: shown closed on the payment screen. */
+  unlinkedMethods: protectedProcedure
+    .input(z.object({ journalId: z.number(), customerId: z.number().nullish() }))
+    .query(async ({ ctx, input }) => {
+      const orgId = ctx.user.orgId;
+      const book = await salesBook(db, await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, input.journalId), eq(documentJournals.orgId, orgId)) }) ?? null, orgId);
+      if (!book) return [];
+      const methods = await db.select({ code: paymentMethods.code }).from(paymentMethods).where(and(eq(paymentMethods.orgId, orgId), eq(paymentMethods.isActive, true)));
+      return unlinkedPaymentMethods(book, methods.map((method) => method.code), Boolean(await ownAccountOf(db, orgId, 'customer', input.customerId ?? null)));
+    }),
+
   update: protectedProcedure
-    .input(z.object({ id: z.number(), ...Object.fromEntries(Object.entries(journalInputShape).map(([k, v]) => [k, (v instanceof z.ZodDefault ? v.unwrap() as any : v as any).optional()])) }))
+    .input(z.object({ id: z.number(), refreshUnposted: z.boolean().optional(), ...Object.fromEntries(Object.entries(journalInputShape).map(([k, v]) => [k, (v instanceof z.ZodDefault ? v.unwrap() as any : v as any).optional()])) }))
     .mutation(async ({ ctx, input }) => {
       try {
         return await db.transaction(async (tx) => {
-          const { id, ...rawData } = input;
+          const { id, refreshUnposted: confirmed, ...rawData } = input as typeof input & { id: number };
           const inputAny = input as any;
           const newPolicy = inputAny.recordPolicy as 'protected' | 'editable' | 'flexible' | undefined;
           const newInclude = inputAny.includeInFoundation as boolean | undefined;
@@ -514,7 +543,12 @@ export const documentJournalsRouter = router({
             .set({ ...data, ...policyFields, updatedAt: new Date() } as any)
             .where(and(eq(documentJournals.id, id), eq(documentJournals.orgId, ctx.user.orgId)))
             .returning();
-          return row;
+          // Its unposted invoices follow the new links at once, when the user has agreed to their number.
+          const client = tx as unknown as DbClient;
+          const count = INVOICE_BOOKS.includes(row.docType) && linksOf(current) !== linksOf(row) ? await countUnposted(client, row, ctx.user.orgId) : 0;
+          if (count && !confirmed) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: `تغيير الروابط يحدّث حسابات ${count} فاتورة غير مرحّلة في هذا الدفتر. وافق على التحديث أولًا` });
+          const refreshed = count ? await refreshUnposted(client, row, ctx.user.orgId) : null;
+          return { ...row, refreshed };
         });
       } catch (error) {
         if (isVoucherTypeCodeConflict(error)) rethrowVoucherTypeCodeConflict(error);

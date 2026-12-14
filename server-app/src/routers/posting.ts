@@ -5,13 +5,10 @@ import { db } from '../db.js';
 import { enterPostingMode } from '../services/postingMode.js';
 import { salesInvoices, purchaseInvoices, documentJournals, chartOfAccounts } from '../schema.js';
 import {
-  resolveDocTypeAccounts,
-  resolveDocTypeAccountsByJournal,
-  buildSalesPostingLines,
-  buildPurchaseInvoiceLines,
   validateAccounts,
   insertJournalEntry,
 } from '../services/PostingEngine.js';
+import { purchaseEntry, salesEntry } from '../services/bookLinks.js';
 import { postDocument, unpostDocument } from '../services/postingPipeline.js';
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -37,24 +34,7 @@ export const postingRouter = router({
           })
         : null;
 
-      const docTypeAccs = invoice.docTypeId
-        ? await resolveDocTypeAccounts(invoice.docTypeId, orgId)
-        : invoice.journalId
-          ? await resolveDocTypeAccountsByJournal(invoice.journalId, orgId)
-          : null;
-
-      const effectiveJournal = {
-        ...(journal ?? {}),
-        cashAccountId:     docTypeAccs?.cashAccountId     ?? journal?.cashAccountId     ?? null,
-        salesAccountId:    docTypeAccs?.salesAccountId    ?? journal?.salesAccountId    ?? null,
-        creditAccountId:   docTypeAccs?.creditAccountId   ?? journal?.creditAccountId   ?? null,
-        taxAccountId:      docTypeAccs?.taxAccountId      ?? journal?.taxAccountId      ?? null,
-        discountAccountId: docTypeAccs?.discountAccountId ?? journal?.discountAccountId ?? null,
-        postingMode:       journal?.postingMode ?? 'manual',
-      } as typeof documentJournals.$inferSelect;
-
-      const { lines, warnings, totalDebit, totalCredit, isBalanced } =
-        await buildSalesPostingLines(invoice, effectiveJournal, orgId);
+      const { lines, warnings, totalDebit, totalCredit, isBalanced } = await salesEntry(db, invoice, journal ?? null, orgId);
 
       return {
         invoiceNumber: invoice.invoiceNumber,
@@ -95,16 +75,11 @@ export const postingRouter = router({
           })
         : null;
 
-      const effectiveJournal = {
-        purchaseAccountId: journal?.purchaseAccountId ?? null,
-        supplierAccountId: journal?.supplierAccountId ?? null,
-        cashAccountId:     journal?.cashAccountId     ?? null,
-        taxAccountId:      journal?.taxAccountId      ?? null,
-        discountAccountId: journal?.discountAccountId ?? null,
-      };
-
-      const { lines, warnings, totalDebit, totalCredit, isBalanced } =
-        await buildPurchaseInvoiceLines(invoice, effectiveJournal, orgId);
+      const { lines, problems } = await purchaseEntry(db, invoice, journal ?? null, orgId);
+      const sum = (side: 'debit' | 'credit') => lines.reduce((total, line) => total + Number(line[side]), 0);
+      const [totalDebit, totalCredit] = [sum('debit').toFixed(4), sum('credit').toFixed(4)];
+      const isBalanced = Math.abs(sum('debit') - sum('credit')) < 0.01;
+      const warnings = problems.map((problem) => `رابط ناقص في الدفتر: ${problem}`);
 
       return {
         invoiceNumber: invoice.invoiceNumber,

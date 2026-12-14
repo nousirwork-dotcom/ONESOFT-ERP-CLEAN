@@ -1,3 +1,4 @@
+import { RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { useRef, useState } from "react";
@@ -42,6 +43,7 @@ function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => voi
             ))}
           </TableBody>
         </Table>
+        <section className="space-y-2"><h3 className="text-sm font-bold">مستندات مرتبطة</h3><RelatedDocuments doc={{ kind: "stock", id: voucher.id }} /></section>
         {!voucher.isPosted && voucher.type !== "receipt" && <p className="text-xs text-muted-foreground">التكلفة هتظهر بعد الترحيل.</p>}
       </DialogContent>
     </Dialog>

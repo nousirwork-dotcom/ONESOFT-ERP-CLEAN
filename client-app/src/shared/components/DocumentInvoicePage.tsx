@@ -4,6 +4,7 @@
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
 import OwnershipBar from "@/shared/components/OwnershipBar";
+import { RelatedDocumentsWindow } from "@/shared/components/RelatedDocuments";
 import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
@@ -292,6 +293,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const [isPosted, setIsPosted]                   = useState(false);
   const [documentStatus, setDocumentStatus]       = useState<"draft" | "confirmed" | "paid" | "cancelled">("draft");
   const [showPostingPreview, setShowPostingPreview] = useState(false);
+  const [showRelated, setShowRelated] = useState(false);
   const [purchaseBranchMenuOpen, setPurchaseBranchMenuOpen] = useState(false);
   const [purchaseBranchEditMode, setPurchaseBranchEditMode] = useState(false);
   const [purchaseBranchEditText, setPurchaseBranchEditText] = useState("");
@@ -476,11 +478,12 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   }, [config.docCategory, branchesQuery.data, warehousesQuery.data, journalsQuery.data]);
 
   const selectedPurchaseBranchValue = useMemo(() => {
-    if (config.docCategory !== "purchase" || !branchId) return "";
+    if (config.docCategory !== "purchase") return "";
+    // The invoice's book says where it belongs, though its warehouse names no branch.
     const byJournal = journalId
       ? purchaseBranchOptions.find(option => option.journalId === journalId)
       : undefined;
-    const byBranch = purchaseBranchOptions.find(option => option.branchId === branchId);
+    const byBranch = branchId ? purchaseBranchOptions.find(option => option.branchId === branchId) : undefined;
     return (byJournal ?? byBranch)?.value ?? "";
   }, [config.docCategory, branchId, journalId, purchaseBranchOptions]);
   const selectedPurchaseBranchLabel = useMemo(
@@ -1368,7 +1371,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       { id: "post", label: "ترحيل المستند", enabled: canPost && hasSaved && !isPosted, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : undefined, onClick: () => { if (!_tbRef.current.savedInvoiceId) { toast.warning("يجب حفظ المستند أولاً"); return; } _tbRef.current.setShowPostingPreview(true); } },
       { id: "unpost", label: "إلغاء ترحيل المستند", enabled: canPost && hasSaved && isPosted, disabledReason: !canPost ? "غير متاح" : !isPosted ? "المستند غير مرحّل" : undefined, onClick: () => { const s = _tbRef.current; if (!s.savedInvoiceId) return; if (window.confirm("هل أنت متأكد من إلغاء ترحيل هذا المستند؟")) s.unpostMutation.mutate({ invoiceId: s.savedInvoiceId! }); } },
       { id: "suspend", label: "تعليق الترحيل", enabled: false, disabledReason: "قريباً" },
-      { id: "activity", label: "نشاط المستخدمين", separatorBefore: true as const, enabled: false, disabledReason: "قريباً" },
+      { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", onClick: () => setShowRelated(true) },
+      { id: "activity", label: "نشاط المستخدمين", enabled: false, disabledReason: "قريباً" },
       { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "قريباً" },
     ];
   }, [config, savedInvoiceId, isPosted]);
@@ -2200,6 +2204,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           .inv-cell:focus { background: ${config.docCategory === "purchase" ? "#fffdf8" : "#FFFFF0"}; border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; box-shadow: inset 0 0 0 1px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.15)" : "rgba(64,107,147,0.15)"}; }
         input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
       `}</style>
+
+      {showRelated && savedInvoiceId && <RelatedDocumentsWindow doc={{ kind: config.docCategory, id: savedInvoiceId }} title={invoiceNumber} onClose={() => setShowRelated(false)} />}
 
       {/* ── Posting Preview ───────────────────────────────────────────────── */}
       {showPostingPreview && savedInvoiceId && (

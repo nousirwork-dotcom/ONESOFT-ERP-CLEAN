@@ -97,9 +97,19 @@ async function main() {
         { accountId: acc.get('1100'), postingName: 'CASH_AMOUNT', postingSide: 'debit', description: 'Cash' },
         { accountId: acc.get('4100'), postingName: 'NETSALES', postingSide: 'credit', description: 'Sales' },
         { accountId: acc.get('2200'), postingName: 'TAX', postingSide: 'credit', description: 'VAT' },
+        { accountId: acc.get('1100'), postingName: 'CARD_AMOUNT', postingSide: 'debit', description: 'Card' },
+        { accountId: acc.get('1100'), postingName: 'ACCOUNT_AMOUNT', postingSide: 'debit', description: 'On account' },
+        { accountId: acc.get('4100'), postingName: 'DISCOUNT', postingSide: 'debit', description: 'Discount' },
       ] },
       issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: salesEntryBook,
         inventoryDocType: 'stock_issue_items', inventoryDocBookId: issueBook },
+    });
+    // A book with an account for everything, for the sections that only save.
+    const fullBook = await createJournal('sales_invoice', 'SF', {
+      paymentTypesConfig: { types: [{ id: 'cash', codeEn: 'cash' }], accountLinks: [
+        ...[['1100', 'CASH', 'debit'], ['1100', 'CARD', 'debit'], ['1100', 'ACCOUNT', 'debit'], ['4100', 'DISCOUNT', 'debit'], ['4100', 'NETSALES', 'credit'], ['2200', 'TAX', 'credit']]
+          .map(([code, postingName, postingSide]) => ({ accountId: acc.get(code), postingName, postingSide, description: postingName })),
+      ] },
     });
 
     process.env.DATABASE_URL = testUrl.toString();
@@ -924,7 +934,7 @@ async function main() {
     const goods = (await caller.approvals.list({ view: 'waiting' })).find((a) => a.table === 'stock' && a.documentId === sv.id)!;
     await caller.approvals.approve({ id: goods.id, revision: goods.revision });
     assert(await onHand() === 5, 'approved goods are, once');
-    const pi = await clerk.call.purchases.create({ invoiceNumber: 'P-HELD', invoiceType: 'invoice', invoiceDate: day, warehouseId, subtotal: '200', total: '200', status: 'confirmed', items: [{ productId: Number(heldItem), productName: 'Held', quantity: '4', unitPrice: '50', total: '200' }] } as any);
+    const pi = await clerk.call.purchases.create({ invoiceNumber: 'P-HELD', invoiceType: 'invoice', invoiceDate: day, warehouseId, journalId: purchaseBook, subtotal: '200', total: '200', status: 'confirmed', items: [{ productId: Number(heldItem), productName: 'Held', quantity: '4', unitPrice: '50', total: '200' }] } as any);
     assert(pi.needsApproval && await onHand() === 5, 'a waiting purchase is not in stock');
     const bought = (await caller.approvals.list({ view: 'waiting' })).find((a) => a.table === 'purchase' && a.documentId === pi.id)!;
     await caller.approvals.approve({ id: bought.id, revision: bought.revision });
@@ -1012,7 +1022,7 @@ async function main() {
     await refused(() => rule('coupon', { valueType: 'percent', value: 5, code: 'SAVE20' }), 'مستخدم', 'the same code twice');
     assert(pct(await off({ coupon: 'save20' })) === '20,20' && (await off({ coupon: 'nope' })).couponError === 'الكوبون غير موجود', 'a coupon by its code');
     // The seller may give 10%: the rules' 20% passes, a typed 20% does not, and the coupon is used once.
-    const dSell = (percent: string, couponCode?: string) => seller.call.sales.create({ invoiceNumber: 'DQ', invoiceType: 'sale', invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '100', discountAmount: String(percent), total: String(100 - Number(percent)), paidAmount: String(100 - Number(percent)), status: 'paid', couponCode,
+    const dSell = (percent: string, couponCode?: string) => seller.call.sales.create({ invoiceNumber: 'DQ', invoiceType: 'sale', journalId: fullBook, invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '100', discountAmount: String(percent), total: String(100 - Number(percent)), paidAmount: String(100 - Number(percent)), status: 'paid', couponCode,
       items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: percent, discountAmount: percent, total: String(100 - Number(percent)) }] } as any);
     await q(client, 'INSERT INTO inventory (org_id, product_id, warehouse_id, quantity, avg_cost) VALUES ($1, $2, $3, 10, 30)', [orgId, dB, warehouseId]);
     await refused(() => dSell('20'), 'أكبر من المسموح', 'a typed discount over the limit');
@@ -1024,7 +1034,7 @@ async function main() {
     // A discount agreed in a quotation holds in its invoice, and nothing above it.
     const dQuote = await caller.sales.create({ invoiceNumber: 'DQT', invoiceType: 'quote', invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '100', discountAmount: '30', total: '70', status: 'confirmed',
       items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: '30', discountAmount: '30', total: '70' }] } as any);
-    const fromQuote = (percent: string) => seller.call.sales.create({ invoiceNumber: 'DQI', invoiceType: 'sale', invoiceDate: day, warehouseId, customerId: dCustomer, sourceDocumentId: dQuote.id, subtotal: '100', discountAmount: percent, total: String(100 - Number(percent)), paidAmount: String(100 - Number(percent)), status: 'paid',
+    const fromQuote = (percent: string) => seller.call.sales.create({ invoiceNumber: 'DQI', invoiceType: 'sale', journalId: fullBook, invoiceDate: day, warehouseId, customerId: dCustomer, sourceDocumentId: dQuote.id, subtotal: '100', discountAmount: percent, total: String(100 - Number(percent)), paidAmount: String(100 - Number(percent)), status: 'paid',
       items: [{ productId: dB, productName: 'D-B', quantity: '1', unitPrice: '100', discountPercent: percent, discountAmount: percent, total: String(100 - Number(percent)) }] } as any);
     await refused(() => fromQuote('45'), 'أكبر من المسموح', 'more than the quotation gave'); await fromQuote('30');
     const sold = Number((await q(client, "SELECT sum((total - COALESCE(tax_amount, 0)) * base_rate) AS n FROM sales_invoices WHERE customer_id = $1 AND invoice_type = 'sale'", [dCustomer])).rows[0].n);
@@ -1068,7 +1078,7 @@ async function main() {
     const onLine = await rule('offer', { products: [dA], buy: 2, free: 1, asDiscount: true }); const three = await off({}, 3);
     assert(pct(three) === '33.3333,0' && !three.free.length, 'or as a discount on the line'); await caller.discounts.remove({ id: onLine });
     await rule('offer', { products: [dB], buy: 5, free: 1 });
-    const sellFree = (free: string, price = '0') => seller.call.sales.create({ invoiceNumber: 'DF', invoiceType: 'sale', invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '500', total: '500', paidAmount: '500', status: 'paid',
+    const sellFree = (free: string, price = '0') => seller.call.sales.create({ invoiceNumber: 'DF', invoiceType: 'sale', journalId: fullBook, invoiceDate: day, warehouseId, customerId: dCustomer, subtotal: '500', total: '500', paidAmount: '500', status: 'paid',
       items: [{ productId: dB, productName: 'D-B', quantity: '5', unitPrice: '100', total: '500' }, { productId: dB, productName: 'D-B free', quantity: free, unitPrice: price, total: '0', isFree: true }] } as any);
     await refused(() => sellFree('2'), 'أكتر من العرض', 'more free goods than the offer'); await refused(() => sellFree('1', '1'), 'من غير سعر', 'a priced free line');
     await sellFree('1');
@@ -1087,7 +1097,7 @@ async function main() {
     const lSettings = { pointsOn: true, amountPerPoint: 10, pointValue: 0.5, minPoints: 5, cardsOn: false, cardAccountId: null };
     await caller.loyalty.saveSettings(lSettings);
     const lCustomer = Number((await q(client, "INSERT INTO customers (org_id, name) VALUES ($1, 'L customer') RETURNING id", [orgId])).rows[0].id);
-    const lSell = (over: Record<string, unknown> = {}, percent = '0', type = 'sale') => caller.sales.create({ invoiceNumber: 'L', invoiceType: type, invoiceDate: day, warehouseId, customerId: lCustomer, subtotal: '200', discountAmount: String(2 * Number(percent)), total: String(200 - 2 * Number(percent)), paidAmount: String(200 - 2 * Number(percent)), status: 'paid',
+    const lSell = (over: Record<string, unknown> = {}, percent = '0', type = 'sale') => caller.sales.create({ invoiceNumber: 'L', invoiceType: type, journalId: fullBook, invoiceDate: day, warehouseId, customerId: lCustomer, subtotal: '200', discountAmount: String(2 * Number(percent)), total: String(200 - 2 * Number(percent)), paidAmount: String(200 - 2 * Number(percent)), status: 'paid',
       items: [{ productId: dB, productName: 'D-B', quantity: '2', unitPrice: '100', discountPercent: percent, discountAmount: String(2 * Number(percent)), total: String(200 - 2 * Number(percent)) }], ...over } as any);
     const points = async () => (await caller.loyalty.customer({ customerId: lCustomer })).points;
     const first = await lSell(); assert(await points() === 20, 'a point for each ten');
@@ -1126,7 +1136,7 @@ async function main() {
       pass('apps: license, hiding, closed routers');
     }
     { // ── Point of sale ──
-      const { posTick } = await import('../src/services/pos.js'); const uuid = () => crypto.randomUUID(); const dayNow = new Date().toLocaleDateString('en-CA'); const psBook = async (type: string, code: string) => Number((await q(client, 'INSERT INTO document_journals (org_id, code, name, doc_type, warehouse_id) VALUES ($1, $2, $2, $3, $4) RETURNING id', [orgId, code, type, warehouseId])).rows[0].id); const book = salesBook; const back = await psBook('sales_return', 'PSR');
+      const { posTick } = await import('../src/services/pos.js'); const uuid = () => crypto.randomUUID(); const dayNow = new Date().toLocaleDateString('en-CA'); const psBook = async (type: string, code: string) => Number((await q(client, 'INSERT INTO document_journals (org_id, code, name, doc_type, warehouse_id) VALUES ($1, $2, $2, $3, $4) RETURNING id', [orgId, code, type, warehouseId])).rows[0].id); const book = salesBook; const back = await psBook('sales_return', 'PSR'); await q(client, 'UPDATE document_journals SET payment_types_config = (SELECT payment_types_config FROM document_journals WHERE id = $1) WHERE id = $2', [salesBook, back]);
       for (let i = 0; i < 5; i++) await refused(() => caller.pos.unlock({ password: 'wrong' }), 'غير صحيحة', 'a wrong password'); await refused(() => caller.pos.unlock({ password: 'wrong' }), 'انتظر دقيقة', 'too many');
       const register = { name: 'Till', warehouseId, journalId: book, returnJournalId: back, active: true, settings: { columns: '5', numpad: 'x' } }; await refused(() => caller.pos.saveRegister({ ...register, journalId: back }), 'دفترًا مناسبًا', 'a return book for sales'); const till = (await caller.pos.saveRegister(register)).id; const kept = (await caller.pos.registers()).find((r) => r.id === till)!; assert(kept.settings.columns === '5' && kept.settings.numpad === true && kept.last === null, 'a register, its settings checked');
       const { id: sessionId } = await caller.pos.open({ registerId: till, cash: 100 }); assert((await caller.pos.open({ registerId: till, cash: 5 })).id === sessionId, 'one open session'); const goods = (await caller.pos.till({ sessionId })).products.find((p) => p.stock === null || p.stock >= 0)!;
@@ -1655,6 +1665,155 @@ async function main() {
       await refused(() => own.open({ kind: 'customer', id: nour.id }).then((r) => { if (r.created) throw new Error('opened twice'); throw new Error('ok-once'); }), 'ok-once', 'an account opens once');
     }
     pass('own accounts: opened with the file under a gathering account, posted to by invoices');
+
+    // ── A book's links: the instant layer at saving, then the entries at posting ──
+    {
+      const account = async (code: string, name: string, type: string) => Number((await q(client, 'INSERT INTO chart_of_accounts (org_id, code, name, account_type) VALUES ($1, $2, $3, $4) RETURNING id', [orgId, code, name, type])).rows[0].id);
+      const [stockAcc, buyAcc, vatAcc, discountAcc, vendorAcc, boxAcc, costAcc, tabbyAcc, salesAcc] = [
+        await account('L1300', 'L stock', 'asset'), await account('L5000', 'L purchases', 'expense'), await account('L1400', 'L vat', 'asset'),
+        await account('L5900', 'L discount', 'income'), await account('L2100', 'L vendors', 'liability'), await account('L1100', 'L box', 'asset'),
+        await account('L5100', 'L cost', 'expense'), await account('L1190', 'L tabby', 'asset'), await account('L4100', 'L sales', 'income')];
+      const product = async (code: string, type: string) => Number((await q(client, "INSERT INTO products (org_id, code, name, unit, item_type, sale_price, purchase_price) VALUES ($1, $2, $2, 'pcs', $3, '50', '10') RETURNING id", [orgId, code, type])).rows[0].id);
+      const good = await product('L-GOOD', 'stock'); const service = await product('L-SERVICE', 'service');
+      const link = (postingName: string, postingSide: string, accountId: number | null) => ({ id: postingName, description: postingName, postingName, postingSide, accountId });
+      const types = [{ id: '1', codeEn: 'cash', codeAr: 'نقدا', nameAr: 'نقدا', nameEn: 'Cash' }, { id: '2', codeEn: 'cridt', codeAr: 'آجل', nameAr: 'آجل', nameEn: 'Credit' }];
+      const blank = [{ id: 'default-1', description: '', postingName: '', accountId: null, postingSide: '' }];
+      const entryBook = await createJournal('journal_entry', 'LJ');
+      const inBook = await createJournal('stock_receipt_items', 'LSR', { paymentTypesConfig: { types, accountLinks: blank, accountLinksByType: {
+        1: [link('COST', 'debit', stockAcc), link('PURCHASE_COST', 'credit', buyAcc), link('SALES_COST', 'credit', costAcc)], 2: blank } } });
+      const outBook = await createJournal('stock_issue_items', 'LSI', { issuanceConfig: { journalEntryType: 'journal_entry', journalBookId: entryBook }, paymentTypesConfig: { types, accountLinks: blank, accountLinksByType: {
+        1: [link('SALES_COST', 'debit', costAcc), link('PURCHASE_COST', 'debit', buyAcc), link('COST', 'credit', stockAcc)] } } });
+      const buying = (total: number) => [link('PURCHASES', 'debit', buyAcc), link('TAX', 'debit', vatAcc), link('DISCOUNT', 'credit', discountAcc), link('TOTAL', 'credit', total)];
+      const issuance = (book: number, type: string) => ({ journalEntryType: 'journal_entry', journalBookId: entryBook, inventoryDocType: type, inventoryDocBookId: book });
+      const buyBook = await createJournal('purchase_invoice', 'LPI', { issuanceConfig: issuance(inBook, 'stock_receipt_items'),
+        paymentTypesConfig: { types, accountLinks: buying(boxAcc), accountLinksByType: { 1: buying(boxAcc) } } });
+      const backBook = await createJournal('purchase_return', 'LPR', { issuanceConfig: issuance(outBook, 'stock_issue_items'),
+        paymentTypesConfig: { types, accountLinks: buying(boxAcc), accountLinksByType: { 1: buying(boxAcc).map((l) => ({ ...l, postingSide: l.postingSide === 'debit' ? 'credit' : 'debit' })) } } });
+      const buy = async (number: string, extra: Record<string, unknown>, lines: Array<[number | null, number, number]>) => {
+        const [subtotal, discount] = [lines.reduce((sum, [, qty, price]) => sum + qty * price, 0), Number(extra.discount ?? 0)];
+        const tax = (subtotal - discount) * 0.15;
+        const saved: any = await caller.purchases.create({ invoiceNumber: number, invoiceDate: '2026-12-05', warehouseId, journalId: buyBook, subtotal: String(subtotal), discountAmount: String(discount),
+          taxAmount: String(tax), total: String(subtotal - discount + tax), paidAmount: '0', paymentMethod: 'cash', status: 'confirmed', ...extra,
+          items: lines.map(([id, quantity, price], i) => ({ productId: id ?? undefined, productName: 'L' + i, unit: 'pcs', quantity: String(quantity), unitPrice: String(price),
+            discountAmount: i ? '0' : String(discount), taxAmount: i ? '0' : String(tax), total: String(quantity * price - (i ? 0 : discount)) })) } as any);
+        return Number(saved.id ?? saved.invoice?.id);
+      };
+      /** Net balance of each account, before posting (the instant layer) and after (the entries). */
+      const balance = async (id: number) => {
+        const { rows: [r] } = await q(client, "SELECT (SELECT COALESCE(sum(debit - credit), 0) FROM pending_account_movements WHERE account_id = $1 AND status = 'unposted') AS instant, (SELECT COALESCE(sum(debit - credit), 0) FROM journal_entry_lines WHERE account_id = $1) AS posted", [id]);
+        return { instant: Number(r.instant), posted: Number(r.posted) };
+      };
+      const is = async (id: number, instant: number, posted: number, what: string) => { const b = await balance(id); assert(near(b.instant, instant) && near(b.posted, posted), `${what}: expected ${instant}/${posted}, got ${b.instant}/${b.posted}`); };
+
+      // A credit purchase in a book that links cash only is not saved at all, and leaves nothing behind.
+      const count = async (table: string) => Number((await q(client, `SELECT count(*) AS n FROM ${table}`)).rows[0].n);
+      const before = [await count('purchase_invoices'), await count('pending_account_movements'), await count('pending_stock_movements')];
+      const onCredit = () => buy('LP1', { paymentMethod: 'credit' }, [[good, 10, 100]]);
+      await refused(onCredit, 'لا يمكن حفظ المستند', 'a credit purchase with no credit links');
+      await refused(onCredit, 'نوع السند «آجل»', 'a credit purchase never takes the cash links');
+      const withCredit = (credit: unknown[]) => ({ types, accountLinks: buying(boxAcc), accountLinksByType: { 1: buying(boxAcc), 2: credit } });
+      const setLinks = (id: number, config: unknown, refreshUnposted?: boolean) => caller.documentJournals.update({ id, paymentTypesConfig: config, refreshUnposted } as any) as Promise<any>;
+      const noTax = withCredit(buying(vendorAcc).filter((l) => l.postingName !== 'TAX'));
+      await setLinks(buyBook, noTax);
+      await refused(onCredit, 'الروابط الناقصة: الضريبة', 'the missing link is named');
+      assert(JSON.stringify(before) === JSON.stringify([await count('purchase_invoices'), await count('pending_account_movements'), await count('pending_stock_movements')]), 'a refused purchase leaves nothing');
+      await setLinks(buyBook, withCredit(buying(vendorAcc)));
+      const p = await onCredit();
+      // Changing the links asks first, by the number; agreed, the unposted invoices follow at once, and those left short are named.
+      assert((await caller.documentJournals.linksImpact({ id: buyBook, paymentTypesConfig: noTax as any })).count === 1, 'one invoice would move');
+      assert((await caller.documentJournals.linksImpact({ id: buyBook, paymentTypesConfig: withCredit(buying(vendorAcc)) as any })).count === 0, 'the same links move nothing');
+      await refused(() => setLinks(buyBook, noTax), '1 فاتورة غير مرحّلة', 'links changed without agreeing');
+      await is(buyAcc, 1000, 0, 'not agreed: nothing moved');
+      const short = await setLinks(buyBook, noTax, true);
+      assert(short.refreshed.updated === 1 && short.refreshed.incomplete.join() === 'LP1', 'the invoice left short is named: ' + JSON.stringify(short.refreshed));
+      await refused(() => caller.posting.postPurchaseInvoice({ invoiceId: p }), 'الروابط الناقصة: الضريبة', 'posting names the missing link');
+      const whole = await setLinks(buyBook, withCredit(buying(vendorAcc)), true);
+      assert(whole.refreshed.updated === 1 && !whole.refreshed.incomplete.length, 'complete again');
+      await is(buyAcc, 1000, 0, 'before posting: purchases'); await is(vatAcc, 150, 0, 'before posting: VAT'); await is(vendorAcc, -1150, 0, 'before posting: vendor'); await is(stockAcc, 0, 0, 'before posting: stock');
+      const shown = await caller.posting.previewPurchaseInvoice({ invoiceId: p });
+      assert(shown.isBalanced && !shown.warnings.length && shown.lines.length === 3, 'the preview shows the entry before posting: ' + JSON.stringify(shown));
+      await caller.posting.postPurchaseInvoice({ invoiceId: p });
+      await is(buyAcc, 0, 0, 'after posting: purchases close'); await is(stockAcc, 0, 1000, 'after posting: stock rises'); await is(vendorAcc, 0, -1150, 'after posting: vendor'); await is(vatAcc, 0, 150, 'after posting: VAT');
+      await caller.posting.unpostPurchaseInvoice({ invoiceId: p });
+      await is(buyAcc, 1000, 0, 'unposted again: purchases'); await is(stockAcc, 0, 0, 'unposted again: stock'); await is(vendorAcc, -1150, 0, 'unposted again: vendor');
+      await caller.posting.postPurchaseInvoice({ invoiceId: p });
+
+      // A service stays in purchases; with a stock item beside it only the item enters the stock.
+      const s = await buy('LP2', {}, [[service, 1, 300]]);
+      const bare: any = await caller.posting.postPurchaseInvoice({ invoiceId: s });
+      assert(bare.stockVoucherId === null, 'no stock voucher for a service'); await is(buyAcc, 0, 300, 'a service stays in purchases');
+      await caller.posting.unpostPurchaseInvoice({ invoiceId: s }); await is(buyAcc, 300, 0, 'a service unposts'); await caller.posting.postPurchaseInvoice({ invoiceId: s });
+      await caller.posting.postPurchaseInvoice({ invoiceId: await buy('LP3', { discount: 50 }, [[good, 5, 100], [service, 1, 200]]) });
+      await is(stockAcc, 0, 1450, 'stock takes the item net of its discount'); await is(buyAcc, 0, 550, 'purchases keep the services and the discount'); await is(discountAcc, 0, -50, 'the earned discount');
+
+      const closed = await setLinks(buyBook, { types, accountLinks: buying(boxAcc), accountLinksByType: { 1: buying(boxAcc), 2: buying(boxAcc) } });
+      assert(closed.refreshed === null, 'posted invoices neither ask nor move'); await is(vendorAcc, 0, -1150, 'a posted invoice keeps its accounts');
+
+      // A return by an issues book, its lines written in their own direction.
+      const back = await buy('LP4', { invoiceType: 'return', journalId: backBook }, [[good, 3, 100]]);
+      await is(buyAcc, -300, 550, 'a return before posting'); const avg = 1450 / 15;
+      await caller.posting.postPurchaseInvoice({ invoiceId: back });
+      await is(stockAcc, 0, 1450 - 3 * avg, 'a return takes the stock out at its average'); await is(buyAcc, 0, 550 - 300 + 3 * avg, 'and closes purchases by it');
+
+      // A sale paid by Tabby: its own line, before posting and after; then its cost, and its return into the same receipts book.
+      const cashOnly = [link('CASH_AMOUNT', 'debit', boxAcc), link('NETSALES', 'credit', salesAcc)];
+      const selling = [link('CASH_AMOUNT', 'debit', boxAcc), link('TABBY_AMOUNT', 'debit', tabbyAcc), link('NETSALES', 'credit', salesAcc)];
+      const sellBook = await createJournal('sales_invoice', 'LSA', { issuanceConfig: issuance(outBook, 'stock_issue_items'), cashAccountId: boxAcc, paymentTypesConfig: { types: types.slice(0, 1), accountLinks: cashOnly, accountLinksByType: { 1: cashOnly } } });
+      const box = await balance(boxAcc); const stockNow = (await balance(stockAcc)).posted;
+      const sell = (extra: Record<string, unknown> = {}) => caller.salesInvoices.create({ invoiceNumber: 'LS1', invoiceType: 'sale', invoiceDate: '2026-12-06', customerId, customerName: 'Cost Customer', warehouseId, journalId: sellBook, currency: 'SAR', exchangeRate: '1',
+        subtotal: '500', discountPercent: '0', discountAmount: '0', taxAmount: '0', total: '500', paidAmount: '500', remainingAmount: '0', paymentMethod: 'cash', paymentBreakdown: { CASH: 120, TABBY: 380 }, status: 'confirmed',
+        items: [{ productId: good, productCode: 'L-GOOD', productName: 'L good', unit: 'pcs', quantity: '2', unitPrice: '250', discountPercent: '0', discountAmount: '0', taxPercent: '0', taxAmount: '0', total: '500' }], ...extra } as any);
+      // Tabby has no account in the book: the sale is not saved, nor is its money put in the box; the payment screen knows it.
+      await refused(() => sell(), 'طريقة السداد', 'a payment method with no account');
+      await is(boxAcc, box.instant, box.posted, 'nothing of it in the box');
+      await q(client, "INSERT INTO payment_methods (org_id, code, name_ar) SELECT $1, c, c FROM unnest(ARRAY['CASH', 'TABBY']) c WHERE NOT EXISTS (SELECT 1 FROM payment_methods WHERE org_id = $1 AND code = c)", [orgId]);
+      const closedMethods = await caller.documentJournals.unlinkedMethods({ journalId: sellBook });
+      assert(closedMethods.includes('TABBY') && !closedMethods.includes('CASH'), 'Tabby shows closed, cash open: ' + closedMethods);
+      await setLinks(sellBook, { types: types.slice(0, 1), accountLinks: selling, accountLinksByType: { 1: selling } });
+      assert(!(await caller.documentJournals.unlinkedMethods({ journalId: sellBook })).includes('TABBY'), 'linked, Tabby opens');
+      // An order is not in the accounts.
+      const order: any = await sell({ invoiceType: 'order' }); await is(salesAcc, 0, 0, 'an order shows on no account'); await caller.salesInvoices.delete({ id: Number(order.id) });
+      const sold: any = await sell();
+      // Its links and its payment change before posting: the accounts follow each.
+      const moved = selling.map((l) => (l.postingName === 'TABBY_AMOUNT' ? { ...l, accountId: discountAcc } : l)); const gained = await balance(discountAcc);
+      const toOther = await setLinks(sellBook, { types: types.slice(0, 1), accountLinks: moved, accountLinksByType: { 1: moved } }, true);
+      assert(toOther.refreshed.updated === 1, 'the unposted sale moved'); await is(tabbyAcc, 0, 0, 'Tabby left its old account'); await is(discountAcc, gained.instant + 380, gained.posted, 'and shows on the new one');
+      await setLinks(sellBook, { types: types.slice(0, 1), accountLinks: selling, accountLinksByType: { 1: selling } }, true);
+      await caller.salesInvoices.updatePayment({ id: Number(sold.id), paymentBreakdown: { CASH: 500 }, paidAmount: '500', remainingAmount: '0' }); await is(boxAcc, box.instant + 500, box.posted, 'paid all in cash'); await is(tabbyAcc, 0, 0, 'and nothing by Tabby');
+      await caller.salesInvoices.updatePayment({ id: Number(sold.id), paymentBreakdown: { CASH: 120, TABBY: 380 }, paidAmount: '500', remainingAmount: '0' });
+      assert((await caller.documentTools.related({ kind: 'sales', id: Number(sold.id) })).length === 0, 'nothing related before posting');
+      await is(tabbyAcc, 380, 0, 'Tabby before posting'); await is(boxAcc, box.instant + 120, box.posted, 'the box takes the cash part only'); await is(costAcc, 0, 0, 'no cost before posting');
+      await caller.posting.postSalesInvoice({ invoiceId: Number(sold.id) });
+      await is(tabbyAcc, 0, 380, 'Tabby after posting'); await is(boxAcc, box.instant, box.posted + 120, 'the box after posting');
+      await is(costAcc, 0, 2 * avg, 'cost of sales after posting'); await is(stockAcc, 0, stockNow - 2 * avg, 'stock goes down by the cost');
+
+      // The family reads the same from any of its documents: the invoice, its entry, its voucher and the cost entry.
+      const family = await caller.documentTools.related({ kind: 'sales', id: Number(sold.id) });
+      assert(family.map((d) => d.kind).join() === 'entry,stock,entry' && family[2].type === 'قيد تكلفة' && family[2].basedOn === family[1].number, 'the invoice names its entry, voucher and cost entry: ' + JSON.stringify(family));
+      for (const one of family) {
+        const others = await caller.documentTools.related({ kind: one.kind, id: one.id });
+        assert(others.length === 3 && others.some((d) => d.kind === 'sales' && d.id === Number(sold.id)), `${one.type} opens the invoice and the rest: ` + JSON.stringify(others));
+        const view = await caller.documentTools.view({ kind: one.kind, id: one.id });
+        assert(view!.number === one.number && (one.kind === 'entry' ? view!.accounts.length >= 2 : view!.items.length === 1), `${one.type} reads in place`);
+      }
+      assert((await caller.documentTools.related({ kind: 'purchase', id: p })).map((d) => d.kind).join() === 'entry,stock,entry', 'a purchase names its own');
+      await caller.posting.unpostSalesInvoice({ invoiceId: Number(sold.id) });
+      await is(tabbyAcc, 380, 0, 'unposted: Tabby is instant again'); assert((await caller.documentTools.related({ kind: 'sales', id: Number(sold.id) })).length === 0, 'and nothing is left related');
+      // Part on account in a book that links cash and credit apart: the cash goes where cash goes.
+      const owing = [link('ACCOUNT', 'debit', vendorAcc), link('NETSALES', 'credit', salesAcc)]; const was = [await balance(boxAcc), await balance(vendorAcc)];
+      await setLinks(sellBook, { types, accountLinks: selling, accountLinksByType: { 1: selling, 2: owing } }, true);
+      await sell({ paymentMethod: 'credit', paidAmount: '200', remainingAmount: '300', paymentBreakdown: { CASH: 200, ACCOUNT: 300 } });
+      await is(boxAcc, was[0].instant + 200, was[0].posted, 'the part paid in cash'); await is(vendorAcc, was[1].instant + 300, was[1].posted, 'the part on account');
+
+      // Manual vouchers need the other side by COST itself; a book with no links moves stock without an entry, as before.
+      const { stockAccounts } = await import('../src/services/bookLinks.js'); const { db: testDb_ } = await import('../src/db.js');
+      const bookRow = (id: number) => testDb_.query.documentJournals.findFirst({ where: (b, { eq }) => eq(b.id, id) }) as any;
+      assert((await stockAccounts(testDb_, orgId, await bookRow(inBook), 'sale', 'in'))?.other === costAcc, 'a sales return in the receipts book goes to cost of sales');
+      await refused(async () => stockAccounts(testDb_, orgId, await bookRow(inBook), 'manual', 'in'), 'الحساب المقابل للمخزون', 'a manual voucher in a book without its other side');
+      const plain = await createJournal('stock_receipt_items', 'LMR', { paymentTypesConfig: { types, accountLinks: blank, accountLinksByType: { 1: blank } } });
+      assert(await stockAccounts(testDb_, orgId, await bookRow(plain), 'manual', 'in') === null, 'no links, no entry');
+    }
+    pass('book links: the instant layer, posting, unposting, returns, services, Tabby; a missing link is refused by name');
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });

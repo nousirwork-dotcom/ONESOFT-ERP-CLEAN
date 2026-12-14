@@ -1,18 +1,21 @@
-import DocumentInvoicePage from "@/shared/components/DocumentInvoicePage";
+import DocumentInvoicePage, { type DocPageConfig } from "@/shared/components/DocumentInvoicePage";
+
+/** Outside the screen: a new one at each render would register the command bar without end. */
+const CONFIG: DocPageConfig = {
+  pageTitle: "مردود المشتريات",
+  docCategory: "purchase",
+  invoiceType: "return",
+  journalDocType: "purchase_return",
+  docTypeFilter: "purchases",
+  partyLabel: "المورد",
+  numberPrefix: "PRN",
+  journalDropdownTitle: "دفاتر مردود المشتريات",
+  canPost: false,
+  themeColor: "#C0392B",
+};
 
 export default function PurchaseReturnPage() {
   return (
-    <DocumentInvoicePage config={{
-      pageTitle: "مردود المشتريات",
-      docCategory: "purchase",
-      invoiceType: "return",
-      journalDocType: "purchase_return",
-      docTypeFilter: "purchases",
-      partyLabel: "المورد",
-      numberPrefix: "PRN",
-      journalDropdownTitle: "دفاتر مردود المشتريات",
-      canPost: false,
-      themeColor: "#C0392B",
-    }} />
+    <DocumentInvoicePage config={CONFIG} />
   );
 }

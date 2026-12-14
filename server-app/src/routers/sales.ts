@@ -11,6 +11,7 @@ import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.js';
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
 import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../services/salesPostingEffects.js';
+import { assertSalesLinked, writeSalesAccountRows } from '../services/bookLinks.js';
 import { assertOpenDays, postAfterSave } from '../services/postingPipeline.js';
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import { documentCurrency } from '../services/baseCurrency.js';
@@ -807,6 +808,8 @@ export const salesRouter = router({
         // الحفظ لا يرحّل المستند. للمستند النهائي تُسجّل الكمية وأثر الحساب
         // كحركة معلّقة فقط، ويبقى إنشاء القيود/المستندات الناتجة لزر الترحيل.
         if (!isDraft) {
+          // What was sold with no connection is already sold: it is kept, and its posting names what the book lacks.
+          if (!isLateSale()) await assertSalesLinked(tx, invoice, orgId);
           const savedItems = await tx.query.salesInvoiceItems.findMany({
             where: eq(salesInvoiceItems.invoiceId, invoice.id),
           });
@@ -1154,6 +1157,7 @@ export const salesRouter = router({
         if (isNowDraft) {
           await removeUnpostedSalesEffects(tx, effectInvoice!, ctx.user.orgId);
         } else {
+          await assertSalesLinked(tx, effectInvoice!, ctx.user.orgId);
           await syncUnpostedSalesEffects(tx, effectInvoice!, savedItems, ctx.user.orgId);
         }
         await tx.delete(documentRelations).where(and(
@@ -1619,9 +1623,14 @@ export const salesRouter = router({
         await tx.update(salesInvoices).set({
           paidAmount,
           remainingAmount,
+          // The accounts follow what was paid and how, as at saving.
+          ...(paymentBreakdown != null ? { paymentBreakdown, paymentMethod: Number(paymentBreakdown.ACCOUNT ?? 0) > 0.005 ? 'credit' as const : 'cash' as const } : {}),
           ...(status ? { status } : {}),
           updatedAt: new Date(),
         }).where(and(eq(salesInvoices.id, id), eq(salesInvoices.orgId, orgId)));
+        const paid = await tx.query.salesInvoices.findFirst({ where: and(eq(salesInvoices.id, id), eq(salesInvoices.orgId, orgId)) });
+        await assertSalesLinked(tx, paid!, orgId);
+        await writeSalesAccountRows(tx, paid!, orgId);
 
         if (paymentBreakdown != null) {
           await tx.delete(salesInvoicePayments).where(

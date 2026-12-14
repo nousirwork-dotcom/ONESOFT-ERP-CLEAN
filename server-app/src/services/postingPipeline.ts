@@ -13,7 +13,7 @@ import { postStockVoucher, STOCK_VOUCHER_SOURCE, unpostStockVoucher } from './st
 import {
   postManualEntry, postPaymentVoucher, postReceiptVoucher, unpostManualEntry, unpostPaymentVoucher, unpostReceiptVoucher,
 } from './financialPosting.js';
-import { salesPendingSourceType } from './salesPostingEffects.js';
+import { salesPendingSourceType } from './bookLinks.js';
 
 /**
  * The posting engine: the only way documents get posted or unposted.

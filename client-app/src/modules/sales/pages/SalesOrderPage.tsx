@@ -1,21 +1,24 @@
-import DocumentInvoicePage from "@/shared/components/DocumentInvoicePage";
+import DocumentInvoicePage, { type DocPageConfig } from "@/shared/components/DocumentInvoicePage";
+
+/** Outside the screen: a new one at each render would register the command bar without end. */
+const CONFIG: DocPageConfig = {
+  pageTitle: "أوامر البيع",
+  docCategory: "sales",
+  invoiceType: "order",
+  journalDocType: "sales_order",
+  docTypeFilter: "sales",
+  partyLabel: "العميل",
+  numberPrefix: "ORD",
+  journalDropdownTitle: "دفاتر أوامر البيع",
+  basedOnOptions: [
+    { value: "quote", label: "عرض أسعار" },
+  ],
+  canPost: false,
+  themeColor: "#2E7D32",
+};
 
 export default function SalesOrderPage() {
   return (
-    <DocumentInvoicePage config={{
-      pageTitle: "أوامر البيع",
-      docCategory: "sales",
-      invoiceType: "order",
-      journalDocType: "sales_order",
-      docTypeFilter: "sales",
-      partyLabel: "العميل",
-      numberPrefix: "ORD",
-      journalDropdownTitle: "دفاتر أوامر البيع",
-      basedOnOptions: [
-        { value: "quote", label: "عرض أسعار" },
-      ],
-      canPost: false,
-      themeColor: "#2E7D32",
-    }} />
+    <DocumentInvoicePage config={CONFIG} />
   );
 }

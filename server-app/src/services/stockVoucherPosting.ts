@@ -8,7 +8,8 @@ import {
 } from '../schema.js';
 import { applyReceiptsOnPost, averageCostForPosting, postedReceiptLine, reverseReceiptsOnUnpost } from './costing.js';
 import { enterPostingMode } from './postingMode.js';
-import { insertJournalEntry, resolveDocTypeAccountsByJournal, validateAccounts, type DbClient } from './PostingEngine.js';
+import { insertJournalEntry, validateAccounts, type DbClient } from './PostingEngine.js';
+import { stockAccounts } from './bookLinks.js';
 import type { PostingHooks, PostingUser } from './documentPosters.js';
 
 /**
@@ -128,20 +129,14 @@ export async function stockVoucherAccounts(tx: DbClient, voucher: Voucher) {
   const book = await tx.query.documentJournals.findFirst({
     where: and(eq(documentJournals.id, voucher.sourceJournalId), eq(documentJournals.orgId, voucher.orgId)),
   });
-  const typeAccounts = await resolveDocTypeAccountsByJournal(voucher.sourceJournalId, voucher.orgId, tx);
+  if (!book) return null;
   const isReceipt = voucher.type === 'receipt';
-  const stockAccount = typeAccounts?.inventoryAccountId ?? book?.inventoryAccountId ?? null;
-  const otherAccount = (isReceipt
-    ? typeAccounts?.purchaseAccountId ?? book?.purchaseAccountId
-    : typeAccounts?.cogsAccountId ?? book?.cogsAccountId) ?? null;
-  if (!stockAccount && !otherAccount) return null;
-  if (!stockAccount || !otherAccount) {
-    throw new Error(`دفتر السند يحتاج حساب المخزون ${isReceipt ? 'وحساب المشتريات' : 'وحساب التكلفة'} معًا`);
-  }
-  const target = Number((book?.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId);
+  const accounts = await stockAccounts(tx, voucher.orgId, book, 'manual', isReceipt ? 'in' : 'out');
+  if (!accounts) return null;
+  const target = Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId);
   return {
-    debit: isReceipt ? stockAccount : otherAccount,
-    credit: isReceipt ? otherAccount : stockAccount,
+    debit: isReceipt ? accounts.stock : accounts.other,
+    credit: isReceipt ? accounts.other : accounts.stock,
     journalId: target || voucher.sourceJournalId,
   };
 }

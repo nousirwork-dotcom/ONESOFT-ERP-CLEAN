@@ -5,4 +5,4 @@
  * constant to match the new filename (without the .sql extension), then
  * run `pnpm migrate` so the live database is stamped with the new version.
  */
-export const REQUIRED_SCHEMA_VERSION = '0169_backup_weekly_monthly';
+export const REQUIRED_SCHEMA_VERSION = '0170_orders_out_of_accounts';

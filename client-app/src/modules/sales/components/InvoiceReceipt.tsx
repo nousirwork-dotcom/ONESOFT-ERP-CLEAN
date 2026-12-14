@@ -6,6 +6,7 @@ import VoucherSheet from "@/shared/components/VoucherSheet";
 import { toArabicWords } from "@/shared/lib/buildInvoiceHtml";
 import { buildVoucherHtml } from "@/modules/accounting/lib/voucherHtml";
 import { printOut } from "@/shared/lib/print/directPrint";
+import { RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import { trpc } from "@/shared/lib/trpc";
 import { fmtDate } from "@/shared/utils/dateUtils";
 
@@ -27,30 +28,26 @@ const METHODS = [{ value: "cash", label: "نقدًا" }, { value: "bank", label:
 const methodOf = (code: string) => /CASH/i.test(code) ? "cash" : /BANK|TRANSFER/i.test(code) ? "bank" : /CHE(C|QU)/i.test(code) ? "check" : "other";
 
 /**
- * The related documents of a paid sales invoice: its receipt. A cash sale records the money in the invoice's own
+ * The related documents of a sales invoice: the receipt of what was paid, then
+ * what posting made of it. A cash sale records the money in the invoice's own
  * entry, so the receipt has no entry of its own; it is shown and printed in the receipt voucher's design, numbered
  * as the invoice.
  */
-export function InvoiceRelatedDocs({ receipt }: { receipt: InvoiceReceiptData | null }) {
+export function InvoiceRelatedDocs({ invoiceId, receipt }: { invoiceId: number; receipt: InvoiceReceiptData | null }) {
   const [open, setOpen] = useState(false);
   return (
-    <div dir="rtl" className="overflow-x-auto rounded border">
-      <table className="w-full min-w-[600px] text-xs">
-        <thead><tr className="bg-slate-100">{["النوع", "الرقم", "التاريخ", "المبلغ", ""].map((c) => <th key={c} className="whitespace-nowrap border-b px-2 py-2 text-right">{c}</th>)}</tr></thead>
-        <tbody>
-          {receipt ? (
-            <tr className="border-b">
-              <td className="px-2 py-2 font-semibold">إيصال استلام</td>
-              <td className="px-2 py-2 font-mono" dir="ltr">{receipt.number}</td>
-              <td className="px-2 py-2">{fmtDate(receipt.date)}</td>
-              <td className="px-2 py-2 tabular-nums" dir="ltr">{money(receipt.amount)}</td>
-              <td className="px-2 py-2"><Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setOpen(true)}><FileText className="h-3.5 w-3.5" aria-hidden /> فتح</Button></td>
-            </tr>
-          ) : (
-            <tr><td colSpan={5} className="px-3 py-10 text-center text-slate-500">لا توجد مستندات مرتبطة. يظهر إيصال الاستلام بعد حفظ فاتورة مدفوعة.</td></tr>
-          )}
-        </tbody>
-      </table>
+    <div dir="rtl">
+      <RelatedDocuments doc={{ kind: "sales", id: invoiceId }} extra={receipt && (
+        <tr className="border-t">
+          <td className="p-2 font-semibold">إيصال استلام</td>
+          <td className="p-2 font-mono" dir="ltr">{receipt.number}</td>
+          <td className="p-2 font-mono" dir="ltr">{receipt.number}</td>
+          <td className="p-2">{fmtDate(receipt.date)}</td>
+          <td className="p-2 tabular-nums" dir="ltr">{money(receipt.amount)}</td>
+          <td className="p-2">بدون قيد</td>
+          <td className="p-2"><Button type="button" size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setOpen(true)}><FileText className="h-3.5 w-3.5" aria-hidden /> فتح</Button></td>
+        </tr>
+      )} />
       {receipt && <InvoiceReceiptDialog open={open} onClose={() => setOpen(false)} receipt={receipt} />}
     </div>
   );

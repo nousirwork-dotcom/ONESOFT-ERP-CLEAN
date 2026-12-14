@@ -1837,8 +1837,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     isPosted,
     isSaved: savedInvoiceId !== null,
     isAr,
+    onPost: sipHandlers.preview,
+    onUnpost: sipHandlers.cancel,
     // The receipt of what was paid on the invoice, numbered as the invoice.
-    related: <InvoiceRelatedDocs receipt={savedInvoiceId !== null && paidAmount > 0.005 ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
+    related: savedInvoiceId === null ? undefined : <InvoiceRelatedDocs invoiceId={savedInvoiceId} receipt={paidAmount > 0.005 ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
   });
   const toolbarTools = documentTools.tools;
 
@@ -3009,6 +3011,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             invoiceTotal={pendingPayTotal}
             currency={currency}
             customerId={customerId}
+            journalId={journalId}
             onSaveFirst={!pendingPayInvoiceId ? saveForPayment : undefined}
             onConfirmed={(paidAmt, breakdown) => {
               setShowPaymentModal(false);
