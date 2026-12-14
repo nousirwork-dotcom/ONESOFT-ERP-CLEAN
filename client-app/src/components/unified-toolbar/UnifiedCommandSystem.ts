@@ -35,6 +35,8 @@ export interface ScreenState {
   hasNext: boolean;
   isApproved: boolean;
   isBusy: boolean;
+  /** Where the cancel command is done instead, on a screen without one. */
+  cancelElsewhere?: string;
   permissions?: {
     canCreate?:  boolean;
     canEdit?:    boolean;
@@ -163,7 +165,7 @@ export function computeButtonStates(
         ? "احفظ السجل اولا"
         : !isApproved ? "السجل غير معتمد" : undefined,
       onClick: handlers.cancel,
-    } : { supported: false },
+    } : { supported: false, disabledReason: state.cancelElsewhere },
 
     preview: has("preview") ? {
       supported: true,

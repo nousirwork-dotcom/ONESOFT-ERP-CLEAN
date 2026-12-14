@@ -47,6 +47,8 @@ export default function PostingUnpostTab() {
       setActive(null);
       setPreview(null);
       void utils.postingEngine.log.invalidate();
+      // An invoice open in another tab shows where it stands now.
+      void Promise.all([utils.salesInvoices.invalidate(), utils.purchases.invalidate(), utils.documentTools.invalidate()]);
     },
   });
   const unpost = trpc.dailyPosting.unpostRun.useMutation(finished("unpost"));
@@ -140,6 +142,7 @@ export default function PostingUnpostTab() {
 
         {preview && (
           <Panel title={`هيتفك ترحيلهم بالترتيب ده (${documents.length})`}>
+            <p className="mb-2 text-[12px] font-semibold text-slate-800">{documents.length === 1 ? "لا يوجد مستند رُحّل بعده، فيُلغى ترحيله وحده." : `لإلغاء ترحيل ${target.number.trim()} يُلغى أولًا ترحيل ما رُحّل بعده (${documents.length - 1})، ثم المستند نفسه. الإجمالي: ${documents.length}.`}</p>
             {blocked > 0 && <p className="mb-2 font-semibold" style={{ color: "#B91C1C" }}>فيه {blocked} مستند ممنوع فك ترحيله، فالعملية مش هتبدأ.</p>}
             <div className="overflow-x-auto">
               <table className="w-full text-[11px]">

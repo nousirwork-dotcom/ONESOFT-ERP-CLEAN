@@ -7,6 +7,8 @@ import { forDocuments, inUse, stoppedMessage } from "@/shared/lib/documentProduc
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import PaymentModal from "@/shared/components/PaymentModal";
 import { supplierMethods } from "@/shared/lib/bookLinks";
+import { usePostingHold } from "@/shared/components/PostingHold";
+import { UNPOST_ELSEWHERE } from "@/components/unified-toolbar/toolbar.constants";
 import { RelatedCount, RelatedDocumentsWindow } from "@/shared/components/RelatedDocuments";
 import { PrintSaved } from "@/shared/components/DocumentPrintWindow";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
@@ -759,22 +761,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     onError: (e) => toast.error(`خطأ في ترحيل فاتورة المشتريات: ${e.message}`),
   });
 
-  const unpostMutation = trpc.posting.unpostSalesInvoice.useMutation({
-    onSuccess: () => { toast.success("تم إلغاء الترحيل"); setIsPosted(false); },
-    onError: (e) => toast.error(`خطأ في إلغاء الترحيل: ${e.message}`),
-  });
-
-  const purchaseUnpostMutation = trpc.posting.unpostPurchaseInvoice.useMutation({
-    onSuccess: () => { toast.success("تم إلغاء ترحيل فاتورة المشتريات"); setIsPosted(false); },
-    onError: (e) => toast.error(`خطأ في إلغاء ترحيل فاتورة المشتريات: ${e.message}`),
-  });
-
   const activePostMutation = config.docCategory === "purchase"
     ? purchasePostMutation
     : postMutation;
-  const activeUnpostMutation = config.docCategory === "purchase"
-    ? purchaseUnpostMutation
-    : unpostMutation;
 
   // ── Calculations ───────────────────────────────────────────────────────────
   const subtotal = lines.reduce((s, l) =>
@@ -1356,7 +1345,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   _tbRef.current = {
     erpMode, isSaving, savedInvoiceId, isPosted, isPrintEnabled, config, handleSave,
     handleNew, handleDuplicate, setErpMode, setPendingNav, setShowUnsaved,
-    setShowPrintModal, setShowPostingPreview, unpostMutation: activeUnpostMutation,
+    setShowPrintModal, setShowPostingPreview,
     canUseSellerIdentityForPrint, sellerSnapshotWarning,
   };
   const toolbarActions = useMemo(() => {
@@ -1375,7 +1364,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       next:     { supported: true as const, stateEnabled: navHasNext, disabledReason: "لا يوجد سجل تالي", onClick: navHandlers.next },
       last:     { supported: true as const, stateEnabled: navHasRecord, disabledReason: "لا توجد سجلات", onClick: navHandlers.last },
       approve: { supported: true as const, allowed: true, stateEnabled: hasSaved, disabledReason: "احفظ المستند أولًا للاعتماد", onClick: () => toast.success("تم الاعتماد") },
-      cancel: { supported: canPost, allowed: true, stateEnabled: hasSaved && isPosted, disabledReason: !hasSaved ? "احفظ المستند أولًا" : !isPosted ? "المستند غير مرحّل" : undefined, onClick: () => { const s = _tbRef.current; if (!s.savedInvoiceId) return; if (window.confirm("هل أنت متأكد من إلغاء ترحيل هذا المستند؟")) s.unpostMutation.mutate({ invoiceId: s.savedInvoiceId! }); } },
+      cancel: { supported: false as const, disabledReason: UNPOST_ELSEWHERE },
       preview: { supported: true as const, allowed: true, stateEnabled: hasSaved, disabledReason: "احفظ المستند أولًا للمطالعة", onClick: () => { const s = _tbRef.current; if (s.savedInvoiceId) s.setErpMode("view"); else toast.info("لا يوجد سجل محفوظ للمطالعة"); } },
       tools: { supported: true as const, allowed: true, stateEnabled: hasSaved, disabledReason: "احفظ المستند أولًا" },
       send: { supported: false as const, disabledReason: "الإرسال غير متاح في هذه الشاشة" },
@@ -1393,18 +1382,18 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       exit: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => requestExitRef.current() },
     }) as unknown as ToolbarActionMap;
   }, [erpMode, isSaving, savedInvoiceId, isPosted, isPrintEnabled, config, navHasRecord, navHasPrevious, navHasNext, navHandlers]);
+  const { label: holdLabel, ask: askHold, dialog: holdDialog } = usePostingHold(config.canPost !== false && savedInvoiceId !== null && documentStatus !== "draft" ? { table: config.docCategory === "purchase" ? "purchase" : "sale", id: savedInvoiceId, number: invoiceNumber } : null, isPosted);
   const toolbarTools = useMemo(() => {
     const canPost = config.canPost !== false;
     const hasSaved = savedInvoiceId !== null;
     return [
       { id: "post", label: "ترحيل المستند", enabled: canPost && hasSaved && !isPosted, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : undefined, onClick: () => { if (!_tbRef.current.savedInvoiceId) { toast.warning("يجب حفظ المستند أولاً"); return; } _tbRef.current.setShowPostingPreview(true); } },
-      { id: "unpost", label: "إلغاء ترحيل المستند", enabled: canPost && hasSaved && isPosted, disabledReason: !canPost ? "غير متاح" : !isPosted ? "المستند غير مرحّل" : undefined, onClick: () => { const s = _tbRef.current; if (!s.savedInvoiceId) return; if (window.confirm("هل أنت متأكد من إلغاء ترحيل هذا المستند؟")) s.unpostMutation.mutate({ invoiceId: s.savedInvoiceId! }); } },
-      { id: "suspend", label: "تعليق الترحيل", enabled: false, disabledReason: "قريباً" },
+      { id: "suspend", label: holdLabel, enabled: canPost && hasSaved && !isPosted && documentStatus !== "draft", disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : "المسودة لا تُرحَّل", onClick: askHold },
       { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", badge: savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: config.docCategory, id: savedInvoiceId }} />, onClick: () => setShowRelated(true) },
       { id: "activity", label: "نشاط المستخدمين", enabled: false, disabledReason: "قريباً" },
       { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "قريباً" },
     ];
-  }, [config, savedInvoiceId, isPosted]);
+  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel]);
   useToolbarActions(toolbarActions, toolbarTools);
 
   // ─── Render ────────────────────────────────────────────────────────────────
@@ -2235,6 +2224,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
       `}</style>
 
+      {holdDialog}
       {showRelated && savedInvoiceId && <RelatedDocumentsWindow doc={{ kind: config.docCategory, id: savedInvoiceId }} title={invoiceNumber} onClose={() => setShowRelated(false)} />}
 
       {isPaid && (

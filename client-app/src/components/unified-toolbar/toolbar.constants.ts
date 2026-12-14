@@ -116,3 +116,6 @@ export function getToolIcon(id: string): LucideIcon {
       return Settings2;
   }
 }
+
+/** Why an invoice has no unposting of its own. */
+export const UNPOST_ELSEWHERE = "إلغاء الترحيل من الحسابات ← مركز الترحيل ← إلغاء الترحيل";

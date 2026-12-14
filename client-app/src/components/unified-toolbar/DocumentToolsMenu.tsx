@@ -6,7 +6,6 @@ import { t } from "@/shared/lib/translations";
 export type DocumentToolsAction =
   | "reverse"
   | "post"
-  | "unpost"
   | "suspend"
   | "related"
   | "activity"
@@ -26,9 +25,10 @@ export interface DocumentToolsMenuProps {
   related?: React.ReactNode;
   /** How many they are, beside the tool. */
   relatedCount?: React.ReactNode;
-  /** What posting and unposting do on this screen, in place of the menu's preview. */
+  /** What posting does on this screen, in place of the menu's preview. Unposting is done in the posting center, with what was posted after. */
   onPost?: () => void;
-  onUnpost?: () => void;
+  /** «تعليق الترحيل» of this document (usePostingHold). */
+  hold: { label: string; ask: () => void };
 }
 
 type DialogState = DocumentToolsAction | null;
@@ -37,7 +37,6 @@ const labels = {
   ar: {
     reverse: "عكس المستند",
     post: "ترحيل المستند",
-    unpost: "إلغاء ترحيل المستند",
     suspend: "تعليق ترحيل المستند",
     related: "مستندات مرتبطة",
     activity: "نشاط المستخدمين",
@@ -47,16 +46,12 @@ const labels = {
     back: "رجوع",
     continue: "متابعة",
     postConfirm: "ترحيل",
-    unpostConfirm: "إلغاء الترحيل",
-    suspendConfirm: "تعليق الترحيل",
     currentType: "نوع المستند الحالي",
     number: "رقم المستند",
     status: "حالة المستند",
     reverseTarget: "المستند العكسي الذي سيتم إنشاؤه",
     reverseTargetValue: "مردود مبيعات جديد مرتبط بهذا المستند",
     postWarning: "سيؤدي الترحيل إلى منع تعديل المستند حتى يتم إلغاء الترحيل.",
-    reason: "السبب",
-    requiredReason: "السبب مطلوب",
     relationType: "نوع العلاقة",
     date: "التاريخ",
     debit: "مدين",
@@ -84,7 +79,6 @@ const labels = {
   en: {
     reverse: "Reverse Document",
     post: "Post Document",
-    unpost: "Unpost Document",
     suspend: "Suspend Document Posting",
     related: "Related Documents",
     activity: "User Activity",
@@ -94,16 +88,12 @@ const labels = {
     back: "Back",
     continue: "Continue",
     postConfirm: "Post",
-    unpostConfirm: "Unpost",
-    suspendConfirm: "Suspend Posting",
     currentType: "Current document type",
     number: "Document number",
     status: "Document status",
     reverseTarget: "Reversal document to be created",
     reverseTargetValue: "New sales return linked to this document",
     postWarning: "Posting will prevent edits until the document is unposted.",
-    reason: "Reason",
-    requiredReason: "A reason is required",
     relationType: "Relation",
     date: "Date",
     debit: "Debit",
@@ -177,16 +167,14 @@ export function useDocumentToolsMenu({
   related,
   relatedCount,
   onPost,
-  onUnpost,
+  hold,
 }: DocumentToolsMenuProps) {
   const text = labels[isAr ? "ar" : "en"];
   const lang = isAr ? "ar" : "en";
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [reason, setReason] = useState("");
 
   const close = useCallback(() => {
     setDialog(null);
-    setReason("");
   }, []);
   const open = useCallback((action: DocumentToolsAction) => {
     setDialog(action);
@@ -196,7 +184,6 @@ export function useDocumentToolsMenu({
   const disabledReason = useCallback((action: DocumentToolsAction) => {
     if (!isSaved) return isAr ? "يجب حفظ المستند أولًا" : "Save the document first";
     if (action === "post" && isPosted) return isAr ? "المستند مرحّل بالفعل" : "Document is already posted";
-    if (action === "unpost" && !isPosted) return isAr ? "المستند غير مرحّل" : "Document is not posted";
     if (action === "suspend" && isPosted) return isAr ? "لا يمكن تعليق مستند مرحّل" : "A posted document cannot be suspended";
     return undefined;
   }, [isAr, isPosted, isSaved]);
@@ -204,26 +191,25 @@ export function useDocumentToolsMenu({
   const toolTranslationKeys = {
     reverse: "tbReverse",
     post: "tbPost",
-    unpost: "tbUnpost",
     suspend: "tbSuspendPosting",
     related: "tbRelatedDocs",
     activity: "tbUserActivity",
     attachments: "tbAttachments",
   } as const;
   const toolIds: DocumentToolsAction[] = [
-    "reverse", "post", "unpost", "suspend", "related", "activity", "attachments",
+    "reverse", "post", "suspend", "related", "activity", "attachments",
   ];
   const tools = useMemo<ToolbarToolItem[]>(
-    () => toolIds.map((id, index) => ({
+    () => toolIds.map((id) => ({
       id,
-      label: t(lang, toolTranslationKeys[id]),
+      label: id === "suspend" && isAr ? hold.label : t(lang, toolTranslationKeys[id]),
       enabled: !disabledReason(id),
       disabledReason: disabledReason(id),
-      separatorBefore: index === 4,
+      separatorBefore: id === "related",
       badge: id === "related" ? relatedCount : undefined,
-      onClick: () => (id === "post" && onPost ? onPost() : id === "unpost" && onUnpost ? onUnpost() : open(id)),
+      onClick: () => (id === "post" && onPost ? onPost() : id === "suspend" ? hold.ask() : open(id)),
     })),
-    [disabledReason, lang, open, onPost, onUnpost, relatedCount],
+    [disabledReason, lang, open, onPost, hold.label, relatedCount],
   );
 
   const renderDialog = () => {
@@ -244,35 +230,17 @@ export function useDocumentToolsMenu({
         </Modal>
       );
     }
-    if (dialog === "post" || dialog === "unpost") {
-      const isUnpost = dialog === "unpost";
+    if (dialog === "post") {
       return (
-        <Modal title={isUnpost ? text.unpost : text.post} onClose={close} isAr={isAr}>
+        <Modal title={text.post} onClose={close} isAr={isAr}>
           <div className="grid gap-3 text-sm">
             <InfoRow label={text.number} value={documentNumber || "—"} />
             <InfoRow label={text.status} value={documentStatus || "—"} />
-            {!isUnpost && <p className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-800">{text.postWarning}</p>}
+            <p className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-800">{text.postWarning}</p>
             <p className="rounded border border-sky-200 bg-sky-50 p-3 text-sky-800">{text.previewOnly}</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={close} className="rounded border px-4 py-2 text-sm">{text.cancel}</button>
-              <button type="button" onClick={close} className="rounded bg-[#406B93] px-4 py-2 text-sm text-white">{isUnpost ? text.unpostConfirm : text.postConfirm}</button>
-            </div>
-          </div>
-        </Modal>
-      );
-    }
-    if (dialog === "suspend") {
-      return (
-        <Modal title={text.suspend} onClose={close} isAr={isAr}>
-          <div className="grid gap-3 text-sm">
-            <label className="grid gap-1">
-              <span className="font-semibold">{text.reason}</span>
-              <textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={4} className="rounded border p-2" autoFocus />
-            </label>
-            {!reason.trim() && <p className="text-xs text-red-600">{text.requiredReason}</p>}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={close} className="rounded border px-4 py-2 text-sm">{text.cancel}</button>
-              <button type="button" disabled={!reason.trim()} onClick={close} className="rounded bg-[#406B93] px-4 py-2 text-sm text-white disabled:opacity-50">{text.suspendConfirm}</button>
+              <button type="button" onClick={close} className="rounded bg-[#406B93] px-4 py-2 text-sm text-white">{text.postConfirm}</button>
             </div>
           </div>
         </Modal>

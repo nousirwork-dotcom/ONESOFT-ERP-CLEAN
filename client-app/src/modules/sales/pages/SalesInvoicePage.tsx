@@ -15,6 +15,8 @@ import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Hand, LayoutList, Plus, Save, X } from "lucide-react";
 import { TouchPad, TouchSide, type TouchItem } from "../components/InvoiceTouchPanel";
 import { usePrintOnSave } from "@/shared/hooks/usePrintOnSave";
+import { UNPOST_ELSEWHERE } from "@/components/unified-toolbar/toolbar.constants";
+import { usePostingHold } from "@/shared/components/PostingHold";
 import { RelatedCount } from "@/shared/components/RelatedDocuments";
 import { InvoiceRelatedDocs } from "../components/InvoiceReceipt";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
@@ -721,32 +723,6 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     onError: (e) => toast.error(`خطأ في الترحيل: ${e.message}`),
   });
 
-  const unpostMutation = trpc.posting.unpostSalesInvoice.useMutation({
-    onSuccess: () => {
-      toast.success("تم إلغاء الترحيل");
-      setIsPosted(false);
-    },
-    onError: (e) => toast.error(`خطأ في إلغاء الترحيل: ${e.message}`),
-  });
-
-  const handleRepost = useCallback(() => {
-    if (!savedInvoiceId) return;
-    if (!window.confirm("سيتم حذف القيد الحالي وإنشاء قيد جديد بالأرقام الصحيحة. هل تريد المتابعة؟")) return;
-    unpostMutation.mutate({ invoiceId: savedInvoiceId }, {
-      onSuccess: () => {
-        setIsPosted(false);
-        postMutation.mutate({ invoiceId: savedInvoiceId }, {
-          onSuccess: () => {
-            toast.success("تمت إعادة الترحيل بنجاح");
-            setIsPosted(true);
-            setShowPostingPreview(false);
-          },
-          onError: (e) => toast.error(`خطأ في إعادة الترحيل: ${e.message}`),
-        });
-      },
-      onError: (e) => toast.error(`خطأ في إلغاء الترحيل القديم: ${e.message}`),
-    });
-  }, [savedInvoiceId, unpostMutation, postMutation]);
 
   const deleteMutation = trpc.salesInvoices.delete.useMutation({
     onSuccess: () => {
@@ -1788,7 +1764,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   _sipRef.current = {
     navHandlers,
     erpMode, isDirty, savedInvoiceId, isPosted, handleNew, handleSave, handleSaveDraft,
-    handleDelete, handleDuplicate, handleRepost, createMutation, unpostMutation,
+    handleDelete, handleDuplicate, createMutation,
     allInvoicesQuery, navInvoiceId, setNavInvoiceId, setErpMode, requestWorkClose,
     setShowPostingPreview, setShowPrintModal, setShowSendPanel, nextNumberQuery,
     canUseSellerIdentityForPrint, sellerSnapshotWarning,
@@ -1811,7 +1787,6 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     next:      () => _sipRef.current.navHandlers.next(),
     last:      () => _sipRef.current.navHandlers.last(),
     approve:   () => { toast.success("تم الاعتماد"); },
-    cancel: () => { const s = _sipRef.current; if (!s.savedInvoiceId) return; if (window.confirm("هل أنت متأكد من إلغاء ترحيل هذه الفاتورة؟")) s.unpostMutation.mutate({ invoiceId: s.savedInvoiceId }); },
     preview:   () => { const s = _sipRef.current; if (!s.savedInvoiceId) { toast.warning("يجب حفظ الفاتورة أولاً"); return; } s.setShowPostingPreview(true); },
     send:      () => { const s = _sipRef.current; if (!s.savedInvoiceId) { toast.warning("يجب حفظ الفاتورة أولاً قبل الإرسال"); return; } s.setShowSendPanel(true); },
     print:     () => {
@@ -1837,11 +1812,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     hasPrevious: navHasPrevious,
     hasNext:     navHasNext,
     isApproved: isPosted,
+    cancelElsewhere: UNPOST_ELSEWHERE,
     isBusy:     createMutation.isPending || updateMutation.isPending,
   }), [erpMode, isDirty, savedInvoiceId, isPosted, createMutation.isPending, updateMutation.isPending, navHasRecord, navHasPrevious, navHasNext]);
 
   const hasReceipt = paidAmount > 0.005;
   const relatedCount = useMemo(() => (savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: "sales", id: savedInvoiceId }} extra={hasReceipt ? 1 : 0} />), [savedInvoiceId, hasReceipt]);
+  const postingHold = usePostingHold(savedInvoiceId !== null && invoiceStatus !== "draft" ? { table: "sale", id: savedInvoiceId, number: invoiceNumber } : null, isPosted);
   const documentTools = useDocumentToolsMenu({
     documentType: "sales_invoice",
     documentTypeLabel: "فاتورة مبيعات",
@@ -1852,7 +1829,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     isSaved: savedInvoiceId !== null,
     isAr,
     onPost: sipHandlers.preview,
-    onUnpost: sipHandlers.cancel,
+    hold: postingHold,
     relatedCount,
     // The receipt of what was paid on the invoice, numbered as the invoice.
     related: savedInvoiceId === null ? undefined : <InvoiceRelatedDocs invoiceId={savedInvoiceId} receipt={hasReceipt ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
@@ -3002,6 +2979,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       )}
 
       {documentTools.dialog}
+      {postingHold.dialog}
 
       {/* ── شاشة الدفع ──────────────────────────────────────────────────── */}
       {showPaymentModal && (

@@ -1,3 +1,4 @@
+import { HoldDialog, type HoldDoc } from "@/shared/components/PostingHold";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { useState } from "react";
@@ -8,10 +9,11 @@ import { ACTION, CELL as cell, Counters, duration, Field, keyOf, MAX_ROWS, money
 
 /** Choices and preview on one side; the run's progress and results on the other. */
 
+const HOLD = "whitespace-nowrap rounded border border-stone-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-stone-100 disabled:opacity-40";
 type Grouping = "by_day" | "by_type" | "by_entry";
 type OnError = "stop" | "continue";
 type PeriodDocument = { type: PostingKind; table: "purchase" | "sale" | "stock" | "receipt" | "payment" | "entry" | "count"; id: number; number: string; day: string; party: string; total: number };
-type Preview = { documents: PeriodDocument[]; excluded: Array<PeriodDocument & { reason: string }> };
+type Preview = { documents: PeriodDocument[]; excluded: Array<PeriodDocument & { reason: string; onHold: boolean }> };
 type RunResult = {
   runId: string;
   testOnly: boolean;
@@ -63,6 +65,7 @@ export default function PostingRunTab() {
   const [previewing, setPreviewing] = useState(false);
   const [active, setActive] = useState<{ runId: string; total: number } | null>(null);
   const [result, setResult] = useState<RunResult | null>(null);
+  const [holding, setHolding] = useState<{ doc: HoldDoc; held: boolean } | null>(null);
   // The period the shown result belongs to; the fields may change after it.
   const [printedPeriod, setPrintedPeriod] = useState("");
 
@@ -264,7 +267,7 @@ export default function PostingRunTab() {
                           onChange={() => setPicked(picked.size === documents.length ? new Set() : new Set(documents.map(keyOf)))} /></th>
                       )}
                       <th className="w-8 text-center">#</th><th className={cell}>نوع المستند</th><th className={cell}>رقم المستند</th>
-                      <th className={cell}>التاريخ</th><th className={cell}>العميل / المورد / السبب</th><th className="px-2 py-1 text-left">الإجمالي</th>
+                      <th className={cell}>التاريخ</th><th className={cell}>العميل / المورد / السبب</th><th className="px-2 py-1 text-left">الإجمالي</th><th className={cell}><span className="sr-only">تعليق الترحيل</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -277,6 +280,7 @@ export default function PostingRunTab() {
                         <td className={`${cell} font-mono whitespace-nowrap`}>{d.day}</td>
                         <td className={cell}>{d.party}</td>
                         <td className="px-2 py-1 text-left font-mono">{money(d.total)}</td>
+                        <td className={cell}><button type="button" disabled={busy || isBranch} className={HOLD} aria-label={`تعليق ترحيل ${d.number}`} onClick={() => setHolding({ doc: d, held: false })}>تعليق</button></td>
                       </tr>
                     ))}
                   </tbody>
@@ -291,13 +295,14 @@ export default function PostingRunTab() {
           <Panel title={`مستبعد من الترحيل (${preview.excluded.length})`}>
             <p className="mb-2 text-slate-500">مستندات لا يرحّلها المركز. لا تُحسب أخطاء ولا توقف الترحيل.</p>
             <table className="w-full text-[11px]">
-              <thead style={{ background: HEAD_BG }}><tr><th className={cell}>رقم المستند</th><th className={cell}>التاريخ</th><th className={cell}>السبب</th></tr></thead>
+              <thead style={{ background: HEAD_BG }}><tr><th className={cell}>رقم المستند</th><th className={cell}>التاريخ</th><th className={cell}>السبب</th><th className={cell}><span className="sr-only">فك التعليق</span></th></tr></thead>
               <tbody>
                 {preview.excluded.slice(0, MAX_ROWS).map((d) => (
                   <tr key={keyOf(d)} className="border-b" style={{ borderColor: "var(--tone-F0EDE8)" }}>
                     <td className={`${cell} font-mono`} dir="ltr">{d.number || d.id}</td>
                     <td className={`${cell} font-mono whitespace-nowrap`}>{d.day}</td>
                     <td className={cell}>{d.reason}</td>
+                    <td className={cell}>{d.onHold && <button type="button" disabled={busy || isBranch} className={HOLD} aria-label={`فك تعليق ${d.number}`} onClick={() => setHolding({ doc: d, held: true })}>فك التعليق</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -306,6 +311,7 @@ export default function PostingRunTab() {
         )}
       </div>
 
+      {holding && <HoldDialog {...holding} onDone={() => void doPreview()} onClose={() => setHolding(null)} />}
       <Panel title="متابعة الترحيل والنتائج">
         {active && (
           <div aria-live="polite">

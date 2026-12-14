@@ -1904,6 +1904,23 @@ async function main() {
     }
     pass('the chart: codes and places change, entries follow; another chart takes its place with every entry on it');
 
+    // ── «تعليق الترحيل»: one document left out until it is released ──
+    {
+      const first = await saveSale('HOLD-1', 1, '2026-01-20'); const second = await saveSale('HOLD-2', 1, '2026-01-20'); const doc = { table: 'sale' as const, id: first };
+      const period = { fromDate: '2026-01-20', toDate: '2026-01-20', typeOrder: ['sale' as const] };
+      await caller.dailyPosting.postHold({ ...doc, held: true, reason: 'مراجعة السعر' }); assert((await caller.dailyPosting.holdOf(doc))?.reason === 'مراجعة السعر', 'the hold is told, with its reason');
+      const seen = await caller.dailyPosting.preview(period); const left = seen.excluded.find((d) => d.id === first);
+      assert(left?.onHold && left.reason.includes('الترحيل معلّق: مراجعة السعر') && !seen.documents.some((d) => d.id === first) && seen.documents.some((d) => d.id === second), 'the held one is left out, the other waits');
+      await refused(() => caller.posting.postSalesInvoice({ invoiceId: first }), 'الترحيل معلّق: مراجعة السعر', 'the document\'s own button');
+      const run = await caller.dailyPosting.run({ ...period, only: [{ table: 'sale', id: first }, { table: 'sale', id: second }] }); assert(run.completed && run.posted.length === 1 && run.posted[0].id === second, 'a run posts the other and is not stopped');
+      await refused(() => caller.dailyPosting.postHold({ table: 'sale', id: second, held: true }), 'مرحَّل بالفعل', 'holding a posted document');
+      await caller.dailyPosting.postHold({ ...doc, held: false }); assert(await caller.dailyPosting.holdOf(doc) === null, 'released'); await caller.posting.postSalesInvoice({ invoiceId: first });
+      const back = await caller.dailyPosting.unpostPreview({ kind: 'sale', number: (await q(client, 'SELECT invoice_number FROM sales_invoices WHERE id = $1', [second])).rows[0].invoice_number, sameWarehouse: true }); assert(back.documents.length === 2 && back.documents[0].id === first && back.documents[1].id === second, 'unposting the earlier one shows the later one with it');
+      for (const id of [first, second]) await caller.posting.unpostSalesInvoice({ invoiceId: id });
+      for (const id of [first, second]) await caller.salesInvoices.delete({ id });
+    }
+    pass('posting on hold: the document is passed over until it is released');
+
     // ── «توقيف الاستخدام»: a product out of use ──
     {
       const { assertInUse } = await import('../src/lib/stoppedProducts.js'); const { asLateSale } = await import('../src/lib/lateSale.js'); const { db: stopDb } = await import('../src/db.js');

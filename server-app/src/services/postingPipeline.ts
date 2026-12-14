@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import type { DbClient } from './PostingEngine.js';
 import { assertNotHeld, isHeld } from './approvals.js';
+import { holdText, postingHold, setPostingHold } from './postingHolds.js';
 import {
   postPurchaseDocument, postSalesDocument, unpostPurchaseDocument, unpostSalesDocument,
   type PostingUser,
@@ -247,6 +248,8 @@ async function checkPost(
     throw new Error('هذا النوع يُرحَّل من مركز الترحيل فقط حسب قواعد الترحيل');
   }
   await assertNotHeld(client, orgId, table, id);
+  const hold = await postingHold(client, orgId, table, id);
+  if (hold) throw new Error(`${holdText(hold)}. فُك التعليق أولًا ثم رحّل المستند`);
   await assertCenter(client);
   await assertOpenDays(client, orgId, doc.day);
   // A test tries each document alone, so the purchases before it are not posted yet.
@@ -414,11 +417,25 @@ export async function postAfterSave(user: PostingUser, table: PostingTable, id: 
     if (doc.status === 'draft' || doc.status === 'cancelled') return { isPosted: false };
     if (await isHeld(db, user.orgId, table, id)) return { isPosted: false, needsApproval: true };
     if (doc.rule.mode !== 'auto' || await isBranchServer()) return { isPosted: false };
+    if (await postingHold(db, user.orgId, table, id)) return { isPosted: false };
     const result = await postDocument(user, table, id, { trigger: 'auto' });
     return { isPosted: true, autoPostedEntryNumber: result.entryNumber ?? undefined };
   } catch (error) {
     return { isPosted: false, postingError: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Keeps a saved, unposted document from being posted, or releases it. */
+export async function holdPosting(user: PostingUser, table: PostingTable, id: number, held: boolean, reason?: string) {
+  await db.transaction(async (tx) => {
+    const client = tx as unknown as DbClient;
+    const doc = await loadDocument(client, user.orgId, table, id, true);
+    if (!doc) throw new Error('المستند غير موجود');
+    if (held && !doc.kind) throw new Error('هذا النوع من المستندات لا يُرحَّل، فلا يُعلَّق ترحيله');
+    if (held && doc.isPosted) throw new Error('المستند مرحَّل بالفعل. ألغِ ترحيله أولًا ثم علّقه');
+    await assertCenter(client);
+    await setPostingHold(client, user, table, id, held, reason);
+  });
 }
 
 export const newPostingRunId = () => randomUUID();

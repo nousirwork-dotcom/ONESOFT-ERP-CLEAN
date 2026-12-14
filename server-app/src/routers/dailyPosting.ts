@@ -3,9 +3,10 @@ import { sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import {
-  documentsOfRun, KIND_TABLE, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
+  documentsOfRun, holdPosting, KIND_TABLE, newPostingRunId, POSTING_KINDS, postDocument, postingRules, postingSettings, rowsOf,
   testDocument, unpostDocument, type PostingKind,
 } from '../services/postingPipeline.js';
+import { holdText, postingHold, postingHolds } from '../services/postingHolds.js';
 import { countWarnings, documentWarnings, financialWarnings, stockVoucherWarnings } from '../services/postingChecks.js';
 
 /**
@@ -45,7 +46,9 @@ type PeriodDocument = {
   party: string;
   total: number;
 };
-type ExcludedDocument = PeriodDocument & { reason: string };
+type ExcludedDocument = PeriodDocument & { reason: string; /** Left out by «تعليق الترحيل». */ onHold: boolean };
+
+const documentInput = z.object({ table: z.enum(DOCUMENT_TABLES), id: z.number().int().positive() });
 
 const periodInput = z.object({
   fromDate: z.string(),
@@ -300,6 +303,7 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     SELECT DISTINCT ON (doc_table, document_id) doc_table, document_id, status FROM document_approvals
     WHERE org_id = ${orgId} ORDER BY doc_table, document_id, id DESC`);
   const held = new Map(open.filter((row) => row.status !== 'approved').map((row) => [`${row.doc_table}:${row.document_id}`, row.status]));
+  const onHold = await postingHolds(db, orgId);
   const excludedReason = (row: Record<string, unknown>): string | null => {
     const bookMode = row.posting_rule_mode;
     if (row.status === 'draft') return 'مسودة لم تُعتمد بعد. اعتمدها ثم رحّلها.';
@@ -311,6 +315,7 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     return null;
   };
   const toDoc = (table: PeriodDocument['table']) => (row: Record<string, unknown>) => ({
+    hold: onHold.get(`${engineTable(table)}:${row.id}`) ?? null,
     doc: {
       type: String(row.type) as PostingKind,
       table,
@@ -338,8 +343,9 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
   });
   const documents: PeriodDocument[] = [];
   const excluded: ExcludedDocument[] = [];
-  for (const { doc, reason } of all) {
-    if (reason) excluded.push({ ...doc, reason });
+  for (const { doc, reason, hold } of all) {
+    const left = [hold && `${holdText(hold)}.`, reason].filter(Boolean).join(' ');
+    if (left) excluded.push({ ...doc, reason: left, onHold: !!hold });
     else documents.push(doc);
   }
   return { documents, excluded };
@@ -403,6 +409,14 @@ export const dailyPostingRouter = router({
         stoppedAt: outcome.stoppedAt,
       };
     }),
+
+  /** Whether a document's posting is on hold, and why. */
+  holdOf: protectedProcedure.input(documentInput).query(({ ctx, input }) => postingHold(db, ctx.user.orgId, engineTable(input.table), input.id)),
+
+  /** «تعليق الترحيل»: runs pass the document over, and its own button refuses, until it is released. */
+  postHold: protectedProcedure
+    .input(documentInput.extend({ held: z.boolean(), reason: z.string().trim().max(300).optional() }))
+    .mutation(async ({ ctx, input }) => { await holdPosting(ctx.user, engineTable(input.table), input.id, input.held, input.reason); return { held: input.held }; }),
 
   /** Live counters of a run in progress. */
   progress: protectedProcedure
