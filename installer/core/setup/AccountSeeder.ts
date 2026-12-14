@@ -241,7 +241,7 @@ const ACCOUNTS: AccountSeed[] = [
   { code: '210406', name: 'بدل تذاكر مستحق', type: 'liabilities', nature: 'credit', level: 4, parentCode: '2104', isParent: false, allowPosting: true },
   { code: '210407', name: 'بدل اجازة مستحق', type: 'liabilities', nature: 'credit', level: 4, parentCode: '2104', isParent: false, allowPosting: true },
   { code: '210501', name: 'مخرجات ضريبة القيمة المضافة(المبيعات)', type: 'liabilities', nature: 'credit', level: 4, parentCode: '2105', isParent: false, allowPosting: true },
-  { code: '210502', name: 'مخرجات ضريبة القيمة المضافة(المشتريات)', type: 'liabilities', nature: 'debit', level: 4, parentCode: '2105', isParent: false, allowPosting: true },
+  { code: '210502', name: 'مدخلات ضريبة القيمة المضافة (المشتريات)', type: 'liabilities', nature: 'debit', level: 4, parentCode: '2105', isParent: false, allowPosting: true },
   { code: '210503', name: 'ضريبة القيمة المضافة المدخلات (المصروفات)', type: 'liabilities', nature: 'debit', level: 4, parentCode: '2105', isParent: false, allowPosting: true },
   { code: '210504', name: 'ضريبة القيمة المضافة السداد', type: 'liabilities', nature: 'credit', level: 4, parentCode: '2105', isParent: false, allowPosting: true },
   { code: '210701', name: 'دائنون متنوعون', type: 'liabilities', nature: 'credit', level: 4, parentCode: '2107', isParent: false, allowPosting: true },
