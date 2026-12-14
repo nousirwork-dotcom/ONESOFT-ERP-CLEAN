@@ -54,7 +54,6 @@ type JournalForm = {
   taxAccountId: string; discountAccountId: string;
   issuanceJournalType: string; issuanceJournalBookId: string;
   issuanceInventoryDocType: string; issuanceInventoryDocBookId: string;
-  allowUnpost: boolean; allowEditAfterPost: boolean;
   printPageSize: string; thermalPrint: boolean; thermalWidth: string;
   trackQuantity: boolean; noTax: boolean; salesmanStats: boolean;
   itemStats: boolean; customerSupplierStats: boolean;
@@ -120,7 +119,6 @@ const EMPTY: JournalForm = {
   taxAccountId: "", discountAccountId: "",
   issuanceJournalType: "", issuanceJournalBookId: "",
   issuanceInventoryDocType: "", issuanceInventoryDocBookId: "",
-  allowUnpost: true, allowEditAfterPost: false,
   printPageSize: "A4", thermalPrint: false, thermalWidth: "80mm",
   trackQuantity: false, noTax: false, salesmanStats: false,
   itemStats: false, customerSupplierStats: false,
@@ -601,8 +599,6 @@ function dbToForm(j: DBJournal): JournalForm {
     issuanceJournalBookId:     ic.journalBookId          ?? "",
     issuanceInventoryDocType:  ic.inventoryDocType       ?? "",
     issuanceInventoryDocBookId:ic.inventoryDocBookId     ?? "",
-    allowUnpost:         (j as any).allowUnpost         ?? true,
-    allowEditAfterPost:  (j as any).allowEditAfterPost  ?? false,
     printPageSize:       oc.printPageSize       ?? "A4",
     thermalPrint:        oc.thermalPrint        ?? false,
     thermalWidth:        oc.thermalWidth        ?? "80mm",
@@ -877,9 +873,7 @@ export default function DocumentJournalsPage() {
       creditAccountId:   form.creditAccountId   ? parseInt(form.creditAccountId)   : null,
       taxAccountId:      form.taxAccountId      ? parseInt(form.taxAccountId)      : null,
       discountAccountId: form.discountAccountId ? parseInt(form.discountAccountId) : null,
-      allowUnpost:       form.allowUnpost,
       requireCustomer:   form.requireCustomer,
-      allowEditAfterPost:form.allowEditAfterPost,
       issuanceConfig:    (form.issuanceJournalType || form.issuanceJournalBookId || form.issuanceInventoryDocType || form.issuanceInventoryDocBookId) ? {
         journalEntryType: form.issuanceJournalType      || null,
         journalBookId:    form.issuanceJournalBookId    || null,
@@ -1744,15 +1738,6 @@ export default function DocumentJournalsPage() {
                 </div>
                 {missingIssued.length > 0 && <p role="alert" className="mt-3 text-[12px] text-destructive">مطلوب: {missingIssued.map(key => ISSUED_FIELDS[key]).join("، ")}. منها يأخذ القيد وسند المخزون رقميهما، وبدونها لا تُرحَّل فواتير الدفتر.</p>}
               </P>
-
-              {/* قسم 3: خيارات المستند */}
-              <P title="خيارات المستند">
-                <div className="space-y-2">
-                  <CB label="السماح بفك الترحيل"              checked={form.allowUnpost}        onChange={v => set("allowUnpost", v)} />
-                  <CB label="السماح بالتعديل بعد الترحيل"     checked={form.allowEditAfterPost}  onChange={v => set("allowEditAfterPost", v)} />
-                </div>
-              </P>
-
             </div>
             )}
 
