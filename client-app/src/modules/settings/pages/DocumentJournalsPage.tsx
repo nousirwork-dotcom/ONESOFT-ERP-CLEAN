@@ -137,6 +137,10 @@ const EMPTY: JournalForm = {
 };
 
 type AccountLinkRow = { id: string; description: string; postingName: string; accountId: number | null; postingSide: string; };
+/** Documents that make an entry and a stock voucher at posting, and the choices that say in which books. */
+const ISSUING_TYPES = ["sales_invoice", "sales_return", "purchase_invoice", "purchase_return"];
+const ISSUED_FIELDS = { issuanceJournalType: "نوع القيد", issuanceJournalBookId: "دفتر القيد", issuanceInventoryDocType: "نوع مستند المخزون", issuanceInventoryDocBookId: "دفتر مستند المخزون" } as const;
+
 const blankLink = (id: string): AccountLinkRow => ({ id, description: "", postingName: "", accountId: null, postingSide: "" });
 const isBlankLink = (link: AccountLinkRow) => !link.postingName && link.accountId == null;
 
@@ -822,9 +826,17 @@ export default function DocumentJournalsPage() {
     setView("form");
   }, [showLinks]);
 
+  /** What posting this book's documents needs and is still empty: without it they are saved but never posted. */
+  const missingIssued = ISSUING_TYPES.includes(form.docType || selectedType) ? (Object.keys(ISSUED_FIELDS) as Array<keyof typeof ISSUED_FIELDS>).filter(key => !form[key]) : [];
+
   const handleSave = async (): Promise<boolean> => {
     if (editId != null && !isDirty) { notifyNoChanges(); return true; }
     if (!form.nameAr.trim()) { toast.error("إسم الدفتر بالعربي مطلوب"); return false; }
+    if (missingIssued.length) {
+      setActiveTab("issuance");
+      toast.error(`لم يُحفظ الدفتر. أكمل في «خصائص السندات المصدرة»: ${missingIssued.map(key => ISSUED_FIELDS[key]).join("، ")}`, { description: "منها يأخذ القيد وسند المخزون رقميهما عند الترحيل.", duration: 10_000 });
+      return false;
+    }
     const payload = {
       docType:        form.docType || selectedType,
       code:           form.fixedPart.trim() || form.nameAr.slice(0, 20) || "JRN",
@@ -1713,7 +1725,7 @@ export default function DocumentJournalsPage() {
                     </FS>
                   </R>
                   <R label="نوع مستند المخزون" lw={145}>
-                    <FS id="issuanceInventoryDocType" value={form.issuanceInventoryDocType} onValueChange={v => { set("issuanceInventoryDocType", v); set("issuanceInventoryDocBookId", ""); }}>
+                    <FS id="issuanceInventoryDocType" value={form.issuanceInventoryDocType} onValueChange={v => { set("issuanceInventoryDocType", v); if (allJournals.find(j => String(j.id) === String(form.issuanceInventoryDocBookId))?.docType !== v) set("issuanceInventoryDocBookId", ""); }}>
                       {DOC_TYPES.filter(dt => ["stock_issue_items","stock_receipt_items","stock_transfer","stock_receipt","stock_issue"].includes(dt.id))
                         .map(dt => <SelectItem key={dt.id} value={dt.id}>{dt.label}</SelectItem>)}
                     </FS>
@@ -1730,6 +1742,7 @@ export default function DocumentJournalsPage() {
                     </FS>
                   </R>
                 </div>
+                {missingIssued.length > 0 && <p role="alert" className="mt-3 text-[12px] text-destructive">مطلوب: {missingIssued.map(key => ISSUED_FIELDS[key]).join("، ")}. منها يأخذ القيد وسند المخزون رقميهما، وبدونها لا تُرحَّل فواتير الدفتر.</p>}
               </P>
 
               {/* قسم 3: خيارات المستند */}
