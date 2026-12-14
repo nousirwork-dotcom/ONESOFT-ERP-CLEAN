@@ -1,4 +1,7 @@
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { X, AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import { trpc } from "@/shared/lib/trpc";
 
 interface Props {
@@ -14,6 +17,10 @@ type PostingPreviewPartyData = {
   supplierName?: string | null;
 };
 
+/**
+ * The entry a document will make, and the button that posts it. Drawn over the whole
+ * program: inside the document's window, its title and command bars covered both ends.
+ */
 export default function PostingPreviewModal({ invoiceId, docCategory = "sales", onClose, onConfirmPost, isPosting }: Props) {
   const salesPreview = trpc.posting.previewSalesInvoice.useQuery(
     { invoiceId },
@@ -30,26 +37,40 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
     ? partyData?.supplierName
     : partyData?.customerName;
 
-  return (
+  const inFront = useIsTabInFront();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!inFront) return;
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    return () => before?.focus?.();
+  }, [inFront]);
+
+  // It belongs to its document's tab, and waits there while another is in front.
+  if (!inFront) return null;
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-4"
       style={{ background: "rgba(0,0,0,0.45)", direction: "rtl" }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+      // The keys are this window's: none reaches the document's shortcuts behind it.
+      onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") onClose(); }}
     >
       <div
-        className="bg-white rounded-lg shadow-2xl flex flex-col"
-        style={{ width: 640, maxHeight: "80vh", fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12 }}
+        ref={box} role="dialog" aria-modal="true" aria-label="معاينة القيد المحاسبي" tabIndex={-1}
+        className="flex max-h-full max-w-full flex-col rounded-lg bg-white shadow-2xl outline-none"
+        style={{ width: 640, fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: 12 }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b" style={{ background: "#406B93", borderRadius: "8px 8px 0 0" }}>
+        <div className="flex shrink-0 items-center justify-between px-4 py-2.5 border-b" style={{ background: "#406B93", borderRadius: "8px 8px 0 0" }}>
           <span className="text-white font-bold text-[13px]">معاينة القيد المحاسبي</span>
-          <button onClick={onClose} className="text-white/80 hover:text-white transition-colors">
+          <button type="button" aria-label="إغلاق" onClick={onClose} className="text-white/80 hover:text-white transition-colors">
             <X size={16} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {preview.isLoading && (
             <div className="text-center py-8 text-slate-400">جاري تحميل بيانات القيد...</div>
           )}
@@ -181,7 +202,7 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-t" style={{ background: "#F8F7F4" }}>
+        <div className="flex shrink-0 items-center justify-between px-4 py-2.5 border-t" style={{ background: "#F8F7F4" }}>
           <button
             onClick={onClose}
             className="px-4 py-1.5 text-[12px] rounded border border-slate-300 text-slate-600 hover:bg-slate-100 transition-colors"
@@ -200,6 +221,7 @@ export default function PostingPreviewModal({ invoiceId, docCategory = "sales", 
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
