@@ -2285,16 +2285,17 @@ type TAccount = {
 const isRootAccount = (rt: string | null | undefined) => rt === 'system_protected';
 
 const RecordTypeBadge = ({ rt }: { rt: string | null | undefined }) => (isRootAccount(rt)
-  ? <span className="shrink-0 rounded border border-border bg-muted px-1 text-[10px] text-muted-foreground">رئيسي</span> : null);
+  ? <span className="shrink-0 rounded border border-neutral-400 bg-white/60 px-1 text-[10px] text-foreground dark:bg-transparent">رئيسي</span> : null);
 
 const TREE_INDENT = 18;
 
+/** Greys of their own, not the theme's: the tree stands apart from the page in every theme. */
 const lvlBg = (l: number) => [
-  "", "bg-[var(--tone-EDE7DF)] border-b border-border", "bg-[var(--tone-F2F0EC)] border-b border-border/70",
-][Math.min(l, 5)] ?? "border-b border-border/50";
+  "", "bg-neutral-300 border-b border-neutral-400/60 dark:bg-neutral-700", "bg-neutral-200 border-b border-neutral-300 dark:bg-neutral-800",
+][Math.min(l, 5)] ?? "bg-white border-b border-neutral-200 dark:bg-transparent dark:border-neutral-700";
 
 const lvlText = (l: number) => [
-  "", "text-primary font-bold text-sm", "text-foreground font-bold text-xs",
+  "", "text-foreground font-bold text-sm", "text-foreground font-bold text-xs",
   "text-foreground font-semibold text-xs", "text-foreground/90 text-xs", "text-foreground/80 text-xs"
 ][Math.min(l, 5)] ?? "text-xs";
 
@@ -2457,7 +2458,7 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onEdit, onDelet
         </span>
 
         {/* level pill */}
-        <span className="text-[10px] text-muted-foreground w-4 text-center shrink-0">{account.level}</span>
+        <span className="text-[10px] text-foreground/70 w-4 text-center shrink-0">{account.level}</span>
 
         <span className="flex shrink-0 items-center gap-1" onDoubleClick={e => e.stopPropagation()}>
           <button type="button" aria-label={`تعديل ${account.code} ${account.name}`}
