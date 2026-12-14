@@ -10,15 +10,14 @@ import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 import type { AccountRow } from "./AccountCard";
 
 /**
- * Deletes the chart and puts another in its place: from sheets, the program's own,
- * or none. An account with movements or links on it is first given a place in the
+ * Deletes the chart by putting another in its place, from sheets or the program's
+ * own: there is no deleting it and leaving none. An account with movements or links on it is first given a place in the
  * new one; until each has one, nothing is deleted.
  */
-type Source = "file" | "base" | "empty";
+type Source = "file" | "base";
 const SOURCES: Array<[Source, string, string]> = [
   ["file", "من ملف Excel أو CSV", "فيه عمودا الكود والاسم. ويُقبل ملف المجموعات مع ملف الحسابات."],
   ["base", "الدليل الأساسي للبرنامج", "الدليل الذي تبدأ به الشركات الجديدة."],
-  ["empty", "دليل فارغ", "تضيف حساباته بنفسك. متاح ما دام لا شيء يستخدم الحسابات الحالية."],
 ];
 type Plan = RouterOutputs["accounts"]["removeChartPlan"];
 const FIELD = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
@@ -44,7 +43,7 @@ export default function ReplaceChartWindow({ onClose }: { onClose: () => void })
     const rows = list.flatMap(file => file.rows);
     if (now === "file" && !rows.length) { setChart([]); return; }
     try {
-      const next = now === "file" ? buildChart(rows) : now === "base" ? await utils.accounts.baseChart.fetch() : [];
+      const next = now === "file" ? buildChart(rows) : await utils.accounts.baseChart.fetch();
       const found = await planMut.mutateAsync({ chart: asSent(now, rows) });
       // Another source was chosen meanwhile.
       if (turn !== looking.current) return;
@@ -71,8 +70,7 @@ export default function ReplaceChartWindow({ onClose }: { onClose: () => void })
   // What needs a decision comes first: no place found, then a code that means something else.
   const listed = useMemo(() => [...(plan?.used ?? [])].sort((a, b) => Number(!!a.suggested) - Number(!!b.suggested) || Number(b.renamed) - Number(a.renamed)), [plan]);
   const waiting = plan?.used.filter(one => !places[one.id]) ?? [];
-  const blocked = source === "empty" && !!plan?.used.length;
-  const ready = !!plan && !waiting.length && !blocked;
+  const ready = !!plan && !waiting.length;
   const busy = planMut.isPending || replaceMut.isPending;
   const replace = async () => {
     setAsking(false);
@@ -86,11 +84,11 @@ export default function ReplaceChartWindow({ onClose }: { onClose: () => void })
 
   return (
     <>
-      <FormWindow wide icon={ListTree} title="حذف الدليل ووضع دليل آخر" hint="تُحذف الحسابات الحالية ويحل الدليل الجديد محلها، وتبقى القيود بمبالغها على حساباتها الجديدة."
+      <FormWindow wide icon={ListTree} title="حذف الدليل ووضع دليل آخر" hint="لا يُحذف الدليل إلا بدليل يحل محله، وتنتقل القيود بمبالغها إلى حساباته."
         saving={busy} disabled={!ready} submitLabel="استبدال الدليل" onClose={onClose} onSubmit={() => setAsking(true)}
         footer={<Button type="button" disabled={!ready || busy} onClick={() => setAsking(true)}>{replaceMut.isPending ? "جارٍ الاستبدال..." : "حذف الدليل الحالي ووضع الجديد"}</Button>}>
         <FormSection title="1. الدليل الجديد">
-          <div role="radiogroup" aria-label="مصدر الدليل الجديد" className="col-span-2 grid gap-2 md:grid-cols-3">
+          <div role="radiogroup" aria-label="مصدر الدليل الجديد" className="col-span-2 grid gap-2 md:grid-cols-2">
             {SOURCES.map(([value, label, hint]) => (
               <label key={value} className={`flex cursor-pointer gap-2 rounded-xl border p-3 text-sm ${source === value ? "border-primary bg-primary/5" : "bg-card"}`}>
                 <input type="radio" name="chart-source" className="mt-1" checked={source === value} disabled={replaceMut.isPending} onChange={() => choose(value)} />
@@ -114,8 +112,7 @@ export default function ReplaceChartWindow({ onClose }: { onClose: () => void })
           {plan && <p role="status" className="col-span-2 text-sm">الحالي <b>{plan.now}</b> حساب، والجديد <b>{plan.total}</b>، منها <b>{plan.added}</b> بأكواد جديدة.{plan.following > 0 && <> وتنتقل <b>{plan.following}</b> من حسابات العملاء والموردين والأصول مع حساباتها التجميعية.</>}</p>}
         </FormSection>
 
-        {blocked && <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-900">{plan!.used.length} حساب عليه حركة أو مرتبط بالدفاتر، فلا يصلح دليل فارغ. اختر ملفًا أو الدليل الأساسي لتنتقل إليه.</p>}
-        {!blocked && !!plan?.used.length && (
+        {!!plan?.used.length && (
           <FormSection title={`2. أين تنتقل الحسابات المستخدمة (${plan.used.length})`} hint="لا يُحذف حساب عليه حركة أو ارتباط قبل أن تحدد الحساب الذي يحل محله. راجع ما تغيّر معنى كوده.">
             <div className="col-span-2">
               <ListTable heads={["الحساب الحالي", "يستخدمه", "قيود", "يحل محله"]}>
@@ -143,7 +140,7 @@ export default function ReplaceChartWindow({ onClose }: { onClose: () => void })
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-right">حذف دليل الحسابات الحالي؟</AlertDialogTitle>
-            <AlertDialogDescription className="text-right leading-7">سيُحذف الدليل الحالي ({plan?.now} حساب) ويحل محله {source === "empty" ? "دليل فارغ" : `دليل من ${plan?.total} حساب`}، وتنتقل القيود والروابط إلى الحسابات البديلة. تُؤخذ نسخة احتياطية أولًا، ولا رجوع عن الحذف إلا باستعادتها.</AlertDialogDescription>
+            <AlertDialogDescription className="text-right leading-7">سيُحذف الدليل الحالي ({plan?.now} حساب) ويحل محله دليل من {plan?.total} حساب، وتنتقل القيود والروابط إلى الحسابات البديلة. تُؤخذ نسخة احتياطية أولًا، ولا رجوع عن الحذف إلا باستعادتها.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:justify-start">
             <AlertDialogAction className="bg-destructive text-white hover:bg-destructive/90" onClick={() => void replace()}>حذف ووضع الجديد</AlertDialogAction>

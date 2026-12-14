@@ -2393,22 +2393,20 @@ function TreeContextMenu({
 }
 
 // ─── Tree Node ────────────────────────────────────────────────────────────────
-function AccountTreeNode({ account, depth, selectedId, onSelect, onEdit, onDelete, onContextMenu }: {
-  account: TAccount;
-  depth: number;
+type TreeProps = {
+  /** The accounts under each account; under null, the roots. */
+  under: Map<number | null, TAccount[]>;
+  openIds: ReadonlySet<number>;
+  onToggle: (id: number) => void;
   selectedId: number | null;
   onSelect: (a: TAccount) => void;
   onEdit: (a: TAccount) => void;
-  onDelete: (id: number) => void;
   onContextMenu: (a: TAccount, e: React.MouseEvent) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
+};
+function AccountTreeNode({ account, depth, ...tree }: TreeProps & { account: TAccount; depth: number }) {
+  const { under, openIds, onToggle, selectedId, onSelect, onEdit, onContextMenu } = tree;
+  const expanded = openIds.has(account.id);
   const lvl = account.level ?? 1;
-
-  const childrenQ = trpc.accounts.children.useQuery(
-    { parentId: account.id },
-    { enabled: expanded && !!account.isParent, staleTime: 30_000 }
-  );
 
   const isSelected = selectedId === account.id;
 
@@ -2429,7 +2427,7 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onEdit, onDelet
               className="w-4 h-4 flex items-center justify-center rounded text-primary hover:bg-primary/10"
               aria-label={`${expanded ? "طي" : "فتح"} ${account.name}`} aria-expanded={expanded}
               onDoubleClick={e => e.stopPropagation()}
-              onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
+              onClick={e => { e.stopPropagation(); onToggle(account.id); }}
             >
               {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
             </button>
@@ -2475,45 +2473,8 @@ function AccountTreeNode({ account, depth, selectedId, onSelect, onEdit, onDelet
       </div>
 
       {/* children */}
-      {expanded && (
-        childrenQ.isLoading
-          ? <div className="text-[10px] text-slate-400 py-1.5 border-b border-slate-100"
-              style={{ paddingRight: `${8 + (depth + 1) * TREE_INDENT + 22}px` }}>
-              جاري التحميل...
-            </div>
-          : childrenQ.data?.map(child => (
-              <AccountTreeNode key={child.id} account={child} depth={depth + 1}
-                selectedId={selectedId} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete}
-                onContextMenu={onContextMenu} />
-            ))
-      )}
+      {expanded && under.get(account.id)?.map(child => <AccountTreeNode key={child.id} account={child} depth={depth + 1} {...tree} />)}
     </>
-  );
-}
-
-function AccountTreeRootView({ selectedId, onSelect, onEdit, onDelete, onContextMenu }: {
-  selectedId: number | null;
-  onSelect: (a: TAccount) => void;
-  onEdit: (a: TAccount) => void;
-  onDelete: (id: number) => void;
-  onContextMenu: (a: TAccount, e: React.MouseEvent) => void;
-}) {
-  const rootQ = trpc.accounts.children.useQuery({ parentId: null }, { staleTime: 30_000 });
-
-  if (rootQ.isLoading) return (
-    <div className="flex items-center justify-center py-16 text-xs text-muted-foreground gap-2">
-      <RefreshCw className="w-3 h-3 animate-spin" /> جاري تحميل الشجرة...
-    </div>
-  );
-
-  return (
-    <div>
-      {rootQ.data?.map(account => (
-        <AccountTreeNode key={account.id} account={account} depth={0}
-          selectedId={selectedId} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete}
-          onContextMenu={onContextMenu} />
-      ))}
-    </div>
   );
 }
 
@@ -2693,7 +2654,13 @@ function ChartOfAccountsPage() {
   // Read from the list, so that the panel shows an account as it is after a change.
   const selectedAccount = listQuery.data?.find(a => a.id === selectedId) ?? null;
   const deleting = listQuery.data?.find(a => a.id === deletingId) ?? null;
-  const parentIds = useMemo(() => new Set(listQuery.data?.map(a => a.parentId)), [listQuery.data]);
+  const under = useMemo(() => {
+    const map = new Map<number | null, TAccount[]>();
+    for (const a of listQuery.data ?? []) map.set(a.parentId, [...(map.get(a.parentId) ?? []), a]);
+    return map;
+  }, [listQuery.data]);
+  const [openIds, setOpenIds] = useState<ReadonlySet<number>>(new Set());
+  const toggleOpen = useCallback((id: number) => setOpenIds(now => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; }), []);
   const [showExport, setShowExport] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<CtxMenuState>(null);
 
@@ -2782,7 +2749,7 @@ function ChartOfAccountsPage() {
   const typeLabel = (t: string) => ({ assets: "أصول", liabilities: "خصوم", equity: "حقوق ملكية", revenue: "إيرادات", expenses: "مصروفات" }[t] ?? t);
 
   /** Why an account cannot be deleted, or nothing: what is on it is asked about in the dialog. */
-  const keepReason = (a: { id: number; recordType?: string | null }) => (isRootAccount(a.recordType) ? "حساب رئيسي محمي" : parentIds.has(a.id) ? "تحته حسابات أخرى" : "");
+  const keepReason = (a: { id: number; recordType?: string | null }) => (isRootAccount(a.recordType) ? "حساب رئيسي محمي" : under.has(a.id) ? "تحته حسابات أخرى" : "");
   const handleDelete = (id: number) => {
     const account = listQuery.data?.find(a => a.id === id);
     const reason = account && keepReason(account);
@@ -2936,15 +2903,17 @@ function ChartOfAccountsPage() {
             <div className="bg-muted/30 px-3 py-1.5 border-b flex items-center gap-2 text-[11px] text-muted-foreground">
               <Network className="w-3 h-3" />
               <span>اضغط على السهم لفتح الحساب، وعلى الاسم لعرض تفاصيله، ومرتين لتعديله</span>
+              <span className="mr-auto flex gap-1.5">
+                <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-[11px]" onClick={() => setOpenIds(new Set([...under.keys()].filter((id): id is number => id !== null)))}><ChevronDown className="h-3 w-3" aria-hidden /> عرض الكل</Button>
+                <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-[11px]" disabled={!openIds.size} onClick={() => setOpenIds(new Set())}><ChevronRight className="h-3 w-3" aria-hidden /> طي الكل</Button>
+              </span>
             </div>
             <div className="overflow-y-auto max-h-[65vh]">
-              <AccountTreeRootView
-                selectedId={selectedId}
-                onSelect={a => setSelectedId(a.id)}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-                onContextMenu={handleTreeContextMenu}
-              />
+              {listQuery.isLoading && <p className="flex items-center justify-center gap-2 py-16 text-xs text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" aria-hidden /> جاري تحميل الشجرة...</p>}
+              {under.get(null)?.map(account => (
+                <AccountTreeNode key={account.id} account={account} depth={0} under={under} openIds={openIds} onToggle={toggleOpen}
+                  selectedId={selectedId} onSelect={a => setSelectedId(a.id)} onEdit={handleEdit} onContextMenu={handleTreeContextMenu} />
+              ))}
             </div>
           </Card>
 

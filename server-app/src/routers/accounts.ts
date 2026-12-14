@@ -7,7 +7,7 @@ import { buildChart } from '../../../client-app/src/shared/lib/chartOfAccounts.j
 import { runBackup } from '../services/backups.js';
 import { accountUsage, chartPlan, deleteAccount, replaceChart } from '../services/replaceChart.js';
 import { chartOfAccounts, costCenters, journalEntryLines } from '../schema.js';
-import { eq, and, asc, isNull, sql } from 'drizzle-orm';
+import { eq, and, asc, sql } from 'drizzle-orm';
 
 // ─── ثوابت أنواع السجلات ──────────────────────────────────────────────────────
 const RECORD_TYPE_LABELS: Record<string, string> = {
@@ -21,14 +21,13 @@ const RECORD_TYPE_LABELS: Record<string, string> = {
 const accountCode = z.string().trim().min(1).max(50).regex(/^[\p{L}\p{N}][\p{L}\p{N}.\-]*$/u, 'كود الحساب حروف وأرقام فقط، ويقبل النقطة والشرطة');
 const amountText = z.string().regex(/^(\d+(\.\d{1,4})?)?$/, 'المبلغ غير صحيح');
 
-/** The program's own chart, none at all, or a list of codes and names. */
-const newChart = z.union([z.literal('base'), z.literal('empty'), z.array(z.object({
+/** The program's own chart, or a list of codes and names. Never none: a chart is deleted only by another in its place. */
+const newChart = z.union([z.literal('base'), z.array(z.object({
   code: z.string().max(100), name: z.string().max(500), nameEn: z.string().max(500).optional(), isGroup: z.boolean().optional(),
   type: z.enum(['assets', 'liabilities', 'equity', 'revenue', 'expenses']).optional(), nature: z.enum(['debit', 'credit']).optional(),
 })).min(1, 'الدليل الجديد بلا حسابات').max(20_000)]);
 function chartOf(chart: z.infer<typeof newChart>) {
   if (chart === 'base') return BASE_CHART;
-  if (chart === 'empty') return [];
   try { return buildChart(chart); } catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
 }
 
@@ -46,35 +45,6 @@ export const accountsRouter = router({
       orderBy: (a, { asc }) => [asc(a.code)],
     });
   }),
-
-  children: protectedProcedure
-    .input(z.object({ parentId: z.number().int().nullable() }))
-    .query(async ({ ctx, input }) => {
-      const parentCond = input.parentId === null
-        ? isNull(chartOfAccounts.parentId)
-        : eq(chartOfAccounts.parentId, input.parentId);
-      return db
-        .select({
-          id:           chartOfAccounts.id,
-          code:         chartOfAccounts.code,
-          name:         chartOfAccounts.name,
-          accountType:  chartOfAccounts.accountType,
-          nature:       chartOfAccounts.nature,
-          level:        chartOfAccounts.level,
-          isParent:     chartOfAccounts.isParent,
-          allowPosting: chartOfAccounts.allowPosting,
-          parentId:     chartOfAccounts.parentId,
-          recordType:   chartOfAccounts.recordType,
-          systemKey:    chartOfAccounts.systemKey,
-        })
-        .from(chartOfAccounts)
-        .where(and(
-          eq(chartOfAccounts.orgId, ctx.user.orgId),
-          eq(chartOfAccounts.isActive, true),
-          parentCond,
-        ))
-        .orderBy(asc(chartOfAccounts.code));
-    }),
 
   create: protectedProcedure
     .input(z.object({

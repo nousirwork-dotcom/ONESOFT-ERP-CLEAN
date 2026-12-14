@@ -1890,6 +1890,7 @@ async function main() {
       const sums = async () => (await q(client, 'SELECT count(*) AS n, count(account_id) AS a, sum(debit) AS d, sum(credit) AS c FROM journal_entry_lines WHERE org_id = $1', [orgId])).rows[0]; const was = JSON.stringify(await sums()); const instantWas = (await q(client, 'SELECT sum(debit) AS d, sum(credit) AS c FROM pending_account_movements WHERE org_id = $1 AND account_id IS NOT NULL', [orgId])).rows[0];
       await refused(() => chartDb.transaction((tx) => replaceChart(tx as never, orgId, full, {})), 'اختر مقابلًا', 'used accounts with no place');
       await refused(() => chartDb.transaction((tx) => replaceChart(tx as never, orgId, [], {})), 'اختر مقابلًا', 'an empty chart under entries');
+      for (const none of ['empty', []]) { let bad = false; try { await caller.accounts.removeChart({ chart: none as never, places: {} }); } catch (e) { bad = (e as { code?: string }).code === 'BAD_REQUEST'; } assert(bad, 'a chart is not deleted with none in its place'); }
       // Parents of own accounts go to a group, the rest to one account: the hardest case, all of them meeting. Undone after.
       await chartDb.transaction(async (tx) => {
         const places = Object.fromEntries(plan.used.map((u) => [u.id, u.uses.includes('الحسابات التجميعية') ? '1' : u.code.startsWith('4') ? '40' : '10']));
