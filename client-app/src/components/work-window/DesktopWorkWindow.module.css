@@ -78,13 +78,6 @@
 
   overflow:       hidden;
   transition:     width 0.18s ease, height 0.18s ease, border-radius 0.18s ease;
-  will-change:    transform;
-}
-
-/* ─── موضع المنتصف (center placement) ───
-   تُحسب الإزاحة في JS ليتوافق مع منطق السحب. */
-.window[data-placement="center"] {
-  /* الإزاحة الأولية تُطبَّق بـ JS في useEffect */
 }
 
 /* ─── أحجام مسبقة الإعداد مع Auto-Fit ذكي ─── */
@@ -161,7 +154,8 @@
 }
 
 /* ─── النغمة العادية: ألوان نوافذ البرنامج (بيضاء)، بدل الإطار الأزرق ─── */
-.backdrop[data-tone="plain"] {
+.backdrop[data-tone="plain"],
+.backdrop[data-placement="center"] {
   background:      rgba(0, 0, 0, 0.45);
   backdrop-filter: none;
 }

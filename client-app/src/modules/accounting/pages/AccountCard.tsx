@@ -47,7 +47,7 @@ export default function AccountCard({ start, accounts, onDelete, onClose }: { st
 function Cell({ label, htmlFor, width = "w-28", last, children }: { label: string; htmlFor: string; width?: string; last?: boolean; children: ReactNode }) {
   return (
     <div className={`flex ${last ? "" : "border-b border-[#DEDCDA] dark:border-slate-700"}`}>
-      <div className={`${width} flex shrink-0 items-center border-l border-[#BEBEBE] bg-[var(--tone-F0EDE8)] px-2 dark:border-slate-700`}><label htmlFor={htmlFor} className="text-xs text-slate-600 dark:text-slate-400">{label}</label></div>
+      <div className={`${width} flex shrink-0 items-center border-l border-[#BEBEBE] bg-[var(--tone-F0EDE8)] px-2 dark:border-slate-700`}><label htmlFor={htmlFor} className="text-xs text-slate-800 dark:text-slate-300">{label}</label></div>
       <div className="relative flex min-w-0 flex-1 items-center gap-2 px-1 py-0.5">{children}</div>
     </div>
   );
@@ -166,10 +166,10 @@ function Card({ start, accounts, onDelete, onClose, registerClose }: { start: Ac
 
   const field = (key: keyof Form) => ({ id: `account-${key}`, "aria-invalid": !!wrong[key] || undefined, title: wrong[key] });
   const error = (key: keyof Form) => wrong[key] && <span role="alert" className="shrink-0 text-[11px] text-red-600">{wrong[key]}</span>;
-  const control = "h-7 w-full rounded border px-2 text-sm disabled:opacity-60";
+  const control = "h-7 w-full rounded border px-2 text-sm disabled:opacity-80";
   return (
     <div className="flex h-full min-h-0 flex-col" dir="rtl" onKeyDown={e => { if (e.key === "F10") { e.preventDefault(); void save(); } }}>
-      <div className="flex min-h-[29px] shrink-0 items-center justify-between border-b border-[#c7c8c8] bg-[var(--tone-F2F0EC)] px-2.5 text-[11px] text-[#68727b]">
+      <div className="flex min-h-[29px] shrink-0 items-center justify-between border-b border-[#c7c8c8] bg-[var(--tone-F2F0EC)] px-2.5 text-[11px] text-slate-700">
         <b>{id ? "تعديل بيانات الحساب" : "إضافة حساب جديد"}</b>
         <span role="status">{stored ? `${stored.code} - ${stored.name}` : "سجل جديد"} • {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
       </div>
@@ -177,7 +177,7 @@ function Card({ start, accounts, onDelete, onClose, registerClose }: { start: Ac
         <div role="tablist" className="flex shrink-0 border-b border-[var(--tone-D8D3C8)] bg-[var(--tone-F2F0EC)] pr-2">
           {([["main", "النافذة الرئيسية"], ["notes", "ملاحظات"]] as const).map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-              className={`-mb-px whitespace-nowrap border-l border-[var(--tone-D8D3C8)] px-3 py-1.5 text-xs ${tab === key ? "font-bold text-[#315f88]" : "text-[#62676c] hover:text-[#315f88]"}`}>{label}</button>
+              className={`-mb-px whitespace-nowrap border-l border-[var(--tone-D8D3C8)] px-3 py-1.5 text-xs ${tab === key ? "font-bold text-[#315f88]" : "text-slate-700 hover:text-[#315f88]"}`}>{label}</button>
           ))}
         </div>
         <div className="product-card-body min-h-0 flex-1 overflow-auto">
@@ -242,14 +242,14 @@ function Card({ start, accounts, onDelete, onClose, registerClose }: { start: Ac
                   </Cell>
                   <Cell label="يقبل القيود" htmlFor="account-allowPosting" last>
                     <input id="account-allowPosting" type="checkbox" disabled={form.kind !== "sub"} checked={form.kind === "sub" && form.allowPosting} onChange={e => set({ allowPosting: e.target.checked })} />
-                    <span className="text-xs text-slate-500">{form.kind === "sub" ? "تُسجَّل القيود عليه مباشرة" : "حساب للتجميع، تُسجَّل القيود على ما تحته"}</span>
+                    <span className="text-xs text-slate-700 dark:text-slate-400">{form.kind === "sub" ? "تُسجَّل القيود عليه مباشرة" : "حساب للتجميع، تُسجَّل القيود على ما تحته"}</span>
                   </Cell>
                 </div>
               </div>
             ) : (
               <textarea aria-label="ملاحظات" rows={8} maxLength={2000} value={form.notes} onChange={e => set({ notes: e.target.value })} placeholder="ملاحظات على الحساب (اختياري)" className="w-full rounded border p-2 text-sm" />
             )}
-            {isLocked && <p className="mt-3 text-xs text-slate-500">حساب رئيسي: يتغيّر اسمه وملاحظاته، ويبقى كوده ومكانه.</p>}
+            {isLocked && <p className="mt-3 text-xs text-slate-700 dark:text-slate-400">حساب رئيسي: يتغيّر اسمه وملاحظاته، ويبقى كوده ومكانه.</p>}
           </div>
         </div>
       </div>

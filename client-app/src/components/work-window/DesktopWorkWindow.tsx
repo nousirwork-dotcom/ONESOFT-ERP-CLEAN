@@ -348,22 +348,25 @@ export function DesktopWorkWindow({
         "--ty": `${dy}px`,
       } as React.CSSProperties;
 
-  /* ─── الموضع الأولي للتوسيط (center placement) ─── */
+  /* ─── Centred until the user drags it: follows the real size of the window and of the work area. ─── */
+  const draggedRef = useRef(false);
   useEffect(() => {
-    if (placement !== "center") return;
     const layer = layerRef.current;
     const win   = windowRef.current;
-    if (!layer || !win) return;
-    // النافذة مثبّتة في CSS عند top/right؛ نحسب الإزاحة اللازمة لتوسيطها.
-    const cw = layer.offsetWidth;
-    const ch = layer.offsetHeight;
-    const ww = win.offsetWidth;
-    const wh = win.offsetHeight;
-    const dx = -(cw / 2) + ww / 2 + CSS_RIGHT;
-    const dy = (ch - wh) / 2 - CSS_TOP;
-    setDragOffset({ x: dx, y: dy });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // يعمل مرة واحدة بعد الوصل
+    if (placement !== "center" || isMaximized || !layer || !win) return;
+    const centre = () => {
+      if (draggedRef.current) return;
+      // Whole pixels (half of one blurs the text), and never above the work area.
+      const x = Math.round(CSS_RIGHT - (layer.offsetWidth - win.offsetWidth) / 2);
+      const y = Math.max(0, Math.round((layer.offsetHeight - win.offsetHeight) / 2)) - CSS_TOP;
+      setDragOffset(prev => (prev?.x === x && prev.y === y ? prev : { x, y }));
+    };
+    centre();
+    const observer = new ResizeObserver(centre);
+    observer.observe(layer);
+    observer.observe(win);
+    return () => observer.disconnect();
+  }, [placement, isMaximized]);
 
   /* ─── النقر على الخلفية → اهتزاز بدون إغلاق ─── */
   const handleBackdropMouseDown = useCallback((e: React.MouseEvent) => {
@@ -405,6 +408,7 @@ export function DesktopWorkWindow({
   const handleDragOffset = useCallback(
     (raw: { x: number; y: number } | null) => {
       if (!raw || isMaximized) { setDragOffset(raw); return; }
+      draggedRef.current = true;
 
       const layer = layerRef.current;
       const win   = windowRef.current;
@@ -426,8 +430,8 @@ export function DesktopWorkWindow({
       const dyMax = ch - CSS_TOP - TITLE_BAR_H;
 
       setDragOffset({
-        x: Math.max(dxMin, Math.min(dxMax, raw.x)),
-        y: Math.max(dyMin, Math.min(dyMax, raw.y)),
+        x: Math.round(Math.max(dxMin, Math.min(dxMax, raw.x))),
+        y: Math.round(Math.max(dyMin, Math.min(dyMax, raw.y))),
       });
     },
     [isMaximized],
@@ -447,6 +451,7 @@ export function DesktopWorkWindow({
       <div
         className={styles.backdrop}
         data-tone={tone}
+        data-placement={placement}
         onMouseDown={handleBackdropMouseDown}
       />
 
