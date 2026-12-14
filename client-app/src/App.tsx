@@ -53,7 +53,7 @@ import AssetsModule, {
 } from "@/modules/assets/pages/AssetsModule";
 import InventoryModule, {
   InvProductsTab, InvUnitsTab, InvGroupsTab, InvCategoriesTab, InvAttributesTab, InvVariantsTab, InvCombosTab,
-  InvPricingTab, InvFreeProductsTab, InvTransferTab, InvReceiptTab, InvIssueTab,
+  InvPricingTab, InvFreeProductsTab, InvStoppedProductsTab, InvTransferTab, InvReceiptTab, InvIssueTab,
   InvCountTab, InvStockReportsTab, InvVoucherReportsTab, InvReinstateTab, InvRegenerateTab,
 } from "@/modules/inventory/pages/InventoryModule";
 import SettingsModule, {
@@ -273,6 +273,7 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/inv/categories":      InvCategoriesTab,
   "/inv/pricing":         InvPricingTab,
   "/inv/free-products":   InvFreeProductsTab,
+  "/inv/stopped-products": InvStoppedProductsTab,
   "/inv/attributes":      InvAttributesTab,
   "/inv/variants":        InvVariantsTab,
   "/inv/combos":          InvCombosTab,

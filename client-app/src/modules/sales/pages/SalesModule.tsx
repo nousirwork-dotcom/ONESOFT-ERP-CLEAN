@@ -1,7 +1,7 @@
 import { menuSections } from "./SalesMenu";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
-import { forDocuments } from "@/shared/lib/documentProducts";
+import { forNewDocuments } from "@/shared/lib/documentProducts";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
@@ -471,7 +471,7 @@ function SalesInvoicePage() {
   const [items, setItems] = useState<{ id: number; name: string; qty: number; price: number; discount: number }[]>([]);
   const [search, setSearch] = useState("");
   const [invoiceFormDate, setInvoiceFormDate] = useState(todayISO());
-  const { data: products } = trpc.products.list.useQuery({ search }, { select: forDocuments });
+  const { data: products } = trpc.products.list.useQuery({ search }, { select: forNewDocuments });
 
   const addItem = (p: any) => {
     setItems(prev => {

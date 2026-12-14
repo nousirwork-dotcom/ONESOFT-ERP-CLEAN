@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
+import { assertInUse } from '../lib/stoppedProducts.js';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
@@ -388,6 +389,7 @@ export const purchasesRouter = router({
           ...(dueDate ? { dueDate: new Date(dueDate) } : {}),
         }).returning();
         await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
+        await assertInUse(tx, orgId, 'purchase', invoiceData.invoiceType, items.map((item) => item.productId));
         if (items.length > 0) {
           await tx.insert(purchaseInvoiceItems).values(
             items.map((item, idx) => ({
@@ -484,6 +486,9 @@ export const purchasesRouter = router({
           updatedAt: new Date(),
         }).where(and(eq(purchaseInvoices.id, id), eq(purchaseInvoices.orgId, ctx.user.orgId)));
         if (items) {
+          const saved = (await tx.select({ productId: purchaseInvoiceItems.productId }).from(purchaseInvoiceItems).where(eq(purchaseInvoiceItems.invoiceId, id))).map((item) => item.productId);
+          const isFinalizing = existing?.status === 'draft' && rest.status !== undefined && rest.status !== 'draft';
+          await assertInUse(tx, ctx.user.orgId, 'purchase', finalInvoiceType, items.map((item) => item.productId), isFinalizing ? [] : saved);
           await tx.delete(purchaseInvoiceItems).where(eq(purchaseInvoiceItems.invoiceId, id));
           await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
           if (items.length > 0) {

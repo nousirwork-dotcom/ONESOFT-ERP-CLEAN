@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
+import { assertInUse } from '../lib/stoppedProducts.js';
 import { eq, and, desc, like, or, inArray, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -753,6 +754,7 @@ export const salesRouter = router({
           throw e;
         }
         await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
+        await assertInUse(tx, orgId, 'sales', invoiceData.invoiceType, items.map((item) => item.productId));
         if (items.length > 0) {
           await tx.insert(salesInvoiceItems).values(
             items.map((item, idx) => ({
@@ -1127,6 +1129,11 @@ export const salesRouter = router({
           warehouseId: resolvedWarehouseId,
           updatedAt: new Date(),
         }).where(and(eq(salesInvoices.id, id), eq(salesInvoices.orgId, ctx.user.orgId)));
+        if (items || isFinalizing) {
+          const saved = (await tx.select({ productId: salesInvoiceItems.productId }).from(salesInvoiceItems).where(eq(salesInvoiceItems.invoiceId, id))).map((item) => item.productId);
+          // A draft becoming an invoice is a new sale of everything on it.
+          await assertInUse(tx, ctx.user.orgId, 'sales', rest.invoiceType ?? existing?.invoiceType, items?.map((item) => item.productId) ?? saved, isFinalizing ? [] : saved);
+        }
         if (items) {
           await tx.delete(salesInvoiceItems).where(eq(salesInvoiceItems.invoiceId, id));
           await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));

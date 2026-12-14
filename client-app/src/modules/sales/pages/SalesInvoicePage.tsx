@@ -7,7 +7,7 @@
  * - تنقل Tab/Enter بين خلايا الجدول
  * - بحث الأصناف بالاسم أو الكود
  */
-import { forDocuments } from "@/shared/lib/documentProducts";
+import { forDocuments, inUse, stoppedMessage } from "@/shared/lib/documentProducts";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
@@ -365,9 +365,11 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     });
   }, []);
 
+  /** The code just typed is of a product out of use, which was said when it was typed. */
+  const typedStopped = useRef(false);
   const rejectInvalidProduct = useCallback((key: string) => {
     playProductBeep();
-    toast.error("الصنف غير مسجل، يرجى اختيار صنف من القائمة.");
+    if (!typedStopped.current) toast.error("الصنف غير مسجل، يرجى اختيار صنف من القائمة.");
     focusAndSelectCell(key);
   }, [focusAndSelectCell]);
 
@@ -375,6 +377,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const customersQuery   = trpc.customers.list.useQuery();
   const warehousesQuery  = trpc.warehouses.list.useQuery();
   const productsQuery    = trpc.products.list.useQuery(undefined, { select: forDocuments });
+  const offered = useMemo(() => inUse(productsQuery.data ?? []), [productsQuery.data]);
   // ── Touch layout (Alt+F1): item tiles, a keypad and large buttons under the lines; remembered on this device ──
   const [touch, setTouch] = useState(() => localStorage.getItem("onesoft_sales_touch") === "1");
   const [touchRow, setTouchRow] = useState<number | null>(null);
@@ -1009,10 +1012,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         : { ...EMPTY_LINE(), id: current.id };
       return updated;
     });
+    typedStopped.current = false;
     if (!code.trim()) return;
     const found = (productsQuery.data ?? []).find(
       (p: any) => p.code === code || p.barcode === code || String(p.id) === code
     );
+    if (found?.stoppedAt) { typedStopped.current = true; toast.error(stoppedMessage(found), { id: "stopped-product" }); return; }
     if (found) {
       const isStock = (found as any).itemType !== "service";
       setLines(prev => {
@@ -1179,7 +1184,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       const found = (productsQuery.data ?? []).find(
         (p: any) => p.code === code || p.barcode === code || String(p.id) === code
       );
-      if (found) {
+      if (found && !found.stoppedAt) {
         e.preventDefault();
         handleProductCodeChange(idx, code);
         requestAnimationFrame(() => cellRefs.current.get(`${idx}-2`)?.focus());
@@ -1903,7 +1908,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       <div className="flex-1 flex overflow-hidden" dir="rtl">
       {touch && activeMainTab === "invoice" && (
         <TouchSide
-          items={(productsQuery.data ?? []) as TouchItem[]}
+          items={offered as TouchItem[]}
           groups={(groupsQuery.data ?? []).map((g: any) => ({ id: g.id, name: g.name }))}
           locked={erpMode === "view" || isPosted}
           onPick={pickTile}
@@ -2508,7 +2513,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   <ProductLookupCell
                     value={line.productCode}
                     placeholder="كود / بحث..."
-                    products={(productsQuery.data ?? []) as ProductLookupOption[]}
+                    products={offered as ProductLookupOption[]}
                     inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); }}
                     className="inv-cell"
                     data-focused-entity-type={line.productId ? "product" : undefined}
@@ -2525,7 +2530,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   {line.isStockItem === false ? <ProductNameCell
                     rowIdx={rowIdx}
                     value={line.productName}
-                    products={productsQuery.data ?? []}
+                    products={offered}
                     cellRefs={cellRefs}
                     isStockItem={line.isStockItem}
                     productId={line.productId}
@@ -2577,7 +2582,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   /> : <ProductLookupCell
                     value={line.productName}
                     placeholder="اسم الصنف / بحث..."
-                    products={(productsQuery.data ?? []) as ProductLookupOption[]}
+                    products={offered as ProductLookupOption[]}
                     inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-1`, el); }}
                     className="inv-cell"
                     data-focused-entity-type={line.productId ? "product" : undefined}

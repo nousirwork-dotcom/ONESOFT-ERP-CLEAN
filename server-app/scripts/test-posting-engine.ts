@@ -1904,6 +1904,26 @@ async function main() {
     }
     pass('the chart: codes and places change, entries follow; another chart takes its place with every entry on it');
 
+    // ── «توقيف الاستخدام»: a product out of use ──
+    {
+      const { assertInUse } = await import('../src/lib/stoppedProducts.js'); const { asLateSale } = await import('../src/lib/lateSale.js'); const { db: stopDb } = await import('../src/db.js');
+      const one: any = await caller.products.create({ name: 'Stopped one', sku: 'STOP-1', salePrice: '10' } as any); const pid = Number(one.id);
+      const check = (kind: 'sales' | 'purchase', type: string, saved?: number[]) => assertInUse(stopDb, orgId, kind, type, [pid, null], saved);
+      await check('sales', 'sale'); assert((await caller.products.setStopped({ ids: [pid], stopped: true, reason: 'تالف' })).count === 1, 'one product is stopped');
+      for (const [kind, type] of [['sales', 'sale'], ['sales', 'quote'], ['sales', 'order'], ['purchase', 'invoice'], ['purchase', 'order']] as const) await refused(() => check(kind, type), 'موقوف عن الاستخدام: «Stopped one» (تالف)', `a stopped product on a new ${kind} ${type}`);
+      await check('sales', 'return'); await check('purchase', 'return'); await check('sales', 'sale', [pid]);
+      await asLateSale(() => check('sales', 'sale'));
+      const line = { productId: pid, productName: 'Stopped one', quantity: '1', unitPrice: '10', total: '10' };
+      const sale = { invoiceNumber: 'x', invoiceType: 'sale' as const, invoiceDate: '2026-01-15', journalId: salesBook, subtotal: '10', total: '10', paidAmount: '10', status: 'paid' as const, warehouseId, items: [line] };
+      await refused(() => caller.salesInvoices.create(sale as any), 'موقوف عن الاستخدام', 'a sale of it is refused by the program itself'); await refused(() => caller.salesInvoices.create({ ...sale, status: 'draft' } as any), 'موقوف عن الاستخدام', 'and so is a draft');
+      assert((await caller.products.list()).some((p) => p.id === pid && p.stoppedAt && p.stopReason === 'تالف'), 'it stays in the list, marked');
+      await caller.products.setStopped({ ids: [pid], stopped: false }); await check('sales', 'sale'); const back = (await caller.products.list()).find((p) => p.id === pid)!; assert(!back.stoppedAt && !back.stopReason, 'and comes back into use');
+      const draft: any = await caller.salesInvoices.create({ ...sale, status: 'draft' } as any); await caller.products.setStopped({ ids: [pid], stopped: true });
+      await refused(() => caller.salesInvoices.update({ id: draft.id, status: 'paid' }), 'موقوف عن الاستخدام', 'a draft made before does not become a sale'); await caller.salesInvoices.update({ id: draft.id, status: 'draft', notes: 'still a draft', items: [line] } as any);
+      await caller.salesInvoices.delete({ id: draft.id }).catch(() => undefined); await caller.products.delete({ id: pid });
+    }
+    pass('a stopped product is sold and bought no more, and returns still take it');
+
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });
     await q(client, "INSERT INTO sync_sites (id, code, name) VALUES (18, 'B18', 'This branch')");

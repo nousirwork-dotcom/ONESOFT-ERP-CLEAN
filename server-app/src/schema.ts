@@ -307,6 +307,9 @@ export const products = pgTable('products', {
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).default('0'),
   minStock: decimal('min_stock', { precision: 18, scale: 4 }).default('0'),
   itemType: varchar('item_type', { length: 20 }).notNull().default('stock'),
+  // Taken on no new sale or purchase since then (lib/stoppedProducts.ts); inactive is deleted.
+  stoppedAt: timestamp('stopped_at', { withTimezone: true }),
+  stopReason: varchar('stop_reason', { length: 300 }),
   isActive: boolean('is_active').notNull().default(true),
   notes: text('notes'),
   createdAt: timestamp('created_at').notNull().defaultNow(),

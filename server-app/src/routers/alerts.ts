@@ -96,7 +96,7 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
   const stock = async (): Promise<Alert[]> => (await read(sql`
     SELECT p.id, p.code, p.name, p.min_stock, COALESCE(sum(i.quantity), 0) AS quantity
     FROM products p LEFT JOIN inventory i ON i.product_id = p.id AND i.org_id = p.org_id AND ${inBranch(sql`i.warehouse_id`)}
-    WHERE p.org_id = ${orgId} AND p.is_active AND p.min_stock > 0 AND COALESCE(p.item_type, '') <> 'service'
+    WHERE p.org_id = ${orgId} AND p.is_active AND p.stopped_at IS NULL AND p.min_stock > 0 AND COALESCE(p.item_type, '') <> 'service'
     GROUP BY p.id HAVING COALESCE(sum(i.quantity), 0) <= p.min_stock ORDER BY COALESCE(sum(i.quantity), 0) / p.min_stock, p.name LIMIT ${LIMIT}`)).map((row) => {
     const out = Number(row.quantity) <= 0;
     return { id: `stock:${row.id}:${out ? 'out' : 'low'}`, kind: 'stock', urgent: out, title: [row.code, row.name].filter(Boolean).join(' - '), detail: `${out ? 'خلص' : `باقي ${Number(row.quantity)}`}، والحد الأدنى ${Number(row.min_stock)}` };

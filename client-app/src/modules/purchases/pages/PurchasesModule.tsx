@@ -1,7 +1,7 @@
 import { menuSections } from "./PurchasesMenu";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
-import { forDocuments } from "@/shared/lib/documentProducts";
+import { forNewDocuments } from "@/shared/lib/documentProducts";
 import { useState, useMemo, useCallback } from "react";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
@@ -472,7 +472,7 @@ type InvoiceType = "invoice" | "return" | "order";
 
 function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
   const suppliersQuery = trpc.suppliers.list.useQuery();
-  const productsQuery = trpc.products.list.useQuery(undefined, { select: forDocuments });
+  const productsQuery = trpc.products.list.useQuery(undefined, { select: forNewDocuments });
   const listQuery = trpc.purchases.list.useQuery({ invoiceType });
   const ownership = useOwnershipOf("purchase", (listQuery.data ?? []).map(r => r.id));
   const createMutation = trpc.purchases.create.useMutation({

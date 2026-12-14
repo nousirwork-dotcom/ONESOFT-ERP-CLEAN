@@ -3,7 +3,7 @@ import { todayISO } from "@/shared/utils/dateUtils";
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
-import { forDocuments } from "@/shared/lib/documentProducts";
+import { forDocuments, inUse, stoppedMessage } from "@/shared/lib/documentProducts";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import PaymentModal from "@/shared/components/PaymentModal";
 import { supplierMethods } from "@/shared/lib/bookLinks";
@@ -426,6 +426,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     refetchOnMount: "always",
   });
   const productsQuery   = trpc.products.list.useQuery({}, { select: forDocuments });
+  // A product out of use comes back on a return or a note still, as the server has it.
+  const takesStopped = ["return", "credit_note", "debit_note"].includes(config.invoiceType);
+  const offered = useMemo(() => (takesStopped ? productsQuery.data ?? [] : inUse(productsQuery.data ?? [])), [productsQuery.data, takesStopped]);
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
   const journalsQuery   = trpc.documentJournals.list.useQuery({ docType: config.journalDocType });
@@ -848,6 +851,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     if (!code) return;
     const found = (productsQuery.data ?? []).find(p =>
       p.code === code.trim() || (!!p.barcode && p.barcode === code.trim()));
+    if (found?.stoppedAt && !takesStopped) { toast.error(stoppedMessage(found), { id: "stopped-product" }); return; }
     if (found) {
       setLines(prev => {
         const u = [...prev];
@@ -871,7 +875,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         return u;
       });
     }
-  }, [productsQuery.data, activeTaxes]);
+  }, [productsQuery.data, activeTaxes, takesStopped]);
 
   const handleCellKeyDown = useCallback((
     e: KeyboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number
@@ -2052,7 +2056,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     className="inv-cell" placeholder="كود..." />
                 </td>
                 <td className="inv-td p-0">
-                  <ProductNameCell rowIdx={rowIdx} value={line.productName} products={productsQuery.data ?? []} cellRefs={cellRefs}
+                  <ProductNameCell rowIdx={rowIdx} value={line.productName} products={offered} cellRefs={cellRefs}
                      onSelect={(name, code, id, unit, price, _tax, taxId) => {
                       setLines(prev => {
                         const u = [...prev];

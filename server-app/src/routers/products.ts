@@ -80,6 +80,16 @@ export const productsRouter = router({
       return { success: true };
     }),
 
+  /** «توقيف الاستخدام» of products, or back in use. A product's variants go with it. */
+  setStopped: protectedProcedure
+    .input(z.object({ ids: z.array(z.number().int().positive()).min(1).max(5000), stopped: z.boolean(), reason: z.string().trim().max(300).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const ids = `{${input.ids.join(',')}}`;
+      const { rowCount } = await db.execute(sql`UPDATE products SET stopped_at = ${input.stopped ? sql`COALESCE(stopped_at, now())` : sql`NULL`}, stop_reason = ${input.stopped ? input.reason || null : null}
+        WHERE org_id = ${ctx.user.orgId} AND is_active AND (id = ANY(${ids}::int[]) OR variant_of = ANY(${ids}::int[]))`);
+      return { count: rowCount ?? 0 };
+    }),
+
   getById: protectedProcedure
     .input(z.object({ id: z.number().int().positive() }))
     .query(async ({ ctx, input }) => {
