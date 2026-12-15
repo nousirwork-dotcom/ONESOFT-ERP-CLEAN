@@ -57,3 +57,5 @@
 .count-window .supply-receipt-field input, .count-window .supply-receipt-field select, .count-window .supply-receipt-field .supply-receipt-date-field { width: 100%; transform: none; }
 .count-window .supply-receipt-card { padding: 8px; }
 .count-window .count-side-actions button { white-space: normal; height: auto; min-height: 30px; }
+.count-topbar { align-items: center; gap: 10px; }
+.count-topbar .count-notes-button { padding: 1px 9px; font-size: 11px; }

@@ -65,11 +65,11 @@ function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: 
   useToolbarActions(actions);
   return (
     <div className="supply-receipt-window count-window" dir="rtl">
-      <div className="supply-receipt-subtitle">جلسة جرد جديدة <span>اختر المخزن وتاريخ الجرد</span></div>
+      <div className="supply-receipt-subtitle count-topbar"><span>جلسة جرد جديدة</span><Notes notes={[{ text: "الرصيد الدفتري يتحسب لآخر يوم الجرد، والقيد بتاريخه. وتقدر تغيّر التاريخ بعدين وهو بيتعد." }]} /><span>اختر المخزن وتاريخ الجرد</span></div>
       <div className="supply-receipt-scroll">
         <div className="supply-receipt-main-layout">
           <div className="supply-receipt-materials">
-            <div className="supply-receipt-materials-title"><span>أصناف الجرد</span><Notes notes={[{ text: "الرصيد الدفتري يتحسب لآخر يوم الجرد، والقيد بتاريخه. وتقدر تغيّر التاريخ بعدين وهو بيتعد." }]} /></div>
+            <div className="supply-receipt-materials-title"><span>أصناف الجرد</span></div>
             <div className="count-empty count-start-hint">
               اختر المخزن وتاريخ الجرد، ثم «ابدأ العد».<br />
               هتنزل أصناف المخزن برصيدها الدفتري في آخر يوم الجرد، ورقم الجرد من دفتر الفرع.
@@ -154,17 +154,17 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
   return (
       <div className="supply-receipt-window count-window" dir="rtl">
         {!count ? <p className="p-4 text-muted-foreground">{error ? error.message : "جاري التحميل..."}</p> : <>
-        <div className="supply-receipt-subtitle">{count.countNumber} <span className={stateColor(count)}>{stateOf(count)}</span></div>
-        <div className="supply-receipt-scroll">
-          <div className="supply-receipt-main-layout">
-            <div className="supply-receipt-materials space-y-2">
-              <div className="supply-receipt-materials-title"><span>أصناف الجرد</span><Notes notes={[
+        <div className="supply-receipt-subtitle count-topbar"><span>{count.countNumber}</span><Notes notes={[
                 ...(isDraft && count.unposted.length ? [{ warn: true, text: `فيه ${count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${count.unposted.slice(0, 10).join("، ")}${count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.` }] : []),
                 ...(isDraft ? [{ text: "الرصيد الدفتري هو رصيد آخر يوم الجرد، والقيد بتاريخه. عند الاعتماد يتعدّل الرصيد الحالي بالفرق بس، فاللي اتباع أو اتورد بعد تاريخ الجرد محسوب ومش هيضيع." }] : []),
                 ...(!count.isPosted && (count.issued.out || count.issued.in) ? [{ text: "قيمة السندات اللي هتطلع تقديرية بمتوسط المخزن الآن، وتتثبّت عند الترحيل." }] : []),
                 ...(count.issued.atSale ? [{ text: "دفتر الجرد بيقيّم الفروق بسعر البيع: القيد فيه كمان فرق سعر البيع عن التكلفة على حساب «فرق تسعير الجرد»." }] : []),
                 { text: "الأعمدة: زرار ⚙ في آخر الجدول يظهر ويخفي، و«حفظ كعرض افتراضي» يفتح معاك كده كل مرة. وورقة الجرد بتطبع الأعمدة الظاهرة." },
-              ]} /></div>
+              ]} /><span className={stateColor(count)}>{stateOf(count)}</span></div>
+        <div className="supply-receipt-scroll">
+          <div className="supply-receipt-main-layout">
+            <div className="supply-receipt-materials space-y-2">
+              <div className="supply-receipt-materials-title"><span>أصناف الجرد</span></div>
               <div className="flex flex-wrap items-center gap-3">
                 <input className="count-note count-search" placeholder="بحث بالاسم أو الكود" aria-label="بحث في الجرد" value={filter} onChange={(e) => setFilter(e.target.value)} />
                 <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={onlyDifferences} onChange={() => setOnlyDifferences(!onlyDifferences)} /> الفروق فقط ({changed.length})</label>
