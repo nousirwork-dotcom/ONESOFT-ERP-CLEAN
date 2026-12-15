@@ -93,3 +93,8 @@
 .count-table thead th.count-group { white-space: normal; }
 .count-table th:first-child, .count-table td.count-product { width: auto; }
 .count-product { min-width: 160px; white-space: normal; }
+/* Words and figures centred in their cells; the item's name keeps to its side. */
+.count-table th, .count-table td, .count-table .num { text-align: center; }
+.count-table td.count-product, .count-table th:first-child { text-align: right; }
+.count-table .count-input { text-align: center; }
+.count-table td input { margin-inline: auto; display: block; }
