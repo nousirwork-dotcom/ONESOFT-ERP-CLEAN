@@ -182,14 +182,14 @@ const RESET = `*,::before,::after{box-sizing:border-box}body{margin:0;background
 
 export type Printed = { html: string; paper: { width: number; height: number } };
 /** A till's order number: boxed, or under the title in bold as on Odoo's receipt. The paper is 72 mm, what an 80 mm roll printer prints on. */
-const ORDER_CSS = '.osr-order{text-align:center;font:bold 22px Tahoma,sans-serif;border:2px solid #000;margin:4px 0 6px;padding:4px}.osr-order:empty{display:none}.osr-pos21 .osr-order{border:0;font-size:15px;margin:2px 0 6px;padding:0}';
+const ORDER_CSS = '.osr-order{text-align:center;font:bold 22px Tahoma,sans-serif;border:2px solid #000;margin:4px 0 6px;padding:4px}.osr-order:empty{display:none}.osr-pos21 .osr-order{border:0;font-size:13px;margin:0 0 6px;padding:0}';
 /**
  * «أودو» as Odoo prints it: rows read left to right (the label at the left, the amount at the
  * right), amounts with the currency before them ("SR 253.00"), small print under a large name.
  */
 const odooCss = (values: Record<string, unknown>) => {
   const symbol = String(values.currency_symbol ?? ''); const unit = (symbol === 'ر.س' ? 'SR' : symbol).replace(/["\\<>]/g, '');
-  return `.osr-pos21{font-size:12px}.osr-pos21 .osr-name{font-size:17px}.osr-pos21 .osr-co{font-size:10px;line-height:1.45}.osr-pos21 .osr-title{font-size:14px}`
+  return `.osr-pos21{font-size:11px}.osr-pos21 .osr-name{font-size:16px}.osr-pos21 .osr-co{font-size:9.5px;line-height:1.45}.osr-pos21 .osr-title{font-size:13px}`
     + `.osr-pos21 .osr-row{direction:ltr}.osr-pos21 .osr-row>.osr-grow{direction:rtl;text-align:left!important}`
     + `.osr-pos21 .osr-info{direction:ltr;width:100%}.osr-pos21 .osr-info td{direction:rtl}.osr-pos21 .osr-info .osr-k{text-align:left}.osr-pos21 .osr-info .osr-v{text-align:right}.osr-pos21 .osr-info .osr-num{direction:ltr}`
     + (unit ? `.osr-pos21 .osr-amt::before,.osr-pos21 .osr-totals .osr-num::before,.osr-pos21 .osr-payments .osr-num::before{content:"${unit} "}` : '');
