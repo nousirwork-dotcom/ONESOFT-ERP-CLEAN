@@ -443,7 +443,7 @@ const DOC_TYPES = [
 
 /* ──────────────── small atoms ──────────────── */
 import sharedForm from "../../../styles/shared-form.module.css";
-import { DEFAULT_CATEGORY, SUGGESTED_CATEGORIES, SYSTEM_CATEGORY, categoryOf, ownCategory, systemBookIds, takesCategory } from "@/shared/lib/bookCategories";
+import { DEFAULT_CATEGORY, NO_CATEGORY, SUGGESTED_CATEGORIES, SYSTEM_CATEGORY, categoryOf, ownCategory, systemBookIds, takesCategory } from "@/shared/lib/bookCategories";
 
 const FI = ({ value, onChange, placeholder, disabled, mono, list }: {
   value: string; onChange: (v: string) => void; placeholder?: string; disabled?: boolean; mono?: boolean; list?: string;
@@ -672,15 +672,17 @@ export default function DocumentJournalsPage() {
   const allJournals: DBJournal[] = (listQuery.data ?? []) as DBJournal[];
   const typeJournals = useMemo(() => allJournals.filter(j => j.docType === selectedType), [allJournals, selectedType]);
   const systemBooks = useMemo(() => systemBookIds(allJournals as any[]), [allJournals]);
-  /** The program's own books first, then each category, as they are first met. */
+  /** Each category as its books are first met; the books invoices issue into come first. */
   const typeGroups = useMemo(() => {
-    if (!takesCategory(selectedType)) return [{ title: "", books: typeJournals }];
     const groups = new Map<string, typeof typeJournals>();
-    for (const book of typeJournals) { const title = systemBooks.has(book.id) ? SYSTEM_CATEGORY : categoryOf(book as any); groups.set(title, [...(groups.get(title) ?? []), book]); }
-    return [...groups].map(([title, books]) => ({ title, books })).sort((a, b) => Number(b.title === SYSTEM_CATEGORY) - Number(a.title === SYSTEM_CATEGORY));
+    const ordered = [...typeJournals.filter(book => systemBooks.has(book.id)), ...typeJournals.filter(book => !systemBooks.has(book.id))];
+    for (const book of ordered) { const title = categoryOf(book as any, systemBooks.has(book.id)); groups.set(title, [...(groups.get(title) ?? []), book]); }
+    // A type none of whose books has a category is listed as it was, without headings.
+    if (groups.size === 1 && groups.has("")) return [{ title: "", books: typeJournals }];
+    return [...groups].map(([title, books]) => ({ title: title || NO_CATEGORY, books }));
   }, [typeJournals, systemBooks, selectedType]);
   /** What a category may be: those suggested, and those already given to this type's books. */
-  const knownCategories = useMemo(() => [...new Set([...(SUGGESTED_CATEGORIES[selectedType] ?? []), ...typeJournals.filter(j => !systemBooks.has(j.id)).map(j => categoryOf(j as any))])], [typeJournals, systemBooks, selectedType]);
+  const knownCategories = useMemo(() => [...new Set([...(SUGGESTED_CATEGORIES[selectedType] ?? []), ...typeJournals.map(j => categoryOf(j as any, systemBooks.has(j.id))).filter(Boolean)])], [typeJournals, systemBooks, selectedType]);
 
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
@@ -1271,12 +1273,9 @@ export default function DocumentJournalsPage() {
                   </R>
                   {takesCategory(form.docType || selectedType) && (
                     <R label="تصنيف الدفتر">
-                      {editId !== null && systemBooks.has(editId)
-                        ? <span className="text-[12px] font-semibold text-slate-700">{SYSTEM_CATEGORY}</span>
-                        : <>
-                          <FI value={form.category} onChange={v => set("category", v.slice(0, 60))} placeholder={`${DEFAULT_CATEGORY[form.docType || selectedType]} (اختر أو اكتب تصنيفًا جديدًا)`} list="book-categories" />
-                          <datalist id="book-categories">{knownCategories.map(category => <option key={category} value={category} />)}</datalist>
-                        </>}
+                      <FI value={form.category} onChange={v => set("category", v.slice(0, 60))} list="book-categories"
+                        placeholder={`${(editId !== null && systemBooks.has(editId) ? SYSTEM_CATEGORY : DEFAULT_CATEGORY)[form.docType || selectedType] ?? ""} (اختر أو اكتب تصنيفًا جديدًا)`.trim()} />
+                      <datalist id="book-categories">{knownCategories.map(category => <option key={category} value={category} />)}</datalist>
                     </R>
                   )}
                   <R label="إسم عربي *">
