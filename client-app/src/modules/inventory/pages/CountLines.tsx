@@ -5,7 +5,7 @@
  * default view), the count sheet to print, and each item's movements.
  */
 import { useEffect, useMemo, useState } from "react";
-import { History, Printer, RotateCcw, SlidersHorizontal, Pin } from "lucide-react";
+import { ArrowDown, ArrowUp, History, Printer, RotateCcw, SlidersHorizontal, Pin } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
@@ -71,8 +71,18 @@ export default function CountLines({ count, items, isDraft, warehouseName, onCou
     const saved = (prefs.data?.prefs as { countColumns?: string[] } | undefined)?.countColumns;
     if (saved?.length) setShown(saved.filter((key) => DEFAULT_COLUMNS.includes(key)));
   }, [prefs.data]);
-  const columns = useMemo(() => COUNT_COLUMNS.filter((column) => shown.includes(column.key)), [shown]);
-  const toggle = (key: string) => setShown((current) => (current.includes(key) ? current.filter((k) => k !== key) : DEFAULT_COLUMNS.filter((k) => k === key || current.includes(k))));
+  // The columns shown, in the order the user put them.
+  const columns = useMemo(() => shown.map((key) => COUNT_COLUMNS.find((column) => column.key === key)).filter((column): column is Column => !!column), [shown]);
+  /** A hidden column comes back at the end; the order of the others stays. */
+  const toggle = (key: string) => setShown((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
+  /** Moves a shown column one place before (-1) or after (+1). */
+  const move = (key: string, by: -1 | 1) => setShown((current) => {
+    const at = current.indexOf(key); const to = at + by;
+    if (at < 0 || to < 0 || to >= current.length) return current;
+    const next = [...current]; [next[at], next[to]] = [next[to], next[at]]; return next;
+  });
+  /** The chooser's list: the shown in their order, then the hidden. */
+  const listed = [...columns, ...COUNT_COLUMNS.filter((column) => !shown.includes(column.key))];
 
   const day = count.countDate ?? "";
   const costOf = (i: Item) => (count.isPosted ? Number(i.unitCost) : i.currentCost);
@@ -182,12 +192,21 @@ ${items.map((item, index) => `<tr><td>${index + 1}</td><td>${escape(item.product
                   </PopoverTrigger>
                   <PopoverContent align="end" className="w-72 p-1" dir="rtl">
                     <div className="max-h-80 overflow-y-auto" role="group" aria-label="أعمدة الجرد">
-                      {COUNT_COLUMNS.map((column) => (
-                        <label key={column.key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[12px] hover:bg-muted">
-                          <input type="checkbox" checked={shown.includes(column.key)} onChange={() => toggle(column.key)} />
-                          {fullName(column)}
-                        </label>
-                      ))}
+                      {listed.map((column) => {
+                        const at = shown.indexOf(column.key);
+                        return (
+                          <div key={column.key} className="flex items-center gap-1 rounded px-2 py-1 text-[12px] hover:bg-muted">
+                            <label className="flex flex-1 cursor-pointer items-center gap-2">
+                              <input type="checkbox" checked={at >= 0} onChange={() => toggle(column.key)} />
+                              {fullName(column)}
+                            </label>
+                            {at >= 0 && <>
+                              <button type="button" aria-label={`${fullName(column)}: قبل`} title="مكانه قبل" disabled={at === 0} onClick={() => move(column.key, -1)} className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+                              <button type="button" aria-label={`${fullName(column)}: بعد`} title="مكانه بعد" disabled={at === shown.length - 1} onClick={() => move(column.key, 1)} className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+                            </>}
+                          </div>
+                        );
+                      })}
                     </div>
                   </PopoverContent>
                 </Popover>
