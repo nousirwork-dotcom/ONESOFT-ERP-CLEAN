@@ -51,3 +51,9 @@
 .count-table th, .count-table td { border-bottom: 1px solid color-mix(in srgb, var(--border) 35%, transparent); border-inline-start: 1px solid color-mix(in srgb, var(--border) 30%, transparent); }
 .count-table tr > :first-child { border-inline-start: 0; }
 .count-table tfoot td:first-child { white-space: nowrap; }
+/* A narrower side for the count: its fields are short, the lines need the room. */
+.count-window .supply-receipt-header-side { flex: 0 0 230px; width: 230px; }
+.count-window .supply-receipt-field { grid-template-columns: 78px minmax(0, 1fr); gap: 6px; }
+.count-window .supply-receipt-field input, .count-window .supply-receipt-field select, .count-window .supply-receipt-field .supply-receipt-date-field { width: 100%; transform: none; }
+.count-window .supply-receipt-card { padding: 8px; }
+.count-window .count-side-actions button { white-space: normal; height: auto; min-height: 30px; }
