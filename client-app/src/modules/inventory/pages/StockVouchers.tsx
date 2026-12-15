@@ -77,9 +77,8 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     onSettled: () => { void utils.stockVouchers.list.invalidate(); },
   });
   const post = trpc.stockVouchers.post.useMutation(done("تم ترحيل السند"));
-  const unpost = trpc.stockVouchers.unpost.useMutation(done("تم فك ترحيل السند"));
   const remove = trpc.stockVouchers.delete.useMutation(done("تم حذف السند"));
-  const busy = post.isPending || unpost.isPending || remove.isPending;
+  const busy = post.isPending || remove.isPending;
   const warehouseName = (id: number | null) => (warehouses as any[]).find((w) => w.id === id)?.name ?? "—";
   const printOnSave = usePrintOnSave();
   const saved = (voucher: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => {
@@ -138,12 +137,8 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
                           {!v.approval && <Button size="sm" className="h-7" disabled={busy} onClick={() => post.mutate({ id: v.id })}>ترحيل</Button>}
                           <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void edit(v.id)}>تعديل</Button>
                           <Button size="sm" variant="outline" className="h-7 text-destructive" disabled={busy}
-                            onClick={() => { if (window.confirm(`حذف السند ${v.voucherNumber}؟ كميته هترجع زي ما كانت.`)) remove.mutate({ id: v.id }); }}>حذف</Button>
+                            onClick={() => { if (window.confirm(`حذف السند ${v.voucherNumber}؟ ستعود كمياته كما كانت.`)) remove.mutate({ id: v.id }); }}>حذف</Button>
                         </>
-                      )}
-                      {!generated && v.isPosted && (
-                        <Button size="sm" variant="outline" className="h-7" disabled={busy}
-                          onClick={() => { if (window.confirm(`فك ترحيل السند ${v.voucherNumber}؟`)) unpost.mutate({ id: v.id }); }}>فك الترحيل</Button>
                       )}
                     </div>
                   </TableCell>
