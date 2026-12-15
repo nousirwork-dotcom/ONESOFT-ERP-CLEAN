@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import type { trpc, RouterInputs, RouterOutputs } from "@/shared/lib/trpc";
 import { PdfExporter } from "./PdfExporter";
+import { fitRollPaper } from "./rollPaper";
 
 /** Printing straight to the printer that the print center chose, without the print dialog. */
 
@@ -53,7 +54,7 @@ export const printHere = async (job: { uuid: string; html: string; printer: stri
 /** Sends to one printer and says how it went. */
 export async function sendTo(printer: Pick<PrintRoute, "printerId" | "copies" | "online">, job: Pick<Job, "html" | "name">, { quiet = false } = {}): Promise<boolean> {
   try {
-    const uuid = newId(); const html = await withPictures(job.html);
+    const uuid = newId(); const html = await fitRollPaper(await withPictures(job.html));
     const sent = await client!.printCenter.submit.mutate({ uuid, printerId: printer.printerId, html, name: job.name, copies: printer.copies, key: desktopKey() });
     const error = sent.html ? await printHere({ uuid, html: sent.html, printer: sent.printer, copies: printer.copies, name: job.name }) : "";
     if (error) { toast.error(`تعذرت الطباعة على ${sent.printer}`, { description: error }); return false; }
@@ -81,7 +82,7 @@ export async function routeFor(job: Omit<Job, "html" | "name">): Promise<PrintRo
 export async function printWithoutServer(job: Job, printer?: string): Promise<boolean> {
   const route = printer ? { printer, copies: 1 } : routes()[`${job.kind}/${job.branchId ?? ""}`]; if (!desktop || !route) return false;
   const here = route.printer.startsWith("IP ") || (await desktop.printers()).printers.includes(route.printer); if (!here) return false;
-  const { error } = await desktop.printHtml({ html: await withPictures(job.html), printer: route.printer, copies: route.copies, name: job.name }).catch((e: Error) => ({ error: e.message })); if (error) toast.error(`تعذرت الطباعة على ${route.printer}`, { description: error }); return !error;
+  const { error } = await desktop.printHtml({ html: await fitRollPaper(await withPictures(job.html)), printer: route.printer, copies: route.copies, name: job.name }).catch((e: Error) => ({ error: e.message })); if (error) toast.error(`تعذرت الطباعة على ${route.printer}`, { description: error }); return !error;
 }
 
 /** A receipt printed while the server does not answer. Answers whether it printed. */
