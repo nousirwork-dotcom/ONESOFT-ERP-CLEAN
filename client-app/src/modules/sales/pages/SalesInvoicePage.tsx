@@ -8,6 +8,7 @@
  * - بحث الأصناف بالاسم أو الكود
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
+import { untaxedPrice } from "@/shared/lib/taxIncluded";
 import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
@@ -1030,6 +1031,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           toast.warning(`الضريبة المرتبطة بالصنف "${found.name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ الفاتورة`);
         }
         l.taxPct = isApplicableTax ? String(tax.value) : "0";
+        l.unitPrice = untaxedPrice(found, l.unitPrice, l.taxPct);
         l.total = calcLineTotal(l);
         updated[idx] = l;
         return updated;
@@ -1071,6 +1073,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           return isApplicableTax ? String(tax.value) : "0";
         })(),
       };
+      line.unitPrice = untaxedPrice(product as { priceTaxIncluded?: boolean | null }, line.unitPrice, line.taxPct);
       line.total = calcLineTotal(line);
       updated[idx] = line;
       return updated;

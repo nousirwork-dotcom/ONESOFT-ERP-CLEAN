@@ -291,6 +291,8 @@ export const products = pgTable('products', {
   unit: varchar('unit', { length: 100 }),
   taxId: integer('tax_id').references(() => taxDefinitions.id, { onDelete: 'set null' }),
   salePrice: decimal('sale_price', { precision: 18, scale: 4 }).default('0'),
+  /** The sale price already holds its tax: the tax is taken out of it, not added on top. */
+  priceTaxIncluded: boolean('price_tax_included').notNull().default(false),
   // Sale price per branch (warehouse id), in the branch's currency.
   // Its own discount, the most it may be discounted (null: no limit), and whether rules leave it alone.
   defaultDiscount: decimal('default_discount', { precision: 5, scale: 2 }).notNull().default('0'),

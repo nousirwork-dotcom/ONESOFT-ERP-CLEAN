@@ -279,7 +279,7 @@ export const productsRouter = router({
           recordPolicy:       recordPolicy ?? 'flexible',
           foundationKey:      foundationKey ?? null,
           includeInFoundation: includeInFoundation ?? false,
-          posVisible, posCategoryId, negativeStock,
+          posVisible, posCategoryId, negativeStock, priceTaxIncluded: more?.price1Tax === true,
           itemType:           stockTypeOf(itemType) ?? 'stock',
         }).returning();
         await savePicture(db, 'product', ctx.user.orgId, p.id, image || undefined);
@@ -318,6 +318,8 @@ export const productsRouter = router({
         salePrice: z.string().optional(),
         purchasePrice: z.string().optional(),
         taxRate: z.string().optional(),
+        /** The sale price already holds its tax. */
+        taxIncluded: z.boolean().optional(),
         minStock: z.string().optional(),
         notes: z.string().optional(),
       })).min(1).max(2000),
@@ -351,6 +353,7 @@ export const productsRouter = router({
         salePrice:     r.salePrice || "0",
         purchasePrice: r.purchasePrice || "0",
         taxRate:       r.taxRate || "0",
+        priceTaxIncluded: r.taxIncluded === true,
         minStock:      r.minStock || "0",
         notes:         r.notes?.trim() || undefined,
         isActive:      true as const,
@@ -481,6 +484,8 @@ export const productsRouter = router({
       if (rest.posVisible !== undefined)                     updateData.posVisible    = rest.posVisible;
       if (rest.negativeStock !== undefined)                  updateData.negativeStock = rest.negativeStock;
       if (rest.posCategoryId !== undefined)                  updateData.posCategoryId = rest.posCategoryId;
+      // The card's "includes tax" on the main price is what the till and the invoices read.
+      if (rest.more && Object.hasOwn(rest.more, 'price1Tax')) updateData.priceTaxIncluded = rest.more.price1Tax === true;
 
       await db.update(products).set(updateData as any)
         .where(and(eq(products.id, id), eq(products.orgId, ctx.user.orgId)));

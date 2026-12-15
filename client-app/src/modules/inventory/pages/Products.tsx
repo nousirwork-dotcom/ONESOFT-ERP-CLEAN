@@ -263,7 +263,7 @@ export function productToForm(record: any): ProductForm {
     wholesalePrice: p?.wholesalePrice ?? "0",
     minSalePrice: p?.minSalePrice ?? "0",
     priceIncludesTax: p?.priceIncludesTax ?? false,
-    price1Tax: p?.price1Tax ?? false,
+    price1Tax: p?.priceTaxIncluded ?? p?.price1Tax ?? false,
     price2Tax: p?.price2Tax ?? false,
     price3Tax: p?.price3Tax ?? false,
     price4Tax: p?.price4Tax ?? false,
@@ -1662,10 +1662,10 @@ export default function Products() {
 
   const downloadTemplate = () => {
     const ws = XLSX.utils.aoa_to_sheet([
-      ["اسم الصنف*", "الاسم الإنجليزي", "الكود", "الباركود", "الوحدة", "سعر البيع", "سعر الشراء", "نسبة الضريبة%", "الحد الأدنى", "ملاحظات"],
-      ["مثال: قميص قطني أبيض", "White Cotton Shirt", "SKU-001", "6281234567890", "قطعة", "150", "90", "15", "5", ""],
+      ["اسم الصنف*", "الاسم الإنجليزي", "الكود", "الباركود", "الوحدة", "سعر البيع", "سعر الشراء", "نسبة الضريبة%", "الحد الأدنى", "ملاحظات", "السعر يشمل الضريبة"],
+      ["مثال: قميص قطني أبيض", "White Cotton Shirt", "SKU-001", "6281234567890", "قطعة", "150", "90", "15", "5", "", "نعم"],
     ]);
-    ws["!cols"] = [22, 20, 12, 15, 8, 10, 10, 12, 10, 20].map(w => ({ wch: w }));
+    ws["!cols"] = [22, 20, 12, 15, 8, 10, 10, 12, 10, 20, 16].map(w => ({ wch: w }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "الأصناف");
     XLSX.writeFile(wb, "قالب_استيراد_الأصناف.xlsx");
@@ -1685,7 +1685,10 @@ export default function Products() {
         const iName = colIdx("اسم الصنف"); const iNameEn = colIdx("الإنجليزي");
         const iSku = colIdx("الكود"); const iBarcode = colIdx("الباركود");
         const iUnit = colIdx("الوحدة"); const iSale = colIdx("البيع");
-        const iPurch = colIdx("الشراء"); const iTax = colIdx("الضريبة");
+        const iPurch = colIdx("الشراء");
+        // "Includes tax" also names the tax: the rate is the other column.
+        const iTax = header.findIndex(h => /الضريبة/.test(String(h ?? "")) && !/يشمل|شامل/.test(String(h ?? "")));
+        const iIncluded = header.findIndex(h => /يشمل/.test(String(h ?? "")));
         const iMin = colIdx("الأدنى"); const iNotes = colIdx("ملاحظات");
         if (iName === -1) { toast.error("لم يتم العثور على عمود 'اسم الصنف' في الملف"); return; }
         const parsed = rows.slice(1)
@@ -1700,6 +1703,7 @@ export default function Products() {
             taxRate: iTax >= 0 ? String(r[iTax] ?? "").trim() : "",
             minStock: iMin >= 0 ? String(r[iMin] ?? "").trim() : "",
             notes: iNotes >= 0 ? String(r[iNotes] ?? "").trim() : "",
+            taxIncluded: iIncluded >= 0 && /^(نعم|yes|true|1|✓|✔)$/i.test(String(r[iIncluded] ?? "").trim()),
           }))
           .filter(r => r.name);
         if (parsed.length === 0) { toast.error("لا توجد أصناف صالحة في الملف"); return; }
@@ -2195,7 +2199,7 @@ export default function Products() {
                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "'Cairo', Tahoma, sans-serif" }}>
                       <thead>
                         <tr style={{ background: "var(--tone-EDE7DF)", position: "sticky", top: 0 }}>
-                          {["#", "اسم الصنف", "الكود", "الوحدة", "سعر البيع", "سعر الشراء"].map(h => (
+                          {["#", "اسم الصنف", "الكود", "الوحدة", "سعر البيع", "يشمل الضريبة", "سعر الشراء"].map(h => (
                             <th key={h} style={{ padding: "6px 10px", textAlign: "right", fontWeight: 700, color: "#1E3A5F", borderBottom: "1px solid #BEBEBE" }}>{h}</th>
                           ))}
                         </tr>
@@ -2208,11 +2212,12 @@ export default function Products() {
                             <td style={{ padding: "5px 10px", color: "#555" }}>{r.sku || "—"}</td>
                             <td style={{ padding: "5px 10px", color: "#555" }}>{r.unit || "قطعة"}</td>
                             <td style={{ padding: "5px 10px", color: "#166534" }}>{r.salePrice || "0"}</td>
+                            <td style={{ padding: "5px 10px", color: "#555" }}>{r.taxIncluded ? "نعم" : "لا"}</td>
                             <td style={{ padding: "5px 10px", color: "#7C3AED" }}>{r.purchasePrice || "0"}</td>
                           </tr>
                         ))}
                         {importRows.length > 100 && (
-                          <tr><td colSpan={6} style={{ padding: "8px 10px", textAlign: "center", color: "#888", fontSize: 11 }}>... و {importRows.length - 100} صنف آخر</td></tr>
+                          <tr><td colSpan={7} style={{ padding: "8px 10px", textAlign: "center", color: "#888", fontSize: 11 }}>... و {importRows.length - 100} صنف آخر</td></tr>
                         )}
                       </tbody>
                     </table>

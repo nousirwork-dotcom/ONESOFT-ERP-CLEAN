@@ -1,4 +1,5 @@
 import { todayISO } from "@/shared/utils/dateUtils";
+import { untaxedPrice } from "@/shared/lib/taxIncluded";
 /**
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
@@ -873,6 +874,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           toast.warning(`الضريبة المرتبطة بالصنف "${found.name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ المستند`);
         }
         l.taxPct      = isApplicableTax ? String(tax.value) : "0";
+        l.unitPrice   = untaxedPrice(found as { priceTaxIncluded?: boolean | null }, l.unitPrice, l.taxPct);
         l.total       = calcLineTotal(l);
         u[idx] = l;
         return u;
