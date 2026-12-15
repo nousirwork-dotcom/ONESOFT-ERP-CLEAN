@@ -6,6 +6,8 @@ import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
+import ErrorReportWindow from "@/shared/components/ErrorReportWindow";
+import { reportError, watchUncaughtErrors } from "@/shared/lib/errorReport";
 import { startPosApp } from "@/shared/lib/posApp";
 import { newUuid } from "@/modules/pos/parts";
 import CustomerDisplay from "@/modules/pos/CustomerDisplay";
@@ -63,10 +65,20 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
   window.location.replace('/login');
 };
 
+/** A server fault (not a refusal) opens the error window, with its reference in the server's log. */
+const reportServerFault = (error: unknown) => {
+  if (!(error instanceof TRPCClientError)) return;
+  const data = error.data as { code?: string; ref?: string; dbCode?: string; path?: string; stack?: string } | undefined;
+  if (data?.code !== "INTERNAL_SERVER_ERROR") return;
+  reportError({ title: "حدث خطأ في الخادم", message: error.message, ref: data.ref, code: data.dbCode, where: data.path, stack: data.stack });
+};
+watchUncaughtErrors();
+
 queryClient.getQueryCache().subscribe(event => {
   if (event.type === "updated" && event.action.type === "error") {
     const error = event.query.state.error;
     redirectToLoginIfUnauthorized(error);
+    reportServerFault(error);
     console.error("[API Query Error]", error);
   }
 });
@@ -75,6 +87,7 @@ queryClient.getMutationCache().subscribe(event => {
   if (event.type === "updated" && event.action.type === "error") {
     const error = event.mutation.state.error;
     redirectToLoginIfUnauthorized(error);
+    reportServerFault(error);
     console.error("[API Mutation Error]", error);
   }
 });
@@ -99,6 +112,7 @@ createRoot(document.getElementById("root")!).render(location.pathname === "/cust
   <trpc.Provider client={trpcClient} queryClient={queryClient}>
     <QueryClientProvider client={queryClient}>
       <App />
+      <ErrorReportWindow />
     </QueryClientProvider>
   </trpc.Provider>
 );

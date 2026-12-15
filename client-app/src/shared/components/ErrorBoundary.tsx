@@ -2,6 +2,7 @@ import { cn } from "@/shared/lib/utils";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Component, ReactNode } from "react";
 import ApplicationExitGuard from "./ApplicationExitGuard";
+import { reportText } from "@/shared/lib/errorReport";
 
 interface Props {
   children: ReactNode;
@@ -33,7 +34,8 @@ class ErrorBoundary extends Component<Props, State> {
               className="text-destructive mb-6 flex-shrink-0"
             />
 
-            <h2 className="text-xl mb-4">An unexpected error occurred.</h2>
+            <h2 className="text-xl mb-4">تعذر عرض هذه الشاشة بسبب خطأ غير متوقع.</h2>
+            <p className="mb-4 text-sm text-muted-foreground">انسخ التفاصيل وأرسلها إلى الدعم الفني، ثم أعد تحميل البرنامج.</p>
 
             <div className="p-4 w-full rounded bg-muted overflow-auto mb-6">
               <pre className="text-sm text-muted-foreground whitespace-break-spaces">
@@ -50,8 +52,9 @@ class ErrorBoundary extends Component<Props, State> {
               )}
             >
               <RotateCcw size={16} />
-              Reload Page
+              إعادة تحميل البرنامج
             </button>
+            <button type="button" className="mt-3 text-sm text-primary underline" onClick={() => { const text = reportText({ title: "تعذر عرض الشاشة", message: this.state.error?.message ?? "", where: "واجهة البرنامج", stack: this.state.error?.stack, at: new Date() }); void navigator.clipboard?.writeText(text).catch(() => undefined); }}>نسخ التفاصيل</button>
           </div>
         </div>
       );

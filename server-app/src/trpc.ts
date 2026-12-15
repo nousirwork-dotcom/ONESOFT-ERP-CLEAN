@@ -7,6 +7,8 @@ import { getLicense } from './lib/license.js';
 import { assertAppOpen } from './lib/apps.js';
 import { assertAllowed, visibleTo } from './lib/permissions.js';
 import { getTrialState, isTrialExpired, markTrialExpiredIfNeeded } from './lib/trial.js';
+import { randomBytes } from 'node:crypto';
+import { logger } from './logger.js';
 
 export type Context = {
   req: Request;
@@ -19,7 +21,26 @@ export async function createContext({ req, res }: { req: Request; res: Response 
   return { req, res, user };
 }
 
-const t = initTRPC.context<Context>().create({ transformer: superjson });
+/**
+ * An error nobody meant (a fault, not a refusal) gets a reference, is written to the log with
+ * it, and goes back with it: the program shows it in its error window, and the log has the rest.
+ * Its technical trace goes back only to an administrator.
+ */
+const t = initTRPC.context<Context>().create({
+  transformer: superjson,
+  errorFormatter({ shape, error, path, ctx }) {
+    if (error.code !== 'INTERNAL_SERVER_ERROR') return shape;
+    const ref = randomBytes(4).toString('hex').toUpperCase();
+    // The deepest cause is the database's or the system's own error: its words, and its code
+    // (23505, ECONNREFUSED…) that the program explains. The query around it is for the log only.
+    let cause: Error = error; while (cause.cause instanceof Error) cause = cause.cause;
+    const code = String((cause as { code?: unknown }).code ?? '') || undefined;
+    logger.error('api', `[${ref}] ${path ?? '?'}: ${cause.message}`, { ref, path, code, query: error.message === cause.message ? undefined : error.message.slice(0, 2000), user: ctx?.user?.id ?? null, org: ctx?.user?.orgId ?? null, stack: cause.stack });
+    const admin = ctx?.user?.role === 'admin' || ctx?.user?.role === 'superadmin';
+    // `code` is tRPC's own (INTERNAL_SERVER_ERROR): the database's goes beside it.
+    return { ...shape, message: cause.message || shape.message, data: { ...shape.data, ref, dbCode: code, stack: admin ? cause.stack : undefined } };
+  },
+});
 
 export const router = t.router;
 
