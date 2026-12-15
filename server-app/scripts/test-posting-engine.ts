@@ -1904,6 +1904,18 @@ async function main() {
     }
     pass('the chart: codes and places change, entries follow; another chart takes its place with every entry on it');
 
+    // ── «نوع السند»: a warehouse's manual books for one type of voucher ──
+    {
+      const wh = Number((await q(client, "INSERT INTO warehouses (org_id, name, code) VALUES ($1, 'Books WH', 'BWH') RETURNING id", [orgId])).rows[0].id);
+      const book = async (name: string, prefix: string) => Number((await q(client, "INSERT INTO document_journals (org_id, doc_type, code, name, number_prefix, warehouse_id, sort_order) VALUES ($1, 'stock_issue_items', $2, $3, $2, $4, $5) RETURNING id", [orgId, prefix, name, wh, prefix === 'BI' ? 0 : 1])).rows[0].id);
+      const usual = await book('Usual issue', 'BI'); const damaged = await book('Damaged issue', 'BD'); const other = Number((await q(client, "SELECT id FROM document_journals WHERE org_id = $1 AND doc_type = 'stock_issue_items' AND (warehouse_id IS DISTINCT FROM $2) LIMIT 1", [orgId, wh])).rows[0]?.id ?? 0);
+      const books = await caller.stockVouchers.books({ warehouseId: wh, type: 'issue' }); assert(books.map((b) => b.id).join() === `${usual},${damaged}`, 'the warehouse\'s issue books, the usual first');
+      assert((await caller.stockVouchers.reserveNumber({ warehouseId: wh, type: 'issue' })).journalId === usual && (await caller.stockVouchers.reserveNumber({ warehouseId: wh, type: 'issue', journalId: damaged })).journalId === damaged, 'a number from the book chosen');
+      if (other) await refused(() => caller.stockVouchers.reserveNumber({ warehouseId: wh, type: 'issue', journalId: other }), 'ليس من دفاتر', 'another warehouse\'s book');
+      await refused(() => caller.stockVouchers.reserveNumber({ warehouseId: wh, type: 'issue', journalId: salesBook }), 'ليس من دفاتر', 'a book of another kind');
+    }
+    pass('the type of a stock voucher is one of its warehouse\'s books');
+
     // ── «تعليق الترحيل»: one document left out until it is released ──
     {
       const first = await saveSale('HOLD-1', 1, '2026-01-20'); const second = await saveSale('HOLD-2', 1, '2026-01-20'); const doc = { table: 'sale' as const, id: first };

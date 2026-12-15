@@ -15,24 +15,36 @@ import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
 
 /**
- * The warehouse's book for manual vouchers of a type. Never one that
- * invoices issue their generated vouchers into: its accounts are set for them.
+ * The warehouse's books for manual vouchers of a type: «نوع السند», each posting to
+ * its own accounts (a damaged goods issue to its own, say). Never one that invoices
+ * issue their generated vouchers into: its accounts are set for them.
  */
-async function manualVoucherBook(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>) {
+async function manualVoucherBooks(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>) {
   const docTypes = type === 'transfer' ? ['stock_transfer'] : [`stock_${type}_items`, `stock_${type}`];
   const books = await client.query.documentJournals.findMany({
     where: and(eq(documentJournals.orgId, orgId), eq(documentJournals.isActive, true)),
     orderBy: (book, { asc }) => [asc(book.sortOrder), asc(book.code), asc(book.id)],
   });
   const generated = new Set(books.map((book) => Number((book.issuanceConfig as { inventoryDocBookId?: unknown } | null)?.inventoryDocBookId)));
-  return books.find((book) => book.warehouseId === warehouseId && docTypes.includes(book.docType) && !generated.has(book.id)) ?? null;
+  return books.filter((book) => book.warehouseId === warehouseId && docTypes.includes(book.docType) && !generated.has(book.id));
+}
+/** The one asked for, when it is one of them; else the first. */
+async function manualVoucherBook(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>, journalId?: number | null) {
+  const books = await manualVoucherBooks(client, orgId, warehouseId, type);
+  if (journalId && !books.some((book) => book.id === journalId)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'نوع السند المختار ليس من دفاتر السندات اليدوية لهذا المخزن' });
+  return books.find((book) => book.id === journalId) ?? books[0] ?? null;
 }
 
 export const stockVouchersRouter = router({
+  /** «نوع السند»: the manual books of a warehouse for a type of voucher. */
+  books: protectedProcedure
+    .input(z.object({ warehouseId: z.number().int(), type: voucherType }))
+    .query(async ({ ctx, input }) => (await manualVoucherBooks(db, ctx.user.orgId, input.warehouseId, input.type)).map((book) => ({ id: book.id, name: book.name, prefix: book.numberPrefix ?? '' }))),
+
   reserveNumber: protectedProcedure
-    .input(z.object({ warehouseId: z.number(), type: voucherType.default('receipt') }))
+    .input(z.object({ warehouseId: z.number(), type: voucherType.default('receipt'), journalId: z.number().int().optional() }))
     .mutation(async ({ ctx, input }) => {
-      const journal = await manualVoucherBook(db, ctx.user.orgId, input.warehouseId, input.type);
+      const journal = await manualVoucherBook(db, ctx.user.orgId, input.warehouseId, input.type, input.journalId);
       if (!journal) throw new Error('لا يوجد دفتر سندات يدوي مرتبط بالمخزن المحدد. أضفه من الإعدادات ← دفاتر المستندات');
       const [updated] = await db.update(documentJournals).set({
         currentSeq: sql`LEAST(
@@ -184,6 +196,8 @@ export const stockVouchersRouter = router({
         }
         let voucherNumber = replaced?.voucherNumber ?? rest.voucherNumber;
         let sourceJournalId = replaced ? replaced.sourceJournalId : rest.sourceJournalId ?? null;
+        // A book sent with a new voucher is one of the warehouse's manual books of its type.
+        if (!replaced && sourceJournalId) await manualVoucherBook(tx, ctx.user.orgId, rest.warehouseId, rest.type, sourceJournalId);
         if (!voucherNumber) {
           const book = await manualVoucherBook(tx, ctx.user.orgId, rest.warehouseId, rest.type);
           if (book) {

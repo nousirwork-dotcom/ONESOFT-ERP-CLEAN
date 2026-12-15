@@ -109,3 +109,6 @@
   min-height: 26px;
   height: 26px;
 }
+
+/* An issue or a transfer: its cost columns are read, and its last column is the remove button. */
+.supply-receipt-grid.out-grid th:nth-child(3),.supply-receipt-grid.out-grid td:nth-child(3){width:220px}.supply-receipt-grid.out-grid th:nth-child(5),.supply-receipt-grid.out-grid td:nth-child(5){width:80px}.supply-receipt-grid.out-grid th:nth-child(6),.supply-receipt-grid.out-grid td:nth-child(6),.supply-receipt-grid.out-grid th:nth-child(7),.supply-receipt-grid.out-grid td:nth-child(7){width:105px;color:#475569}.supply-receipt-grid.out-grid th:nth-child(8),.supply-receipt-grid.out-grid td:nth-child(8){width:24px;padding-left:1px;padding-right:1px}
