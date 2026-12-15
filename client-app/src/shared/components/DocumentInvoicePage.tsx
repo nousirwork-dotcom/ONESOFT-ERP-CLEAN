@@ -3,6 +3,8 @@ import { todayISO } from "@/shared/utils/dateUtils";
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
+import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
+import { INVOICE_GRID_COLUMNS, type InvoiceGridColumn } from "@/components/responsive-layout/responsive-layout.presets";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
@@ -345,6 +347,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
 
   const cellRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  // The grid's columns this user shows (the chooser at the end of its head); a purchase has its batch and expiry too.
+  const gridColumns = useMemo(() => [...INVOICE_GRID_COLUMNS, ...(config.docCategory === "purchase" ? [{ key: "batch", label: "التشغيلة" }, { key: "expiry", label: "تاريخ الصلاحية" }] as const : [])] as Array<{ key: InvoiceGridColumn; label: string; required?: boolean }>, [config.docCategory]);
+  const gridCols = useGridColumns(`${config.docCategory}-document-lines`, gridColumns);
 
   // ── Queries ────────────────────────────────────────────────────────────────
   const customersQuery  = trpc.customers.list.useQuery(undefined, { enabled: config.docCategory === "sales" });
@@ -884,8 +889,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     }
     if (e.key === "Tab" && e.shiftKey) {
       e.preventDefault();
-      const prevCol = colIdx - 1;
-      if (prevCol >= 0 && cellRefs.current.has(`${rowIdx}-${prevCol}`)) {
+      // The column before that is drawn: a hidden one is skipped.
+      let prevCol = colIdx - 1;
+      while (prevCol >= 0 && !cellRefs.current.has(`${rowIdx}-${prevCol}`)) prevCol--;
+      if (prevCol >= 0) {
         cellRefs.current.get(`${rowIdx}-${prevCol}`)?.focus();
       } else if (rowIdx > 0) {
         for (let c = totalCols; c >= 0; c--) {
@@ -899,7 +906,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     }
     if ((e.key === "Tab" && !e.shiftKey) || e.key === "Enter") {
       e.preventDefault();
-      const nextKey = `${rowIdx}-${colIdx + 1}`;
+      // The next column that is drawn: a hidden one is skipped.
+      let nextCol = colIdx + 1;
+      while (nextCol <= totalCols && !cellRefs.current.has(`${rowIdx}-${nextCol}`)) nextCol++;
+      const nextKey = `${rowIdx}-${nextCol}`;
       if (cellRefs.current.has(nextKey)) {
         cellRefs.current.get(nextKey)?.focus();
       } else if (rowIdx + 1 < totalRows) {
@@ -2011,7 +2021,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       <div className="flex-1 overflow-auto bg-white border-b border-[#b0a89a]" style={{ minHeight: "max(calc(var(--app-table-row-height, 34px) * 2.5 + 40px), min(calc(var(--app-table-row-height, 34px) * 5 + 40px), calc(100vh - 630px)))" }}>
         <table className="w-full border-collapse" style={{ fontSize: config.docCategory === "purchase" ? "13px" : "12px" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
-          <InvoiceTableColgroup />
+          <InvoiceTableColgroup hidden={gridCols.hidden} />
           <thead className="sticky top-0 z-10">
             <tr data-ui="grid-head" style={{
               background: config.docCategory === "purchase"
@@ -2023,15 +2033,15 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               <th className="inv-th">رقم الصنف</th>
               <th className="inv-th">اسم الصنف</th>
               <th className="inv-th text-center">الكمية</th>
-              <th className="inv-th text-center">الوحدة</th>
-              <th className="inv-th text-center">السعر</th>
-              <th data-f="inv_discount" className="inv-th text-center">خصم%</th>
-              <th data-f="inv_discount" className="inv-th text-center">الخصم ﷼</th>
-              <th className="inv-th text-center">ض%</th>
+              {gridCols.shows("unit") && <th className="inv-th text-center">الوحدة</th>}
+              {gridCols.shows("price") && <th className="inv-th text-center">السعر</th>}
+              {gridCols.shows("disc-pct") && <th data-f="inv_discount" className="inv-th text-center">خصم%</th>}
+              {gridCols.shows("disc-amt") && <th data-f="inv_discount" className="inv-th text-center">الخصم ﷼</th>}
+              {gridCols.shows("tax-pct") && <th className="inv-th text-center">ض%</th>}
               <th className="inv-th text-center font-bold">الإجمالي</th>
-              {config.docCategory === "purchase" && <th className="inv-th text-center">التشغيلة</th>}
-              {config.docCategory === "purchase" && <th className="inv-th text-center">تاريخ الصلاحية</th>}
-              <th className="inv-th"></th>
+              {config.docCategory === "purchase" && gridCols.shows("batch") && <th className="inv-th text-center">التشغيلة</th>}
+              {config.docCategory === "purchase" && gridCols.shows("expiry") && <th className="inv-th text-center">تاريخ الصلاحية</th>}
+              <th className="inv-th text-center"><GridColumnChooser layout={gridCols.layout} /></th>
             </tr>
           </thead>
           <tbody data-nav-internal="true">
@@ -2071,44 +2081,55 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 2)}
                     className="inv-cell text-center" />
                 </td>
+                {gridCols.shows("unit") && (
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); }}
+                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }}
                     value={line.unit} onChange={e => updateLine(rowIdx, "unit", e.target.value)}
                     onFocus={() => setSelectedLineIdx(rowIdx)} onKeyDown={e => handleCellKeyDown(e, rowIdx, 3)}
                     className="inv-cell text-center" placeholder="وحدة" />
                 </td>
+                )}
+                {gridCols.shows("price") && (
                 <td className="inv-td p-0">
-                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); }} min={2} max={4}
+                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); else cellRefs.current.delete(`${rowIdx}-4`); }} min={2} max={4}
                     value={line.unitPrice} onChange={e => updateLine(rowIdx, "unitPrice", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 4)}
                     className="inv-cell text-center" />
                 </td>
+                )}
+                {gridCols.shows("disc-pct") && (
                 <td data-f="inv_discount" className="inv-td p-0">
-                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }} type="number"
+                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); else cellRefs.current.delete(`${rowIdx}-5`); }} type="number"
                     value={line.discountPct} title={line.discountNames?.join(" + ") || undefined} onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 5)}
                     className="inv-cell text-center" min="0" max="100" />
                 </td>
+                )}
+                {gridCols.shows("disc-amt") && (
                 <td data-f="inv_discount" className="inv-td p-0">
-                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); }} type="number"
+                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); else cellRefs.current.delete(`${rowIdx}-6`); }} type="number"
                     value={line.discountAmt} onChange={e => updateLine(rowIdx, "discountAmt", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 6)}
                     className="inv-cell text-center" min="0" />
                 </td>
+                )}
+                {gridCols.shows("tax-pct") && (
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); }} type="number"
+                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }} type="number"
                     value={line.taxPct} onChange={e => updateLine(rowIdx, "taxPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 7)}
                     className="inv-cell text-center" min="0" max="100" />
                 </td>
+                )}
                 <td className="inv-td text-center font-bold" style={{ color: "#003399", fontSize: "12px" }}>
                   {(parseFloat(line.total) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
                 {config.docCategory === "purchase" && (
                   <>
+                    {gridCols.shows("batch") && (
                     <td className="inv-td p-0">
                       <input
-                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-8`, el); }}
+                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-8`, el); else cellRefs.current.delete(`${rowIdx}-8`); }}
                         value={line.batchNumber}
                         onChange={e => updateLine(rowIdx, "batchNumber", e.target.value)}
                         onFocus={() => setSelectedLineIdx(rowIdx)}
@@ -2117,9 +2138,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                         placeholder="تشغيلة"
                       />
                     </td>
+                    )}
+                    {gridCols.shows("expiry") && (
                     <td className="inv-td p-0">
                       <input
-                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-9`, el); }}
+                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-9`, el); else cellRefs.current.delete(`${rowIdx}-9`); }}
                         value={line.expiryDate}
                         onChange={e => updateLine(rowIdx, "expiryDate", e.target.value)}
                         onFocus={() => setSelectedLineIdx(rowIdx)}
@@ -2129,6 +2152,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                         maxLength={10}
                       />
                     </td>
+                    )}
                   </>
                 )}
                 <td className="inv-td text-center">

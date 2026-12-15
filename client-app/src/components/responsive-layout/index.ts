@@ -5,4 +5,4 @@ export { ResponsiveDataGrid, InvoiceTableColgroup } from "./ResponsiveDataGrid";
 export { ResponsiveSummaryPanel } from "./ResponsiveSummaryPanel";
 
 export type { ScreenLayoutPreset, DataColumnDef } from "./responsive-layout.types";
-export { PRESET_COLS, PRESET_HAS_SUMMARY, INVOICE_TABLE_COLS } from "./responsive-layout.presets";
+export { PRESET_COLS, PRESET_HAS_SUMMARY, INVOICE_TABLE_COLS, INVOICE_GRID_COLUMNS, type InvoiceGridColumn } from "./responsive-layout.presets";

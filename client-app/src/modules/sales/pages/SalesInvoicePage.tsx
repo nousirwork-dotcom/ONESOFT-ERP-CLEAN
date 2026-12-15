@@ -11,6 +11,8 @@ import { forDocuments } from "@/shared/lib/documentProducts";
 import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
+import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
+import { INVOICE_GRID_COLUMNS } from "@/components/responsive-layout/responsive-layout.presets";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
 import { Hand, LayoutList, Plus, Save, X } from "lucide-react";
@@ -354,6 +356,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const [newCustCity, setNewCustCity]         = useState("");
 
   const cellRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  // The grid's columns this user shows (the chooser at the end of its head).
+  const gridCols = useGridColumns("sales-invoice-lines", INVOICE_GRID_COLUMNS as unknown as Array<{ key: (typeof INVOICE_GRID_COLUMNS)[number]["key"]; label: string; required?: boolean }>);
   const skipAutoPayModal = useRef(false);
   const draftIdToFinalizeRef = useRef<number | null>(null);
   const skipUpdateToast = useRef(false);
@@ -1111,8 +1115,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     }
     if (e.key === "Tab" && e.shiftKey) {
       e.preventDefault();
-      const prevCol = colIdx - 1;
-      if (prevCol >= 0 && cellRefs.current.has(`${rowIdx}-${prevCol}`)) {
+      // The column before that is drawn: a hidden one is skipped.
+      let prevCol = colIdx - 1;
+      while (prevCol >= 0 && !cellRefs.current.has(`${rowIdx}-${prevCol}`)) prevCol--;
+      if (prevCol >= 0) {
         cellRefs.current.get(`${rowIdx}-${prevCol}`)?.focus();
       } else if (rowIdx > 0) {
         for (let c = totalCols; c >= 0; c--) {
@@ -1126,7 +1132,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     }
     if ((e.key === "Tab" && !e.shiftKey) || e.key === "Enter") {
       e.preventDefault();
-      const nextKey = `${rowIdx}-${colIdx + 1}`;
+      // The next column that is drawn: a hidden one is skipped.
+      let nextCol = colIdx + 1;
+      while (nextCol <= totalCols && !cellRefs.current.has(`${rowIdx}-${nextCol}`)) nextCol++;
+      const nextKey = `${rowIdx}-${nextCol}`;
       if (cellRefs.current.has(nextKey)) {
         cellRefs.current.get(nextKey)?.focus();
       } else {
@@ -2458,20 +2467,20 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       <div className={`flex-1 overflow-auto bg-white ${touch ? "min-h-[96px]" : ""}`}>
         <table className="w-full border-collapse" style={{ fontSize: "var(--work-font-size, 12px)" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
-          <InvoiceTableColgroup />
+          <InvoiceTableColgroup hidden={gridCols.hidden} />
           <thead className="sticky top-0 z-10">
             <tr data-ui="grid-head" style={{ background: "#DAD271", color: "#4A3800" }}>
               <th className="inv-th text-center">#</th>
               <th className="inv-th">رقم الصنف</th>
               <th className="inv-th">اسم الصنف</th>
               <th className="inv-th text-center">الكمية</th>
-              <th className="inv-th text-center">الوحدة</th>
-              <th className="inv-th text-center">السعر</th>
-              <th data-f="inv_discount" className="inv-th text-center">خصم%</th>
-              <th data-f="inv_discount" className="inv-th text-center">الخصم ﷼</th>
-              <th className="inv-th text-center">ض%</th>
+              {gridCols.shows("unit") && <th className="inv-th text-center">الوحدة</th>}
+              {gridCols.shows("price") && <th className="inv-th text-center">السعر</th>}
+              {gridCols.shows("disc-pct") && <th data-f="inv_discount" className="inv-th text-center">خصم%</th>}
+              {gridCols.shows("disc-amt") && <th data-f="inv_discount" className="inv-th text-center">الخصم ﷼</th>}
+              {gridCols.shows("tax-pct") && <th className="inv-th text-center">ض%</th>}
               <th className="inv-th text-center font-bold">الإجمالي</th>
-              <th className="inv-th"></th>
+              <th className="inv-th text-center"><GridColumnChooser layout={gridCols.layout} /></th>
             </tr>
           </thead>
           <tbody data-nav-internal="true">
@@ -2591,9 +2600,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                   />
                 </td>
 
+                {gridCols.shows("unit") && (
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }}
                     value={line.unit}
                     onChange={e => updateLine(rowIdx, "unit", e.target.value)}
                     onFocus={() => setSelectedLineIdx(rowIdx)}
@@ -2602,10 +2612,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     placeholder="وحدة"
                   />
                 </td>
+                )}
 
+                {gridCols.shows("price") && (
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); else cellRefs.current.delete(`${rowIdx}-4`); }}
                     type="number"
                     value={line.unitPrice}
                     onChange={e => updateLine(rowIdx, "unitPrice", e.target.value)}
@@ -2615,10 +2627,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     min="0"
                   />
                 </td>
+                )}
 
+                {gridCols.shows("disc-pct") && (
                 <td data-f="inv_discount" className="inv-td p-0">
                   <input
-                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); }}
+                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); else cellRefs.current.delete(`${rowIdx}-5`); }}
                     type="number"
                     value={line.discountPct}
                     title={line.discountNames?.join(" + ") || undefined}
@@ -2629,10 +2643,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     min="0" max="100"
                   />
                 </td>
+                )}
 
+                {gridCols.shows("disc-amt") && (
                 <td data-f="inv_discount" className="inv-td p-0">
                   <input
-                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); }}
+                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); else cellRefs.current.delete(`${rowIdx}-6`); }}
                     type="number"
                     value={line.discountAmt}
                     onChange={e => updateLine(rowIdx, "discountAmt", e.target.value)}
@@ -2642,10 +2658,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     min="0"
                   />
                 </td>
+                )}
 
+                {gridCols.shows("tax-pct") && (
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }}
                     type="number"
                     value={line.taxPct}
                     onChange={e => updateLine(rowIdx, "taxPct", e.target.value)}
@@ -2655,6 +2673,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     min="0" max="100"
                   />
                 </td>
+                )}
 
                 <td className="inv-td text-center font-bold" style={{ color: "#003399", fontSize: "var(--work-font-size, 12px)" }}>
                   {fmt(parseFloat(line.total) || 0)}

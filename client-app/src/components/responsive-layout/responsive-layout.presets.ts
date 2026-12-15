@@ -43,3 +43,17 @@ export const PRESET_HAS_SUMMARY: Record<ScreenLayoutPreset, boolean> = {
   report:      false,
   pos:         true,
 };
+
+/** The invoice grid's columns the user may show or hide; the item, its quantity and the total always show. */
+export const INVOICE_GRID_COLUMNS = [
+  { key: "item-code", label: "رقم الصنف", required: true },
+  { key: "item-name", label: "اسم الصنف", required: true },
+  { key: "qty", label: "الكمية", required: true },
+  { key: "unit", label: "الوحدة" },
+  { key: "price", label: "السعر" },
+  { key: "disc-pct", label: "خصم%" },
+  { key: "disc-amt", label: "الخصم ﷼" },
+  { key: "tax-pct", label: "ض%" },
+  { key: "total", label: "الإجمالي", required: true },
+] as const satisfies ReadonlyArray<{ key: string; label: string; required?: boolean }>;
+export type InvoiceGridColumn = typeof INVOICE_GRID_COLUMNS[number]["key"] | "batch" | "expiry";

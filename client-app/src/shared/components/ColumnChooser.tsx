@@ -167,3 +167,40 @@ export function ColumnChooser<K extends string>({ layout }: { layout: ColumnLayo
     </Popover>
   );
 }
+
+/**
+ * The columns of a line grid the user may hide (an editable grid keeps its order):
+ * which show, and the chooser for its head. A hidden column is not drawn at all, so
+ * moving with Tab or Enter goes on to the next column that shows.
+ */
+export function useGridColumns<K extends string>(table: string, columns: ColumnDef<K>[]) {
+  const layout = useColumnLayout(table, columns);
+  const shown = useMemo(() => new Set(layout.visible), [layout.visible]);
+  return { layout, shows: (key: K) => shown.has(key), hidden: columns.map(c => c.key).filter(key => !shown.has(key)) };
+}
+
+/** The chooser of an editable grid: show or hide its columns; their order stays. */
+export function GridColumnChooser<K extends string>({ layout }: { layout: ColumnLayout<K> }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label="إظهار أو إخفاء الأعمدة" title="إظهار أو إخفاء الأعمدة" className="rounded-md p-0.5 text-current opacity-70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+        </button>
+      </PopoverTrigger>
+      {/* An editable grid keeps its cell's focus: the list takes none, and a focus moving back does not close it. */}
+      <PopoverContent align="end" dir="rtl" collisionPadding={8} className="w-60 p-2" onOpenAutoFocus={e => e.preventDefault()} onCloseAutoFocus={e => e.preventDefault()} onFocusOutside={e => e.preventDefault()}>
+        <div className="mb-1 px-1 text-xs font-semibold text-muted-foreground">الأعمدة الظاهرة</div>
+        <ul className="max-h-80 space-y-0.5 overflow-y-auto">
+          {layout.all.map(c => (
+            <li key={c.key} className="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-muted/60">
+              <Checkbox id={`grid-col-${c.key}`} checked={c.shown} disabled={c.required} onCheckedChange={() => layout.toggle(c.key)} />
+              <label htmlFor={`grid-col-${c.key}`} className={`flex-1 cursor-pointer text-sm ${c.required ? "text-muted-foreground" : ""}`}>{c.label}{c.required ? " (أساسي)" : ""}</label>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={layout.reset} className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><RotateCcw className="h-3 w-3" />العرض الأصلي</button>
+      </PopoverContent>
+    </Popover>
+  );
+}

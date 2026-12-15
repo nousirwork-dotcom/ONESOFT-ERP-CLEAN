@@ -86,9 +86,10 @@ const _flexWeight = INVOICE_TABLE_COLS
   .filter(c => !c.fixed)
   .reduce((s, c) => s + c.weight, 0);
 
-export const InvoiceTableColgroup: React.FC = () => (
+/** `hidden`: the ids of columns the user hid; their share goes to the others. */
+export const InvoiceTableColgroup: React.FC<{ hidden?: string[] }> = ({ hidden = [] }) => (
   <colgroup>
-    {INVOICE_TABLE_COLS.map(col => (
+    {INVOICE_TABLE_COLS.filter(col => !hidden.includes(col.id)).map(col => (
       <col
         key={col.id}
         style={

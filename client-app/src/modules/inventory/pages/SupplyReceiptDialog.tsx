@@ -18,6 +18,7 @@ import {
   nextSupplyReceiptCell,
 } from "./supplyReceiptLineUtils";
 import "./SupplyReceiptDialog.css";
+import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../../server-app/src/routers/index";
 
@@ -52,6 +53,14 @@ const today = todayISO;
 const emptyLine = (): Line => ({ productCode: "", productName: "", unit: "", quantity: "1", unitCost: "", batchNumber: "", expiryDate: "" });
 const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchNumber", "expiryDate"] as const;
 type GridColumnKey = typeof editableColumns[number];
+/** The columns each voucher's grid may show; the item, its quantity and a receipt's or revaluation's cost always show. */
+type ShownColumn = GridColumnKey | "cost" | "value" | "old";
+const GRID_COLUMNS: Record<StockVoucherType, Array<{ key: ShownColumn; label: string; required?: boolean }>> = {
+  receipt: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "unitCost", label: "سعر الوحدة", required: true }, { key: "batchNumber", label: "رقم التشغيلة" }, { key: "expiryDate", label: "تاريخ الانتهاء" }],
+  issue: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "cost", label: "سعر الوحدة" }, { key: "value", label: "القيمة" }],
+  transfer: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "cost", label: "سعر الوحدة" }, { key: "value", label: "القيمة" }],
+  revaluation: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "old", label: "التكلفة القديمة" }, { key: "unitCost", label: "التكلفة الجديدة", required: true }],
+};
 /** A revaluation's lines: the item, its unit and its new cost; no quantity. */
 const revaluationColumns = ["code", "name", "unit", "unitCost"] as const satisfies readonly GridColumnKey[];
 type GridCell = { rowId: number; columnKey: GridColumnKey };
@@ -65,6 +74,11 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   /** The columns a line has: an issue or a transfer ends at the quantity; a revaluation has the new cost instead. */
   const columns: readonly GridColumnKey[] = revaluing ? revaluationColumns : editableColumns;
   const columnCount = isReceipt ? editableColumns.length : 4;
+  // Which columns this user shows; a hidden one is not drawn, and moving skips it.
+  const gridCols = useGridColumns(`stock-${type}-lines`, GRID_COLUMNS[type]);
+  const hiddenColumn = (column: number) => !gridCols.shows(columns[column]);
+  /** From a column, the first one shown going one way (+1 or -1); -1 when none. */
+  const shownFrom = (column: number, by: 1 | -1) => { let c = column; while (c >= 0 && c < columnCount && hiddenColumn(c)) c += by; return c >= 0 && c < columnCount ? c : -1; };
   const [warehouseId, setWarehouseId] = useState(String(edited?.warehouseId ?? ""));
   const [toWarehouseId, setToWarehouseId] = useState(String(edited?.toWarehouseId ?? ""));
   const [reason, setReason] = useState(edited?.reason ?? "");
@@ -189,10 +203,10 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
       return ensureSingleTrailingBlank(next, emptyLine);
     });
     setIsDirty(true);
-    const column = revaluing ? 3 : 2;
+    const column = shownFrom(revaluing ? 3 : 2, 1);
     selectCell(index, column);
     requestAnimationFrame(() => cellRefs.current.get(cellMapKey(index, column))?.focus());
-  }, [selectCell, revaluing, averageOf]);
+  }, [selectCell, revaluing, averageOf, gridCols.shows]);
   const addBlankAfter = (index: number) => {
     setLines(current => {
       if (index !== current.length - 1 || !lineHasContent(current[index])) return current;
@@ -245,7 +259,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      const next = nextSupplyReceiptCell(row, column, lines.length, event.shiftKey, columnCount);
+      let next = nextSupplyReceiptCell(row, column, lines.length, event.shiftKey, columnCount);
+      while (next && hiddenColumn(next.column)) next = nextSupplyReceiptCell(next.row, next.column, lines.length, event.shiftKey, columnCount);
       if (next) {
         moveToCell(next.row, next.column);
       } else if (!event.shiftKey && lastRow && lastColumn) {
@@ -258,8 +273,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
       const target = row + (event.key === "ArrowUp" ? -1 : 1);
       if (target >= 0 && target < lines.length) moveToCell(target, column);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      const target = column + (event.key === "ArrowLeft" ? 1 : -1);
-      if (target >= 0 && target < columnCount) { event.preventDefault(); moveToCell(row, target); }
+      const target = shownFrom(column + (event.key === "ArrowLeft" ? 1 : -1), event.key === "ArrowLeft" ? 1 : -1);
+      if (target >= 0) { event.preventDefault(); moveToCell(row, target); }
     }
   };
   useEffect(() => {
@@ -319,14 +334,17 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
       })),
     });
   };
+  // Save and close are new on every render: the toolbar calls them through refs, so its actions change only with its state (a new map each render loops the toolbar).
+  const saveRef = useRef(save); saveRef.current = save;
+  const closeRef = useRef(close); closeRef.current = close;
   const actions = useMemo<ToolbarActionMap>(() => ({
-    save: { supported: true, stateEnabled: !create.isPending && !reserving, loading: create.isPending, onClick: async () => { try { await save(); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حفظ السند"); } } },
+    save: { supported: true, stateEnabled: !create.isPending && !reserving, loading: create.isPending, onClick: async () => { try { await saveRef.current(); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حفظ السند"); } } },
     draft: { supported: false }, new: { supported: !edited, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
     duplicate: { supported: false }, tools: { supported: true }, edit: { supported: false }, delete: { supported: false },
     first: { supported: false }, previous: { supported: false }, next: { supported: false }, last: { supported: false },
     approve: { supported: false }, cancel: { supported: false }, preview: { supported: true, onClick: previewFocusedEntity }, send: { supported: false },
-    print: { supported: false }, exit: { supported: true, onClick: close },
-  }), [close, create.isPending, isDirty, previewFocusedEntity, reserving, save]);
+    print: { supported: false }, exit: { supported: true, onClick: () => closeRef.current() },
+  }), [create.isPending, isDirty, previewFocusedEntity, reserving, edited]);
   useToolbarActions(actions, undefined, create.isPending ? "save" : undefined);
 
   if (!open) return null;
@@ -342,7 +360,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
               </div>
               <div className="supply-receipt-grid-wrapper">
                 <table className={`supply-receipt-grid${isReceipt ? "" : revaluing ? " ev-grid" : " out-grid"}`}>
-                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th><th>الوحدة</th>{revaluing ? <><th title="متوسط تكلفة الصنف في المخزن الآن">التكلفة القديمة</th><th>التكلفة الجديدة</th></> : <th>الكمية</th>}{revaluing ? null : isReceipt ? <><th>سعر الوحدة</th><th>رقم التشغيلة</th><th>تاريخ الانتهاء</th></> : <><th title="متوسط تكلفة المخزن، ويُثبَّت عند الترحيل">سعر الوحدة</th><th>القيمة</th></>}<th /></tr></thead>
+                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th>{gridCols.shows("unit") && <th>الوحدة</th>}{revaluing ? <>{gridCols.shows("old") && <th title="متوسط تكلفة الصنف في المخزن الآن">التكلفة القديمة</th>}<th>التكلفة الجديدة</th></> : <th>الكمية</th>}{revaluing ? null : isReceipt ? <><th>سعر الوحدة</th>{gridCols.shows("batchNumber") && <th>رقم التشغيلة</th>}{gridCols.shows("expiryDate") && <th>تاريخ الانتهاء</th>}</> : <>{gridCols.shows("cost") && <th title="متوسط تكلفة المخزن، ويُثبَّت عند الترحيل">سعر الوحدة</th>}{gridCols.shows("value") && <th>القيمة</th>}</>}<th><GridColumnChooser layout={gridCols.layout} /></th></tr></thead>
                    <tbody>{lines.map((line, i) => <tr data-supply-row={i} key={`${i}-${line.productId ?? "empty"}`}><td>{i + 1}</td>
                        <td className="product-code-cell">
                          <EditableGridCell value={line.productCode} onChange={value => updateLine(i, "productCode", value)}
@@ -396,8 +414,9 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                         ["batchNumber", line.batchNumber, "", false],
                       ].slice(0, columnCount - 2)).map(([key, value, placeholder, numeric], offset) => {
                         const column = offset + 2;
+                        if (hiddenColumn(column)) return null;
                         return <React.Fragment key={key as string}>
-                        {revaluing && key === "unitCost" && <td className="numeric-input ev-old" dir="ltr">{line.productId ? money(averageOf.get(line.productId) ?? 0) : ""}</td>}
+                        {revaluing && key === "unitCost" && gridCols.shows("old") && <td className="numeric-input ev-old" dir="ltr">{line.productId ? money(averageOf.get(line.productId) ?? 0) : ""}</td>}
                         <td>
                           <EditableGridCell value={value as string} onChange={next => updateLine(i, key as keyof Line, next)}
                             onNavigate={event => handleCellKeyDown(event, i, column)}
@@ -418,7 +437,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                         </td>
                         </React.Fragment>;
                       })}
-                      {isReceipt && <td>
+                      {isReceipt && gridCols.shows("expiryDate") && <td>
                         <EditableGridCell value={line.expiryDate} onChange={value => updateLine(i, "expiryDate", value)}
                           onNavigate={event => handleCellKeyDown(event, i, 6)}
                           isSelected={isCell(selectedCell, i, 6)}
@@ -443,7 +462,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                             }} />}
                         </EditableGridCell>
                       </td>}
-                      {!isReceipt && !revaluing && <><td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line)) : ""}</td><td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line) * (Number(line.quantity) || 0)) : ""}</td></>}
+                      {!isReceipt && !revaluing && <>{gridCols.shows("cost") && <td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line)) : ""}</td>}{gridCols.shows("value") && <td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line) * (Number(line.quantity) || 0)) : ""}</td>}</>}
                     <td><button className="remove-line" tabIndex={-1} onClick={() => deleteLine(i)}>×</button></td>
                    </tr>)}<tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={isReceipt ? 9 : revaluing ? 7 : 8} /></tr></tbody>
                 </table>
