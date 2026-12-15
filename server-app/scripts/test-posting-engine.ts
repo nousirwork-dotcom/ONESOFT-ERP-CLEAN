@@ -1917,6 +1917,23 @@ async function main() {
     }
     pass('the type of a stock voucher is one of its warehouse\'s books');
 
+    // ── «التصنيفات»: kept per type; renamed on their books; not removed while a book is on one ──
+    {
+      const list = async () => (await caller.documentJournals.categories())['stock_issue_items'] ?? [];
+      assert((await list()).includes('توالف') && (await list()).includes('صرف عام'), 'the list has the suggested and the used: ' + JSON.stringify(await list()));
+      await caller.documentJournals.addCategory({ docType: 'stock_issue_items', name: '  استهلاك   مكتبي ' });
+      assert((await list()).includes('استهلاك مكتبي'), 'a category added, its spaces tidied');
+      await refused(() => caller.documentJournals.addCategory({ docType: 'stock_issue_items', name: 'توالف' }), 'موجود بالفعل', 'a category twice');
+      await refused(() => caller.documentJournals.removeCategory({ docType: 'stock_issue_items', name: 'توالف' }), 'لا يمكن حذف', 'a category a book is on');
+      await caller.documentJournals.renameCategory({ docType: 'stock_issue_items', from: 'توالف', to: 'بضاعة تالفة' });
+      const renamed = (await caller.stockVouchers.books({ type: 'issue' })).find((b) => b.category === 'بضاعة تالفة');
+      assert(renamed && !(await list()).includes('توالف') && (await list()).includes('بضاعة تالفة'), 'a rename goes to its books and the list');
+      await caller.documentJournals.removeCategory({ docType: 'stock_issue_items', name: 'استهلاك مكتبي' });
+      assert(!(await list()).includes('استهلاك مكتبي'), 'a category no book is on is removed');
+      assert(!((await caller.documentJournals.categories())['sales_invoice'] ?? []).includes('بضاعة تالفة'), 'each type keeps its own list');
+    }
+    pass('book categories are added, renamed with their books, and removed only when unused');
+
     // ── «تعليق الترحيل»: one document left out until it is released ──
     {
       const first = await saveSale('HOLD-1', 1, '2026-01-20'); const second = await saveSale('HOLD-2', 1, '2026-01-20'); const doc = { table: 'sale' as const, id: first };

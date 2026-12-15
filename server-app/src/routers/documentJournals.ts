@@ -20,6 +20,7 @@ import {
   documentVoucherTypes,
   paymentMethods,
 } from '../schema.js';
+import { addBookCategory, bookCategories, removeBookCategory, renameBookCategory } from '../services/bookCategories.js';
 import { assertCanUpdate, assertCanDelete, deriveFoundationKey } from '../lib/foundation-framework.js';
 
 export const DOC_TYPES = [
@@ -291,6 +292,18 @@ async function normalizeAndPersistPaymentTypesConfig(
 }
 
 export const documentJournalsRouter = router({
+
+  /** «تصنيف الدفتر»: the categories kept for each type of book. */
+  categories: protectedProcedure.query(({ ctx }) => bookCategories(db, ctx.user.orgId)),
+  addCategory: protectedProcedure
+    .input(z.object({ docType: z.string().min(1).max(50), name: z.string().max(60) }))
+    .mutation(async ({ ctx, input }) => { await db.transaction((tx) => addBookCategory(tx, ctx.user.orgId, input.docType, input.name)); return { ok: true }; }),
+  renameCategory: protectedProcedure
+    .input(z.object({ docType: z.string().min(1).max(50), from: z.string().max(60), to: z.string().max(60) }))
+    .mutation(async ({ ctx, input }) => { await db.transaction((tx) => renameBookCategory(tx, ctx.user.orgId, input.docType, input.from, input.to)); return { ok: true }; }),
+  removeCategory: protectedProcedure
+    .input(z.object({ docType: z.string().min(1).max(50), name: z.string().max(60) }))
+    .mutation(async ({ ctx, input }) => { await db.transaction((tx) => removeBookCategory(tx, ctx.user.orgId, input.docType, input.name)); return { ok: true }; }),
 
   listVoucherTypes: protectedProcedure
     .query(async ({ ctx }) => {

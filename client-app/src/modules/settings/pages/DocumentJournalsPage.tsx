@@ -443,7 +443,8 @@ const DOC_TYPES = [
 
 /* ──────────────── small atoms ──────────────── */
 import sharedForm from "../../../styles/shared-form.module.css";
-import { DEFAULT_CATEGORY, NO_CATEGORY, SUGGESTED_CATEGORIES, SYSTEM_CATEGORY, categoryOf, ownCategory, systemBookIds, takesCategory } from "@/shared/lib/bookCategories";
+import { BookCategoriesDialog } from "./BookCategoriesDialog";
+import { DEFAULT_CATEGORY, NO_CATEGORY, SYSTEM_CATEGORY, categoryOf, ownCategory, systemBookIds, takesCategory } from "@/shared/lib/bookCategories";
 
 const FI = ({ value, onChange, placeholder, disabled, mono, list }: {
   value: string; onChange: (v: string) => void; placeholder?: string; disabled?: boolean; mono?: boolean; list?: string;
@@ -557,6 +558,8 @@ const CB = ({ label, checked, onChange }: { label: string; checked: boolean; onC
 );
 
 /* ──────────────── helpers ──────────────── */
+/** «تصنيف الدفتر» left unchosen: the book takes its type's usual one. */
+const NONE = "__none__";
 function dbToForm(j: DBJournal): JournalForm {
   const ic = (j as any).issuanceConfig ?? {};
   const oc = (j as any).optionsConfig  ?? {};
@@ -682,7 +685,14 @@ export default function DocumentJournalsPage() {
     return [...groups].map(([title, books]) => ({ title: title || NO_CATEGORY, books }));
   }, [typeJournals, systemBooks, selectedType]);
   /** What a category may be: those suggested, and those already given to this type's books. */
-  const knownCategories = useMemo(() => [...new Set([...(SUGGESTED_CATEGORIES[selectedType] ?? []), ...typeJournals.map(j => categoryOf(j as any, systemBooks.has(j.id))).filter(Boolean)])], [typeJournals, systemBooks, selectedType]);
+  const categoryLists = trpc.documentJournals.categories.useQuery().data ?? {};
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  /** How many of the type's books are on each category. */
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const book of typeJournals) { const name = categoryOf(book as any, systemBooks.has(book.id)); if (name) counts.set(name, (counts.get(name) ?? 0) + 1); }
+    return counts;
+  }, [typeJournals, systemBooks]);
 
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
@@ -1136,11 +1146,18 @@ export default function DocumentJournalsPage() {
                   <p className="text-[10px] text-slate-400">{typeJournals.length} دفتر</p>
                 </div>
               </div>
-              <button onClick={openCreate}
-                className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 shadow-sm transition-colors">
-                <Plus className="w-3.5 h-3.5" /> دفتر جديد
-              </button>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setCategoriesOpen(true)}
+                  className="flex items-center gap-1.5 px-3 h-8 rounded-md border border-primary/40 text-primary text-[11px] font-medium hover:bg-primary/10 transition-colors">
+                  <Tag className="w-3.5 h-3.5" /> التصنيفات
+                </button>
+                <button onClick={openCreate}
+                  className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 shadow-sm transition-colors">
+                  <Plus className="w-3.5 h-3.5" /> دفتر جديد
+                </button>
+              </div>
             </div>
+            <BookCategoriesDialog open={categoriesOpen} onOpenChange={setCategoriesOpen} docType={selectedType} typeLabel={currentType?.label ?? ""} counts={categoryCounts} />
 
             {listQuery.isLoading ? (
               <div className="text-center text-slate-400 text-[11px] py-12">جاري التحميل…</div>
@@ -1273,9 +1290,17 @@ export default function DocumentJournalsPage() {
                   </R>
                   {takesCategory(form.docType || selectedType) && (
                     <R label="تصنيف الدفتر">
-                      <FI value={form.category} onChange={v => set("category", v.slice(0, 60))} list="book-categories"
-                        placeholder={`${(editId !== null && systemBooks.has(editId) ? SYSTEM_CATEGORY : DEFAULT_CATEGORY)[form.docType || selectedType] ?? ""} (اختر أو اكتب تصنيفًا جديدًا)`.trim()} />
-                      <datalist id="book-categories">{knownCategories.map(category => <option key={category} value={category} />)}</datalist>
+                      {(() => {
+                        const type = form.docType || selectedType;
+                        const usual = (editId !== null && systemBooks.has(editId) ? SYSTEM_CATEGORY : DEFAULT_CATEGORY)[type];
+                        const options = [...new Set([...(categoryLists[type] ?? []), ...(form.category ? [form.category] : [])])];
+                        return (
+                          <FS id="category" value={form.category || NONE} onValueChange={v => set("category", v === NONE ? "" : v)}>
+                            <SelectItem value={NONE}>{usual ? `${usual} (تلقائي)` : NO_CATEGORY}</SelectItem>
+                            {options.filter(name => name !== usual || form.category === name).map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+                          </FS>
+                        );
+                      })()}
                     </R>
                   )}
                   <R label="إسم عربي *">
