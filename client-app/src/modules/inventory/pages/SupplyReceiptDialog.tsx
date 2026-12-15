@@ -52,7 +52,7 @@ type Props = {
 };
 
 const today = todayISO;
-const emptyLine = (): Line => ({ productCode: "", productName: "", unit: "", quantity: "1", unitCost: "", batchNumber: "", expiryDate: "" });
+const emptyLine = (): Line => ({ productCode: "", productName: "", unit: "", quantity: "", unitCost: "", batchNumber: "", expiryDate: "" });
 const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchNumber", "expiryDate"] as const;
 type GridColumnKey = typeof editableColumns[number];
 /** The columns each voucher's grid may show; the item, its quantity and a receipt's or revaluation's cost always show. */
@@ -405,7 +405,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                         return <React.Fragment key={key as string}>
                         {revaluing && key === "unitCost" && gridCols.shows("old") && <td className="numeric-input ev-old" dir="ltr">{line.productId ? money(averageOf.get(line.productId) ?? 0) : ""}</td>}
                         <td>
-                          <EditableGridCell value={value as string} onChange={next => updateLine(i, key as keyof Line, next)}
+                          <EditableGridCell value={value as string} disabled={!line.productId} onChange={next => updateLine(i, key as keyof Line, next)}
                             onNavigate={event => handleCellKeyDown(event, i, column)}
                             isSelected={isCell(selectedCell, i, column)}
                             isEditing={isCell(editingCell, i, column)}
@@ -425,7 +425,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                         </React.Fragment>;
                       })}
                       {isReceipt && gridCols.shows("expiryDate") && <td>
-                        <EditableGridCell value={line.expiryDate} onChange={value => updateLine(i, "expiryDate", value)}
+                        <EditableGridCell value={line.expiryDate} disabled={!line.productId} onChange={value => updateLine(i, "expiryDate", value)}
                           onNavigate={event => handleCellKeyDown(event, i, 6)}
                           isSelected={isCell(selectedCell, i, 6)}
                           isEditing={isCell(editingCell, i, 6)}

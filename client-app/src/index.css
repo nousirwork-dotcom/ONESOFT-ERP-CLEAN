@@ -524,3 +524,6 @@ select { appearance: none; -webkit-appearance: none; background-image: none !imp
 
 /* The modules' tabs: the icon and the name centred in each box, whatever its width. */
 .module-tab { justify-content: center !important; text-align: center; }
+
+/* A line of a document with no item yet shows nothing in its locked boxes (lib/lineGrid.ts). */
+tbody[data-nav-internal] input.inv-cell:disabled { color: transparent; background: transparent; cursor: not-allowed; }

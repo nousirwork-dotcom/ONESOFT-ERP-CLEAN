@@ -80,7 +80,7 @@ type PaymentType = "cash" | "credit";
 
 const EMPTY_LINE = (): InvoiceLine => ({
   id: crypto.randomUUID(),
-  productCode: "", productName: "", quantity: "1", unit: "",
+  productCode: "", productName: "", quantity: "", unit: "",
   unitPrice: "", discountPct: "0", discountAmt: "0", taxPct: "0", taxAmt: "0", total: "0",
   batchNumber: "", expiryDate: "",
 });
@@ -859,6 +859,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         const u = [...prev];
         const l = { ...u[idx] };
         l.productCode = found.code ?? found.barcode ?? code;
+        l.quantity = l.quantity || "1";
         l.productName = found.name;
         l.productId   = found.id;
         l.taxId       = (found as any).taxId ?? undefined;
@@ -2084,14 +2085,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   />
                 </td>
                 <td className="inv-td p-0">
-                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }} min={0} max={3}
+                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }} disabled={!line.productId} min={0} max={3}
                     value={line.quantity} onChange={e => updateLine(rowIdx, "quantity", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 2)}
                     className="inv-cell text-center" />
                 </td>
                 {gridCols.shows("unit") && (
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }}
+                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }} disabled={!line.productId}
                     value={line.unit} onChange={e => updateLine(rowIdx, "unit", e.target.value)}
                     onFocus={() => setSelectedLineIdx(rowIdx)} onKeyDown={e => handleCellKeyDown(e, rowIdx, 3)}
                     className="inv-cell text-center" />
@@ -2099,7 +2100,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 )}
                 {gridCols.shows("price") && (
                 <td className="inv-td p-0">
-                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); else cellRefs.current.delete(`${rowIdx}-4`); }} min={2} max={4}
+                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); else cellRefs.current.delete(`${rowIdx}-4`); }} disabled={!line.productId} min={2} max={4}
                     value={line.unitPrice} onChange={e => updateLine(rowIdx, "unitPrice", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 4)}
                     className="inv-cell text-center" />
@@ -2107,7 +2108,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 )}
                 {gridCols.shows("disc-pct") && (
                 <td data-f="inv_discount" className="inv-td p-0">
-                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); else cellRefs.current.delete(`${rowIdx}-5`); }} type="number"
+                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); else cellRefs.current.delete(`${rowIdx}-5`); }} disabled={!line.productId} type="number"
                     value={line.discountPct} title={line.discountNames?.join(" + ") || undefined} onChange={e => updateLine(rowIdx, "discountPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 5)}
                     className="inv-cell text-center" min="0" max="100" />
@@ -2115,7 +2116,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 )}
                 {gridCols.shows("disc-amt") && (
                 <td data-f="inv_discount" className="inv-td p-0">
-                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); else cellRefs.current.delete(`${rowIdx}-6`); }} type="number"
+                  <input ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); else cellRefs.current.delete(`${rowIdx}-6`); }} disabled={!line.productId} type="number"
                     value={line.discountAmt} onChange={e => updateLine(rowIdx, "discountAmt", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 6)}
                     className="inv-cell text-center" min="0" />
@@ -2123,21 +2124,21 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 )}
                 {gridCols.shows("tax-pct") && (
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }} type="number"
+                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }} disabled={!line.productId} type="number"
                     value={line.taxPct} onChange={e => updateLine(rowIdx, "taxPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 7)}
                     className="inv-cell text-center" min="0" max="100" />
                 </td>
                 )}
                 <td className="inv-td text-center font-bold" style={{ color: "#003399", fontSize: "12px" }}>
-                  {(parseFloat(line.total) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {line.productId ? (parseFloat(line.total) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
                 </td>
                 {config.docCategory === "purchase" && (
                   <>
                     {gridCols.shows("batch") && (
                     <td className="inv-td p-0">
                       <input
-                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-8`, el); else cellRefs.current.delete(`${rowIdx}-8`); }}
+                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-8`, el); else cellRefs.current.delete(`${rowIdx}-8`); }} disabled={!line.productId}
                         value={line.batchNumber}
                         onChange={e => updateLine(rowIdx, "batchNumber", e.target.value)}
                         onFocus={() => setSelectedLineIdx(rowIdx)}
@@ -2149,7 +2150,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                     {gridCols.shows("expiry") && (
                     <td className="inv-td p-0">
                       <input
-                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-9`, el); else cellRefs.current.delete(`${rowIdx}-9`); }}
+                        ref={el => { if (el) cellRefs.current.set(`${rowIdx}-9`, el); else cellRefs.current.delete(`${rowIdx}-9`); }} disabled={!line.productId}
                         value={line.expiryDate}
                         onChange={e => updateLine(rowIdx, "expiryDate", e.target.value)}
                         onFocus={() => setSelectedLineIdx(rowIdx)}

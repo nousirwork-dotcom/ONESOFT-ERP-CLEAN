@@ -90,7 +90,8 @@ const EMPTY_LINE = (): InvoiceLine => ({
   id: crypto.randomUUID(),
   productCode: "",
   productName: "",
-  quantity: "1",
+  // Nothing in a line until its item is chosen; then one.
+  quantity: "",
   unit: "",
   unitPrice: "",
   discountPct: "0",
@@ -1014,6 +1015,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         const updated = [...prev];
         const l = { ...updated[idx] };
         l.productCode = found.code ?? found.barcode ?? code;
+        l.quantity = l.quantity || "1";
         l.productName = found.name;
         l.productId = found.id;
         l.taxId = found.taxId ?? undefined;
@@ -1051,6 +1053,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       const line = {
         ...current,
         productCode: product.code ?? product.barcode ?? "",
+        quantity: current.quantity || "1",
         productName: product.name,
         productId: product.id,
         taxId: (product as any).taxId ?? undefined,
@@ -2529,7 +2532,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                             toast.warning(`الضريبة المرتبطة بالصنف "${name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ الفاتورة`);
                           }
                           const taxPct = isApplicableTax ? String(definition.value) : "0";
-                         const l = { ...updated[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price, id), taxPct, isStockItem: itemType !== "service" };
+                         const l = { ...updated[rowIdx], quantity: updated[rowIdx].quantity || "1", productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price, id), taxPct, isStockItem: itemType !== "service" };
                         l.total = calcLineTotal(l);
                         updated[rowIdx] = l;
                         return updated;
@@ -2581,7 +2584,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }} disabled={!line.productId}
                     type="number"
                     value={line.quantity}
                     onChange={e => updateLine(rowIdx, "quantity", e.target.value)}
@@ -2595,7 +2598,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 {gridCols.shows("unit") && (
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }} disabled={!line.productId}
                     value={line.unit}
                     onChange={e => updateLine(rowIdx, "unit", e.target.value)}
                     onFocus={() => setSelectedLineIdx(rowIdx)}
@@ -2609,7 +2612,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 {gridCols.shows("price") && (
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); else cellRefs.current.delete(`${rowIdx}-4`); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-4`, el); else cellRefs.current.delete(`${rowIdx}-4`); }} disabled={!line.productId}
                     type="number"
                     value={line.unitPrice}
                     onChange={e => updateLine(rowIdx, "unitPrice", e.target.value)}
@@ -2624,7 +2627,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 {gridCols.shows("disc-pct") && (
                 <td data-f="inv_discount" className="inv-td p-0">
                   <input
-                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); else cellRefs.current.delete(`${rowIdx}-5`); }}
+                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-5`, el); else cellRefs.current.delete(`${rowIdx}-5`); }} disabled={!line.productId}
                     type="number"
                     value={line.discountPct}
                     title={line.discountNames?.join(" + ") || undefined}
@@ -2640,7 +2643,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 {gridCols.shows("disc-amt") && (
                 <td data-f="inv_discount" className="inv-td p-0">
                   <input
-                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); else cellRefs.current.delete(`${rowIdx}-6`); }}
+                    ref={el => { if (el && !hides("inv_discount")) cellRefs.current.set(`${rowIdx}-6`, el); else cellRefs.current.delete(`${rowIdx}-6`); }} disabled={!line.productId}
                     type="number"
                     value={line.discountAmt}
                     onChange={e => updateLine(rowIdx, "discountAmt", e.target.value)}
@@ -2655,7 +2658,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 {gridCols.shows("tax-pct") && (
                 <td className="inv-td p-0">
                   <input
-                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }}
+                    ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }} disabled={!line.productId}
                     type="number"
                     value={line.taxPct}
                     onChange={e => updateLine(rowIdx, "taxPct", e.target.value)}
@@ -2668,7 +2671,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 )}
 
                 <td className="inv-td text-center font-bold" style={{ color: "#003399", fontSize: "var(--work-font-size, 12px)" }}>
-                  {fmt(parseFloat(line.total) || 0)}
+                  {line.productId ? fmt(parseFloat(line.total) || 0) : ""}
                 </td>
 
                 <td className="inv-td text-center">
