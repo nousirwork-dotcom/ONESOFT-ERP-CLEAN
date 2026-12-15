@@ -631,6 +631,34 @@ async function main() {
     }
     pass('stock revaluation: the average set to a new cost, rise and fall entered, unposting puts it back');
 
+    // ── «تاريخ الجرد»: the book balance at the end of the day; documents not posted up to it hold the count ──
+    {
+      const yesterday = new Date(Date.now() - 86400000).toLocaleDateString('en-CA');
+      // Five came in today, recorded as a posted movement of today.
+      await q(client, 'UPDATE inventory SET quantity = quantity + 5 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
+      const moved = Number((await q(client, "INSERT INTO pending_stock_movements (org_id, source_doc_type, source_doc_id, source_doc_number, movement_date, product_id, warehouse_id, quantity, unit_cost, status) VALUES ($1, 'stock_voucher', 999999, 'TODAY-IN', now(), $2, $3, 5, 10, 'linked') RETURNING id", [orgId, item3, wh3])).rows[0].id);
+      const live = Number((await q(client, 'SELECT quantity FROM inventory WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3])).rows[0].quantity);
+      const dated = await caller.inventoryCount.create({ warehouseId: wh3, countDate: yesterday });
+      const line = async () => (await caller.inventoryCount.get({ id: dated })).items.find((i) => i.productId === item3)!;
+      // Today also has the earlier count's shortage of 3: yesterday ended with 3 more and 5 fewer.
+      assert(Number((await line()).systemQuantity) === live - 5 + 3 && (await line()).liveQuantity === live, 'the balance at the end of yesterday leaves out today: ' + JSON.stringify(await line()));
+      await caller.inventoryCount.changeDate({ id: dated, countDate: new Date().toLocaleDateString('en-CA') });
+      assert(Number((await line()).systemQuantity) === live, 'a count of today takes it in');
+      await caller.inventoryCount.changeDate({ id: dated, countDate: yesterday });
+      await refused(() => caller.inventoryCount.changeDate({ id: dated, countDate: '2999-01-01' }), 'بعد اليوم', 'a count of a day to come');
+      await caller.inventoryCount.updateItem({ id: (await line()).id, actualQuantity: String(live - 5 + 3 - 1), note: 'رف 3' });
+      assert(Number((await line()).difference) === -1 && (await line()).note === 'رف 3', 'counted one short, with its note');
+      const added = await caller.inventoryCount.addMissing({ id: dated });
+      assert(added.added >= 1 && (await caller.inventoryCount.get({ id: dated })).items.some((i) => i.productId === found3), 'items without stock are added: ' + JSON.stringify(added));
+      await q(client, "UPDATE pending_stock_movements SET status = 'unposted', movement_date = now() - interval '2 days' WHERE id = $1", [moved]);
+      assert((await caller.inventoryCount.get({ id: dated })).unposted.includes('TODAY-IN'), 'the screen names what is not posted');
+      await refused(() => caller.inventoryCount.confirm({ id: dated }), 'لم يُرحَّل', 'confirming with a document not posted up to the count date');
+      await q(client, 'DELETE FROM pending_stock_movements WHERE id = $1', [moved]);
+      await q(client, 'UPDATE inventory SET quantity = quantity - 5 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
+      await caller.inventoryCount.delete({ id: dated });
+    }
+    pass('count date: the balance at its end, notes, items without stock, documents not posted hold it');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

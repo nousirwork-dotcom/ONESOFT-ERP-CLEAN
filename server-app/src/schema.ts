@@ -872,6 +872,8 @@ export const inventoryCounts = pgTable('inventory_counts', {
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   confirmedAt: timestamp('confirmed_at'),
+  /** «تاريخ الجرد» (0177): its book balance is the stock at the end of this day; its entry is dated by it. */
+  countDate: date('count_date', { mode: 'string' }),
   // Posted by the posting engine once confirmed (0107).
   isPosted: boolean('is_posted').notNull().default(true),
   postedAt: timestamp('posted_at'),
@@ -890,6 +892,7 @@ export const inventoryCountItems = pgTable('inventory_count_items', {
   difference: decimal('difference', { precision: 18, scale: 4 }).default('0'),
   unitCost: decimal('unit_cost', { precision: 18, scale: 4 }).notNull().default('0'),
   sortOrder: integer('sort_order').default(0),
+  note: varchar('note', { length: 500 }),
 });
 
 // ─── Free Products (الأصناف المجانية) ─────────────────────────────────────────

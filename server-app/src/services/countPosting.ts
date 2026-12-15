@@ -27,6 +27,8 @@ import type { PostingHooks, PostingUser } from './documentPosters.js';
 
 export const COUNT_SOURCE = 'inventory_count';
 type Count = typeof inventoryCounts.$inferSelect;
+/** The day a count is of: its movements, entry and vouchers are dated by it. */
+export const countDay = (count: Pick<Count, 'countDate' | 'createdAt'>) => (count.countDate ? new Date(`${count.countDate}T12:00:00`) : count.createdAt);
 
 const ownMovements = (count: Count) => and(
   eq(pendingStockMovements.orgId, count.orgId),
@@ -54,7 +56,7 @@ export async function saveCountEffects(tx: DbClient, count: Count) {
     await moveQuantity(tx, count.orgId, item.productId!, count.warehouseId, quantity, unitCost);
     await tx.insert(pendingStockMovements).values({
       orgId: count.orgId, sourceDocType: COUNT_SOURCE, sourceDocId: count.id, sourceDocNumber: count.countNumber,
-      movementDate: count.createdAt, productId: item.productId!, warehouseId: count.warehouseId,
+      movementDate: countDay(count), productId: item.productId!, warehouseId: count.warehouseId,
       quantity: quantity.toFixed(4), unitCost: unitCost.toFixed(4), status: 'unposted',
     });
   }
@@ -107,7 +109,7 @@ async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, bo
   const { number } = await reserveDocumentNumber(book.id, count.orgId, tx);
   const total = lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0).toFixed(4);
   const [voucher] = await tx.insert(stockVouchers).values({
-    orgId: count.orgId, voucherNumber: number, type: moving === 'out' ? 'issue' : 'receipt', voucherDate: count.createdAt,
+    orgId: count.orgId, voucherNumber: number, type: moving === 'out' ? 'issue' : 'receipt', voucherDate: countDay(count),
     warehouseId: count.warehouseId, branchId: null, reason: `${moving === 'out' ? 'عجز' : 'زيادة'} جرد ${count.countNumber}`,
     totalCost: total, status: 'confirmed', userId: user.id,
     sourceDocType: COUNT_SOURCE, sourceDocId: count.id, sourceDocNumber: count.countNumber, sourceJournalId: book.id,
@@ -121,7 +123,7 @@ async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, bo
     const description = `${kind} ضبط مخزون ${number} من جرد ${count.countNumber}`;
     const [debit, credit] = moving === 'out' ? [accounts.other, accounts.stock] : [accounts.stock, accounts.other];
     entry = await insertJournalEntry({
-      orgId: count.orgId, userId: user.id, date: count.createdAt, description, reference: number,
+      orgId: count.orgId, userId: user.id, date: countDay(count), description, reference: number,
       sourceDocType: moving === 'out' ? 'stock_issue' : 'stock_receipt', sourceDocId: voucher.id, sourceDocNumber: number,
       journalId: Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId) || book.id,
       generatedDocType: book.docType,
@@ -171,7 +173,7 @@ export async function postCount(user: PostingUser, input: { invoiceId: number },
       const [debit, credit] = value > 0 ? [accounts.stock, accounts.difference] : [accounts.difference, accounts.stock];
       const description = `فروق جرد ${count.countNumber}`;
       entry = await insertJournalEntry({
-        orgId: count.orgId, userId: user.id, date: count.createdAt, description, reference: count.countNumber,
+        orgId: count.orgId, userId: user.id, date: countDay(count), description, reference: count.countNumber,
         sourceDocType: COUNT_SOURCE, sourceDocId: count.id, sourceDocNumber: count.countNumber, journalId: accounts.journalId,
         lines: [
           { accountId: debit, accountCode: '', accountName: '', debit: amount, credit: '0.0000', description },
