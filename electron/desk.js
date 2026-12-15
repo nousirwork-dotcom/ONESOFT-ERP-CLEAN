@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
-const { sendRaw } = require('./rawPrint');
+const { sendRaw, sendRawFast, warmRaw, stopRaw } = require('./rawPrint');
 
 /** The cashier's own program: this one started from its desktop icon, in a window and a sign-in of its own. */
 const isPos = process.argv.includes('--pos');
@@ -62,6 +62,8 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
   // One hidden window draws every page, made once: a new one for each receipt cost most of a second.
   // Jobs come one at a time (`printing`), and it closes with the program's window.
+  // The helper that sends a receipt straight to a USB printer, started now so the first one is quick.
+  warmRaw(); app.on('will-quit', stopRaw);
   let printWin = null;
   const printWindow = () => {
     if (printWin && !printWin.isDestroyed()) return printWin;
@@ -95,6 +97,18 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
       const numbers = [...size.matchAll(/([\d.]+)mm/g)].map((m) => Number(m[1]));
       const named = Object.keys(PAPERS).find((name) => new RegExp(`\\b${name}\\b`, 'i').test(size) || (numbers.length === 2 && PAPERS[name].every((side) => numbers.some((n) => Math.abs(n - side) < 1))));
       const roll = !named && numbers[0] > 0 && numbers[0] <= 120;
+      // A receipt on a roll goes to the printer as a picture in its own commands (ESC/POS), past the
+      // Windows driver: the driver took two seconds and more before the paper moved. If that fails,
+      // the driver prints it as before.
+      if (roll) {
+        try {
+          const page = await drawPage(win, nativeImage, numbers[0] <= 60 ? 58 : 80);
+          const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
+          const error = await sendRawFast(printer, Buffer.concat(Array.from({ length: times }, () => page)));
+          if (!error) { broken = false; return { error: '' }; }
+          log('WARN', `fast print to ${printer}: ${error}`);
+        } catch (err) { log('WARN', `fast print to ${printer}: ${err.message}`); }
+      }
       const options = { silent: true, printBackground: true, deviceName: printer, copies: Math.min(Math.max(Number(copies) || 1, 1), 20) };
       if (named) Object.assign(options, { pageSize: named, landscape: landscape || (numbers.length === 2 && numbers[0] > numbers[1]) });
       // ورق الرول بطول الإيصال نفسه
