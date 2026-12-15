@@ -86,9 +86,10 @@ const LABELS: Record<string, Labels> = {
   purchase_order: ['أمر شراء', 'PURCHASE ORDER', 'رقم الأمر', 'Order No', 'تاريخ الأمر', 'Order Date', 'تاريخ الاستحقاق', 'Due Date', 'الاستلام المتوقع', 'Expected Arrival', 'شروط الدفع', 'Payment Terms'],
   receipt: ['سند استلام مخزني', 'GOODS RECEIPT NOTE', 'رقم السند', 'Receipt No', 'تاريخ السند', 'Date', 'تاريخ التنفيذ', 'Done On', 'المستودع', 'Warehouse', 'نوع العملية', 'Operation'], issue: ['سند صرف مخزني', 'GOODS ISSUE NOTE', 'رقم السند', 'Issue No', 'تاريخ السند', 'Date', 'تاريخ التنفيذ', 'Done On', 'المستودع', 'Warehouse', 'نوع العملية', 'Operation'],
   transfer: ['سند تحويل مخزني', 'INTERNAL TRANSFER', 'رقم السند', 'Transfer No', 'تاريخ السند', 'Date', 'تاريخ التنفيذ', 'Done On', 'المستودع', 'Warehouse', 'نوع العملية', 'Operation'],
+  revaluation: ['سند تقييم المخزون', 'INVENTORY REVALUATION', 'رقم السند', 'Voucher No', 'تاريخ السند', 'Date', 'تاريخ التنفيذ', 'Done On', 'المستودع', 'Warehouse', 'نوع العملية', 'Operation'],
 };
 const labels = (kind: string) => {
-  const v = LABELS[kind]; const stock = ['receipt', 'issue', 'transfer'].includes(kind);
+  const v = LABELS[kind]; const stock = ['receipt', 'issue', 'transfer', 'revaluation'].includes(kind);
   return { doc_kind: kind, title_ar: v[0], title_en: v[1], no_label_ar: v[2], no_label_en: v[3], date_label_ar: v[4], date_label_en: v[5], due_label_ar: v[6], due_label_en: v[7], supply_label_ar: v[8], supply_label_en: v[9], pay_label_ar: v[10], pay_label_en: v[11], is_invoice: ['sale', 'return', 'credit_note', 'debit_note'].includes(kind), no_prices: stock, seller_label_ar: 'المورد', seller_label_en: 'Seller', buyer_label_ar: 'العميل', buyer_label_en: 'Customer' };
 };
 

@@ -1,5 +1,5 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
-import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, ClipboardList, RefreshCw, BarChart3 } from "lucide-react";
+import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, RefreshCw, BarChart3 } from "lucide-react";
 
 type MenuChild = {
   id: string;
@@ -41,6 +41,7 @@ export const menuSections: MenuSection[] = [
       { id: "transfer-voucher", label: "سند تحويل بين المخازن", icon: ArrowLeftRight, path: "/inv/transfer" },
       { id: "receipt-voucher",  label: "سند توريد",              icon: ArrowDownCircle,path: "/inv/receipt" },
       { id: "issue-voucher",    label: "سند صرف",                icon: ArrowUpCircle,  path: "/inv/issue" },
+      { id: "revaluation-voucher", label: "تقييم المخزون",        icon: Scale,          path: "/inv/revaluation" },
     ],
   },
   {

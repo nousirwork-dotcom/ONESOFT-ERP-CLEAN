@@ -601,6 +601,36 @@ async function main() {
     }
     pass('a count issues its shortage on its «ضبط مخزون» book, and unposting takes it back');
 
+    // ── «تقييم المخزون»: the posted quantity's average set to a new cost, the difference entered ──
+    {
+      const evBook = await createJournal('inventory_revaluation', 'EV', { inventoryAccountId: acc.get('1300'), purchaseAccountId: acc.get('5000') });
+      await q(client, 'UPDATE document_journals SET warehouse_id = $2 WHERE id = $1', [evBook, wh3]);
+      const avg = async () => Number((await q(client, 'SELECT avg_cost FROM inventory WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3])).rows[0].avg_cost);
+      const revalue = (cost: string) => caller.stockVouchers.create({ type: 'revaluation', warehouseId: wh3, items: [{ productId: item3, quantity: '0', unitCost: cost, totalCost: '0' }] } as any);
+      const entryOf = async (id: number) => (await q(client, 'SELECT l.account_id, l.debit, l.credit FROM stock_vouchers v JOIN journal_entry_lines l ON l.entry_id = v.generated_journal_entry_id WHERE v.id = $1 ORDER BY l.id', [id])).rows;
+      assert(await counted() === '12/12@10', 'twelve posted at ten: ' + await counted());
+      const up = await revalue('12');
+      const upRow = (await q(client, 'SELECT is_posted, voucher_number, total_cost FROM stock_vouchers WHERE id = $1', [up.id])).rows[0];
+      assert(upRow.is_posted && upRow.voucher_number === 'EV0001' && Number(upRow.total_cost) === 24 && await avg() === 12, 'posted on its book, the average now 12, worth 12 x 2: ' + JSON.stringify(upRow));
+      const upEntry = await entryOf(up.id);
+      assert(upEntry[0].account_id === acc.get('1300') && Number(upEntry[0].debit) === 24 && upEntry[1].account_id === acc.get('5000') && Number(upEntry[1].credit) === 24, 'a rise: stock debited: ' + JSON.stringify(upEntry));
+      assert(await counted() === '12/12@12', 'no quantity moved');
+      await caller.stockVouchers.unpost({ id: up.id });
+      assert(await avg() === 10, 'unposting puts the old cost back');
+      await caller.stockVouchers.delete({ id: up.id });
+      const down = await revalue('8');
+      const downEntry = await entryOf(down.id);
+      assert(await avg() === 8 && downEntry[0].account_id === acc.get('5000') && Number(downEntry[0].debit) === 24 && downEntry[1].account_id === acc.get('1300'), 'a fall: stock credited: ' + JSON.stringify(downEntry));
+      await refused(() => caller.stockVouchers.create({ type: 'revaluation', warehouseId: wh3, items: [{ productId: item3, quantity: '0', unitCost: '9', totalCost: '0' }, { productId: item3, quantity: '0', unitCost: '7', totalCost: '0' }] } as any), 'مكرر', 'one item twice');
+      await q(client, 'UPDATE inventory SET avg_cost = 9 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
+      await refused(() => caller.stockVouchers.unpost({ id: down.id }), 'رُحّلت بعده', 'unposting after the cost changed since');
+      await q(client, 'UPDATE inventory SET avg_cost = 8 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
+      await caller.stockVouchers.unpost({ id: down.id });
+      await caller.stockVouchers.delete({ id: down.id });
+      assert(await avg() === 10 && (await caller.stockVouchers.books({ type: 'revaluation' })).some((b) => b.id === evBook && b.category === 'تقييم'), 'back to ten; the book offered, its category «تقييم»');
+    }
+    pass('stock revaluation: the average set to a new cost, rise and fall entered, unposting puts it back');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

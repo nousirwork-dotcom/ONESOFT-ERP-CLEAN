@@ -1226,6 +1226,13 @@
       "when": 1787298000000,
       "tag": "0175_book_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1787384400000,
+      "tag": "0176_stock_revaluation",
+      "breakpoints": true
     }
   ]
 }

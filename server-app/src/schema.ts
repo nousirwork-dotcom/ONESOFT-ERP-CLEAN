@@ -808,7 +808,7 @@ export const inventory = pgTable('inventory', {
 });
 
 // ─── Stock Vouchers ───────────────────────────────────────────────────────────
-export const stockVoucherTypeEnum = pgEnum('stock_voucher_type', ['receipt', 'issue', 'transfer']);
+export const stockVoucherTypeEnum = pgEnum('stock_voucher_type', ['receipt', 'issue', 'transfer', 'revaluation']);
 
 export const stockVouchers = pgTable('stock_vouchers', {
   id: serial('id').primaryKey(),

@@ -86,6 +86,7 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "transfer-voucher": return <StockVouchers initialTab="transfer" />;
     case "receipt-voucher": return <StockVouchers initialTab="receipt" />;
     case "issue-voucher": return <StockVouchers initialTab="issue" />;
+    case "revaluation-voucher": return <StockVouchers initialTab="revaluation" />;
     case "inventory-count": return <InventoryCount />;
     case "stock-reports":
     case "voucher-reports": return <InventoryReports />;
@@ -134,6 +135,7 @@ export function InvStoppedProductsTab() { return <InvSubPage activeId="stopped-p
 export function InvTransferTab()       { return <InvSubPage activeId="transfer-voucher" />; }
 export function InvReceiptTab()        { return <InvSubPage activeId="receipt-voucher" />; }
 export function InvIssueTab()          { return <InvSubPage activeId="issue-voucher" />; }
+export function InvRevaluationTab()    { return <InvSubPage activeId="revaluation-voucher" />; }
 export function InvCountTab()          { return <InvSubPage activeId="inventory-count" />; }
 export function InvStockReportsTab()   { return <InvSubPage activeId="stock-reports" />; }
 export function InvVoucherReportsTab() { return <InvSubPage activeId="voucher-reports" />; }

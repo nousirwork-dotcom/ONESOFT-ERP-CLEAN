@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
 import { lacksStock } from '../lib/stockGuard.js';
@@ -21,6 +21,9 @@ import type { PostingHooks, PostingUser } from './documentPosters.js';
  *   issue    — out at the warehouse average, which it does not change
  *   transfer — out at the source's average and in at that cost, moving the
  *              destination's average
+ *   revaluation — moves no quantity; posting sets each item's warehouse
+ *              average to its new cost, the difference on the posted quantity
+ *              going to the entry, and unposting puts the old cost back
  */
 
 export const STOCK_VOUCHER_SOURCE = 'stock_voucher';
@@ -60,6 +63,7 @@ export async function moveQuantity(tx: DbClient, orgId: number, productId: numbe
 
 /** Records a just-saved voucher's live effect. */
 export async function saveStockVoucherEffects(tx: DbClient, voucher: Voucher, items: VoucherItem[]) {
+  if (voucher.type === 'revaluation') return;
   const totals = new Map<number, { quantity: number; value: number }>();
   for (const item of items) {
     if (!item.productId) continue;
@@ -130,7 +134,8 @@ export async function stockVoucherAccounts(tx: DbClient, voucher: Voucher) {
     where: and(eq(documentJournals.id, voucher.sourceJournalId), eq(documentJournals.orgId, voucher.orgId)),
   });
   if (!book) return null;
-  const isReceipt = voucher.type === 'receipt';
+  // A revaluation's book is read as bringing value in: its sign flips the entry when the cost falls.
+  const isReceipt = voucher.type === 'receipt' || voucher.type === 'revaluation';
   const accounts = await stockAccounts(tx, voucher.orgId, book, 'manual', isReceipt ? 'in' : 'out');
   if (!accounts) return null;
   const target = Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId);
@@ -141,7 +146,54 @@ export async function stockVoucherAccounts(tx: DbClient, voucher: Voucher) {
   };
 }
 
-const LABEL = { receipt: 'سند توريد', issue: 'سند صرف', transfer: 'سند تحويل' } as const;
+const LABEL = { receipt: 'سند توريد', issue: 'سند صرف', transfer: 'سند تحويل', revaluation: 'سند تقييم المخزون' } as const;
+
+type StockRow = { id: number; quantity: number; unposted: number; avgCost: number };
+async function lockStock(tx: DbClient, orgId: number, productId: number, warehouseId: number | null): Promise<StockRow | null> {
+  const [row] = (await tx.execute(sql`
+    SELECT id, quantity, unposted_quantity, avg_cost FROM inventory
+    WHERE org_id = ${orgId} AND product_id = ${productId} AND warehouse_id IS NOT DISTINCT FROM ${warehouseId}
+    ORDER BY id LIMIT 1 FOR UPDATE`) as unknown as { rows: Array<Record<string, unknown>> }).rows;
+  return row ? { id: Number(row.id), quantity: Number(row.quantity ?? 0), unposted: Number(row.unposted_quantity ?? 0), avgCost: Number(row.avg_cost ?? 0) } : null;
+}
+
+/**
+ * Posts a revaluation: each item's average becomes its new cost; the value is
+ * the posted quantity times the change. A falling cost gives a negative total,
+ * which turns the entry round.
+ */
+async function postRevaluation(tx: DbClient, voucher: Voucher, items: VoucherItem[]) {
+  let total = 0;
+  for (const item of [...items].sort((a, b) => a.productId! - b.productId!)) {
+    const row = await lockStock(tx, voucher.orgId, item.productId!, voucher.warehouseId);
+    const before = row?.avgCost ?? 0;
+    const posted = row ? row.quantity - row.unposted : 0;
+    const after = Number(item.unitCost ?? 0);
+    const value = Math.max(posted, 0) * (after - before);
+    total += value;
+    if (row && Math.abs(after - before) > 0.00005) {
+      await tx.execute(sql`UPDATE inventory SET avg_cost = ${after.toFixed(4)}, updated_at = now() WHERE id = ${row.id}`);
+    }
+    await tx.update(stockVoucherItems).set({
+      quantity: Math.max(posted, 0).toFixed(4), totalCost: value.toFixed(4),
+      avgCostBefore: before.toFixed(4), avgCostAfter: after.toFixed(4), postedQtyBefore: posted.toFixed(4),
+    }).where(eq(stockVoucherItems.id, item.id));
+  }
+  return total;
+}
+
+/** Puts the old costs back, while nothing posted since has changed the item in the warehouse. */
+async function unpostRevaluation(tx: DbClient, voucher: Voucher) {
+  for (const item of (await voucherItems(tx, voucher.id)).filter((line) => line.productId && line.avgCostBefore !== null)) {
+    const row = await lockStock(tx, voucher.orgId, item.productId!, voucher.warehouseId);
+    if (!row) continue;
+    const unchanged = Math.abs(row.avgCost - Number(item.avgCostAfter)) <= 0.0001 && Math.abs(row.quantity - row.unposted - Number(item.postedQtyBefore)) <= 0.0001;
+    if (!unchanged) {
+      throw new Error(`لا يمكن إلغاء ترحيل سند التقييم: رُحّلت بعده حركات على الصنف "${item.productName}" في نفس المخزن. ألغِ ترحيلها أولًا حتى يبقى متوسط التكلفة صحيحًا.`);
+    }
+    await tx.execute(sql`UPDATE inventory SET avg_cost = ${Number(item.avgCostBefore).toFixed(4)}, updated_at = now() WHERE id = ${row.id}`);
+  }
+}
 
 async function lockVoucher(tx: DbClient, orgId: number, id: number): Promise<Voucher> {
   const [voucher] = await tx.select().from(stockVouchers)
@@ -158,6 +210,7 @@ export async function postStockVoucher(user: PostingUser, input: { invoiceId: nu
     if (voucher.isPosted) throw new Error('السند مرحَّل مسبقاً');
     const items = (await voucherItems(tx, voucher.id)).filter((item) => item.productId);
     const base = { orgId: voucher.orgId, warehouseId: voucher.warehouseId };
+    if (voucher.type === 'revaluation') return finishPosting(tx, user, voucher, await postRevaluation(tx, voucher, items), hooks);
 
     const lines = [];
     for (const item of items) {
@@ -185,9 +238,15 @@ export async function postStockVoucher(user: PostingUser, input: { invoiceId: nu
         postedQtyBefore: effect ? effect.postedQtyBefore.toFixed(4) : null,
       }).where(eq(stockVoucherItems.id, item.id));
     }
-    const totalCost = total.toFixed(4);
+    return finishPosting(tx, user, voucher, total, hooks);
+  });
+}
 
-    const accounts = await stockVoucherAccounts(tx, voucher);
+/** The entry of a posted voucher; a negative total (a cost that fell) turns it round. */
+async function finishPosting(tx: DbClient, user: PostingUser, voucher: Voucher, total: number, hooks: PostingHooks) {
+    const totalCost = Math.abs(total).toFixed(4);
+    const found = await stockVoucherAccounts(tx, voucher);
+    const accounts = found && total < 0 ? { ...found, debit: found.credit, credit: found.debit } : found;
     let entry: { id: number; entryNumber: string } | null = null;
     if (accounts && Number(totalCost) > 0) {
       await validateAccounts([accounts.debit, accounts.credit], tx);
@@ -210,14 +269,13 @@ export async function postStockVoucher(user: PostingUser, input: { invoiceId: nu
       });
     }
     await tx.update(stockVouchers)
-      .set({ isPosted: true, postedAt: new Date(), totalCost, generatedJournalEntryId: entry?.id ?? null })
+      .set({ isPosted: true, postedAt: new Date(), totalCost: total.toFixed(4), generatedJournalEntryId: entry?.id ?? null })
       .where(eq(stockVouchers.id, voucher.id));
     await tx.update(pendingStockMovements)
       .set({ status: 'linked', linkedJournalEntryId: entry?.id ?? null, linkedStockVoucherId: voucher.id, updatedAt: new Date() })
       .where(and(ownMovements(voucher), eq(pendingStockMovements.status, 'unposted')));
     await hooks.done?.(tx, entry?.entryNumber ?? null);
     return { success: true, journalEntryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null };
-  });
 }
 
 export async function unpostStockVoucher(user: PostingUser, input: { invoiceId: number; reason?: string }, hooks: PostingHooks = {}) {
@@ -226,11 +284,14 @@ export async function unpostStockVoucher(user: PostingUser, input: { invoiceId: 
     await hooks.check?.(tx);
     const voucher = await lockVoucher(tx, user.orgId, input.invoiceId);
     if (!voucher.isPosted) throw new Error('السند ليس مرحَّلاً');
-    const movement = await tx.query.pendingStockMovements.findFirst({ where: ownMovements(voucher) });
-    // Saved before vouchers went through the engine: there is no movement to go back to.
-    if (!movement) throw new Error('السند اتسجّل قبل محرك الترحيل، فلا يمكن فك ترحيله');
+    if (voucher.type === 'revaluation') {
+      await unpostRevaluation(tx, voucher);
+    } else if (!(await tx.query.pendingStockMovements.findFirst({ where: ownMovements(voucher) }))) {
+      // Saved before vouchers went through the engine: there is no movement to go back to.
+      throw new Error('السند اتسجّل قبل محرك الترحيل، فلا يمكن فك ترحيله');
+    }
 
-    if (voucher.type !== 'issue') {
+    if (voucher.type !== 'issue' && voucher.type !== 'revaluation') {
       const lines = (await voucherItems(tx, voucher.id)).map(postedReceiptLine);
       await reverseReceiptsOnUnpost(tx, {
         orgId: voucher.orgId,

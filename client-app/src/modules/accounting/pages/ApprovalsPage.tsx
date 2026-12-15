@@ -21,7 +21,7 @@ const VIEWS: Array<[View, string, string]> = [
 const STATE = { pending: ["بانتظار الاعتماد", "text-sky-700"], approved: ["معتمد", "text-emerald-700"], rejected: ["مرفوض", "text-destructive"] } as const;
 const SCREEN_PATH: Partial<Record<Row["screen"], string>> = {
   journal_entry: "/accounting/journal", receipt_voucher: "/accounting/receipt", payment_voucher: "/accounting/payment",
-  stock_receipt: "/inv/receipt", stock_issue: "/inv/issue", stock_transfer: "/inv/transfer", inventory_count: "/inv/count",
+  stock_receipt: "/inv/receipt", stock_issue: "/inv/issue", stock_transfer: "/inv/transfer", stock_revaluation: "/inv/revaluation", inventory_count: "/inv/count",
   sales_invoice: "/sales/invoice", sales_return: "/sales/return", purchase_invoice: "/purchases/invoices", purchase_return: "/purchases/returns",
 };
 const money = (value: number | string) => Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

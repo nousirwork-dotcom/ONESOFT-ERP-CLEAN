@@ -1,5 +1,5 @@
 /** Labels shared by the posting center's tabs. */
-export type PostingKind = "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "sale" | "sales_return" | "stock_issue" | "inventory_count"
+export type PostingKind = "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "stock_revaluation" | "sale" | "sales_return" | "stock_issue" | "inventory_count"
   | "receipt_voucher" | "payment_voucher" | "journal_entry";
 export type PostingMode = "auto" | "manual" | "periodic" | "disabled";
 
@@ -7,6 +7,7 @@ export const KIND_LABELS: Record<PostingKind, string> = {
   purchase: "فواتير المشتريات",
   stock_receipt: "سندات توريد المخزون",
   stock_transfer: "سندات تحويل المخزون",
+  stock_revaluation: "سندات تقييم المخزون",
   purchase_return: "مردودات المشتريات",
   sale: "فواتير المبيعات",
   sales_return: "مردودات المبيعات",
@@ -21,6 +22,7 @@ export const KIND_COLORS: Record<PostingKind, string> = {
   purchase: "#1D4ED8",
   stock_receipt: "#0F766E",
   stock_transfer: "#4D7C0F",
+  stock_revaluation: "#7C3AED",
   purchase_return: "#7C3AED",
   sale: "#15803D",
   sales_return: "#C2410C",

@@ -14,7 +14,7 @@ import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/
 
 import { categoryOf, systemBookIds } from '../../../client-app/src/shared/lib/bookCategories.js';
 
-const voucherType = z.enum(['receipt', 'issue', 'transfer']);
+const voucherType = z.enum(['receipt', 'issue', 'transfer', 'revaluation']);
 
 /**
  * The warehouse's books for manual vouchers of a type: «نوع السند», each posting to
@@ -22,7 +22,7 @@ const voucherType = z.enum(['receipt', 'issue', 'transfer']);
  * issue their generated vouchers into: its accounts are set for them.
  */
 async function manualVoucherBooks(client: DbClient, orgId: number, warehouseId: number | null, type: z.infer<typeof voucherType>) {
-  const docTypes = type === 'transfer' ? ['stock_transfer'] : [`stock_${type}_items`, `stock_${type}`];
+  const docTypes = type === 'transfer' ? ['stock_transfer'] : type === 'revaluation' ? ['inventory_revaluation'] : [`stock_${type}_items`, `stock_${type}`];
   const books = await client.query.documentJournals.findMany({
     where: and(eq(documentJournals.orgId, orgId), eq(documentJournals.isActive, true)),
     orderBy: (book, { asc }) => [asc(book.sortOrder), asc(book.code), asc(book.id)],
@@ -69,7 +69,7 @@ export const stockVouchersRouter = router({
       return { journalId: updated.id, warehouseId: updated.warehouseId, voucherNumber: number };
     }),
   list: protectedProcedure
-    .input(z.object({ type: z.enum(['receipt', 'issue', 'transfer']).optional() }).optional())
+    .input(z.object({ type: voucherType.optional() }).optional())
     .query(async ({ ctx, input }) => {
       const conds = [eq(stockVouchers.orgId, ctx.user.orgId)];
       if (input?.type) conds.push(eq(stockVouchers.type, input.type));
@@ -125,6 +125,11 @@ export const stockVouchersRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'أضف صنفًا واحدًا على الأقل' });
       }
 
+      // A revaluation sets each item's cost once; its quantity is what is posted when it posts.
+      const revaluing = rest.type === 'revaluation';
+      if (revaluing && new Set(items.map((item) => item.productId)).size !== items.length) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'الصنف مكرر في سند التقييم' });
+      }
       if (rest.type === 'transfer' && (!rest.toWarehouseId || rest.toWarehouseId === rest.warehouseId)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'اختر مخزنًا مستلمًا مختلفًا عن المخزن المحوِّل' });
       }
@@ -150,18 +155,19 @@ export const stockVouchersRouter = router({
         const productMap = new Map(productRows.map(product => [product.id, product]));
         // Whoever is not shown costs records the product's own.
         const ownCost = await hidesCost(ctx.user);
+        if (revaluing && ownCost) throw new TRPCError({ code: 'FORBIDDEN', message: 'تقييم المخزون يحتاج صلاحية رؤية التكلفة' });
         const validatedItems = items.map((item, index) => {
           const product = productMap.get(item.productId);
-          const quantity = Number(item.quantity);
+          const quantity = revaluing ? 0 : Number(item.quantity);
           const unitCost = ownCost ? Number(product?.purchasePrice ?? 0) : Number(item.unitCost);
           if (!product) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: `الصنف في السطر ${index + 1} غير موجود` });
           }
-          if (!Number.isFinite(quantity) || quantity <= 0) {
+          if (!revaluing && (!Number.isFinite(quantity) || quantity <= 0)) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: `الكمية يجب أن تكون أكبر من صفر في السطر ${index + 1}` });
           }
           if (!Number.isFinite(unitCost) || unitCost < 0) {
-            throw new TRPCError({ code: 'BAD_REQUEST', message: `سعر الوحدة غير صحيح في السطر ${index + 1}` });
+            throw new TRPCError({ code: 'BAD_REQUEST', message: `${revaluing ? 'التكلفة الجديدة' : 'سعر الوحدة'} غير صحيح في السطر ${index + 1}` });
           }
           const submittedCode = item.productCode?.trim();
           const acceptedCodes = [product.code, product.barcode].filter(Boolean).map(String);
@@ -212,7 +218,7 @@ export const stockVouchersRouter = router({
               orderBy: [desc(stockVouchers.id)],
             });
             const num = last ? parseInt(last.voucherNumber.replace(/\D/g, '') || '0') + 1 : 1;
-            const prefix = rest.type === 'receipt' ? 'SV-IN' : rest.type === 'issue' ? 'SV-OUT' : 'SV-TR';
+            const prefix = ({ receipt: 'SV-IN', issue: 'SV-OUT', transfer: 'SV-TR', revaluation: 'SV-EV' } as const)[rest.type];
             voucherNumber = `${prefix}-${String(num).padStart(4, '0')}`;
           }
         }
@@ -241,7 +247,8 @@ export const stockVouchersRouter = router({
         const held = await holdForApproval(tx, ctx.user, {
           table: 'stock', id: v.id, screen: `stock_${v.type}`, number: v.voucherNumber, date: v.voucherDate, amount: worth, warehouseId: v.warehouseId, journalId: v.sourceJournalId,
         });
-        if (!held) await saveStockVoucherEffects(tx, v, savedItems);
+        // A revaluation moves no quantity: it changes the cost when it posts.
+        if (!held && !revaluing) await saveStockVoucherEffects(tx, v, savedItems);
         return v;
       });
       return { ...saved, ...(await postAfterSave(ctx.user, 'stock', saved.id)) };

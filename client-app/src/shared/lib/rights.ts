@@ -29,7 +29,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/sales/", ["sales_invoice", "stock_reports"]],
   ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],
   ["/purchases/supplier-statement", ["reports", "suppliers"]], ["/purchases/supplier-balances", ["reports", "suppliers"]], ["/purchases/supplier", ["suppliers"]],
-  ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]], ["/inv/transfer", ["stock_transfer"]], ["/inv/count", ["inventory_count"]],
+  ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]], ["/inv/transfer", ["stock_transfer"]], ["/inv/revaluation", ["stock_revaluation"]], ["/inv/count", ["inventory_count"]],
   ["/inv/stock-reports", ["stock_reports"]], ["/inv/voucher-reports", ["stock_reports"]], ["/inv/", ["products"]],
   ["/accounting/receipt", ["receipt_voucher"]], ["/accounting/payment", ["payment_voucher"]], ["/accounting/accounts", ["accounts"]], ["/accounting/cost-", ["accounts"]],
   ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]], ["/accounting/approvals", []],
@@ -39,7 +39,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/cfg/discounts", ["discounts"]], ["/cfg/loyalty", ["loyalty"]], ["/cfg/messaging", ["messaging"]], ["/cfg/reminders", []], ["/cfg/branding", ["branding", "settings"]], ["/cfg/license", []], ["/cfg/warehouses", ["warehouses"]], ["/cfg/", ["settings"]], ["/settings", ["settings", "warehouses", "discounts", "loyalty", "messaging", "branding"]],
   ["/apps", [ADMIN]], ["/cfg/apps", [ADMIN]], ["/sales-module", ["sales_invoice", "sales_return", "sales_note", "sales_order", "sales_quote", "customers"]],
   ["/purchases-module", ["purchase_invoice", "purchase_return", "purchase_order", "suppliers"]],
-  ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "inventory_count", "stock_reports"]],
+  ["/inventory-module", ["products", "stock_receipt", "stock_issue", "stock_transfer", "stock_revaluation", "inventory_count", "stock_reports"]],
   ["/accounting-module", ["journal_entry", "receipt_voucher", "payment_voucher", "accounts", "posting_center", "reports"]],
   ["/hr-module", ["hr"]], ["/assets-module", ["assets"]], ["/manufacturing-module", ["manufacturing"]],
 ];

@@ -9,13 +9,14 @@ type Book = { id: number; docType: string; optionsConfig?: unknown; issuanceConf
 
 /** The stock books a category is given to, and what one without a category is. */
 export const DEFAULT_CATEGORY: Record<string, string> = {
-  stock_issue_items: "صرف عام", stock_issue: "صرف عام", stock_receipt_items: "توريد عام", stock_receipt: "توريد عام", stock_transfer: "تحويل بين الفروع", inventory_count: "جرد",
+  stock_issue_items: "صرف عام", stock_issue: "صرف عام", stock_receipt_items: "توريد عام", stock_receipt: "توريد عام", stock_transfer: "تحويل بين الفروع", inventory_count: "جرد", inventory_revaluation: "تقييم",
 };
 export const SUGGESTED_CATEGORIES: Record<string, string[]> = {
   stock_issue_items: ["صرف عام", "تكلفة المبيعات", "توالف", "استخدام داخلي", "هدايا وعينات"],
   stock_receipt_items: ["توريد عام", "مردود المبيعات", "زيادة مخزون", "هدايا من الموردين"],
   stock_transfer: ["تحويل بين الفروع"],
   inventory_count: ["جرد", "جرد دوري", "جرد سنوي"],
+  inventory_revaluation: ["تقييم"],
   sales_invoice: ["مبيعات نقدية", "مبيعات آجلة", "مبيعات جملة", "مبيعات تجزئة", "نقاط البيع"],
   sales_return: ["مردود نقدي", "مردود آجل"],
   purchase_invoice: ["مشتريات محلية", "مشتريات خارجية", "مشتريات نقدية", "مشتريات آجلة"],

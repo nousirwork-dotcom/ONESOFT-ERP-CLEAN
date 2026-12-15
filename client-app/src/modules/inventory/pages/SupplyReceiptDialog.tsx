@@ -1,5 +1,5 @@
 import { todayISO } from "@/shared/utils/dateUtils";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import { trpc } from "@/shared/lib/trpc";
@@ -23,12 +23,13 @@ import type { AppRouter } from "../../../../../server-app/src/routers/index";
 
 /** A saved, unposted voucher opened again. */
 export type EditedVoucher = NonNullable<inferRouterOutputs<AppRouter>["stockVouchers"]["get"]>;
-export type StockVoucherType = "receipt" | "issue" | "transfer";
+export type StockVoucherType = "receipt" | "issue" | "transfer" | "revaluation";
 /** What differs between the three vouchers; the screen is one. */
 const KINDS = {
   receipt: { lines: "مواد سند التوريد", from: "المخزن المستلم", person: "مسؤول الاستلام", basedOn: [["purchase_order", "أمر شراء"], ["purchase_invoice", "فاتورة مشتريات"]] },
   issue: { lines: "مواد سند الصرف", from: "المخزن المصروف منه", person: "المستلم", basedOn: [["sales_invoice", "فاتورة مبيعات"], ["purchase_return", "مردود مشتريات"]] },
   transfer: { lines: "مواد سند التحويل", from: "من مخزن", person: "مسؤول التحويل", basedOn: [] },
+  revaluation: { lines: "أصناف سند التقييم", from: "المخزن", person: "المسؤول", basedOn: [] },
 } as const;
 
 type Product = ProductLookupOption & { itemType?: string | null };
@@ -51,6 +52,8 @@ const today = todayISO;
 const emptyLine = (): Line => ({ productCode: "", productName: "", unit: "", quantity: "1", unitCost: "", batchNumber: "", expiryDate: "" });
 const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchNumber", "expiryDate"] as const;
 type GridColumnKey = typeof editableColumns[number];
+/** A revaluation's lines: the item, its unit and its new cost; no quantity. */
+const revaluationColumns = ["code", "name", "unit", "unitCost"] as const satisfies readonly GridColumnKey[];
 type GridCell = { rowId: number; columnKey: GridColumnKey };
 
 /**
@@ -58,8 +61,9 @@ type GridCell = { rowId: number; columnKey: GridColumnKey };
  * the goods go out at the warehouse's average cost when the voucher is posted.
  */
 export default function SupplyReceiptDialog({ type = "receipt", edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
-  const isReceipt = type === "receipt"; const kind = KINDS[type];
-  /** The columns a line has: an issue or a transfer ends at the quantity. */
+  const isReceipt = type === "receipt"; const kind = KINDS[type]; const revaluing = type === "revaluation";
+  /** The columns a line has: an issue or a transfer ends at the quantity; a revaluation has the new cost instead. */
+  const columns: readonly GridColumnKey[] = revaluing ? revaluationColumns : editableColumns;
   const columnCount = isReceipt ? editableColumns.length : 4;
   const [warehouseId, setWarehouseId] = useState(String(edited?.warehouseId ?? ""));
   const [toWarehouseId, setToWarehouseId] = useState(String(edited?.toWarehouseId ?? ""));
@@ -122,18 +126,18 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     setNotes(""); setDocumentNumber(""); setJournalId(null); setLines([emptyLine()]); setChosenCategory("");
     setSelectedCell(null); setEditingCell(null); setIsDirty(false);
   };
-  const cellMapKey = (rowId: number, column: number) => `${rowId}-${editableColumns[column]}`;
+  const cellMapKey = (rowId: number, column: number) => `${rowId}-${columns[column]}`;
   const registerCellRef = (rowId: number, column: number, element: HTMLInputElement | null) => {
     if (element) cellRefs.current.set(cellMapKey(rowId, column), element);
   };
   const isCell = (cell: GridCell | null, rowId: number, column: number) =>
-    cell?.rowId === rowId && cell.columnKey === editableColumns[column];
+    cell?.rowId === rowId && cell.columnKey === columns[column];
   const selectCell = useCallback((rowId: number, column: number) => {
-    setSelectedCell({ rowId, columnKey: editableColumns[column] });
+    setSelectedCell({ rowId, columnKey: columns[column] });
     setEditingCell(null);
-  }, []);
+  }, [columns]);
   const changeEditingCell = useCallback((rowId: number, column: number, editing: boolean) => {
-    const next = { rowId, columnKey: editableColumns[column] };
+    const next = { rowId, columnKey: columns[column] };
     if (editing) {
       setSelectedCell(next);
       setEditingCell(next);
@@ -142,7 +146,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
         current?.rowId === rowId && current.columnKey === next.columnKey ? null : current
       ));
     }
-  }, []);
+  }, [columns]);
   const close = () => requestClose(onClose);
   useEffect(() => {
     registerClose?.(close);
@@ -179,14 +183,16 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
       const next = current.map((line, i) => i === index ? {
         ...line, productId: product.id, productCode: product.code ?? product.barcode ?? "",
         productName: product.name, unit, quantity: line.quantity || "1",
-        unitCost: product.purchasePrice ?? product.costPrice ?? "0",
+        // A revaluation starts from the cost the item has in the warehouse now.
+        unitCost: revaluing ? String(averageOf.get(product.id) ?? "") : product.purchasePrice ?? product.costPrice ?? "0",
       } : line);
       return ensureSingleTrailingBlank(next, emptyLine);
     });
     setIsDirty(true);
-    selectCell(index, 2);
-    requestAnimationFrame(() => cellRefs.current.get(cellMapKey(index, 2))?.focus());
-  }, [selectCell]);
+    const column = revaluing ? 3 : 2;
+    selectCell(index, column);
+    requestAnimationFrame(() => cellRefs.current.get(cellMapKey(index, column))?.focus());
+  }, [selectCell, revaluing, averageOf]);
   const addBlankAfter = (index: number) => {
     setLines(current => {
       if (index !== current.length - 1 || !lineHasContent(current[index])) return current;
@@ -286,9 +292,15 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     if (partial >= 0) throw new Error(`أكمل أو امسح بيانات السطر ${partial + 1}`);
     const savedLines = lines.filter((line): line is Line & { productId: number } => typeof line.productId === "number");
     if (!savedLines.length) throw new Error("أضف صنفًا واحدًا على الأقل");
+    if (revaluing) {
+      const unpriced = savedLines.findIndex(line => line.unitCost.trim() === "" || !(Number(line.unitCost) >= 0));
+      if (unpriced >= 0) throw new Error(`اكتب التكلفة الجديدة في السطر ${unpriced + 1}`);
+      const twice = savedLines.findIndex((line, index) => savedLines.findIndex(other => other.productId === line.productId) !== index);
+      if (twice >= 0) throw new Error(`الصنف «${savedLines[twice].productName}» مكرر في السطر ${twice + 1}`);
+    }
     const bad = savedLines.findIndex(line =>
       !line.unit.trim() ||
-      Number(line.quantity) <= 0 ||
+      (!revaluing && Number(line.quantity) <= 0) ||
       (isReceipt && Number(line.unitCost) < 0)
     );
     if (bad >= 0) throw new Error(`تحقق من الكمية${isReceipt ? " والسعر" : ""} في السطر ${bad + 1}`);
@@ -300,8 +312,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
       voucherDate: issueDate, sourceDocType: basedOn || undefined,
       sourceDocNumber: basedOn ? sourceNumber || undefined : undefined, notes: notes || undefined,
         items: savedLines.map(line => ({
-        productId: line.productId, productName: line.productName, quantity: line.quantity,
-        unitCost: isReceipt ? line.unitCost : "0", totalCost: isReceipt ? (Number(line.quantity) * Number(line.unitCost)).toFixed(4) : "0",
+        productId: line.productId, productName: line.productName, quantity: revaluing ? "0" : line.quantity,
+        unitCost: isReceipt || revaluing ? line.unitCost : "0", totalCost: isReceipt ? (Number(line.quantity) * Number(line.unitCost)).toFixed(4) : "0",
         productCode: line.productCode, unit: line.unit, batchNumber: line.batchNumber || undefined,
         expiryDate: isReceipt ? line.expiryDate || undefined : undefined,
       })),
@@ -329,8 +341,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                 <span>{kind.lines}</span>
               </div>
               <div className="supply-receipt-grid-wrapper">
-                <table className={`supply-receipt-grid${isReceipt ? "" : " out-grid"}`}>
-                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th><th>الوحدة</th><th>الكمية</th>{isReceipt ? <><th>سعر الوحدة</th><th>رقم التشغيلة</th><th>تاريخ الانتهاء</th></> : <><th title="متوسط تكلفة المخزن، ويُثبَّت عند الترحيل">سعر الوحدة</th><th>القيمة</th></>}<th /></tr></thead>
+                <table className={`supply-receipt-grid${isReceipt ? "" : revaluing ? " ev-grid" : " out-grid"}`}>
+                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th><th>الوحدة</th>{revaluing ? <><th title="متوسط تكلفة الصنف في المخزن الآن">التكلفة القديمة</th><th>التكلفة الجديدة</th></> : <th>الكمية</th>}{revaluing ? null : isReceipt ? <><th>سعر الوحدة</th><th>رقم التشغيلة</th><th>تاريخ الانتهاء</th></> : <><th title="متوسط تكلفة المخزن، ويُثبَّت عند الترحيل">سعر الوحدة</th><th>القيمة</th></>}<th /></tr></thead>
                    <tbody>{lines.map((line, i) => <tr data-supply-row={i} key={`${i}-${line.productId ?? "empty"}`}><td>{i + 1}</td>
                        <td className="product-code-cell">
                          <EditableGridCell value={line.productCode} onChange={value => updateLine(i, "productCode", value)}
@@ -374,14 +386,19 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                              onNavigate={event => handleCellKeyDown(event, i, 1)} />}
                         </EditableGridCell>
                       </td>
-                      {[
+                      {(revaluing ? [
+                        ["unit", line.unit, "وحدة", false],
+                        ["unitCost", line.unitCost, "", true],
+                      ] : [
                         ["unit", line.unit, "وحدة", false],
                         ["quantity", line.quantity, "", true],
                         ["unitCost", line.unitCost, "", true],
                         ["batchNumber", line.batchNumber, "", false],
-                      ].slice(0, columnCount - 2).map(([key, value, placeholder, numeric], offset) => {
+                      ].slice(0, columnCount - 2)).map(([key, value, placeholder, numeric], offset) => {
                         const column = offset + 2;
-                        return <td key={key as string}>
+                        return <React.Fragment key={key as string}>
+                        {revaluing && key === "unitCost" && <td className="numeric-input ev-old" dir="ltr">{line.productId ? money(averageOf.get(line.productId) ?? 0) : ""}</td>}
+                        <td>
                           <EditableGridCell value={value as string} onChange={next => updateLine(i, key as keyof Line, next)}
                             onNavigate={event => handleCellKeyDown(event, i, column)}
                             isSelected={isCell(selectedCell, i, column)}
@@ -398,7 +415,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                               type="text" inputMode={numeric ? "decimal" : undefined}
                               placeholder={placeholder as string} />}
                           </EditableGridCell>
-                        </td>;
+                        </td>
+                        </React.Fragment>;
                       })}
                       {isReceipt && <td>
                         <EditableGridCell value={line.expiryDate} onChange={value => updateLine(i, "expiryDate", value)}
@@ -425,12 +443,14 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                             }} />}
                         </EditableGridCell>
                       </td>}
-                      {!isReceipt && <><td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line)) : ""}</td><td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line) * (Number(line.quantity) || 0)) : ""}</td></>}
+                      {!isReceipt && !revaluing && <><td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line)) : ""}</td><td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line) * (Number(line.quantity) || 0)) : ""}</td></>}
                     <td><button className="remove-line" tabIndex={-1} onClick={() => deleteLine(i)}>×</button></td>
-                   </tr>)}<tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={isReceipt ? 9 : 8} /></tr></tbody>
+                   </tr>)}<tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={isReceipt ? 9 : revaluing ? 7 : 8} /></tr></tbody>
                 </table>
               </div>
-              <div className="supply-receipt-totals"><span>إجمالي عدد الأصناف: {completedLines.length}</span><span>إجمالي الكمية: <b dir="ltr">{totalQty.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</b></span><span>إجمالي القيمة: <b dir="ltr">{money(totalValue)}</b> ريال سعودي</span></div>
+              {revaluing ? <div className="supply-receipt-totals"><span>إجمالي عدد الأصناف: {completedLines.length}</span><span />
+                <span>الفرق يُحسب عند الترحيل على الكمية المرحلة</span></div>
+              : <div className="supply-receipt-totals"><span>إجمالي عدد الأصناف: {completedLines.length}</span><span>إجمالي الكمية: <b dir="ltr">{totalQty.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</b></span><span>إجمالي القيمة: <b dir="ltr">{money(totalValue)}</b> ريال سعودي</span></div>}
             </div>
             <div className="supply-receipt-header-side">
               <div className="supply-receipt-card">
@@ -446,8 +466,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
               </div>
               <div className="supply-receipt-card supply-receipt-supplier-card">
               {isReceipt ? <Field label="المورد"><select value={supplierId} onChange={e => { setSupplierId(e.target.value); setIsDirty(true); }}><option value="">اختر المورد</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-                : <Field label="السبب"><input maxLength={500} value={reason} onChange={e => { setReason(e.target.value); setIsDirty(true); }} placeholder={type === "transfer" ? "سبب التحويل" : "مثلًا: تالف، استخدام داخلي"} /></Field>}
-              <Field label={kind.person}><select value={receiverUserId} onChange={e => { setReceiverUserId(e.target.value); setIsDirty(true); }}><option value="">اختر المستخدم</option>{users.map(u => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}</select></Field>
+                : <Field label="السبب"><input maxLength={500} value={reason} onChange={e => { setReason(e.target.value); setIsDirty(true); }} placeholder={type === "transfer" ? "سبب التحويل" : revaluing ? "مثلًا: تصحيح التكلفة" : "مثلًا: تالف، استخدام داخلي"} /></Field>}
+              {!revaluing && <Field label={kind.person}><select value={receiverUserId} onChange={e => { setReceiverUserId(e.target.value); setIsDirty(true); }}><option value="">اختر المستخدم</option>{users.map(u => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}</select></Field>}
               {isReceipt && <><Field label="رقم مستند المورد"><input value={supplierDoc} onChange={e => { setSupplierDoc(e.target.value); setIsDirty(true); }} /></Field>
               <Field label="تاريخ مستند المورد"><DateSegmentInput className="supply-receipt-date-field" standalone value={supplierDocDate} onChange={v => { setSupplierDocDate(v); setIsDirty(true); }} /></Field></>}
               <Field label="ملاحظة" alignStart><textarea rows={3} value={notes} onChange={e => { setNotes(e.target.value); setIsDirty(true); }} /></Field>

@@ -14,9 +14,9 @@ import SupplyReceiptDialog, { type EditedVoucher } from "./SupplyReceiptDialog";
 import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
 
-type VoucherType = "receipt" | "issue" | "transfer";
-const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل" };
-const TITLES: Record<VoucherType, string> = { receipt: "سند توريد مخزني", issue: "سند صرف مخزني", transfer: "سند تحويل مخزني" };
+type VoucherType = "receipt" | "issue" | "transfer" | "revaluation";
+const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل", revaluation: "سند تقييم" };
+const TITLES: Record<VoucherType, string> = { receipt: "سند توريد مخزني", issue: "سند صرف مخزني", transfer: "سند تحويل مخزني", revaluation: "سند تقييم المخزون" };
 
 function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => void }) {
   const { data, error } = trpc.stockVouchers.get.useQuery({ id: voucher.id });
@@ -29,8 +29,9 @@ function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => voi
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-right">الصنف</TableHead><TableHead className="text-right">الوحدة</TableHead><TableHead className="text-right">الكمية</TableHead>
-              <TableHead className="text-right">تكلفة الوحدة</TableHead><TableHead className="text-right">الإجمالي</TableHead>
+              <TableHead className="text-right">الصنف</TableHead><TableHead className="text-right">الوحدة</TableHead><TableHead className="text-right">{voucher.type === "revaluation" ? "الكمية المرحلة" : "الكمية"}</TableHead>
+              {voucher.type === "revaluation" && <TableHead className="text-right">التكلفة القديمة</TableHead>}
+              <TableHead className="text-right">{voucher.type === "revaluation" ? "التكلفة الجديدة" : "تكلفة الوحدة"}</TableHead><TableHead className="text-right">{voucher.type === "revaluation" ? "الفرق" : "الإجمالي"}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -38,6 +39,7 @@ function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => voi
               <TableRow key={item.id}>
                 <TableCell>{item.productName}</TableCell><TableCell>{item.unit}</TableCell>
                 <TableCell className="font-mono">{Number(item.quantity)}</TableCell>
+                {voucher.type === "revaluation" && <TableCell className="font-mono">{item.avgCostBefore == null ? "—" : Number(item.avgCostBefore).toFixed(3)}</TableCell>}
                 <TableCell className="font-mono">{Number(item.unitCost).toFixed(3)}</TableCell>
                 <TableCell className="font-mono">{Number(item.totalCost).toFixed(3)}</TableCell>
               </TableRow>
@@ -45,7 +47,7 @@ function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => voi
           </TableBody>
         </Table>
         <section className="space-y-2"><h3 className="text-sm font-bold">مستندات مرتبطة</h3><RelatedDocuments doc={{ kind: "stock", id: voucher.id }} /></section>
-        {!voucher.isPosted && voucher.type !== "receipt" && <p className="text-xs text-muted-foreground">التكلفة هتظهر بعد الترحيل.</p>}
+        {!voucher.isPosted && voucher.type !== "receipt" && <p className="text-xs text-muted-foreground">{voucher.type === "revaluation" ? "الكمية والفرق يُحسبان عند الترحيل." : "التكلفة هتظهر بعد الترحيل."}</p>}
       </DialogContent>
     </Dialog>
   );

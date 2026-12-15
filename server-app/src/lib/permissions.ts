@@ -26,6 +26,7 @@ export const SCREENS = {
   purchase_order: ['المشتريات', 'أوامر الشراء', order], suppliers: ['المشتريات', 'الموردين', plain],
   products: ['المخزون', 'الأصناف والمجموعات والأسعار', plain], stock_receipt: ['المخزون', 'سند توريد أصناف', document],
   stock_issue: ['المخزون', 'سند صرف أصناف', document], stock_transfer: ['المخزون', 'التحويل بين المخازن', document],
+  stock_revaluation: ['المخزون', 'تقييم المخزون', document],
   inventory_count: ['المخزون', 'جرد المخزون', document],
   journal_entry: ['الحسابات', 'القيود اليومية', document], receipt_voucher: ['الحسابات', 'سندات القبض', document],
   payment_voucher: ['الحسابات', 'سندات الصرف', document], accounts: ['الحسابات', 'دليل الحسابات ومراكز التكلفة', plain],
@@ -100,7 +101,7 @@ const grant = (entries: Array<[ScreenKey[], Right[] | 'all']>): Rights['screens'
 const NONE: Rights = { screens: {}, actions: [], approval: [], approvalFrom: 0, maxLineDiscount: 0, maxDocDiscount: 0, tiers: [], branches: [], books: [], hidden: [], off: [] };
 const sales: ScreenKey[] = ['sales_invoice', 'sales_return', 'sales_note', 'sales_order', 'sales_quote', 'customers', 'discounts'];
 const purchases: ScreenKey[] = ['purchase_invoice', 'purchase_return', 'purchase_order', 'suppliers'];
-const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count', 'warehouses'];
+const stock: ScreenKey[] = ['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'stock_revaluation', 'inventory_count', 'warehouses'];
 const books: ScreenKey[] = ['journal_entry', 'receipt_voucher', 'payment_voucher', 'accounts', 'posting_center', 'reports', 'stock_reports'];
 
 /** What a role can do until its user's groups are given rights; also the starting points offered on the screen. */

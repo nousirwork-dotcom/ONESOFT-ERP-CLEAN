@@ -30,7 +30,7 @@ import { salesPendingSourceType } from './bookLinks.js';
 
 /** In the default posting order: what brings stock in comes before what takes it out. */
 export const POSTING_KINDS = [
-  'purchase', 'stock_receipt', 'stock_transfer', 'purchase_return', 'sale', 'sales_return', 'stock_issue', 'inventory_count',
+  'purchase', 'stock_receipt', 'stock_transfer', 'purchase_return', 'stock_revaluation', 'sale', 'sales_return', 'stock_issue', 'inventory_count',
   'receipt_voucher', 'payment_voucher', 'journal_entry',
 ] as const;
 export type PostingKind = typeof POSTING_KINDS[number];
@@ -42,7 +42,7 @@ export type PostingRule = { mode: PostingMode; allowUnpost: boolean };
 
 export const KIND_TABLE: Record<PostingKind, PostingTable> = {
   purchase: 'purchase', purchase_return: 'purchase', sale: 'sales', sales_return: 'sales',
-  stock_receipt: 'stock', stock_issue: 'stock', stock_transfer: 'stock',
+  stock_receipt: 'stock', stock_issue: 'stock', stock_transfer: 'stock', stock_revaluation: 'stock',
   receipt_voucher: 'receipt', payment_voucher: 'payment', journal_entry: 'entry',
   inventory_count: 'count',
 };
@@ -59,6 +59,7 @@ export const KIND_BOOK_TYPES: Record<PostingKind, string[]> = {
   stock_receipt: ['stock_receipt_items', 'stock_receipt'],
   stock_issue: ['stock_issue_items', 'stock_issue'],
   stock_transfer: ['stock_transfer'],
+  stock_revaluation: ['inventory_revaluation'],
   receipt_voucher: ['receipt_voucher'],
   payment_voucher: ['payment_voucher'],
   journal_entry: ['journal_entry', 'opening_entry'],
