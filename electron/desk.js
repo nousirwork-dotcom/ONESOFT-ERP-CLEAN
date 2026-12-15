@@ -60,13 +60,23 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   // نبضة فتح درج النقدية المتصل بطابعة الإيصالات
   const DRAWER = Buffer.from([0x1b, 0x70, 0, 25, 250]);
   const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
+  // One hidden window draws every page, made once: a new one for each receipt cost most of a second.
+  // Jobs come one at a time (`printing`), and it closes with the program's window.
+  let printWin = null;
+  const printWindow = () => {
+    if (printWin && !printWin.isDestroyed()) return printWin;
+    printWin = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    printWin.on('closed', () => { printWin = null; });
+    const main = getWindow(); if (main && !main.isDestroyed()) main.once('closed', () => { if (printWin && !printWin.isDestroyed()) printWin.destroy(); });
+    return printWin;
+  };
   async function printHtml({ html, printer, copies }) {
     const network = parseNetworkPrinter(printer);
     if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
     if (!network && !(await getWindow().webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
     if (html.includes('<!--onesoft:drawer-->')) return { error: network ? await sendToPrinter(network, DRAWER) : await sendRaw(printer, DRAWER) };
     const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
-    const win = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    const win = printWindow(); let broken = true;
     try {
       // الصفحة ترسم ما تحمله فقط: بلا سكربتات ولا شبكة
       const closed = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">`;
@@ -76,9 +86,10 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
         // طابعة واحدة لا توقف بقية الطلبات
         const page = await Promise.race([drawPage(win, nativeImage, network.paper), new Promise((_, reject) => setTimeout(() => reject(new Error('تعذر تجهيز الصفحة للطباعة')), 30000))]);
         const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
-        return { error: await sendToPrinter(network, Buffer.concat(Array.from({ length: times }, () => page))) };
+        broken = false; return { error: await sendToPrinter(network, Buffer.concat(Array.from({ length: times }, () => page))) };
       }
-      const height = await win.webContents.executeJavaScript('document.fonts.ready.then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)');
+      // Its fonts and pictures first: a QR code not yet drawn has no height.
+      const height = await win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map((i) => (i.complete ? 0 : i.decode().catch(() => 0)))]).then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)');
       const [, size = ''] = /@page\s*\{[^}]*?size:\s*([^;}]+)/.exec(html) || [];
       const landscape = /landscape/.test(size);
       const numbers = [...size.matchAll(/([\d.]+)mm/g)].map((m) => Number(m[1]));
@@ -88,9 +99,11 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
       if (named) Object.assign(options, { pageSize: named, landscape: landscape || (numbers.length === 2 && numbers[0] > numbers[1]) });
       // ورق الرول بطول الإيصال نفسه
       else if (roll) options.pageSize = { width: Math.round(numbers[0] * 1000), height: Math.round(Math.max(50, height * 25.4 / 96 + 8) * 1000) };
-      return await new Promise((resolve) => win.webContents.print(options, (ok, reason) => resolve({ error: ok ? '' : `ويندوز رفض الطباعة: ${reason}` })));
+      const done = await new Promise((resolve) => win.webContents.print(options, (ok, reason) => resolve({ error: ok ? '' : `ويندوز رفض الطباعة: ${reason}` })));
+      broken = false; return done;
     } finally {
-      win.destroy();
+      // Kept for the next page, unless it failed half way.
+      if (broken && !win.isDestroyed()) win.destroy();
       fs.rm(file, { force: true }, () => {});
     }
   }

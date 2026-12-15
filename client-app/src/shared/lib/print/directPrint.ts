@@ -71,12 +71,24 @@ export async function sendToPrinterOf(printer: { onDevice: number; windowsName: 
 }
 
 const ROUTES = "onesoft_print_routes"; const routes = (): Record<string, { printer: string; copies: number } | null> => { try { return JSON.parse(stored(ROUTES)) ?? {}; } catch { return {}; } };
-export async function routeFor(job: Omit<Job, "html" | "name">): Promise<PrintRoute | null> {
+/** Where each kind went last, a few minutes back: a receipt goes there at once, without asking the server first. */
+const recent = new Map<string, { route: PrintRoute | null; at: number }>();
+const FRESH = 10 * 60_000;
+/** Forget where things print, once a rule changed. */
+export const forgetRoutes = () => recent.clear();
+async function askRoute(job: Omit<Job, "html" | "name">, key: string): Promise<PrintRoute | null> {
   try {
     const route = await client!.printCenter.route.query({ kind: job.kind, branchId: job.branchId ?? null, ...whereIAm() });
+    recent.set(key, { route, at: Date.now() });
     // Remembered for printing while the server does not answer.
-    localStorage.setItem(ROUTES, JSON.stringify({ ...routes(), [`${job.kind}/${job.branchId ?? ""}`]: route && { printer: route.printer, copies: route.copies } })); return route;
+    localStorage.setItem(ROUTES, JSON.stringify({ ...routes(), [key]: route && { printer: route.printer, copies: route.copies } })); return route;
   } catch { return null; }
+}
+export async function routeFor(job: Omit<Job, "html" | "name">): Promise<PrintRoute | null> {
+  const key = `${job.kind}/${job.branchId ?? ""}`; const known = recent.get(key);
+  // Known lately: used now, and asked again behind it for the next one.
+  if (known && Date.now() - known.at < FRESH) { void askRoute(job, key); return known.route; }
+  return askRoute(job, key);
 }
 /** Without the server: this computer's own printer, when that is where it goes. Answers whether it printed. */
 export async function printWithoutServer(job: Job, printer?: string): Promise<boolean> {

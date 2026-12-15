@@ -6,7 +6,7 @@ import { Input } from "@/core/ui/input";
 import { Switch } from "@/core/ui/switch";
 import { FormPage, ListTable } from "@/shared/components/FormWindow";
 import { AddNetworkPrinter, isNetworkPrinter, PrintScreenCheck, printerTestPage } from "@/shared/components/PrinterPicker";
-import { browserDevice, desktop, sendTo } from "@/shared/lib/print/directPrint";
+import { browserDevice, desktop, forgetRoutes, sendTo } from "@/shared/lib/print/directPrint";
 import { trpc, type RouterOutputs } from "@/shared/lib/trpc";
 
 type Overview = RouterOutputs["printCenter"]["overview"];
@@ -26,7 +26,7 @@ function RulesTab() {
   const { data } = useOverview();
   const { data: branches } = trpc.warehouses.list.useQuery();
   const [edited, setEdited] = useState<Rule[] | null>(null);
-  const save = trpc.printCenter.saveRules.useMutation({ onSuccess: async () => { toast.success("تم حفظ التوجيه"); await utils.printCenter.invalidate(); setEdited(null); }, onError: failed });
+  const save = trpc.printCenter.saveRules.useMutation({ onSuccess: async () => { forgetRoutes(); toast.success("تم حفظ التوجيه"); await utils.printCenter.invalidate(); setEdited(null); }, onError: failed });
   if (!data) return <p className="text-sm text-muted-foreground">جاري التحميل...</p>;
   const rules = edited ?? data.rules; const printers = data.devices.flatMap(d => d.printers.map(name => ({ value: `${d.id}/${name}`, device: d, name })));
   const set = (at: number, values: Partial<Rule>) => setEdited(rules.map((r, i) => (i === at ? { ...r, ...values } : r)));

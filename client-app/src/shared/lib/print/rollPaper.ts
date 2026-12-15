@@ -40,7 +40,9 @@ function measure(html: string, roll: Roll): Promise<number> {
       const style = doc.createElement("style");
       style.textContent = "html,body{margin:0!important;padding:0!important;width:auto!important;min-height:0!important;height:auto!important}";
       doc.head?.appendChild(style);
-      const ready = Promise.race([doc.fonts.ready, new Promise(wait => setTimeout(wait, 5000))]);
+      // Its fonts and its pictures first: a QR code or a logo not yet drawn has no height.
+      const pictures = Promise.all([...doc.images].map(img => (img.complete ? undefined : img.decode().catch(() => undefined))));
+      const ready = Promise.race([Promise.all([doc.fonts.ready, pictures]), new Promise(wait => setTimeout(wait, 5000))]);
       void ready.then(() => new Promise(wait => setTimeout(wait, 50))).then(() => {
         const content = Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight ?? 0) / MM;
         finish(Math.ceil(content + top + bottom + SLACK));

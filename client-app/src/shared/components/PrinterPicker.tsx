@@ -3,7 +3,7 @@ import { Network, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
-import { printScreen, sendTo, type PrintKind } from "@/shared/lib/print/directPrint";
+import { forgetRoutes, printScreen, sendTo, type PrintKind } from "@/shared/lib/print/directPrint";
 import { ListPicker } from "./FormWindow";
 import type { PosPrinter } from "@/shared/lib/posSettings";
 import { trpc } from "@/shared/lib/trpc";
@@ -59,7 +59,7 @@ export function PrinterList({ label, help, value, onChange, categories, products
 /** Which printer a branch's receipts or kitchen tickets go to. Kept at once, beside what the print center holds. */
 export function PrinterPicker({ kind, branchId, title, none }: { kind: Extract<PrintKind, "receipt" | "kitchen">; branchId: number; title: string; /** What happens without one. */ none: string }) {
   const utils = trpc.useUtils(); const { data } = trpc.printCenter.overview.useQuery(undefined, { refetchInterval: 10_000 });
-  const put = trpc.printCenter.setRule.useMutation({ onSuccess: async () => { await utils.printCenter.invalidate(); toast.success("تم حفظ الطابعة"); }, onError: failed });
+  const put = trpc.printCenter.setRule.useMutation({ onSuccess: async () => { forgetRoutes(); await utils.printCenter.invalidate(); toast.success("تم حفظ الطابعة"); }, onError: failed });
   const add = trpc.printCenter.addPrinter.useMutation({ onError: failed });
   if (!data) return <p className="text-sm text-muted-foreground">جاري تحميل الطابعات...</p>;
   const own = data.rules.find(r => r.kind === kind && r.branchId === branchId && !r.deviceId); const general = data.rules.find(r => r.kind === kind && !r.branchId && !r.deviceId); const special = data.rules.some(r => r.kind === kind && r.deviceId && (!r.branchId || r.branchId === branchId));

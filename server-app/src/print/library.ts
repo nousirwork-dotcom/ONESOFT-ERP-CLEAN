@@ -206,7 +206,7 @@ const ODOO_STANDARD_CSS = '.odr{font-size:12px;color:#000}.odr .osr-num{directio
   + '.odr-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:1px 0}.odr-label{min-width:0}'
   + '.odr-line{margin:4px 0 6px}.odr-item{font-weight:bold}.odr-sub{font-size:11px;margin-top:1px}.odr-qty{border:1px solid #000;padding:0 3px;font-weight:bold}'
   + '.odr-strong .odr-label{font-weight:bold}.odr-total{font-size:15px;margin-top:2px}.odr-gap{margin-top:12px}'
-  + '.odr-qr{text-align:center;margin:12px 0 4px}.odr-qr img{width:110px;height:110px}.odr-footer{text-align:center;white-space:pre-line;margin-top:8px}'
+  + '.odr-qr{text-align:center;margin:12px 0 4px}.odr-qr img{width:30mm;height:30mm;image-rendering:pixelated}.odr-customer{text-align:left}.odr-served{margin-top:2px}.odr-footer{text-align:center;white-space:pre-line;margin-top:8px}'
   + '.odr-foot{text-align:center;font-size:10px;margin-top:14px;line-height:1.5}';
 /** One document, ready for a browser to print. Fonts are addresses until withFonts() puts them in. */
 export function printPage(code: string, values: Record<string, unknown>, options: PrintOptions, extra: Extra & { title: string }): Printed {
