@@ -26,7 +26,7 @@ param(
   [switch]$ReproduceStaleLedger,
 
   [string]$OldVersion = '1.0.0',
-  [string]$NewVersion = '1.0.45',
+  [string]$NewVersion = '1.0.46',
   [string]$ExpectedSchemaVersion = '0169_backup_weekly_monthly',
   [string]$BaselineVersion = '',
   [string]$BaselineSchemaVersion = '0093_schema_compatibility_repair',
