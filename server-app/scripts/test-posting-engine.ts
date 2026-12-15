@@ -659,6 +659,36 @@ async function main() {
     }
     pass('count date: the balance at its end, notes, items without stock, documents not posted hold it');
 
+    // ── The count sheet's places, the sale price valuation, the result and the item's movements ──
+    {
+      await caller.inventoryCount.changePlace({ productId: item3, warehouseId: wh3, shelf: 'رف 7', order: 2 });
+      await q(client, 'UPDATE products SET sale_price = 15 WHERE id = $1', [item3]);
+      const priceAccount = acc.get('4100')!;
+      const config = (await q(client, 'SELECT issuance_config FROM document_journals WHERE id = $1', [countBook])).rows[0].issuance_config;
+      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify({ ...config, priceAtSale: true, priceDiffAccountId: priceAccount })]);
+      const sheet2 = await caller.inventoryCount.create({ warehouseId: wh3 });
+      const got = await caller.inventoryCount.get({ id: sheet2 });
+      const mine = got.items.find((i) => i.productId === item3)!;
+      assert(mine.shelf === 'رف 7' && mine.turn === 2 && got.items[0].productId === item3 && mine.salePrice === 15 && got.issued.atSale && got.issued.out?.numberPrefix === 'AD', 'its place first, its price, and what it will issue: ' + JSON.stringify({ mine, issued: got.issued }));
+      await caller.inventoryCount.updateItem({ id: mine.id, actualQuantity: String(Number(mine.systemQuantity) - 1) });
+      await caller.inventoryCount.confirm({ id: sheet2 });
+      await caller.inventoryCount.post({ id: sheet2 });
+      const posted = await caller.inventoryCount.get({ id: sheet2 });
+      const issue = posted.vouchers.find((v) => v.type === 'issue')!;
+      const lines = (await q(client, "SELECT l.account_id, l.debit, l.credit FROM stock_vouchers v JOIN journal_entry_lines l ON l.entry_id = v.generated_journal_entry_id WHERE v.id = $1 ORDER BY l.id", [issue.id])).rows;
+      assert(lines.length === 4 && Number(lines[2].debit) === 5 && lines[2].account_id === acc.get('5100') && lines[3].account_id === priceAccount && Number(lines[3].credit) === 5,
+        'a shortage of one at cost 10 and price 15 adds 5 against the price account: ' + JSON.stringify(lines));
+      const result = (await caller.inventoryCount.results({ warehouseId: wh3 })).find((r) => r.id === sheet2)!;
+      assert(result.shortQty === 1 && result.shortCost === 10 && result.shortSale === 15 && result.vouchers.includes('AD'), 'the result: ' + JSON.stringify(result));
+      const moves = await caller.inventoryCount.movements({ productId: item3, warehouseId: wh3 });
+      assert(moves.lines.length > 0 && Math.abs(moves.lines[moves.lines.length - 1].balance - moves.live) < 0.0001, 'the movements end at the live balance: ' + JSON.stringify(moves).slice(0, 300));
+      await caller.inventoryCount.unpost({ id: sheet2 });
+      await caller.inventoryCount.reopen({ id: sheet2 });
+      await caller.inventoryCount.delete({ id: sheet2 });
+      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify(config)]);
+    }
+    pass('count sheet places, sale price valuation, count result and item movements');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

@@ -20,3 +20,21 @@
 .count-note { width: 100%; min-width: 140px; height: 28px; padding: 2px 6px; border: 1px solid var(--input); border-radius: 4px; background: var(--background); }
 .count-input:focus, .count-note:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent); }
 .count-empty { padding: 32px; text-align: center; color: var(--muted-foreground); }
+
+.count-table thead th.count-group { text-align: center; border-bottom: 1px solid var(--border); }
+.count-table thead th { border-inline-start: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.count-chooser-cell { width: 34px; }
+.count-chooser { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 4px; color: var(--muted-foreground); }
+.count-chooser:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
+.count-log { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--primary); white-space: nowrap; }
+.count-log:hover { text-decoration: underline; }
+.count-place { min-width: 90px; }
+.count-turn { width: 60px; }
+.count-search { width: 220px; height: 32px; }
+.count-after td { opacity: .5; }
+.count-window .supply-receipt-materials { min-width: 0; }
+.count-side-actions { display: flex; flex-direction: column; gap: 6px; }
+.count-issued h4 { margin: 0 0 6px; font-size: 12px; font-weight: 800; }
+.count-issued p { margin: 0 0 6px; font-size: 11px; line-height: 1.6; font-weight: 400; }
+.count-window .supply-receipt-materials > * { flex-shrink: 0; }
+.count-window .count-table-wrap { max-height: none; }

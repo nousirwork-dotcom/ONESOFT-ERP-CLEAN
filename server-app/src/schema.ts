@@ -310,6 +310,8 @@ export const products = pgTable('products', {
   itemType: varchar('item_type', { length: 20 }).notNull().default('stock'),
   // Whom it is stopped for or hidden from (lib/productLimits.ts); inactive is deleted.
   useLimits: jsonb('use_limits').$type<UseLimit[]>().notNull().default([]),
+  /** Where it is kept in each branch and its turn on the count sheet (0178), by warehouse id. */
+  countPlaces: jsonb('count_places').$type<Record<string, { shelf?: string; order?: number }>>().notNull().default({}),
   isActive: boolean('is_active').notNull().default(true),
   notes: text('notes'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
@@ -893,6 +895,8 @@ export const inventoryCountItems = pgTable('inventory_count_items', {
   unitCost: decimal('unit_cost', { precision: 18, scale: 4 }).notNull().default('0'),
   sortOrder: integer('sort_order').default(0),
   note: varchar('note', { length: 500 }),
+  /** The sale price its difference was valued at when posted (0178). */
+  salePrice: decimal('sale_price', { precision: 18, scale: 4 }),
 });
 
 // ─── Free Products (الأصناف المجانية) ─────────────────────────────────────────

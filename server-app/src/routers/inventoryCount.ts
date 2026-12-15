@@ -72,18 +72,40 @@ export const inventoryCountRouter = router({
     });
     // Beside each line: the live balance today, the cost a difference is worth until posting fixes it, and the sale price.
     const extra = new Map((await db.execute(sql`
-      SELECT p.id, coalesce(sum(i.quantity), 0) AS live, coalesce(max(i.avg_cost), 0) AS cost, coalesce(p.sale_price, 0) AS price, p.code
+      SELECT p.id, coalesce(sum(i.quantity), 0) AS live, coalesce(sum(i.unposted_quantity), 0) AS unposted, coalesce(max(i.avg_cost), 0) AS cost, p.code, p.unit,
+        (SELECT coalesce(sum(m.quantity), 0) FROM pending_stock_movements m WHERE m.org_id = p.org_id AND m.product_id = p.id AND m.warehouse_id = ${count.warehouseId}
+          AND m.status = 'unposted' AND m.movement_date < (${count.countDate ?? todayISO()}::date + 1)) AS "unpostedAtDate",
+        coalesce((p.branch_prices ->> ${String(count.warehouseId)})::numeric, p.sale_price, 0) AS price,
+        p.count_places -> ${String(count.warehouseId)} ->> 'shelf' AS shelf, (p.count_places -> ${String(count.warehouseId)} ->> 'order')::int AS turn
       FROM products p LEFT JOIN inventory i ON i.product_id = p.id AND i.org_id = p.org_id AND i.warehouse_id = ${count.warehouseId}
       WHERE p.org_id = ${ctx.user.orgId} AND p.id IN (SELECT product_id FROM inventory_count_items WHERE count_id = ${count.id})
-      GROUP BY p.id`) as unknown as { rows: Array<{ id: number; live: string; cost: string; price: string; code: string | null }> }).rows.map((row) => [Number(row.id), row]));
+      GROUP BY p.id`) as unknown as { rows: Array<{ id: number; live: string; unposted: string; unpostedAtDate: string; cost: string; price: string; code: string | null; unit: string | null; shelf: string | null; turn: number | null }> }).rows.map((row) => [Number(row.id), row]));
+    // What posting will issue, shown before it: the «ضبط مخزون» books and whether the sale price values it.
+    const book = count.journalId ? await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, ctx.user.orgId)) }) : null;
+    const config = (book?.issuanceConfig ?? {}) as { adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown; priceAtSale?: unknown };
+    const bookOf = async (id: unknown) => (Number(id) ? (await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, Number(id)), eq(documentJournals.orgId, ctx.user.orgId)), columns: { id: true, name: true, numberPrefix: true } })) ?? null : null);
+    const issued = { out: await bookOf(config.adjustIssueBookId), in: await bookOf(config.adjustReceiptBookId), book: book?.name ?? null, atSale: config.priceAtSale === true };
+    // The vouchers and entries it issued, once posted.
+    const vouchers = (await db.execute(sql`
+      SELECT v.id, v.type, v.voucher_number AS number, v.total_cost AS total, e.entry_number AS entry
+      FROM stock_vouchers v LEFT JOIN journal_entries e ON e.id = v.generated_journal_entry_id
+      WHERE v.org_id = ${ctx.user.orgId} AND v.source_doc_type = 'inventory_count' AND v.source_doc_id = ${count.id} ORDER BY v.id`) as unknown as { rows: Array<{ id: number; type: string; number: string; total: string; entry: string | null }> }).rows;
     const unposted = count.status === 'draft' && count.warehouseId ? await unpostedUntil(db, ctx.user.orgId, count.warehouseId, count.countDate ?? todayISO()) : [];
     return {
       ...(await withApproval(ctx.user.orgId, 'count', [count]))[0],
-      unposted,
+      unposted, issued, vouchers,
       items: items.map((item) => {
         const more = item.productId ? extra.get(item.productId) : undefined;
-        return { ...item, productCode: more?.code ?? null, liveQuantity: Number(more?.live ?? 0), currentCost: Number(more?.cost ?? 0), salePrice: Number(more?.price ?? 0) };
-      }),
+        return {
+          ...item, productCode: more?.code ?? null, unit: more?.unit ?? '', liveQuantity: Number(more?.live ?? 0), currentCost: Number(more?.cost ?? 0),
+          // «المرحّل»: what posting has entered, without what is saved and waits to be posted.
+          postedToday: Number(more?.live ?? 0) - Number(more?.unposted ?? 0),
+          postedAtDate: Number(item.systemQuantity) - Number(more?.unpostedAtDate ?? 0),
+          // Posted: the price it was valued at; before: the branch's price now.
+          salePrice: item.salePrice !== null ? Number(item.salePrice) : Number(more?.price ?? 0),
+          shelf: more?.shelf ?? '', turn: more?.turn ?? null,
+        };
+      }).sort((a, b) => (a.turn ?? 1e9) - (b.turn ?? 1e9) || (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id),
     };
   }),
 
@@ -149,6 +171,68 @@ export const inventoryCountRouter = router({
           AND NOT EXISTS (SELECT 1 FROM inventory_count_items c WHERE c.count_id = ${count.id} AND c.product_id = p.id)`);
       return { added: Number((added as unknown as { rowCount?: number }).rowCount ?? 0) };
     })),
+
+  /** «المكان / الرف» and «الترتيب» of an item in a branch, for its count sheet. */
+  changePlace: protectedProcedure
+    .input(z.object({ productId: z.number(), warehouseId: z.number(), shelf: z.string().max(60).optional(), order: z.number().int().min(0).max(99999).nullable().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const product = await db.query.products.findFirst({ where: and(eq(products.id, input.productId), eq(products.orgId, ctx.user.orgId)), columns: { countPlaces: true } });
+      if (!product) throw new Error('الصنف غير موجود');
+      const places = { ...(product.countPlaces ?? {}) };
+      const key = String(input.warehouseId);
+      const place = { ...(places[key] ?? {}) };
+      if (input.shelf !== undefined) place.shelf = input.shelf.trim() || undefined;
+      if (input.order !== undefined) place.order = input.order ?? undefined;
+      if (place.shelf === undefined && place.order === undefined) delete places[key]; else places[key] = place;
+      await db.update(products).set({ countPlaces: places }).where(and(eq(products.id, input.productId), eq(products.orgId, ctx.user.orgId)));
+      return { success: true };
+    }),
+
+  /** «نتيجة الجرد»: the confirmed counts, with what they found short and over, at cost and at the sale price, and what they issued. */
+  results: protectedProcedure
+    .input(z.object({ warehouseId: z.number().optional() }).optional())
+    .query(async ({ ctx, input }) => (await db.execute(sql`
+      SELECT c.id, c.count_number AS number, c.warehouse_id AS "warehouseId", c.count_date AS "countDate", c.is_posted AS "isPosted",
+        count(i.id) FILTER (WHERE i.difference <> 0) AS lines,
+        coalesce(sum(-i.difference) FILTER (WHERE i.difference < 0), 0) AS "shortQty",
+        coalesce(sum(i.difference) FILTER (WHERE i.difference > 0), 0) AS "overQty",
+        coalesce(sum(-i.difference * CASE WHEN c.is_posted THEN i.unit_cost ELSE coalesce(v.avg_cost, 0) END) FILTER (WHERE i.difference < 0), 0) AS "shortCost",
+        coalesce(sum(i.difference * CASE WHEN c.is_posted THEN i.unit_cost ELSE coalesce(v.avg_cost, 0) END) FILTER (WHERE i.difference > 0), 0) AS "overCost",
+        coalesce(sum(-i.difference * coalesce(i.sale_price, (p.branch_prices ->> c.warehouse_id::text)::numeric, p.sale_price, 0)) FILTER (WHERE i.difference < 0), 0) AS "shortSale",
+        coalesce(sum(i.difference * coalesce(i.sale_price, (p.branch_prices ->> c.warehouse_id::text)::numeric, p.sale_price, 0)) FILTER (WHERE i.difference > 0), 0) AS "overSale",
+        (SELECT string_agg(sv.voucher_number || coalesce(' / ' || je.entry_number, ''), '، ' ORDER BY sv.id) FROM stock_vouchers sv LEFT JOIN journal_entries je ON je.id = sv.generated_journal_entry_id
+          WHERE sv.org_id = c.org_id AND sv.source_doc_type = 'inventory_count' AND sv.source_doc_id = c.id) AS vouchers,
+        (SELECT entry_number FROM journal_entries WHERE id = c.generated_journal_entry_id) AS entry
+      FROM inventory_counts c
+      LEFT JOIN inventory_count_items i ON i.count_id = c.id
+      LEFT JOIN products p ON p.id = i.product_id
+      LEFT JOIN LATERAL (SELECT max(avg_cost) AS avg_cost FROM inventory WHERE org_id = c.org_id AND product_id = i.product_id AND warehouse_id = c.warehouse_id) v ON true
+      WHERE c.org_id = ${ctx.user.orgId} AND c.status = 'confirmed' ${input?.warehouseId ? sql`AND c.warehouse_id = ${input.warehouseId}` : sql``}
+      GROUP BY c.id ORDER BY c.count_date DESC NULLS LAST, c.id DESC LIMIT 200`) as unknown as { rows: Array<Record<string, unknown>> }).rows.map((row) => ({
+        id: Number(row.id), number: String(row.number), warehouseId: row.warehouseId === null ? null : Number(row.warehouseId), countDate: row.countDate ? String(row.countDate).slice(0, 10) : null,
+        isPosted: row.isPosted === true, lines: Number(row.lines), shortQty: Number(row.shortQty), overQty: Number(row.overQty),
+        shortCost: Number(row.shortCost), overCost: Number(row.overCost), shortSale: Number(row.shortSale), overSale: Number(row.overSale),
+        vouchers: row.vouchers ? String(row.vouchers) : '', entry: row.entry ? String(row.entry) : '',
+      }))),
+
+  /** «كشف حركة الصنف» in a warehouse: what came before the first recorded movement, then each movement and the balance after it. */
+  movements: protectedProcedure
+    .input(z.object({ productId: z.number(), warehouseId: z.number(), to: day.optional() }))
+    .query(async ({ ctx, input }) => {
+      const rows = (await db.execute(sql`
+        SELECT m.id, m.movement_date AS date, m.source_doc_type AS kind, m.source_doc_number AS number, m.quantity, m.unit_cost AS cost, m.status
+        FROM pending_stock_movements m
+        WHERE m.org_id = ${ctx.user.orgId} AND m.product_id = ${input.productId} AND m.warehouse_id = ${input.warehouseId}
+        ORDER BY m.movement_date, m.id`) as unknown as { rows: Array<{ id: number; date: string; kind: string; number: string | null; quantity: string; cost: string; status: string }> }).rows;
+      const live = Number(((await db.execute(sql`SELECT coalesce(sum(quantity), 0) AS q FROM inventory WHERE org_id = ${ctx.user.orgId} AND product_id = ${input.productId} AND warehouse_id = ${input.warehouseId}`)) as unknown as { rows: Array<{ q: string }> }).rows[0]?.q ?? 0);
+      const opening = live - rows.reduce((sum, row) => sum + Number(row.quantity), 0);
+      let balance = opening;
+      const lines = rows.map((row) => {
+        balance += Number(row.quantity);
+        return { id: Number(row.id), date: new Date(row.date).toLocaleDateString('en-CA'), kind: row.kind, number: row.number ?? '', quantity: Number(row.quantity), cost: Number(row.cost), posted: row.status !== 'unposted', balance };
+      });
+      return { opening, live, lines: input.to ? lines.filter((line) => line.date <= input.to!) : lines };
+    }),
 
   /** An item found on the shelf that has no line in the count. */
   addItem: protectedProcedure

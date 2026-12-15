@@ -2,7 +2,7 @@ import { and, asc, eq, gt, inArray, lt } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
 import {
-  documentJournals, inventoryCountItems, inventoryCounts, journalEntries, pendingStockMovements, stockVoucherItems, stockVouchers, unpostAudit,
+  documentJournals, inventoryCountItems, inventoryCounts, journalEntries, pendingStockMovements, products, stockVoucherItems, stockVouchers, unpostAudit,
 } from '../schema.js';
 import { averageCostForPosting } from './costing.js';
 import { enterPostingMode } from './postingMode.js';
@@ -23,6 +23,11 @@ import type { PostingHooks, PostingUser } from './documentPosters.js';
  * issues what is short on one and receives what is over on the other, each a
  * voucher with its own entry by its book's accounts, as Aswaq does. Without
  * them, one entry by the count's book carries the net difference.
+ *
+ * «تقييم بسعر البيع»: when the count's book asks for it, each entry carries too
+ * what a difference is worth above its cost at the sale price (without VAT),
+ * against the book's «فرق تسعير الجرد» account: a shortage is charged at the sale
+ * price, a surplus credited at it. An item not sold above its cost adds nothing.
  */
 
 export const COUNT_SOURCE = 'inventory_count';
@@ -84,7 +89,21 @@ export async function countAccounts(tx: DbClient, count: Count) {
 }
 
 type Book = typeof documentJournals.$inferSelect;
-type Priced = { productId: number; productName: string; quantity: number; unitCost: number };
+type Priced = { productId: number; productName: string; quantity: number; unitCost: number; salePrice: number };
+/** What the lines are worth above their cost at the sale price. */
+const markupOf = (lines: Priced[]) => lines.reduce((sum, line) => sum + line.quantity * Math.max(line.salePrice - line.unitCost, 0), 0);
+
+/** The count book's «تقييم بسعر البيع»: its price difference account, or null when it values at cost. */
+async function salePricing(tx: DbClient, count: Count) {
+  if (!count.journalId) return null;
+  const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, count.orgId)) });
+  const config = (book?.issuanceConfig ?? {}) as { priceAtSale?: unknown; priceDiffAccountId?: unknown };
+  if (config.priceAtSale !== true) return null;
+  const account = Number(config.priceDiffAccountId);
+  if (!account) throw new Error('حدد «حساب فرق تسعير الجرد» في دفتر الجرد، أو ألغِ تقييم الجرد بسعر البيع');
+  await validateAccounts([account], tx);
+  return account;
+}
 
 /** The «ضبط مخزون» books of the count's book: null when it names none. */
 async function adjustmentBooks(tx: DbClient, count: Count) {
@@ -98,7 +117,7 @@ async function adjustmentBooks(tx: DbClient, count: Count) {
 }
 
 /** One «ضبط مخزون» voucher and its entry. The stock moved when the count was saved. */
-async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, book: Book | null, moving: 'in' | 'out', lines: Priced[]) {
+async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, book: Book | null, moving: 'in' | 'out', lines: Priced[], pricing: number | null) {
   const kind = moving === 'out' ? 'صرف' : 'توريد';
   if (!book || !book.isActive || book.docType !== (moving === 'out' ? 'stock_issue_items' : 'stock_receipt_items')) {
     throw new Error(`حدد دفتر «ضبط مخزون - ${kind}» في خصائص السندات المصدرة لدفتر الجرد`);
@@ -119,17 +138,26 @@ async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, bo
     quantity: line.quantity.toFixed(4), unitCost: line.unitCost.toFixed(4), totalCost: (line.quantity * line.unitCost).toFixed(4), sortOrder: index,
   })));
   let entry: { id: number; entryNumber: string } | null = null;
-  if (Number(total) > 0) {
+  const markup = pricing ? markupOf(lines).toFixed(4) : '0.0000';
+  if (Number(total) > 0 || Number(markup) > 0) {
     const description = `${kind} ضبط مخزون ${number} من جرد ${count.countNumber}`;
     const [debit, credit] = moving === 'out' ? [accounts.other, accounts.stock] : [accounts.stock, accounts.other];
+    const priced = `فرق تسعير الجرد بسعر البيع ${count.countNumber}`;
+    const [markupDebit, markupCredit] = moving === 'out' ? [accounts.other, pricing!] : [pricing!, accounts.other];
     entry = await insertJournalEntry({
       orgId: count.orgId, userId: user.id, date: countDay(count), description, reference: number,
       sourceDocType: moving === 'out' ? 'stock_issue' : 'stock_receipt', sourceDocId: voucher.id, sourceDocNumber: number,
       journalId: Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId) || book.id,
       generatedDocType: book.docType,
       lines: [
-        { accountId: debit, accountCode: '', accountName: '', debit: total, credit: '0.0000', description },
-        { accountId: credit, accountCode: '', accountName: '', debit: '0.0000', credit: total, description },
+        ...(Number(total) > 0 ? [
+          { accountId: debit, accountCode: '', accountName: '', debit: total, credit: '0.0000', description },
+          { accountId: credit, accountCode: '', accountName: '', debit: '0.0000', credit: total, description },
+        ] : []),
+        ...(Number(markup) > 0 ? [
+          { accountId: markupDebit, accountCode: '', accountName: '', debit: markup, credit: '0.0000', description: priced },
+          { accountId: markupCredit, accountCode: '', accountName: '', debit: '0.0000', credit: markup, description: priced },
+        ] : []),
       ],
       tx,
     });
@@ -138,6 +166,13 @@ async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, bo
   await tx.update(pendingStockMovements)
     .set({ status: 'linked', linkedJournalEntryId: entry?.id ?? null, linkedStockVoucherId: voucher.id, updatedAt: new Date() })
     .where(and(ownMovements(count), moving === 'out' ? lt(pendingStockMovements.quantity, '0') : gt(pendingStockMovements.quantity, '0')));
+}
+
+/** The item's sale price in the branch (its own price there, else its card's), without VAT. */
+export async function branchSalePrice(tx: DbClient, productId: number, warehouseId: number | null) {
+  const product = await tx.query.products.findFirst({ where: eq(products.id, productId), columns: { salePrice: true, branchPrices: true } });
+  const own = warehouseId ? (product?.branchPrices as Record<string, string> | undefined)?.[String(warehouseId)] : undefined;
+  return Number(own ?? product?.salePrice ?? 0) || 0;
 }
 
 export async function postCount(user: PostingUser, input: { invoiceId: number }, hooks: PostingHooks = {}) {
@@ -150,34 +185,47 @@ export async function postCount(user: PostingUser, input: { invoiceId: number },
     const priced: Array<Priced & { difference: number }> = [];
     for (const item of await differences(tx, count.id)) {
       const unitCost = await averageCostForPosting(tx, { orgId: count.orgId, productId: item.productId!, warehouseId: count.warehouseId });
+      const salePrice = await branchSalePrice(tx, item.productId!, count.warehouseId);
       value += Number(item.difference) * unitCost;
-      priced.push({ productId: item.productId!, productName: item.productName ?? '', quantity: Math.abs(Number(item.difference)), unitCost, difference: Number(item.difference) });
-      await tx.update(inventoryCountItems).set({ unitCost: unitCost.toFixed(4) }).where(eq(inventoryCountItems.id, item.id));
+      priced.push({ productId: item.productId!, productName: item.productName ?? '', quantity: Math.abs(Number(item.difference)), unitCost, salePrice, difference: Number(item.difference) });
+      await tx.update(inventoryCountItems).set({ unitCost: unitCost.toFixed(4), salePrice: salePrice.toFixed(4) }).where(eq(inventoryCountItems.id, item.id));
     }
+    const pricing = await salePricing(tx, count);
+    const short = priced.filter((line) => line.difference < 0);
+    const over = priced.filter((line) => line.difference > 0);
     const adjusting = await adjustmentBooks(tx, count);
     if (adjusting) {
-      const short = priced.filter((line) => line.difference < 0);
-      const over = priced.filter((line) => line.difference > 0);
-      if (short.length) await issueAdjustment(tx, user, count, adjusting.out, 'out', short);
-      if (over.length) await issueAdjustment(tx, user, count, adjusting.in, 'in', over);
+      if (short.length) await issueAdjustment(tx, user, count, adjusting.out, 'out', short, pricing);
+      if (over.length) await issueAdjustment(tx, user, count, adjusting.in, 'in', over, pricing);
       await tx.update(inventoryCounts).set({ isPosted: true, postedAt: new Date(), generatedJournalEntryId: null }).where(eq(inventoryCounts.id, count.id));
       await hooks.done?.(tx, null);
       return { success: true, journalEntryId: null, entryNumber: null };
     }
     const accounts = await countAccounts(tx, count);
     const amount = Math.abs(value).toFixed(4);
+    // At the sale price: shortages charged, surpluses credited, each above its cost.
+    const markup = pricing ? markupOf(over) - markupOf(short) : 0;
     let entry: { id: number; entryNumber: string } | null = null;
-    if (accounts && Number(amount) > 0) {
+    if (accounts && (Number(amount) > 0 || Math.abs(markup) > 0.00005)) {
       await validateAccounts([accounts.stock, accounts.difference], tx);
       // A shortage (negative value) costs money; a surplus gives some back.
       const [debit, credit] = value > 0 ? [accounts.stock, accounts.difference] : [accounts.difference, accounts.stock];
       const description = `فروق جرد ${count.countNumber}`;
+      const priced = `فرق تسعير الجرد بسعر البيع ${count.countNumber}`;
+      const net = Math.abs(markup).toFixed(4);
+      const [markupDebit, markupCredit] = markup > 0 ? [pricing!, accounts.difference] : [accounts.difference, pricing!];
       entry = await insertJournalEntry({
         orgId: count.orgId, userId: user.id, date: countDay(count), description, reference: count.countNumber,
         sourceDocType: COUNT_SOURCE, sourceDocId: count.id, sourceDocNumber: count.countNumber, journalId: accounts.journalId,
         lines: [
-          { accountId: debit, accountCode: '', accountName: '', debit: amount, credit: '0.0000', description },
-          { accountId: credit, accountCode: '', accountName: '', debit: '0.0000', credit: amount, description },
+          ...(Number(amount) > 0 ? [
+            { accountId: debit, accountCode: '', accountName: '', debit: amount, credit: '0.0000', description },
+            { accountId: credit, accountCode: '', accountName: '', debit: '0.0000', credit: amount, description },
+          ] : []),
+          ...(Number(net) > 0 ? [
+            { accountId: markupDebit, accountCode: '', accountName: '', debit: net, credit: '0.0000', description: priced },
+            { accountId: markupCredit, accountCode: '', accountName: '', debit: '0.0000', credit: net, description: priced },
+          ] : []),
         ],
         tx,
       });

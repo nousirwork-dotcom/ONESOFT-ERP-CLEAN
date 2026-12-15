@@ -28,6 +28,8 @@ const uiPrefsSchema = z.object({
   })).max(20).optional(),
   modalAlertSound: z.boolean().optional(),
   uiStyle: z.enum(UI_STYLES).optional(),
+  // The count screen's columns this user shows, in order.
+  countColumns: z.array(z.string().max(40)).max(20).optional(),
 });
 
 const userKey = (userId: number) => `ui_prefs.user.${userId}`;
