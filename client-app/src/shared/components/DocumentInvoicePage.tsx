@@ -3,6 +3,7 @@ import { todayISO } from "@/shared/utils/dateUtils";
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
+import ProductLookupCell, { productLabel, type ProductLookupOption } from "@/shared/components/ProductLookupCell";
 import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
 import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import { INVOICE_GRID_COLUMNS, type InvoiceGridColumn } from "@/components/responsive-layout/responsive-layout.presets";
@@ -851,13 +852,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     setSelectedLineIdx(prev => Math.max(0, prev - 1));
   }, []);
 
-  const handleProductCodeChange = useCallback((idx: number, code: string) => {
-    updateLine(idx, "productCode", code);
-    if (!code) return;
-    const found = offered.find(p =>
-      p.code === code.trim() || (!!p.barcode && p.barcode === code.trim()));
-    if (found?.stopped) { toast.error(found.stopped, { id: "stopped-product" }); return; }
-    if (found) {
+  /** Fills a line from its item (the lookup of «الصنف», or a code typed exactly). */
+  const chooseItem = useCallback((idx: number, found: (typeof offered)[number]) => {
+    const code = found.code ?? found.barcode ?? "";
       setLines(prev => {
         const u = [...prev];
         const l = { ...u[idx] };
@@ -879,8 +876,16 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         u[idx] = l;
         return u;
       });
-    }
-  }, [offered, activeTaxes]);
+  }, [activeTaxes]);
+
+  const handleProductCodeChange = useCallback((idx: number, code: string) => {
+    updateLine(idx, "productCode", code);
+    if (!code) return;
+    const found = offered.find(p =>
+      p.code === code.trim() || (!!p.barcode && p.barcode === code.trim()));
+    if (found?.stopped) { toast.error(found.stopped, { id: "stopped-product" }); return; }
+    if (found) chooseItem(idx, found);
+  }, [offered, chooseItem]);
 
   const handleCellKeyDown = useCallback((
     e: KeyboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number
@@ -2038,8 +2043,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               color: "#fff",
             }}>
                <th className="inv-th text-center">#</th>
-              <th className="inv-th">رقم الصنف</th>
-              <th className="inv-th">اسم الصنف</th>
+              <th className="inv-th">الصنف</th>
               <th className="inv-th text-center">الكمية</th>
               {gridCols.shows("unit") && <th className="inv-th text-center">الوحدة</th>}
               {gridCols.shows("price") && <th className="inv-th text-center">السعر</th>}
@@ -2059,29 +2063,25 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 onClick={() => setSelectedLineIdx(rowIdx)}>
                 <td className="inv-td text-center text-[#999] text-[11px]">{rowIdx + 1}</td>
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); }}
-                    value={line.productCode} onChange={e => handleProductCodeChange(rowIdx, e.target.value)}
-                    onFocus={() => setSelectedLineIdx(rowIdx)} onKeyDown={e => handleCellKeyDown(e, rowIdx, 0)}
-                    className="inv-cell" />
-                </td>
-                <td className="inv-td p-0">
-                  <ProductNameCell rowIdx={rowIdx} value={line.productName} products={offered} cellRefs={cellRefs}
-                     onSelect={(name, code, id, unit, price, _tax, taxId) => {
-                      setLines(prev => {
-                        const u = [...prev];
-                         const definition = activeTaxes.find(t => t.id === taxId);
-                          const isApplicableTax = definition?.valueType === "percentage"
-                            && definition.category === "tax"
-                            && definition.applicationScope === "products_sales";
-                          if (taxId && !isApplicableTax) {
-                            toast.warning(`الضريبة المرتبطة بالصنف "${name}" غير مخصصة للأصناف والمبيعات؛ حدّث كارت الصنف قبل حفظ المستند`);
-                          }
-                          const taxPct = isApplicableTax ? String(definition.value) : "0";
-                         const l = { ...u[rowIdx], productName: name, productCode: code, productId: id, taxId, unit, unitPrice: money.price(price, id), taxPct };
-                        l.total = calcLineTotal(l); u[rowIdx] = l; return u;
-                      });
+                  <ProductLookupCell
+                    value={line.productId ? productLabel({ code: line.productCode, name: line.productName }) : line.productCode}
+                    placeholder=""
+                    products={offered as unknown as ProductLookupOption[]}
+                    inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); else cellRefs.current.delete(`${rowIdx}-0`); }}
+                    className="inv-cell inv-item-cell"
+                    data-focused-entity-type={line.productId ? "product" : undefined}
+                    data-focused-entity-id={line.productId ?? undefined}
+                    onChange={value => {
+                      // Typing searches anew: the line forgets its item until one is chosen.
+                      setLines(prev => prev.map((item, index) => index === rowIdx
+                        ? { ...item, productCode: value, productName: "", productId: undefined, unit: "", unitPrice: "", taxPct: "0", total: "0" }
+                        : item));
                     }}
-                    onKeyDown={e => handleCellKeyDown(e, rowIdx, 1)} onFocus={() => setSelectedLineIdx(rowIdx)} />
+                    onSelect={product => { chooseItem(rowIdx, product as unknown as (typeof offered)[number]); requestAnimationFrame(() => cellRefs.current.get(`${rowIdx}-2`)?.focus()); }}
+                    displayValue={productLabel}
+                    onInvalid={() => { toast.error("الصنف غير موجود"); }}
+                    onNavigate={event => handleCellKeyDown(event, rowIdx, 0)}
+                  />
                 </td>
                 <td className="inv-td p-0">
                   <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-2`, el); }} min={0} max={3}

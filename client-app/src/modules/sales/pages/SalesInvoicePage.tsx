@@ -56,7 +56,7 @@ import { PrintEngine, QRCodeService, QR_CODE_PRINT_PX } from "@/shared/lib/print
 import QRCodeDisplay from "@/shared/components/QRCodeDisplay";
 import { usePrintTemplate } from "@/shared/hooks/usePrintTemplate";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
-import ProductLookupCell, { type ProductLookupOption } from "@/shared/components/ProductLookupCell";
+import ProductLookupCell, { productLabel, type ProductLookupOption } from "@/shared/components/ProductLookupCell";
 import BasedOnDocInput from "@/shared/components/BasedOnDocInput";
 import ContextSelectInput from "@/shared/components/ContextSelectInput";
 import { InvoiceTableColgroup } from "@/components/responsive-layout";
@@ -2479,8 +2479,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           <thead className="sticky top-0 z-10">
             <tr data-ui="grid-head" style={{ background: "#DAD271", color: "#4A3800" }}>
               <th className="inv-th text-center">#</th>
-              <th className="inv-th">رقم الصنف</th>
-              <th className="inv-th">اسم الصنف</th>
+              <th className="inv-th">الصنف</th>
               <th className="inv-th text-center">الكمية</th>
               {gridCols.shows("unit") && <th className="inv-th text-center">الوحدة</th>}
               {gridCols.shows("price") && <th className="inv-th text-center">السعر</th>}
@@ -2504,23 +2503,6 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 onClick={() => setSelectedLineIdx(rowIdx)}
               >
                 <td className="inv-td text-center text-[#999] text-[11px]">{rowIdx + 1}</td>
-
-                <td className="inv-td p-0">
-                  <ProductLookupCell
-                    value={line.productCode}
-                    placeholder=""
-                    products={offered as ProductLookupOption[]}
-                    inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); }}
-                    className="inv-cell"
-                    data-focused-entity-type={line.productId ? "product" : undefined}
-                    data-focused-entity-id={line.productId ?? undefined}
-                    onChange={value => handleProductCodeChange(rowIdx, value)}
-                    onSelect={product => selectProductForLine(rowIdx, product)}
-                    displayValue={product => product.code ?? product.barcode ?? ""}
-                    onInvalid={() => rejectInvalidProduct(`${rowIdx}-0`)}
-                    onNavigate={event => handleCellKeyDown(event, rowIdx, 0)}
-                  />
-                </td>
 
                 <td className="inv-td p-0">
                   {line.isStockItem === false ? <ProductNameCell
@@ -2576,24 +2558,26 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     onKeyDown={e => handleCellKeyDown(e, rowIdx, 1)}
                     onFocus={() => setSelectedLineIdx(rowIdx)}
                   /> : <ProductLookupCell
-                    value={line.productName}
+                    value={line.productId ? productLabel({ code: line.productCode, name: line.productName }) : line.productCode}
                     placeholder=""
                     products={offered as ProductLookupOption[]}
-                    inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-1`, el); }}
-                    className="inv-cell"
+                    inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); else cellRefs.current.delete(`${rowIdx}-0`); }}
+                    className="inv-cell inv-item-cell"
                     data-focused-entity-type={line.productId ? "product" : undefined}
                     data-focused-entity-id={line.productId ?? undefined}
                     onChange={value => {
+                      // Typing searches anew: the line forgets its item until one is chosen.
                       setLines(prev => prev.map((item, index) => index === rowIdx
-                        ? { ...item, productName: value, productId: undefined, productCode: "", unit: "", unitPrice: "", taxPct: "0", total: "0" }
+                        ? { ...item, productCode: value, productName: "", productId: undefined, isStockItem: undefined, unit: "", unitPrice: "", taxPct: "0", total: "0" }
                         : item));
                     }}
                     onSelect={product => selectProductForLine(rowIdx, product)}
-                    displayValue={product => product.name}
-                    onInvalid={() => rejectInvalidProduct(`${rowIdx}-1`)}
-                    onNavigate={event => handleCellKeyDown(event, rowIdx, 1)}
+                    displayValue={productLabel}
+                    onInvalid={() => rejectInvalidProduct(`${rowIdx}-0`)}
+                    onNavigate={event => handleCellKeyDown(event, rowIdx, 0)}
                   />}
                 </td>
+
 
                 <td className="inv-td p-0">
                   <input
@@ -3574,7 +3558,7 @@ function ProductNameCell({
   return (
     <div className="relative w-full">
       <input
-        ref={el => { (inputRef as any).current = el; if (el) cellRefs.current.set(`${rowIdx}-1`, el); }}
+        ref={el => { (inputRef as any).current = el; if (el) cellRefs.current.set(`${rowIdx}-1`, el); else cellRefs.current.delete(`${rowIdx}-1`); }}
         data-no-desktop-field
         data-focused-entity-type={focusedEntityType}
         data-focused-entity-id={focusedEntityId ?? undefined}

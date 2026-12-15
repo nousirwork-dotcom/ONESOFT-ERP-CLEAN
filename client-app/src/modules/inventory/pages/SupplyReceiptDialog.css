@@ -116,3 +116,18 @@
 .supply-receipt-missing-book { grid-column: 2; justify-self: end; width: calc(100% - 10px); transform: translateX(37px); margin-top: -3px; color: var(--destructive, #b91c1c); font-size: 10px; }
 
 .supply-receipt-grid.ev-grid th:nth-child(3),.supply-receipt-grid.ev-grid td:nth-child(3){width:260px}.supply-receipt-grid.ev-grid th:nth-child(5),.supply-receipt-grid.ev-grid td:nth-child(5),.supply-receipt-grid.ev-grid th:nth-child(6),.supply-receipt-grid.ev-grid td:nth-child(6){width:130px}.supply-receipt-grid.ev-grid .ev-old{color:#475569}.supply-receipt-grid.ev-grid th:nth-child(7),.supply-receipt-grid.ev-grid td:nth-child(7){width:24px;padding-left:1px;padding-right:1px}
+
+/* «الصنف»: the item's code and name in one column, which takes the room; the others fit their content. */
+.supply-receipt-grid { table-layout: auto; }
+.supply-receipt-grid th, .supply-receipt-grid td,
+.supply-receipt-grid.out-grid th, .supply-receipt-grid.out-grid td,
+.supply-receipt-grid.ev-grid th, .supply-receipt-grid.ev-grid td { width: auto; }
+.supply-receipt-grid th:first-child, .supply-receipt-grid td:first-child { width: 34px; }
+.supply-receipt-grid th.item-head, .supply-receipt-grid td.product-code-cell { width: 45%; min-width: 260px; }
+.supply-receipt-grid th:last-child, .supply-receipt-grid td:last-child { width: 28px; }
+.supply-receipt-grid .product-code-cell input { direction: rtl; text-align: right; }
+.supply-receipt-grid th:not(:first-child):not(:last-child):not(.item-head), .supply-receipt-grid td:not(:first-child):not(:last-child):not(.product-code-cell) { min-width: 84px; }
+/* Figures centred in their boxes: quantity, price, cost, value. */
+.supply-receipt-grid .numeric-input, .supply-receipt-grid td.numeric-input, .supply-receipt-grid td input.numeric-input { text-align: center; }
+.supply-receipt-grid td { text-align: center; }
+.supply-receipt-grid td.product-code-cell { text-align: right; }

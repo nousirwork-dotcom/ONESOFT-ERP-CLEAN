@@ -12,8 +12,7 @@ import type { ScreenLayoutPreset, DataColumnDef } from "./responsive-layout.type
  */
 export const INVOICE_TABLE_COLS: DataColumnDef[] = [
   { id: "row-num",   label: "#",         minWidth: 30,  weight: 30, fixed: true },
-  { id: "item-code", label: "رقم الصنف", minWidth: 70,  weight: 11              },
-  { id: "item-name", label: "اسم الصنف", minWidth: 100, weight: 24              },
+  { id: "item-code", label: "الصنف",     minWidth: 170, weight: 35              },
   { id: "qty",       label: "الكمية",    minWidth: 60,  weight:  9              },
   { id: "unit",      label: "الوحدة",    minWidth: 60,  weight:  9              },
   { id: "price",     label: "السعر",     minWidth: 70,  weight: 11              },
@@ -46,8 +45,7 @@ export const PRESET_HAS_SUMMARY: Record<ScreenLayoutPreset, boolean> = {
 
 /** The invoice grid's columns the user may show or hide; the item, its quantity and the total always show. */
 export const INVOICE_GRID_COLUMNS = [
-  { key: "item-code", label: "رقم الصنف", required: true },
-  { key: "item-name", label: "اسم الصنف", required: true },
+  { key: "item-code", label: "الصنف", required: true },
   { key: "qty", label: "الكمية", required: true },
   { key: "unit", label: "الوحدة" },
   { key: "price", label: "السعر" },

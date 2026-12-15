@@ -60,10 +60,16 @@ export function filterProductLookupOptions(productList: ProductLookupOption[], q
     .some(value => String(value).toLowerCase().includes(normalized)));
 }
 
+/** How a line shows its item in one column: «[code] name». */
+export const productLabel = (product: { code?: string | null; barcode?: string | null; name: string }) => {
+  const code = product.code ?? product.barcode;
+  return code ? `[${code}] ${product.name}` : product.name;
+};
+
 export function findExactProductLookupOption(productList: ProductLookupOption[], query: string) {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return undefined;
-  return productList.find(product => [product.name, product.code, product.barcode]
+  return productList.find(product => [product.name, product.code, product.barcode, productLabel(product)]
     .filter(Boolean)
     .some(value => String(value).trim().toLowerCase() === normalized));
 }

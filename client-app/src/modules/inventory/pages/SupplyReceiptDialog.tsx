@@ -9,7 +9,7 @@ import { useFocusedEntityRegistrySafe } from "@/components/unified-toolbar/Focus
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
-import ProductLookupCell, { type ProductLookupOption } from "@/shared/components/ProductLookupCell";
+import ProductLookupCell, { productLabel, type ProductLookupOption } from "@/shared/components/ProductLookupCell";
 import EditableGridCell, { resolveEditableGridRowShortcut } from "@/shared/components/EditableGridCell";
 import {
   appendBlankLine,
@@ -58,10 +58,10 @@ type GridColumnKey = typeof editableColumns[number];
 /** The columns each voucher's grid may show; the item, its quantity and a receipt's or revaluation's cost always show. */
 type ShownColumn = GridColumnKey | "cost" | "value" | "old";
 const GRID_COLUMNS: Record<StockVoucherType, Array<{ key: ShownColumn; label: string; required?: boolean }>> = {
-  receipt: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "unitCost", label: "سعر الوحدة", required: true }, { key: "batchNumber", label: "رقم التشغيلة" }, { key: "expiryDate", label: "تاريخ الانتهاء" }],
-  issue: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "cost", label: "سعر الوحدة" }, { key: "value", label: "القيمة" }],
-  transfer: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "cost", label: "سعر الوحدة" }, { key: "value", label: "القيمة" }],
-  revaluation: [{ key: "code", label: "رقم الصنف", required: true }, { key: "name", label: "اسم الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "old", label: "التكلفة القديمة" }, { key: "unitCost", label: "التكلفة الجديدة", required: true }],
+  receipt: [{ key: "code", label: "الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "unitCost", label: "سعر الوحدة", required: true }, { key: "batchNumber", label: "رقم التشغيلة" }, { key: "expiryDate", label: "تاريخ الانتهاء" }],
+  issue: [{ key: "code", label: "الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "cost", label: "سعر الوحدة" }, { key: "value", label: "القيمة" }],
+  transfer: [{ key: "code", label: "الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "quantity", label: "الكمية", required: true }, { key: "cost", label: "سعر الوحدة" }, { key: "value", label: "القيمة" }],
+  revaluation: [{ key: "code", label: "الصنف", required: true }, { key: "unit", label: "الوحدة" }, { key: "old", label: "التكلفة القديمة" }, { key: "unitCost", label: "التكلفة الجديدة", required: true }],
 };
 /** A revaluation's lines: the item, its unit and its new cost; no quantity. */
 const revaluationColumns = ["code", "name", "unit", "unitCost"] as const satisfies readonly GridColumnKey[];
@@ -367,7 +367,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
               </div>
               <div className="supply-receipt-grid-wrapper">
                 <table className={`supply-receipt-grid${isReceipt ? "" : revaluing ? " ev-grid" : " out-grid"}`}>
-                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th>{gridCols.shows("unit") && <th>الوحدة</th>}{revaluing ? <>{gridCols.shows("old") && <th title="متوسط تكلفة الصنف في المخزن الآن">التكلفة القديمة</th>}<th>التكلفة الجديدة</th></> : <th>الكمية</th>}{revaluing ? null : isReceipt ? <><th>سعر الوحدة</th>{gridCols.shows("batchNumber") && <th>رقم التشغيلة</th>}{gridCols.shows("expiryDate") && <th>تاريخ الانتهاء</th>}</> : <>{gridCols.shows("cost") && <th title="متوسط تكلفة المخزن، ويُثبَّت عند الترحيل">سعر الوحدة</th>}{gridCols.shows("value") && <th>القيمة</th>}</>}<th><GridColumnChooser layout={gridCols.layout} /></th></tr></thead>
+                  <thead><tr><th>م</th><th className="item-head">الصنف</th>{gridCols.shows("unit") && <th>الوحدة</th>}{revaluing ? <>{gridCols.shows("old") && <th title="متوسط تكلفة الصنف في المخزن الآن">التكلفة القديمة</th>}<th>التكلفة الجديدة</th></> : <th>الكمية</th>}{revaluing ? null : isReceipt ? <><th>سعر الوحدة</th>{gridCols.shows("batchNumber") && <th>رقم التشغيلة</th>}{gridCols.shows("expiryDate") && <th>تاريخ الانتهاء</th>}</> : <>{gridCols.shows("cost") && <th title="متوسط تكلفة المخزن، ويُثبَّت عند الترحيل">سعر الوحدة</th>}{gridCols.shows("value") && <th>القيمة</th>}</>}<th><GridColumnChooser layout={gridCols.layout} /></th></tr></thead>
                    <tbody>{lines.map((line, i) => <tr data-supply-row={i} key={`${i}-${line.productId ?? "empty"}`}><td>{i + 1}</td>
                        <td className="product-code-cell">
                          <EditableGridCell value={line.productCode} onChange={value => updateLine(i, "productCode", value)}
@@ -376,7 +376,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                            isEditing={isCell(editingCell, i, 0)}
                            onSelect={() => selectCell(i, 0)}
                            onEditingChange={editing => changeEditingCell(i, 0, editing)}>
-                          {cell => <ProductLookupCell value={line.productCode} placeholder="" products={products}
+                          {cell => <ProductLookupCell value={line.productId ? productLabel({ code: line.productCode, name: line.productName }) : line.productCode} placeholder="" products={products}
                              inputRef={el => registerCellRef(i, 0, el)}
                             className="supply-product-lookup-input" isEditing={cell.isEditing}
                             openOnValueChange={cell.typingToReplace}
@@ -386,31 +386,11 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                             data-focused-entity-id={line.productId}
                             onChange={value => cell.onChange(value)}
                             onSelect={product => { selectProduct(i, product); cell.commitEditing(); }}
-                            displayValue={product => product.code ?? product.barcode ?? ""}
+                            displayValue={productLabel}
                              onInvalid={notifyInvalidProduct} selectOnInvalid={false}
                              onNavigate={event => handleCellKeyDown(event, i, 0)} />}
                         </EditableGridCell>
                      </td>
-                      <td className="product-name product-name-cell">
-                        <EditableGridCell value={line.productName} onChange={value => updateLine(i, "productName", value)}
-                          onNavigate={event => handleCellKeyDown(event, i, 1)}
-                           isSelected={isCell(selectedCell, i, 1)}
-                           isEditing={isCell(editingCell, i, 1)}
-                           onSelect={() => selectCell(i, 1)}
-                           onEditingChange={editing => changeEditingCell(i, 1, editing)}>
-                          {cell => <ProductLookupCell value={line.productName} placeholder="" products={products}
-                             inputRef={el => registerCellRef(i, 1, el)}
-                            className="supply-product-lookup-input" isEditing={cell.isEditing}
-                            openOnValueChange={cell.typingToReplace}
-                            onMouseDown={cell.handleMouseDown} onKeyDown={cell.handleKeyDown}
-                            onOpenChange={cell.setLookupOpen}
-                            onChange={value => cell.onChange(value)}
-                            onSelect={product => { selectProduct(i, product); cell.commitEditing(); }}
-                            displayValue={product => product.name}
-                             onInvalid={notifyInvalidProduct} selectOnInvalid={false}
-                             onNavigate={event => handleCellKeyDown(event, i, 1)} />}
-                        </EditableGridCell>
-                      </td>
                       {(revaluing ? [
                         ["unit", line.unit, "", false],
                         ["unitCost", line.unitCost, "", true],
