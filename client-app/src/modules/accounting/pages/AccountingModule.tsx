@@ -1389,6 +1389,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 const hasDebit  = parseFloat(line.debit  || "0") > 0;
                 const hasCredit = parseFloat(line.credit || "0") > 0;
                 const isTax     = !!line.taxOf;
+                // Nothing in a line before its account (lib/lineGrid.ts): its boxes stay locked.
+                const noAccount = !isTax && !line.accountId;
                 const rowColor  = selectedLineIdx === i
                   ? "bg-primary/5 ring-1 ring-inset ring-primary/20"
                   : isTax     ? "bg-amber-50/50"
@@ -1396,7 +1398,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                   : hasCredit ? "bg-rose-50/30 hover:bg-rose-50/50"
                   : "hover:bg-muted/10";
                 const typed = (k: JCol, value: string, onChange: (v: string) => void, extra: { className?: string; placeholder?: string; readOnly?: boolean; numeric?: boolean; ltr?: boolean } = {}) => extra.numeric ? (
-                  <AmountInput value={value} onChange={onChange} readOnly={extra.readOnly} placeholder={extra.placeholder}
+                  <AmountInput value={value} onChange={onChange} readOnly={extra.readOnly || noAccount} placeholder={noAccount ? "" : extra.placeholder}
                     inputRef={el => { if (el) cellRefs.current.set(`${i}-${k}`, el); else cellRefs.current.delete(`${i}-${k}`); }}
                     ariaLabel={`${JOURNAL_COLUMNS.find(c => c.key === k)?.label} — السطر ${i + 1}`}
                     onFocus={() => setSelectedLineIdx(i)} onKeyDown={e => handleCellKeyDown(e, i, k)}
@@ -1404,12 +1406,12 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 ) : (
                   <Input
                     ref={el => { if (el) cellRefs.current.set(`${i}-${k}`, el); else cellRefs.current.delete(`${i}-${k}`); }}
-                    value={value} readOnly={extra.readOnly} aria-label={`${JOURNAL_COLUMNS.find(c => c.key === k)?.label} — السطر ${i + 1}`}
+                    value={value} readOnly={extra.readOnly || noAccount} disabled={noAccount} aria-label={`${JOURNAL_COLUMNS.find(c => c.key === k)?.label} — السطر ${i + 1}`}
                     type={extra.numeric ? "number" : "text"} min={extra.numeric ? 0 : undefined} dir={extra.ltr ? "ltr" : undefined}
                     onChange={e => { if (!extra.readOnly) onChange(e.target.value); }}
                     onFocus={e => { setSelectedLineIdx(i); if (extra.numeric) e.target.select(); }}
                     onKeyDown={e => handleCellKeyDown(e, i, k)}
-                    className={`h-7 text-xs ${extra.readOnly ? "bg-muted/40 text-muted-foreground" : ENTRY_TEXT} ${extra.className ?? ""}`} placeholder={extra.placeholder}
+                    className={`h-7 text-xs ${extra.readOnly ? "bg-muted/40 text-muted-foreground" : ENTRY_TEXT} ${extra.className ?? ""}`} placeholder={noAccount ? "" : extra.placeholder}
                   />
                 );
                 const cell = (k: JCol) => {
@@ -1436,7 +1438,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                     case "tax": return isTax
                       ? <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">سطر ضريبة</span>
                       : (
-                        <Select value={line.taxId || "none"} onValueChange={v => setLineTax(i, v === "none" ? "" : v)}>
+                        <Select value={line.taxId || "none"} onValueChange={v => setLineTax(i, v === "none" ? "" : v)} disabled={noAccount}>
                           <SelectTrigger className="h-7 text-xs" aria-label={`VAT — السطر ${i + 1}`}><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">—</SelectItem>
@@ -1445,7 +1447,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                         </Select>
                       );
                     case "currency": return (
-                      <Select value={line.currency} onValueChange={v => updateLine(i, "currency", v)}>
+                      <Select value={line.currency} onValueChange={v => updateLine(i, "currency", v)} disabled={noAccount}>
                         <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="SAR">SAR</SelectItem>
@@ -1456,8 +1458,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       </Select>
                     );
                     case "costCenter": return (
-                      <Select value={line.costCenterId} onValueChange={v => updateLine(i, "costCenterId", v)}>
-                        <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="مركز..." /></SelectTrigger>
+                      <Select value={line.costCenterId} onValueChange={v => updateLine(i, "costCenterId", v)} disabled={noAccount}>
+                        <SelectTrigger className="h-7 text-xs"><SelectValue placeholder={noAccount ? "" : "مركز..."} /></SelectTrigger>
                         <SelectContent>
                           {/* Only branch centres are posted to; a root or general centre gathers others. */}
                           {costCentersQuery.data?.filter(c => c.centerType === "branch").map(c => (
@@ -1467,7 +1469,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       </Select>
                     );
                     case "analytic": return (
-                      <Select value={line.analyticCodeId || "none"} onValueChange={v => setLineAnalytic(i, v === "none" ? "" : v)} disabled={isTax}>
+                      <Select value={line.analyticCodeId || "none"} onValueChange={v => setLineAnalytic(i, v === "none" ? "" : v)} disabled={isTax || noAccount}>
                         <SelectTrigger className="h-7 text-xs" aria-label={`الكود التحليلي — السطر ${i + 1}`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="none">—</SelectItem>

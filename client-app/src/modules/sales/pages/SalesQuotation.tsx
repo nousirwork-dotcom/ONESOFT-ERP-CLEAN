@@ -13,7 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { useSavedForm } from "@/shared/hooks/useSavedForm";
-import ProductLookupCell, { type ProductLookupOption } from "@/shared/components/ProductLookupCell";
+import ProductLookupCell, { productLabel, type ProductLookupOption } from "@/shared/components/ProductLookupCell";
+import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import {
   Tag, Plus, Trash2, Search, Eye, Printer, ChevronRight,
   ChevronFirst, ChevronLast, ChevronLeft, Save, FileText,
@@ -42,18 +43,20 @@ const EMPTY_LINE = (): QuoteLine => ({
   id: crypto.randomUUID(),
   productCode: "",
   productName: "",
-  quantity: "1",
+  // Nothing in a line until its item is chosen (lib/lineGrid.ts); then one.
+  quantity: "",
   unit: "",
   unitPrice: "",
-  discountPct: "0",
-  discountAmt: "0",
-  taxPct: "0",
-  taxAmt: "0",
+  discountPct: "",
+  discountAmt: "",
+  taxPct: "",
+  taxAmt: "",
   total: "0",
 });
 
+/** «الصنف» (its code and name in one box), then the figures. */
 const COL_FIELDS: (keyof QuoteLine)[] = [
-  "productCode", "productName", "quantity", "unit", "unitPrice",
+  "productCode", "quantity", "unit", "unitPrice",
   "discountPct", "discountAmt", "taxPct", "taxAmt",
 ];
 
@@ -355,9 +358,17 @@ function QuotationForm({
     });
   }, []);
 
+  /** A new line after the last, only when the last is in use («السطور الخالية غير مقبولة»). */
   const addLine = () => {
+    const last = lines[lines.length - 1];
+    if (last && !last.productId && !last.productCode.trim() && !last.productName.trim()) {
+      toast.error(EMPTY_LINE_REFUSED);
+      focusCell(lines.length - 1, 0);
+      return false;
+    }
     setLines(prev => [...prev, EMPTY_LINE()]);
-    setSelectedIdx(prev => prev + 1);
+    setSelectedIdx(lines.length);
+    return true;
   };
 
   const deleteLine = (idx: number) => {
@@ -385,16 +396,12 @@ function QuotationForm({
         else if (rowIdx > 0) focusCell(rowIdx - 1, COL_FIELDS.length - 1);
       } else {
         if (colIdx < COL_FIELDS.length - 1) focusCell(rowIdx, colIdx + 1);
-        else {
-          if (rowIdx === lines.length - 1) addLine();
-          setTimeout(() => focusCell(rowIdx + 1, 0), 50);
-        }
+        else if (rowIdx < lines.length - 1 || addLine()) setTimeout(() => focusCell(rowIdx + 1, 0), 50);
       }
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (rowIdx === lines.length - 1) addLine();
-      setTimeout(() => focusCell(rowIdx + 1, colIdx), 50);
+      if (rowIdx < lines.length - 1 || addLine()) setTimeout(() => focusCell(rowIdx + 1, colIdx), 50);
     }
     if (e.key === "ArrowUp") { e.preventDefault(); focusCell(rowIdx - 1, colIdx); }
     if (e.key === "ArrowDown") { e.preventDefault(); focusCell(rowIdx + 1, colIdx); }
@@ -417,6 +424,9 @@ function QuotationForm({
       line.productId = product.id;
       line.productCode = product.code || product.sku || "";
       line.productName = product.name;
+      line.quantity = line.quantity || "1";
+      line.discountPct = line.discountPct || "0"; line.discountAmt = line.discountAmt || "0";
+      line.taxPct = line.taxPct || "0"; line.taxAmt = line.taxAmt || "0";
       line.unitPrice = String(product.salePrice || 0);
       line.unit = product.unit || "";
       line.total = calcLineTotal({ ...line, unitPrice: String(product.salePrice || 0) });
@@ -424,7 +434,7 @@ function QuotationForm({
       return updated;
     });
     setProductSearch("");
-    setTimeout(() => focusCell(rowIdx, 2), 50);
+    setTimeout(() => focusCell(rowIdx, 1), 50);
   };
 
   const handleSave = (saveStatus: typeof status) => {
@@ -600,8 +610,7 @@ function QuotationForm({
             <thead>
               <tr className="border-b border-border bg-muted/30">
                 <th className="text-right px-2 py-2 w-6 font-medium text-muted-foreground">#</th>
-                <th className="text-right px-2 py-2 w-24 font-medium text-muted-foreground">الرمز</th>
-                <th className="text-right px-2 py-2 font-medium text-muted-foreground">اسم الصنف</th>
+                <th className="text-right px-2 py-2 font-medium text-muted-foreground">الصنف</th>
                 <th className="text-right px-2 py-2 w-16 font-medium text-muted-foreground">الكمية</th>
                 <th className="text-right px-2 py-2 w-16 font-medium text-muted-foreground">الوحدة</th>
                 <th className="text-right px-2 py-2 w-20 font-medium text-muted-foreground">السعر</th>
@@ -621,9 +630,25 @@ function QuotationForm({
                   onClick={() => setSelectedIdx(rowIdx)}
                 >
                   <td className="px-2 py-1 text-muted-foreground text-center">{rowIdx + 1}</td>
-                  {COL_FIELDS.map((field, colIdx) => (
+                  {COL_FIELDS.map((field, colIdx) => field === "productCode" ? (
+                    <td key={field} className="px-1 py-0.5 min-w-[220px]">
+                      <ProductLookupCell
+                        value={line.productId ? productLabel({ code: line.productCode, name: line.productName }) : line.productCode}
+                        placeholder=""
+                        products={(productsQ.data ?? []) as ProductLookupOption[]}
+                        inputRef={el => { const key = `${line.id}-productCode`; if (el) cellRefs.current.set(key, el); else cellRefs.current.delete(key); }}
+                        className="w-full h-6 px-1.5 bg-transparent border border-transparent focus:border-primary/50 focus:bg-background rounded text-xs outline-none"
+                        onChange={value => setLines(prev => prev.map((item, index) => index === rowIdx ? { ...EMPTY_LINE(), id: item.id, productCode: value } : item))}
+                        onSelect={product => pickProduct(product, rowIdx)}
+                        displayValue={productLabel}
+                        onInvalid={() => toast.error("الصنف غير موجود")}
+                        onNavigate={e => handleCellKeyDown(e, rowIdx, colIdx)}
+                      />
+                    </td>
+                  ) : (
                     <td key={field} className="px-1 py-0.5">
                       <input
+                        disabled={!line.productId}
                         ref={el => {
                           const key = `${line.id}-${field}`;
                           if (el) cellRefs.current.set(key, el);
@@ -639,7 +664,7 @@ function QuotationForm({
                       />
                     </td>
                   ))}
-                  <td className="px-2 py-1 text-right font-semibold text-primary">{Number(line.total).toFixed(2)}</td>
+                  <td className="px-2 py-1 text-right font-semibold text-primary">{line.productId ? Number(line.total).toFixed(2) : ""}</td>
                   <td className="px-1 py-1">
                     <button onClick={() => deleteLine(rowIdx)} className="text-destructive/50 hover:text-destructive p-0.5 rounded">
                       <Trash2 className="w-3 h-3" />

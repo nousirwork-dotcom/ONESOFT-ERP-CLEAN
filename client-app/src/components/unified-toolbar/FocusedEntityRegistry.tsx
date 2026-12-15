@@ -164,7 +164,7 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
           requestAnimationFrame(() => previewFocusRef.current?.focus());
         }}
       >
-        <DialogContent className="w-[min(1100px,calc(100%-2rem))] max-w-none p-0" dir="rtl">
+        <DialogContent className="w-[min(860px,calc(100%-2rem))] max-w-none p-0" dir="rtl">
           {previewEntity?.entityType === "product" && (
             <>
               <DialogHeader className="border-b px-5 py-4 text-right">
@@ -172,7 +172,7 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
                   بطاقة الصنف
                 </DialogTitle>
               </DialogHeader>
-              <div className="h-[min(720px,calc(100vh-7rem))] min-h-[420px] overflow-hidden">
+              <div className="h-[min(560px,calc(100vh-7rem))] min-h-[380px] overflow-hidden">
                 {isProductLoading || !previewProduct ? (
                   <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
                     جاري تحميل بطاقة الصنف...
