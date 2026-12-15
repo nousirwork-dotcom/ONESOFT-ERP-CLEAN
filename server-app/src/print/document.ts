@@ -18,7 +18,7 @@ export const designsSchema = z.partialRecord(z.enum(printTypes), z.string().max(
 export type Designs = z.infer<typeof designsSchema>;
 /** One set that goes together, for who has chosen nothing. */
 export const STANDARD: Designs = {
-  out_invoice: 'std-gold', out_refund: 'std-gold', quotation: 'std-gold', sale_order: 'std-gold', in_invoice: 'std-gold', in_refund: 'std-gold', purchase_order: 'std-gold', payment_in: 'std-voucher', payment_out: 'std-voucher', journal_entry: 'std-journal', pos_receipt: 'std-receipt', picking_in: 'std-stock', picking_out: 'std-stock', picking_int: 'std-stock', confirmation: 'confirm1',
+  out_invoice: 'std-gold', out_refund: 'std-gold', quotation: 'std-gold', sale_order: 'std-gold', in_invoice: 'std-gold', in_refund: 'std-gold', purchase_order: 'std-gold', payment_in: 'std-voucher', payment_out: 'std-voucher', journal_entry: 'std-journal', pos_receipt: 'pos21', picking_in: 'std-stock', picking_out: 'std-stock', picking_int: 'std-stock', confirmation: 'confirm1',
 };
 /** What the template designer draws, by its names. */
 const DESIGNER: Partial<Record<PrintType, string>> = { out_invoice: 'sales_invoice', out_refund: 'sales_return', in_invoice: 'purchase_invoice', in_refund: 'purchase_return', purchase_order: 'purchase_order', payment_in: 'receipt_voucher', payment_out: 'payment_voucher' };
@@ -78,12 +78,12 @@ const withoutCustomer = <V extends Record<string, any>>(values: V): V => {
   const none = { ...values.customer, name: '', vat: '', registry: '', ref: '' }; const noContact = { ...values.cu_x, mobile: '', phone: '', address: '', ref: '' };
   return { ...values, customer: none, cu_x: noContact, party: none, party_x: noContact, party_name: '', party_vat: '', party_ref: '', customer_email: '' };
 };
-/** A till's order number, in a box: under the company's name on a library receipt, at the top of any other page. */
+/** A till's order number: where a library receipt keeps its place (its style is the receipt's), at the top of any other page. */
 const withOrderNumber = (html: string, number: string) => {
   if (!number) return html;
-  const box = `<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:4px 0 6px;padding:4px">رقم الطلب ${number}</div>`;
   const place = '<div class="osr-order"></div>';
-  return html.includes(place) ? html.replace(place, box) : html.replace(/<body[^>]*>/, (body) => `${body}${box}`);
+  if (html.includes(place)) return html.replace(place, `<div class="osr-order">رقم الطلب ${number}</div>`);
+  return html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:4px 0 6px;padding:4px">رقم الطلب ${number}</div>`);
 };
 
 /** null: it has the designer's template, which the screen draws. `design` tries another without saving it. */

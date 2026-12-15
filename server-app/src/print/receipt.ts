@@ -1,7 +1,7 @@
 import type { Html } from './qweb.js';
 
 /** The 80 mm receipt: one layout, and each design is a choice of its parts. */
-export type ReceiptDesign = { header: 'center' | 'side' | 'banner' | 'box' | 'minimal'; bilingual: boolean; title: string; sep: string; lines: 'two_line' | 'table' | 'compact' | 'numbered'; totals: string; qr: 'top' | 'bottom'; size?: string; bold?: boolean };
+export type ReceiptDesign = { /** Where a till's order number goes: under the company (the usual) or under the title, as on Odoo's receipt. */ order?: 'head' | 'title'; header: 'center' | 'side' | 'banner' | 'box' | 'minimal'; bilingual: boolean; title: string; sep: string; lines: 'two_line' | 'table' | 'compact' | 'numbered'; totals: string; qr: 'top' | 'bottom'; size?: string; bold?: boolean };
 type Values = { company_name_ar: string; company_name_en: string; company_logo: string | false; co: Record<string, any>; title_ar: string; title_en: string; invoice_no: string; invoice_dt: string; printed_by: string; salesman: string; customer: Record<string, string>; cu_x: Record<string, any>; qr: string | false; lines: Array<{ type: string; values: Record<string, any> }>; untaxed: string; tax: string; discount: string; total: string; payments: Array<{ name: string; amount: string }>; remark: string };
 
 type Part = Html | string | false | '' | null | undefined;
@@ -27,8 +27,7 @@ export function receipt(o: ReceiptDesign, code: string, d: Values): Html {
   return { ...el('div', `osr osr-${code} osr-h-${o.header} osr-t-${o.title} osr-s-${o.sep} osr-l-${o.lines} osr-tot-${o.totals}${o.size === 'large' ? ' osr-large' : ''}${o.bold ? ' osr-bold' : ''}`,
     el('div', 'osr-head', ...head, el('div', 'osr-co', co.tagline_ar && el('div', 'osr-tagline', co.tagline_ar), co.vat && el('div', '', 'الرقم الضريبي', en('VAT'), ': ', num(co.vat)), co.cr && el('div', '', 'السجل التجاري', en('C.R.'), ': ', num(co.cr)),
       co.addr_street && el('div', '', co.addr_street), co.addr_national && el('div', '', co.addr_national), co.addr_postal && el('div', '', co.addr_postal), co.phone && el('div', '', 'هاتف: ', num(co.phone)))),
-    // Where a sale's order number goes: under the company's name, as on a till's receipt.
-    el('div', 'osr-order'), separator(), el('div', 'osr-title', el('div', '', d.title_ar), o.bilingual && el('div', 'osr-title-en', d.title_en)), o.qr === 'top' && qr,
+    o.order !== 'title' && el('div', 'osr-order'), separator(), el('div', 'osr-title', el('div', '', d.title_ar), o.bilingual && el('div', 'osr-title-en', d.title_en)), o.order === 'title' && el('div', 'osr-order'), o.qr === 'top' && qr,
     el('table', 'osr-info', info('رقم الفاتورة', 'No.', d.invoice_no), info('التاريخ', 'Date', d.invoice_dt), info('البائع', 'Cashier', d.salesman || d.printed_by, true), info('العميل', 'Customer', d.customer.name, true), info('ضريبي العميل', 'VAT', d.customer.vat), info('جوال العميل', '', d.cu_x.mobile)),
     separator(), lines, separator(),
     el('div', 'osr-totals', row(['الإجمالي قبل الضريبة', en('Subtotal')], d.untaxed), /[1-9]/.test(d.discount) && row(['منه خصومات', en('Discounts')], d.discount), row(['ضريبة القيمة المضافة', en('VAT')], d.tax), row(['الإجمالي', en('TOTAL')], d.total, 'osr-grand')),

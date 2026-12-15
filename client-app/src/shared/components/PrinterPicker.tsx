@@ -11,7 +11,7 @@ import { trpc } from "@/shared/lib/trpc";
 const SELECT = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 const failed = (e: { message: string }) => toast.error(e.message);
 export const isNetworkPrinter = (name: string) => name.startsWith("IP ");
-export const printerTestPage = (printer: string) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تجربة طباعة</title><style>@page{size:80mm 70mm;margin:3mm}body{margin:0;width:74mm;font:bold 12pt Tahoma;text-align:center}p{margin:3mm 0}small{font-weight:normal}</style></head><body><p>تجربة طباعة OneSoft</p><p>${printer.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</p><p><small>${new Date().toLocaleString("ar-EG-u-nu-latn")}</small></p></body></html>`;
+export const printerTestPage = (printer: string) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تجربة طباعة</title><style>@page{size:72mm 70mm;margin:3mm 1mm}body{margin:0;width:70mm;font:bold 12pt Tahoma;text-align:center}p{margin:3mm 0}small{font-weight:normal}</style></head><body><p>تجربة طباعة OneSoft</p><p>${printer.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</p><p><small>${new Date().toLocaleString("ar-EG-u-nu-latn")}</small></p></body></html>`;
 
 /** A thermal printer by its address on the network, printed to by one of the computers. */
 export function AddNetworkPrinter({ devices, onAdded }: { devices: Array<{ id: number; name: string }>; onAdded?: (deviceId: number, name: string) => void }) {
