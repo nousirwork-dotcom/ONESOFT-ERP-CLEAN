@@ -38,3 +38,16 @@
 .count-issued p { margin: 0 0 6px; font-size: 11px; line-height: 1.6; font-weight: 400; }
 .count-window .supply-receipt-materials > * { flex-shrink: 0; }
 .count-window .count-table-wrap { max-height: none; }
+.count-start-hint { line-height: 2; border: 1px dashed var(--border); border-radius: 8px; margin-top: 10px; }
+.supply-receipt-materials-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.count-notes-button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--muted-foreground); background: var(--card); }
+.count-notes-button:hover { color: var(--primary); border-color: var(--primary); }
+.count-notes-button.warn { color: #b45309; border-color: #f59e0b; background: color-mix(in srgb, #f59e0b 10%, var(--card)); }
+.count-notes-badge { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--muted); font-size: 11px; text-align: center; }
+.count-notes-button.warn .count-notes-badge { background: #f59e0b; color: #fff; }
+.count-note-item { padding: 6px 8px; border-radius: 6px; background: var(--muted); font-size: 12px; line-height: 1.7; }
+.count-note-item.warn { background: color-mix(in srgb, #f59e0b 14%, var(--card)); color: #92400e; }
+/* «خطوط وهمية»: very faint lines across and down the grid, as in Odoo. */
+.count-table th, .count-table td { border-bottom: 1px solid color-mix(in srgb, var(--border) 35%, transparent); border-inline-start: 1px solid color-mix(in srgb, var(--border) 30%, transparent); }
+.count-table tr > :first-child { border-inline-start: 0; }
+.count-table tfoot td:first-child { white-space: nowrap; }

@@ -3,7 +3,9 @@
  * side (type, warehouse, number from its book, count date, state), its lines
  * beside them, and, before it is confirmed, the vouchers posting will issue.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Info, TriangleAlert } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/core/ui/popover";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
@@ -22,15 +24,77 @@ export const stateOf = (count: CountState) => count.status === "confirmed" && !c
 export const stateColor = (count: CountState) => count.status === "draft" ? "text-sky-700" : count.isPosted ? "text-emerald-700" : "text-amber-700";
 const amount = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
-type Props = { id: number; warehouseName: (id: number | null) => string; products: unknown[]; isManager: boolean; onClose: () => void };
+type Props = { id: number; warehouseName: (id: number | null) => string; warehouses: Array<{ id: number; name: string }>; products: unknown[]; isManager: boolean; onClose: () => void };
 
-export default function CountWindow(props: Props) {
-  const { data: count } = trpc.inventoryCount.get.useQuery({ id: props.id });
+/** A count's window; with no id, a new count: its warehouse and date are chosen in it, then it is counted in the same window. */
+export default function CountWindow(props: Omit<Props, "id"> & { id: number | null }) {
+  const [id, setId] = useState<number | null>(props.id);
+  const { data: count } = trpc.inventoryCount.get.useQuery({ id: id ?? 0 }, { enabled: id !== null });
   // Inside the window, so its toolbar is the window's.
   return (
-    <DesktopWorkWindow title={count ? `جرد المخزون ${count.countNumber}` : "جرد المخزون"} preset="wide" placement="top-right" onClose={props.onClose}>
-      <CountBody {...props} />
+    <DesktopWorkWindow title={id === null ? "جلسة جرد جديدة" : count ? `جرد المخزون ${count.countNumber}` : "جرد المخزون"} preset="wide" placement="top-right" onClose={props.onClose}>
+      {id === null ? <NewCount {...props} onStarted={setId} /> : <CountBody {...props} id={id} />}
     </DesktopWorkWindow>
+  );
+}
+
+/** A new count: the warehouse (its book gives the number), the count date and a note; starting it reads the book balances. */
+function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: number; name: string }>; onStarted: (id: number) => void; onClose: () => void }) {
+  const utils = trpc.useUtils();
+  const [warehouseId, setWarehouseId] = useState("");
+  const [countDate, setCountDate] = useState(todayISO());
+  const [notes, setNotes] = useState("");
+  const create = trpc.inventoryCount.create.useMutation({
+    onSuccess: (newId) => { void utils.inventoryCount.invalidate(); toast.success("بدأ الجرد: الأصناف برصيد آخر يوم الجرد"); onStarted(newId); },
+    onError: (e) => toast.error(e.message),
+  });
+  const start = () => {
+    if (!warehouseId) { toast.error("اختر المخزن"); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(countDate)) { toast.error("اكتب تاريخ الجرد"); return; }
+    create.mutate({ warehouseId: Number(warehouseId), countDate, notes: notes.trim() || undefined });
+  };
+  const startRef = useRef(start); startRef.current = start;
+  const closeRef = useRef(onClose); closeRef.current = onClose;
+  const actions = useMemo<ToolbarActionMap>(() => ({
+    save: { supported: true, stateEnabled: !create.isPending, loading: create.isPending, onClick: () => startRef.current() },
+    draft: { supported: false }, new: { supported: false }, duplicate: { supported: false }, tools: { supported: false }, edit: { supported: false }, delete: { supported: false },
+    first: { supported: false }, previous: { supported: false }, next: { supported: false }, last: { supported: false },
+    approve: { supported: false }, cancel: { supported: false }, preview: { supported: false }, send: { supported: false }, print: { supported: false },
+    exit: { supported: true, onClick: () => closeRef.current() },
+  }), [create.isPending]);
+  useToolbarActions(actions);
+  return (
+    <div className="supply-receipt-window count-window" dir="rtl">
+      <div className="supply-receipt-subtitle">جلسة جرد جديدة <span>اختر المخزن وتاريخ الجرد</span></div>
+      <div className="supply-receipt-scroll">
+        <div className="supply-receipt-main-layout">
+          <div className="supply-receipt-materials">
+            <div className="supply-receipt-materials-title"><span>أصناف الجرد</span><Notes notes={[{ text: "الرصيد الدفتري يتحسب لآخر يوم الجرد، والقيد بتاريخه. وتقدر تغيّر التاريخ بعدين وهو بيتعد." }]} /></div>
+            <div className="count-empty count-start-hint">
+              اختر المخزن وتاريخ الجرد، ثم «ابدأ العد».<br />
+              هتنزل أصناف المخزن برصيدها الدفتري في آخر يوم الجرد، ورقم الجرد من دفتر الفرع.
+            </div>
+          </div>
+          <div className="supply-receipt-header-side">
+            <div className="supply-receipt-card">
+              <Field label="نوع السند"><input readOnly value="جرد" /></Field>
+              <Field label="المخزن" required>
+                <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} autoFocus>
+                  <option value="">اختر المخزن</option>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </Field>
+              <Field label="رقم الجرد"><input readOnly value="" placeholder="يظهر من دفتر الفرع عند البدء" /></Field>
+              <Field label="تاريخ الجرد" required><DateSegmentInput className="supply-receipt-date-field" standalone value={countDate} onChange={setCountDate} /></Field>
+              <Field label="ملاحظة"><input value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></Field>
+            </div>
+            <div className="supply-receipt-card count-side-actions">
+              <Button size="sm" disabled={create.isPending || !warehouseId} onClick={start}>ابدأ العد</Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -94,12 +158,13 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
         <div className="supply-receipt-scroll">
           <div className="supply-receipt-main-layout">
             <div className="supply-receipt-materials space-y-2">
-              <div className="supply-receipt-materials-title"><span>أصناف الجرد</span></div>
-              {isDraft && count.unposted.length > 0 && (
-                <div role="alert" className="count-pending">
-                  فيه {count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: {count.unposted.slice(0, 10).join("، ")}{count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.
-                </div>
-              )}
+              <div className="supply-receipt-materials-title"><span>أصناف الجرد</span><Notes notes={[
+                ...(isDraft && count.unposted.length ? [{ warn: true, text: `فيه ${count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${count.unposted.slice(0, 10).join("، ")}${count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.` }] : []),
+                ...(isDraft ? [{ text: "الرصيد الدفتري هو رصيد آخر يوم الجرد، والقيد بتاريخه. عند الاعتماد يتعدّل الرصيد الحالي بالفرق بس، فاللي اتباع أو اتورد بعد تاريخ الجرد محسوب ومش هيضيع." }] : []),
+                ...(!count.isPosted && (count.issued.out || count.issued.in) ? [{ text: "قيمة السندات اللي هتطلع تقديرية بمتوسط المخزن الآن، وتتثبّت عند الترحيل." }] : []),
+                ...(count.issued.atSale ? [{ text: "دفتر الجرد بيقيّم الفروق بسعر البيع: القيد فيه كمان فرق سعر البيع عن التكلفة على حساب «فرق تسعير الجرد»." }] : []),
+                { text: "الأعمدة: زرار ⚙ في آخر الجدول يظهر ويخفي، و«حفظ كعرض افتراضي» يفتح معاك كده كل مرة. وورقة الجرد بتطبع الأعمدة الظاهرة." },
+              ]} /></div>
               <div className="flex flex-wrap items-center gap-3">
                 <input className="count-note count-search" placeholder="بحث بالاسم أو الكود" aria-label="بحث في الجرد" value={filter} onChange={(e) => setFilter(e.target.value)} />
                 <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={onlyDifferences} onChange={() => setOnlyDifferences(!onlyDifferences)} /> الفروق فقط ({changed.length})</label>
@@ -134,7 +199,6 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
                 <div className="supply-receipt-card count-side-actions">
                   <Button size="sm" variant="secondary" disabled={busy} title="يحسب الرصيد الدفتري في تاريخ الجرد لكل الأسطر" onClick={() => changeDate.mutate({ id: count.id, countDate: day })}>اعرض رصيد التاريخ</Button>
                   <Button size="sm" variant="secondary" disabled={busy} title="يضيف سطرًا لكل صنف مخزني ليس في الجرد" onClick={() => addMissing.mutate({ id: count.id })}>إضافة أصناف بدون رصيد</Button>
-                  <p className="text-[11px] text-muted-foreground">الرصيد الدفتري هو رصيد آخر يوم الجرد، والقيد بتاريخه. عند الاعتماد يتعدّل الرصيد الحالي بالفرق بس.</p>
                 </div>
               )}
 
@@ -149,7 +213,6 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
                     {short.length ? `${short.length} صنف عجز — بالتكلفة ${amount(worth(short))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(short))}` : ""}` : "مفيش عجز، مش هيطلع"}</p>
                   <p><b>سند توريد أصناف</b> (ضبط مخزون){count.issued.in ? <> — {count.issued.in.name} <span className="font-mono">{count.issued.in.numberPrefix}</span></> : <span className="text-destructive"> — دفتر التوريد غير محدد</span>}<br />
                     {over.length ? `${over.length} صنف زيادة — بالتكلفة ${amount(worth(over))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(over))}` : ""}` : "مفيش زيادة، مش هيطلع"}</p>
-                  <p className="text-[11px] text-muted-foreground">التكلفة تقديرية بمتوسط المخزن الآن، وتتثبّت عند الترحيل.</p>
                 </> : <p>دفتر الجرد مش مربوط بدفاتر ضبط المخزون: هيطلع قيد واحد بالفرق من روابطه.</p>}
               </div>
 
@@ -174,4 +237,24 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return <label className="supply-receipt-field"><span>{label}{required ? " *" : ""}</span>{children}</label>;
+}
+
+/** «الملاحظات»: the screen's warnings and explanations in one place, out of the way; a warning colours the button. */
+function Notes({ notes }: { notes: Array<{ text: ReactNode; warn?: boolean }> }) {
+  if (!notes.length) return null;
+  const warns = notes.filter((note) => note.warn).length;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className={`count-notes-button${warns ? " warn" : ""}`} aria-label={`الملاحظات: ${notes.length}${warns ? `، منها ${warns} تنبيه` : ""}`}>
+          {warns ? <TriangleAlert className="h-3.5 w-3.5" /> : <Info className="h-3.5 w-3.5" />} الملاحظات <span className="count-notes-badge">{notes.length}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" dir="rtl" className="w-96 p-2" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <ul className="space-y-1.5">
+          {notes.map((note, index) => <li key={index} className={`count-note-item${note.warn ? " warn" : ""}`}>{note.text}</li>)}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
 }
