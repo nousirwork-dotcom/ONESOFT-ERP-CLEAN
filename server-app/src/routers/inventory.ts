@@ -12,6 +12,8 @@ import { assertFiscalDay } from '../services/fiscalYears.js';
 import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 
+import { categoryOf } from '../../../client-app/src/shared/lib/bookCategories.js';
+
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
 
 /**
@@ -19,14 +21,14 @@ const voucherType = z.enum(['receipt', 'issue', 'transfer']);
  * its own accounts (a damaged goods issue to its own, say). Never one that invoices
  * issue their generated vouchers into: its accounts are set for them.
  */
-async function manualVoucherBooks(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>) {
+async function manualVoucherBooks(client: DbClient, orgId: number, warehouseId: number | null, type: z.infer<typeof voucherType>) {
   const docTypes = type === 'transfer' ? ['stock_transfer'] : [`stock_${type}_items`, `stock_${type}`];
   const books = await client.query.documentJournals.findMany({
     where: and(eq(documentJournals.orgId, orgId), eq(documentJournals.isActive, true)),
     orderBy: (book, { asc }) => [asc(book.sortOrder), asc(book.code), asc(book.id)],
   });
   const generated = new Set(books.map((book) => Number((book.issuanceConfig as { inventoryDocBookId?: unknown } | null)?.inventoryDocBookId)));
-  return books.filter((book) => book.warehouseId === warehouseId && docTypes.includes(book.docType) && !generated.has(book.id));
+  return books.filter((book) => (warehouseId === null || book.warehouseId === warehouseId) && docTypes.includes(book.docType) && !generated.has(book.id));
 }
 /** The one asked for, when it is one of them; else the first. */
 async function manualVoucherBook(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>, journalId?: number | null) {
@@ -36,10 +38,11 @@ async function manualVoucherBook(client: DbClient, orgId: number, warehouseId: n
 }
 
 export const stockVouchersRouter = router({
-  /** «نوع السند»: the manual books of a warehouse for a type of voucher. */
+  /** «نوع السند»: the manual books of a type of voucher, every warehouse's, with their categories. */
   books: protectedProcedure
-    .input(z.object({ warehouseId: z.number().int(), type: voucherType }))
-    .query(async ({ ctx, input }) => (await manualVoucherBooks(db, ctx.user.orgId, input.warehouseId, input.type)).map((book) => ({ id: book.id, name: book.name, prefix: book.numberPrefix ?? '' }))),
+    .input(z.object({ type: voucherType }))
+    .query(async ({ ctx, input }) => (await manualVoucherBooks(db, ctx.user.orgId, null, input.type))
+      .map((book) => ({ id: book.id, name: book.name, prefix: book.numberPrefix ?? '', warehouseId: book.warehouseId, category: categoryOf(book) }))),
 
   reserveNumber: protectedProcedure
     .input(z.object({ warehouseId: z.number(), type: voucherType.default('receipt'), journalId: z.number().int().optional() }))

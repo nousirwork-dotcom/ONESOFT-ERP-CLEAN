@@ -44,6 +44,8 @@ type JournalForm = {
   autoSerial: boolean; firstNum: string; digits: string;
   lastNum: string; printTemplate: string; printTemplate2: string;
   printOnSave: boolean;
+  /** «تصنيف الدفتر» of a stock book (bookCategories.ts). */
+  category: string;
   resetFrequency: string;
   // ── ترقيم المسودات ──
   draftAutoSerial: boolean; draftFixedPart: string; draftFirstNum: string;
@@ -110,7 +112,7 @@ const EMPTY: JournalForm = {
   transferMode: "manual", transferWeekday: "6", transferTime: "00:00", partyParent: null, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
   autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
-  printOnSave: false,
+  printOnSave: false, category: "",
   resetFrequency: "none",
   draftAutoSerial: false, draftFixedPart: "DRAFT", draftFirstNum: "1",
   draftDigits: "6", draftLastNum: "999999", draftResetFrequency: "none",
@@ -441,11 +443,12 @@ const DOC_TYPES = [
 
 /* ──────────────── small atoms ──────────────── */
 import sharedForm from "../../../styles/shared-form.module.css";
+import { DEFAULT_CATEGORY, SUGGESTED_CATEGORIES, SYSTEM_CATEGORY, categoryOf, ownCategory, systemBookIds, takesCategory } from "@/shared/lib/bookCategories";
 
-const FI = ({ value, onChange, placeholder, disabled, mono }: {
-  value: string; onChange: (v: string) => void; placeholder?: string; disabled?: boolean; mono?: boolean;
+const FI = ({ value, onChange, placeholder, disabled, mono, list }: {
+  value: string; onChange: (v: string) => void; placeholder?: string; disabled?: boolean; mono?: boolean; list?: string;
 }) => (
-  <Input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} disabled={disabled}
+  <Input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} disabled={disabled} list={list}
     className={`${sharedForm.textInput} ${mono ? sharedForm.textInputMono : ""}`} />
 );
 /* ── Active-Field context ── */
@@ -558,6 +561,7 @@ function dbToForm(j: DBJournal): JournalForm {
   const ic = (j as any).issuanceConfig ?? {};
   const oc = (j as any).optionsConfig  ?? {};
   return {
+    category:          ownCategory(j as any),
     nameAr:            j.name ?? "",
     nameEn:            j.name2 ?? "",
     fixedPart:         j.numberPrefix ?? "",
@@ -667,6 +671,16 @@ export default function DocumentJournalsPage() {
   const listQuery = trpc.documentJournals.list.useQuery();
   const allJournals: DBJournal[] = (listQuery.data ?? []) as DBJournal[];
   const typeJournals = useMemo(() => allJournals.filter(j => j.docType === selectedType), [allJournals, selectedType]);
+  const systemBooks = useMemo(() => systemBookIds(allJournals as any[]), [allJournals]);
+  /** The program's own books first, then each category, as they are first met. */
+  const typeGroups = useMemo(() => {
+    if (!takesCategory(selectedType)) return [{ title: "", books: typeJournals }];
+    const groups = new Map<string, typeof typeJournals>();
+    for (const book of typeJournals) { const title = systemBooks.has(book.id) ? SYSTEM_CATEGORY : categoryOf(book as any); groups.set(title, [...(groups.get(title) ?? []), book]); }
+    return [...groups].map(([title, books]) => ({ title, books })).sort((a, b) => Number(b.title === SYSTEM_CATEGORY) - Number(a.title === SYSTEM_CATEGORY));
+  }, [typeJournals, systemBooks, selectedType]);
+  /** What a category may be: those suggested, and those already given to this type's books. */
+  const knownCategories = useMemo(() => [...new Set([...(SUGGESTED_CATEGORIES[selectedType] ?? []), ...typeJournals.filter(j => !systemBooks.has(j.id)).map(j => categoryOf(j as any))])], [typeJournals, systemBooks, selectedType]);
 
   const currentDBJournal = editId != null ? allJournals.find(j => j.id === editId) : null;
 
@@ -911,6 +925,7 @@ export default function DocumentJournalsPage() {
         colWidthUnit:             form.colWidthUnit,
         colWidthAccount:          form.colWidthAccount,
         documentComponents:       docComponents,
+        ...(takesCategory(form.docType || selectedType) && form.category.trim() ? { category: form.category.trim() } : {}),
       },
       sortOrder:        0,
       ...(isSuperadmin ? {
@@ -1140,8 +1155,12 @@ export default function DocumentJournalsPage() {
                 </button>
               </div>
             ) : (
+              <div className="space-y-4">
+              {typeGroups.map(group => (
+              <section key={group.title} aria-label={group.title || undefined}>
+              {group.title && <h3 className="mb-1.5 flex items-center gap-2 text-[12px] font-bold text-slate-600">{group.title}<span className="rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">{group.books.length}</span></h3>}
               <div className="grid grid-cols-2 gap-2">
-                {typeJournals.map((j, idx) => (
+                {group.books.map((j) => { const idx = typeJournals.indexOf(j); return (
                   <button key={j.id} onClick={() => recordNavigation.requestRecordNavigation(j.id)}
                     className="group flex flex-col items-start gap-1 p-3 rounded-lg text-right transition-all hover:shadow-md hover:border-primary/30"
                     style={{ background: "color-mix(in srgb, var(--background) 50%, var(--card))", border: "1px solid var(--border)", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
@@ -1166,7 +1185,10 @@ export default function DocumentJournalsPage() {
                       )}
                     </div>
                   </button>
-                ))}
+                ); })}
+              </div>
+              </section>
+              ))}
               </div>
             )}
           </div>
@@ -1247,6 +1269,16 @@ export default function DocumentJournalsPage() {
                       {DOC_TYPES.map(dt => <SelectItem key={dt.id} value={dt.id}>{dt.label}</SelectItem>)}
                     </FS>
                   </R>
+                  {takesCategory(form.docType || selectedType) && (
+                    <R label="تصنيف الدفتر">
+                      {editId !== null && systemBooks.has(editId)
+                        ? <span className="text-[12px] font-semibold text-slate-700">{SYSTEM_CATEGORY}</span>
+                        : <>
+                          <FI value={form.category} onChange={v => set("category", v.slice(0, 60))} placeholder={`${DEFAULT_CATEGORY[form.docType || selectedType]} (اختر أو اكتب تصنيفًا جديدًا)`} list="book-categories" />
+                          <datalist id="book-categories">{knownCategories.map(category => <option key={category} value={category} />)}</datalist>
+                        </>}
+                    </R>
+                  )}
                   <R label="إسم عربي *">
                     <FI value={form.nameAr} onChange={v => set("nameAr", v)} placeholder={`دفتر ${currentType?.label}`} />
                   </R>
