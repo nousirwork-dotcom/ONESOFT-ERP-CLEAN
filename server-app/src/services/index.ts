@@ -11,5 +11,4 @@
 export * as PostingEngine          from './PostingEngine.js';
 export * as PaymentEngine          from './PaymentEngine.js';
 export * as FieldDictionaryService from './FieldDictionaryService.js';
-export * as DocumentComponentService from './DocumentComponentService.js';
 export * as TemplateEngine         from './TemplateEngine.js';
