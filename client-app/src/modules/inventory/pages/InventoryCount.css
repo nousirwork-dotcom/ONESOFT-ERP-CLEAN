@@ -87,3 +87,9 @@
 .count-table thead tr:first-child th { border-top: 0; }
 .count-table thead th:first-child { border-inline-start: 0; }
 .count-table thead th.count-group { white-space: nowrap; }
+/* Every column as narrow as its content (its heading wraps word by word); what is left goes to the item. */
+.count-table th, .count-table td { width: 1%; }
+.count-table thead th { max-width: none; }
+.count-table thead th.count-group { white-space: normal; }
+.count-table th:first-child, .count-table td.count-product { width: auto; }
+.count-product { min-width: 160px; white-space: normal; }
