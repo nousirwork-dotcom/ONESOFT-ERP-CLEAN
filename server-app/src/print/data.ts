@@ -97,7 +97,7 @@ const unitTotals = (lines: Array<{ unit: string; quantity: number }>) => { const
 function itemValues(item: Row, no: number): Values {
   const count = n(item.quantity); const before = count * n(item.unit_price); const discount = n(item.discount_amount); const sku = s(item.product_code); const name = s(item.product_name); const tax = n(item.tax_amount);
   return {
-    no, sku, barcode: s(item.product_barcode), name: sku && !name.includes(sku) ? `[${sku}] ${name}` : name, quantity: quantity(count), unit_price: price(n(item.unit_price)), discount: money(discount), taxable: money(before - discount), tax_label: `${n(item.tax_percent)}%`, discount_pct: String(Number(n(item.discount_percent).toFixed(2))), tax_amount: money(tax), total: money(before - discount + tax),
+    no, sku, barcode: s(item.product_barcode), name: sku && !name.includes(sku) ? `[${sku}] ${name}` : name, quantity: quantity(count), unit_price: price(n(item.unit_price)), unit_price_tax: price(Math.round(n(item.unit_price) * (1 + n(item.tax_percent) / 100) * 100) / 100), discount: money(discount), taxable: money(before - discount), tax_label: `${n(item.tax_percent)}%`, discount_pct: String(Number(n(item.discount_percent).toFixed(2))), tax_amount: money(tax), total: money(before - discount + tax),
     uom: s(item.unit), uom_en: s(item.unit), before_disc: money(before), disc_amount: money(discount ? -discount : 0), after_disc: money(before - discount), name_ar: '',
   };
 }

@@ -161,7 +161,7 @@ function OptionsTab({ part }: { part: "look" | "texts" }) {
           <FormSection title="بيانات المؤسسة على المطبوعات" hint="فاضي = من معلومات الشركة. الشعار والختم والتوقيع من شاشاتهم.">
             {words("nameAr", "الاسم بالعربي")}{words("nameEn", "الاسم بالإنجليزي")}{words("taglineAr", "سطر أسفل الاسم العربي")}{words("taglineEn", "سطر أسفل الاسم الإنجليزي")}
             <Field wide label="الشروط والحسابات البنكية" hint="تظهر في موضع الملاحظات أو آخر الصفحة حسب النموذج."><Textarea rows={3} maxLength={2000} value={o.footer} onChange={e => set({ footer: e.target.value })} /></Field>
-            {tick("hideLogo", "إخفاء الشعار")}{tick("showPrintInfo", "اسم المستخدم ووقت الطباعة")}{tick("stamp", "ختم المؤسسة")}
+            {tick("hideLogo", "إخفاء الشعار")}{tick("showPrintInfo", "اسم المستخدم ووقت الطباعة")}{tick("stamp", "ختم المؤسسة")}{tick("receiptPricesWithTax", "أسعار الأصناف في إيصال الكاشير شاملة الضريبة")}
             <Field label="حجم الختم والتوقيع (مم)">{number(o.signSize, signSize => set({ signSize }), { min: 10, max: 80 })}</Field><Field label="حجم الـQR (مم)" hint="0 = حسب النموذج">{number(o.qrSize, qrSize => set({ qrSize }), { max: 60 })}</Field>
           </FormSection>
           <FormSection title="الخط والخطوط">
