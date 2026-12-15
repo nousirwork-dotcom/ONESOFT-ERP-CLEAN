@@ -18,6 +18,7 @@ import { todayISO } from "@/shared/utils/dateUtils";
 import CountLines from "./CountLines";
 import "./SupplyReceiptDialog.css";
 import "./InventoryCount.css";
+import sharedForm from "../../../styles/shared-form.module.css";
 
 type CountState = { status: string; isPosted: boolean; approval?: string | null; approvalReason?: string | null };
 export const stateOf = (count: CountState) => count.status === "confirmed" && !count.isPosted && count.approval ? (count.approval === "pending" ? "بانتظار الاعتماد" : `مرفوض: ${count.approvalReason ?? ""}`) : count.status === "draft" ? "جاري العد" : count.status === "cancelled" ? "ملغي" : count.isPosted ? "مرحّل" : "معتمد، غير مرحّل";
@@ -101,6 +102,7 @@ function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: 
 function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
   const utils = trpc.useUtils();
   const { data: count, error } = trpc.inventoryCount.get.useQuery({ id });
+  const [tab, setTab] = useState<"main" | "books" | "notes">("main");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [onlyDifferences, setOnlyDifferences] = useState(false);
@@ -151,16 +153,56 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
   const worth = (lines: typeof changed) => lines.reduce((sum, i) => sum + Math.abs(Number(i.difference)) * costOf(i), 0);
   const markup = (lines: typeof changed) => lines.reduce((sum, i) => sum + Math.abs(Number(i.difference)) * Math.max(i.salePrice - costOf(i), 0), 0);
 
+  // «الملاحظات»: the count's warnings and explanations, in their own tab.
+  const notesList: Array<{ text: ReactNode; warn?: boolean }> = !count ? [] : [
+    ...(isDraft && count.unposted.length ? [{ warn: true, text: `فيه ${count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${count.unposted.slice(0, 10).join("، ")}${count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.` }] : []),
+    ...(isDraft ? [{ text: "الرصيد الدفتري هو رصيد آخر يوم الجرد، والقيد بتاريخه. عند الاعتماد يتعدّل الرصيد الحالي بالفرق بس، فاللي اتباع أو اتورد بعد تاريخ الجرد محسوب ومش هيضيع." }] : []),
+    ...(!count.isPosted && (count.issued.out || count.issued.in) ? [{ text: "قيمة السندات اللي هتطلع تقديرية بمتوسط المخزن الآن، وتتثبّت عند الترحيل." }] : []),
+    ...(count.issued.atSale ? [{ text: "دفتر الجرد بيقيّم الفروق بسعر البيع: القيد فيه كمان فرق سعر البيع عن التكلفة على حساب «فرق تسعير الجرد»." }] : []),
+    { text: "الأعمدة: زرار ⚙ في آخر الجدول يظهر ويخفي، و«حفظ كعرض افتراضي» يفتح معاك كده كل مرة. وورقة الجرد بتطبع الأعمدة الظاهرة." },
+  ];
   return (
       <div className="supply-receipt-window count-window" dir="rtl">
         {!count ? <p className="p-4 text-muted-foreground">{error ? error.message : "جاري التحميل..."}</p> : <>
-        <div className="supply-receipt-subtitle count-topbar"><span>{count.countNumber}</span><Notes notes={[
-                ...(isDraft && count.unposted.length ? [{ warn: true, text: `فيه ${count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${count.unposted.slice(0, 10).join("، ")}${count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.` }] : []),
-                ...(isDraft ? [{ text: "الرصيد الدفتري هو رصيد آخر يوم الجرد، والقيد بتاريخه. عند الاعتماد يتعدّل الرصيد الحالي بالفرق بس، فاللي اتباع أو اتورد بعد تاريخ الجرد محسوب ومش هيضيع." }] : []),
-                ...(!count.isPosted && (count.issued.out || count.issued.in) ? [{ text: "قيمة السندات اللي هتطلع تقديرية بمتوسط المخزن الآن، وتتثبّت عند الترحيل." }] : []),
-                ...(count.issued.atSale ? [{ text: "دفتر الجرد بيقيّم الفروق بسعر البيع: القيد فيه كمان فرق سعر البيع عن التكلفة على حساب «فرق تسعير الجرد»." }] : []),
-                { text: "الأعمدة: زرار ⚙ في آخر الجدول يظهر ويخفي، و«حفظ كعرض افتراضي» يفتح معاك كده كل مرة. وورقة الجرد بتطبع الأعمدة الظاهرة." },
-              ]} /><span className={stateColor(count)}>{stateOf(count)}</span></div>
+        <div className="supply-receipt-subtitle count-topbar"><span>{count.countNumber}</span><span className={stateColor(count)}>{stateOf(count)}</span></div>
+        <div className="count-tabs" role="tablist" dir="rtl">
+          {([["main", "الرئيسية"], ["books", "الدفاتر"], ["notes", "الملاحظات"]] as const).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+              className={`${sharedForm.tabButton} ${tab === key ? sharedForm.tabButtonActive : ""}`}>
+              {label}{key === "notes" && <span className={`count-notes-badge${notesList.some((note) => note.warn) ? " warn" : ""}`}>{notesList.length}</span>}
+            </button>
+          ))}
+        </div>
+        {tab === "books" && (
+          <div className="supply-receipt-scroll"><div className="count-tab-page">
+            <div className="supply-receipt-card">
+              <Field label="دفتر الجرد"><input readOnly value={count.issued.book ?? "—"} /></Field>
+              <Field label="ضبط - صرف"><input readOnly value={count.issued.out ? `${count.issued.out.numberPrefix ?? ""} — ${count.issued.out.name}` : "غير محدد"} /></Field>
+              <Field label="ضبط - توريد"><input readOnly value={count.issued.in ? `${count.issued.in.numberPrefix ?? ""} — ${count.issued.in.name}` : "غير محدد"} /></Field>
+              <Field label="التقييم"><input readOnly value={count.issued.atSale ? "بسعر البيع (والفرق على «فرق تسعير الجرد»)" : "بالتكلفة"} /></Field>
+            </div>
+                <div className="supply-receipt-card count-issued" aria-label="السندات اللي هتطلع">
+                  <h4>{count.isPosted ? "السندات اللي طلعت" : "السندات اللي هتطلع عند الترحيل"}</h4>
+                  {count.isPosted ? (
+                    count.vouchers.length
+                      ? count.vouchers.map((v) => <p key={v.id}><b>{v.type === "issue" ? "سند صرف أصناف" : "سند توريد أصناف"}</b> <span className="font-mono">{v.number}</span> — {amount(Number(v.total))}{v.entry && <> — قيد <span className="font-mono">{v.entry}</span></>}</p>)
+                      : <p>قيد واحد بالفرق من دفتر الجرد.</p>
+                  ) : (count.issued.out || count.issued.in) ? <>
+                    <p><b>سند صرف أصناف</b> (ضبط مخزون){count.issued.out ? <> — {count.issued.out.name} <span className="font-mono">{count.issued.out.numberPrefix}</span></> : <span className="text-destructive"> — دفتر الصرف غير محدد</span>}{short.length ? <br /> : null}
+                      {short.length ? `${short.length} صنف عجز — بالتكلفة ${amount(worth(short))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(short))}` : ""}` : null}</p>
+                    <p><b>سند توريد أصناف</b> (ضبط مخزون){count.issued.in ? <> — {count.issued.in.name} <span className="font-mono">{count.issued.in.numberPrefix}</span></> : <span className="text-destructive"> — دفتر التوريد غير محدد</span>}{over.length ? <br /> : null}
+                      {over.length ? `${over.length} صنف زيادة — بالتكلفة ${amount(worth(over))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(over))}` : ""}` : null}</p>
+                  </> : <p>دفتر الجرد مش مربوط بدفاتر ضبط المخزون: هيطلع قيد واحد بالفرق من روابطه.</p>}
+                </div>
+              <p className="text-[11px] text-muted-foreground">الدفاتر وروابطها تتغيّر من الإعدادات ← دفاتر المستندات ← جرد المخزون ← «خصائص السندات المصدرة».</p>
+          </div></div>
+        )}
+        {tab === "notes" && (
+          <div className="supply-receipt-scroll"><div className="count-tab-page">
+            <ul className="space-y-1.5">{notesList.map((note, index) => <li key={index} className={`count-note-item${note.warn ? " warn" : ""}`}>{note.text}</li>)}</ul>
+          </div></div>
+        )}
+        {tab === "main" && (
         <div className="supply-receipt-scroll">
           <div className="supply-receipt-main-layout">
             <div className="supply-receipt-materials space-y-2">
@@ -202,19 +244,6 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
                 </div>
               )}
 
-              <div className="supply-receipt-card count-issued" aria-label="السندات اللي هتطلع">
-                <h4>{count.isPosted ? "السندات اللي طلعت" : "السندات اللي هتطلع عند الترحيل"}</h4>
-                {count.isPosted ? (
-                  count.vouchers.length
-                    ? count.vouchers.map((v) => <p key={v.id}><b>{v.type === "issue" ? "سند صرف أصناف" : "سند توريد أصناف"}</b> <span className="font-mono">{v.number}</span> — {amount(Number(v.total))}{v.entry && <> — قيد <span className="font-mono">{v.entry}</span></>}</p>)
-                    : <p>قيد واحد بالفرق من دفتر الجرد.</p>
-                ) : (count.issued.out || count.issued.in) ? <>
-                  <p><b>سند صرف أصناف</b> (ضبط مخزون){count.issued.out ? <> — {count.issued.out.name} <span className="font-mono">{count.issued.out.numberPrefix}</span></> : <span className="text-destructive"> — دفتر الصرف غير محدد</span>}<br />
-                    {short.length ? `${short.length} صنف عجز — بالتكلفة ${amount(worth(short))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(short))}` : ""}` : "مفيش عجز، مش هيطلع"}</p>
-                  <p><b>سند توريد أصناف</b> (ضبط مخزون){count.issued.in ? <> — {count.issued.in.name} <span className="font-mono">{count.issued.in.numberPrefix}</span></> : <span className="text-destructive"> — دفتر التوريد غير محدد</span>}<br />
-                    {over.length ? `${over.length} صنف زيادة — بالتكلفة ${amount(worth(over))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(over))}` : ""}` : "مفيش زيادة، مش هيطلع"}</p>
-                </> : <p>دفتر الجرد مش مربوط بدفاتر ضبط المخزون: هيطلع قيد واحد بالفرق من روابطه.</p>}
-              </div>
 
               {isManager && <div className="supply-receipt-card count-side-actions">
                 {isDraft && <>
@@ -230,6 +259,7 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
             </div>
           </div>
         </div>
+        )}
         </>}
       </div>
   );

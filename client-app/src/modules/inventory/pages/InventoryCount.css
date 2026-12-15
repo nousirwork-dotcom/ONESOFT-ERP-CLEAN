@@ -59,3 +59,8 @@
 .count-window .count-side-actions button { white-space: normal; height: auto; min-height: 30px; }
 .count-topbar { align-items: center; gap: 10px; }
 .count-topbar .count-notes-button { padding: 1px 9px; font-size: 11px; }
+.count-tabs { display: flex; flex-shrink: 0; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 45%, var(--card)); }
+.count-tabs .count-notes-badge { margin-inline-start: 6px; }
+.count-notes-badge.warn { background: #f59e0b; color: #fff; }
+.count-tab-page { max-width: 720px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.count-tab-page .supply-receipt-field { grid-template-columns: 110px minmax(0, 1fr); }
