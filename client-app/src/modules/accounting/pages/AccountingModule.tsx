@@ -417,7 +417,12 @@ function SmartAccountInput({
         value={displayText}
         dir="rtl"
         onChange={e => { setQ(e.target.value); setOpen(true); setHi(0); }}
-        onFocus={() => { setOpen(true); onFocusCb?.(); if (selected) setQ(""); }}
+        onFocus={e => {
+          onFocusCb?.();
+          // A chosen account stays as it is, selected, to be copied; typing (or the arrow down) searches again.
+          if (selected) { setQ(""); const box = e.currentTarget; requestAnimationFrame(() => box.select()); return; }
+          setOpen(true);
+        }}
         onBlur={() => { setTimeout(() => { if (!wrapRef.current?.contains(document.activeElement)) { setOpen(false); setQ(selected?.code ?? ""); } }, 120); }}
         onKeyDown={onKey}
         data-no-desktop-field
