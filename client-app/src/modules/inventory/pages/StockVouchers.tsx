@@ -10,13 +10,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dial
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
-import SupplyReceiptDialog from "./SupplyReceiptDialog";
-import StockIssueDialog, { type EditedVoucher } from "./StockIssueDialog";
+import SupplyReceiptDialog, { type EditedVoucher } from "./SupplyReceiptDialog";
 import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
 
 type VoucherType = "receipt" | "issue" | "transfer";
 const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل" };
+const TITLES: Record<VoucherType, string> = { receipt: "سند توريد مخزني", issue: "سند صرف مخزني", transfer: "سند تحويل مخزني" };
 
 function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => void }) {
   const { data, error } = trpc.stockVouchers.get.useQuery({ id: voucher.id });
@@ -152,9 +152,10 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
         </Table>
       </div>
 
-      {creating && type === "receipt" && (
-        <DesktopWorkWindow title="سند توريد مخزني" preset="wide" placement="top-right" onClose={() => closeReceiptRef.current()}>
+      {creating && (
+        <DesktopWorkWindow title={TITLES[type]} preset="wide" placement="top-right" onClose={() => closeReceiptRef.current()}>
           <SupplyReceiptDialog
+            type={type}
             open
             edited={editing}
             onClose={() => setCreating(false)}
@@ -165,9 +166,6 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
             registerClose={(requestClose) => { closeReceiptRef.current = requestClose; }}
           />
         </DesktopWorkWindow>
-      )}
-      {creating && type !== "receipt" && (
-        <StockIssueDialog type={type} edited={editing} warehouses={warehouses as any} products={products as any[]} onClose={() => setCreating(false)} onSaved={saved} />
       )}
       {printId && <DocumentPrintWindow doc={{ kind: "stock", id: printId }} onClose={() => setPrintId(null)} />}
       {details && <VoucherDetails voucher={details} onClose={() => setDetails(null)} />}

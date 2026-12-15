@@ -55,8 +55,10 @@ export function nextSupplyReceiptCell(
   column: number,
   rowCount: number,
   backwards = false,
+  /** An issue or a transfer has no cost, batch or expiry: its lines end at the quantity. */
+  columnCount: number = SUPPLY_RECEIPT_NAVIGATION_COLUMNS.length,
 ) {
-  const lastColumn = SUPPLY_RECEIPT_NAVIGATION_COLUMNS.length - 1;
+  const lastColumn = columnCount - 1;
   if (backwards) {
     if (column > 0) return { row, column: column - 1 };
     return row > 0 ? { row: row - 1, column: lastColumn } : null;

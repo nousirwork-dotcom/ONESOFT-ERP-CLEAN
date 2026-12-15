@@ -18,7 +18,18 @@ import {
   nextSupplyReceiptCell,
 } from "./supplyReceiptLineUtils";
 import "./SupplyReceiptDialog.css";
-import type { EditedVoucher } from "./StockIssueDialog";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../../../../server-app/src/routers/index";
+
+/** A saved, unposted voucher opened again. */
+export type EditedVoucher = NonNullable<inferRouterOutputs<AppRouter>["stockVouchers"]["get"]>;
+export type StockVoucherType = "receipt" | "issue" | "transfer";
+/** What differs between the three vouchers; the screen is one. */
+const KINDS = {
+  receipt: { lines: "مواد سند التوريد", from: "المخزن المستلم", person: "مسؤول الاستلام" },
+  issue: { lines: "مواد سند الصرف", from: "المخزن المصروف منه", person: "المستلم" },
+  transfer: { lines: "مواد سند التحويل", from: "من مخزن", person: "مسؤول التحويل" },
+} as const;
 
 type Product = ProductLookupOption & { itemType?: string | null };
 type Warehouse = { id: number; name: string; branchId?: number | null };
@@ -29,6 +40,7 @@ type Line = {
   quantity: string; unitCost: string; batchNumber: string; expiryDate: string;
 };
 type Props = {
+  type?: StockVoucherType;
   edited?: EditedVoucher;
   open: boolean; onClose: () => void; warehouses: Warehouse[];
   suppliers: Supplier[]; products: Product[]; onSaved: (saved: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
@@ -41,8 +53,17 @@ const editableColumns = ["code", "name", "unit", "quantity", "unitCost", "batchN
 type GridColumnKey = typeof editableColumns[number];
 type GridCell = { rowId: number; columnKey: GridColumnKey };
 
-export default function SupplyReceiptDialog({ edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
+/**
+ * A stock voucher: receipt, issue or transfer. An issue and a transfer take no cost:
+ * the goods go out at the warehouse's average cost when the voucher is posted.
+ */
+export default function SupplyReceiptDialog({ type = "receipt", edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
+  const isReceipt = type === "receipt"; const kind = KINDS[type];
+  /** The columns a line has: an issue or a transfer ends at the quantity. */
+  const columnCount = isReceipt ? editableColumns.length : 4;
   const [warehouseId, setWarehouseId] = useState(String(edited?.warehouseId ?? ""));
+  const [toWarehouseId, setToWarehouseId] = useState(String(edited?.toWarehouseId ?? ""));
+  const [reason, setReason] = useState(edited?.reason ?? "");
   const [supplierId, setSupplierId] = useState(String(edited?.supplierId ?? ""));
   const [receiverUserId, setReceiverUserId] = useState(String(edited?.receiverUserId ?? ""));
   const [issueDate, setIssueDate] = useState(edited ? new Date(edited.voucherDate).toLocaleDateString("en-CA") : today());
@@ -85,7 +106,7 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
   const totalValue = completedLines.reduce((sum, line) => sum + Math.max(0, Number(line.quantity) || 0) * Math.max(0, Number(line.unitCost) || 0), 0);
 
   const reset = () => {
-    setWarehouseId(""); setSupplierId(""); setReceiverUserId(""); setIssueDate(today());
+    setWarehouseId(""); setToWarehouseId(""); setReason(""); setSupplierId(""); setReceiverUserId(""); setIssueDate(today());
     setBasedOn(""); setSourceNumber(""); setSupplierDoc(""); setSupplierDocDate("");
     setNotes(""); setDocumentNumber(""); setJournalId(null); setLines([emptyLine()]);
     setSelectedCell(null); setEditingCell(null); setIsDirty(false);
@@ -133,9 +154,9 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
     if (!value) return;
     setReserving(true);
     try {
-      const reserved = await reserveNumber.mutateAsync({ warehouseId: Number(value), type: "receipt" });
+      const reserved = await reserveNumber.mutateAsync({ warehouseId: Number(value), type });
       setDocumentNumber(reserved.voucherNumber); setJournalId(reserved.journalId);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حجز رقم السند"); }
+    } catch (e) { if (isReceipt) toast.error(e instanceof Error ? e.message : "تعذر حجز رقم السند"); }
     finally { setReserving(false); }
   };
   const selectProduct = useCallback((index: number, product: Product) => {
@@ -191,20 +212,20 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
     toast.error("كود الصنف غير موجود");
   }, []);
   const moveToCell = useCallback((row: number, column: number) => {
-    if (row < 0 || row >= lines.length || column < 0 || column >= editableColumns.length) return;
+    if (row < 0 || row >= lines.length || column < 0 || column >= columnCount) return;
     selectCell(row, column);
     requestAnimationFrame(() => cellRefs.current.get(cellMapKey(row, column))?.focus());
-  }, [lines.length, selectCell]);
+  }, [columnCount, lines.length, selectCell]);
   const handleCellKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, row: number, column: number) => {
     const lastRow = row === lines.length - 1;
-    const lastColumn = column === editableColumns.length - 1;
+    const lastColumn = column === columnCount - 1;
     if ((event.key === "Enter" || event.key === "Tab") && lastRow && !lineHasContent(lines[row])) {
       event.preventDefault();
       return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      const next = nextSupplyReceiptCell(row, column, lines.length, event.shiftKey);
+      const next = nextSupplyReceiptCell(row, column, lines.length, event.shiftKey, columnCount);
       if (next) {
         moveToCell(next.row, next.column);
       } else if (!event.shiftKey && lastRow && lastColumn) {
@@ -218,7 +239,7 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
       if (target >= 0 && target < lines.length) moveToCell(target, column);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       const target = column + (event.key === "ArrowLeft" ? 1 : -1);
-      if (target >= 0 && target < editableColumns.length) { event.preventDefault(); moveToCell(row, target); }
+      if (target >= 0 && target < columnCount) { event.preventDefault(); moveToCell(row, target); }
     }
   };
   useEffect(() => {
@@ -241,8 +262,11 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
     return () => document.removeEventListener("keydown", onGridShortcut, true);
   }, [deleteLine, insertLine, lines.length, open]);
   const save = async () => {
-    if (!warehouse) throw new Error("اختر المخزن المستلم");
-    if (!documentNumber || (!journalId && !edited)) throw new Error("انتظر توليد رقم السند");
+    if (!warehouse) throw new Error(`اختر ${kind.from}`);
+    if (type === "transfer" && !toWarehouseId) throw new Error("اختر المخزن المحوَّل إليه");
+    if (reserving) throw new Error("انتظر توليد رقم السند");
+    // A receipt is numbered from its warehouse's book; an issue or a transfer without one, by the program.
+    if (isReceipt && (!documentNumber || (!journalId && !edited))) throw new Error("انتظر توليد رقم السند");
     const partial = lines.findIndex(line => !line.productId && lineHasContent(line));
     if (partial >= 0) throw new Error(`أكمل أو امسح بيانات السطر ${partial + 1}`);
     const savedLines = lines.filter((line): line is Line & { productId: number } => typeof line.productId === "number");
@@ -250,21 +274,21 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
     const bad = savedLines.findIndex(line =>
       !line.unit.trim() ||
       Number(line.quantity) <= 0 ||
-      Number(line.unitCost) < 0
+      (isReceipt && Number(line.unitCost) < 0)
     );
-    if (bad >= 0) throw new Error(`تحقق من الكمية والسعر في السطر ${bad + 1}`);
+    if (bad >= 0) throw new Error(`تحقق من الكمية${isReceipt ? " والسعر" : ""} في السطر ${bad + 1}`);
     await create.mutateAsync({
-      type: "receipt", warehouseId: warehouse.id,
-      replacedId: edited?.id, voucherNumber: documentNumber, sourceJournalId: journalId ?? undefined,
-      supplierId: supplierId ? Number(supplierId) : undefined,
+      type, warehouseId: warehouse.id, toWarehouseId: type === "transfer" ? Number(toWarehouseId) : undefined, reason: reason.trim() || undefined,
+      replacedId: edited?.id, voucherNumber: documentNumber || undefined, sourceJournalId: journalId ?? undefined,
+      supplierId: isReceipt && supplierId ? Number(supplierId) : undefined,
       receiverUserId: receiverUserId ? Number(receiverUserId) : undefined,
-      voucherDate: issueDate, sourceDocType: basedOn || undefined,
-      sourceDocNumber: sourceNumber || undefined, notes: notes || undefined,
+      voucherDate: issueDate, sourceDocType: isReceipt ? basedOn || undefined : undefined,
+      sourceDocNumber: isReceipt ? sourceNumber || undefined : undefined, notes: notes || undefined,
         items: savedLines.map(line => ({
         productId: line.productId, productName: line.productName, quantity: line.quantity,
-        unitCost: line.unitCost, totalCost: (Number(line.quantity) * Number(line.unitCost)).toFixed(4),
+        unitCost: isReceipt ? line.unitCost : "0", totalCost: isReceipt ? (Number(line.quantity) * Number(line.unitCost)).toFixed(4) : "0",
         productCode: line.productCode, unit: line.unit, batchNumber: line.batchNumber || undefined,
-        expiryDate: line.expiryDate || undefined,
+        expiryDate: isReceipt ? line.expiryDate || undefined : undefined,
       })),
     });
   };
@@ -287,11 +311,11 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
           <div className="supply-receipt-main-layout">
             <div className="supply-receipt-materials">
               <div className="supply-receipt-materials-title">
-                <span>مواد سند التوريد</span>
+                <span>{kind.lines}</span>
               </div>
               <div className="supply-receipt-grid-wrapper">
                 <table className="supply-receipt-grid">
-                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>رقم التشغيلة</th><th>تاريخ الانتهاء</th><th /></tr></thead>
+                  <thead><tr><th>م</th><th>رقم الصنف</th><th>اسم الصنف</th><th>الوحدة</th><th>الكمية</th>{isReceipt && <><th>سعر الوحدة</th><th>رقم التشغيلة</th><th>تاريخ الانتهاء</th></>}<th /></tr></thead>
                    <tbody>{lines.map((line, i) => <tr data-supply-row={i} key={`${i}-${line.productId ?? "empty"}`}><td>{i + 1}</td>
                        <td className="product-code-cell">
                          <EditableGridCell value={line.productCode} onChange={value => updateLine(i, "productCode", value)}
@@ -340,7 +364,7 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
                         ["quantity", line.quantity, "", true],
                         ["unitCost", line.unitCost, "", true],
                         ["batchNumber", line.batchNumber, "", false],
-                      ].map(([key, value, placeholder, numeric], offset) => {
+                      ].slice(0, columnCount - 2).map(([key, value, placeholder, numeric], offset) => {
                         const column = offset + 2;
                         return <td key={key as string}>
                           <EditableGridCell value={value as string} onChange={next => updateLine(i, key as keyof Line, next)}
@@ -361,7 +385,7 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
                           </EditableGridCell>
                         </td>;
                       })}
-                      <td>
+                      {isReceipt && <td>
                         <EditableGridCell value={line.expiryDate} onChange={value => updateLine(i, "expiryDate", value)}
                           onNavigate={event => handleCellKeyDown(event, i, 6)}
                           isSelected={isCell(selectedCell, i, 6)}
@@ -385,27 +409,28 @@ export default function SupplyReceiptDialog({ edited, open, onClose, warehouses,
                               else moveToCell(i + 1, 0);
                             }} />}
                         </EditableGridCell>
-                      </td>
+                      </td>}
                     <td><button className="remove-line" tabIndex={-1} onClick={() => deleteLine(i)}>×</button></td>
-                   </tr>)}<tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={9} /></tr></tbody>
+                   </tr>)}<tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={isReceipt ? 9 : 6} /></tr></tbody>
                 </table>
               </div>
-              <div className="supply-receipt-totals"><span>إجمالي عدد الأصناف: {completedLines.length}</span><span>إجمالي الكمية: <b dir="ltr">{totalQty.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</b></span><span>إجمالي القيمة: <b dir="ltr">{totalValue.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</b> ريال سعودي</span></div>
+              <div className="supply-receipt-totals"><span>إجمالي عدد الأصناف: {completedLines.length}</span><span>إجمالي الكمية: <b dir="ltr">{totalQty.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</b></span>{isReceipt ? <span>إجمالي القيمة: <b dir="ltr">{totalValue.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</b> ريال سعودي</span> : <span>التكلفة: متوسط المخزن عند الترحيل</span>}</div>
             </div>
             <div className="supply-receipt-header-side">
               <div className="supply-receipt-card">
-              <Field label="المخزن المستلم" required><select value={warehouseId} disabled={!!edited} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-              <Field label="رقم المستند"><input readOnly value={reserving ? "جارٍ حجز الرقم..." : documentNumber || "يظهر بعد اختيار الفرع"} /></Field>
+              <Field label={kind.from} required><select value={warehouseId} disabled={!!edited} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+              {type === "transfer" && <Field label="إلى مخزن" required><select value={toWarehouseId} onChange={e => { setToWarehouseId(e.target.value); setIsDirty(true); }}><option value="">اختر المخزن</option>{warehouses.filter(w => String(w.id) !== warehouseId).map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>}
+              <Field label="رقم السند"><input readOnly value={reserving ? "جارٍ حجز الرقم..." : documentNumber || (warehouseId && !isReceipt ? "يُرقَّم عند الحفظ" : "يظهر بعد اختيار المخزن")} /></Field>
               <Field label="تاريخ التحرير" required><DateSegmentInput className="supply-receipt-date-field" standalone value={issueDate} onChange={v => { setIssueDate(v); setIsDirty(true); }} /></Field>
-              <Field label="بناءً على"><select value={basedOn} onChange={e => { setBasedOn(e.target.value); setIsDirty(true); }}><option value="">بدون</option><option value="purchase_order">أمر شراء</option><option value="purchase_invoice">فاتورة مشتريات</option></select></Field>
-               <Field label="رقم المستند"><input value={sourceNumber} disabled={!basedOn} onChange={e => { setSourceNumber(e.target.value); setIsDirty(true); }} placeholder={basedOn ? "رقم المستند" : "اختر النوع أولًا"} /></Field>
-              <Field label="نوع السند"><input readOnly value="سند توريد مخزني" /></Field>
+              {isReceipt && <><Field label="بناءً على"><select value={basedOn} onChange={e => { setBasedOn(e.target.value); setIsDirty(true); }}><option value="">بدون</option><option value="purchase_order">أمر شراء</option><option value="purchase_invoice">فاتورة مشتريات</option></select></Field>
+               <Field label="رقم المستند"><input value={sourceNumber} disabled={!basedOn} onChange={e => { setSourceNumber(e.target.value); setIsDirty(true); }} placeholder={basedOn ? "رقم المستند" : "اختر النوع أولًا"} /></Field></>}
               </div>
               <div className="supply-receipt-card supply-receipt-supplier-card">
-              <Field label="المورد"><select value={supplierId} onChange={e => { setSupplierId(e.target.value); setIsDirty(true); }}><option value="">اختر المورد</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-              <Field label="مسؤول الاستلام"><select value={receiverUserId} onChange={e => { setReceiverUserId(e.target.value); setIsDirty(true); }}><option value="">اختر المستخدم</option>{users.map(u => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}</select></Field>
-              <Field label="رقم مستند المورد"><input value={supplierDoc} onChange={e => { setSupplierDoc(e.target.value); setIsDirty(true); }} /></Field>
-              <Field label="تاريخ مستند المورد"><DateSegmentInput className="supply-receipt-date-field" standalone value={supplierDocDate} onChange={v => { setSupplierDocDate(v); setIsDirty(true); }} /></Field>
+              {isReceipt ? <Field label="المورد"><select value={supplierId} onChange={e => { setSupplierId(e.target.value); setIsDirty(true); }}><option value="">اختر المورد</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+                : <Field label="السبب"><input maxLength={500} value={reason} onChange={e => { setReason(e.target.value); setIsDirty(true); }} placeholder={type === "transfer" ? "سبب التحويل" : "مثلًا: تالف، استخدام داخلي"} /></Field>}
+              <Field label={kind.person}><select value={receiverUserId} onChange={e => { setReceiverUserId(e.target.value); setIsDirty(true); }}><option value="">اختر المستخدم</option>{users.map(u => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}</select></Field>
+              {isReceipt && <><Field label="رقم مستند المورد"><input value={supplierDoc} onChange={e => { setSupplierDoc(e.target.value); setIsDirty(true); }} /></Field>
+              <Field label="تاريخ مستند المورد"><DateSegmentInput className="supply-receipt-date-field" standalone value={supplierDocDate} onChange={v => { setSupplierDocDate(v); setIsDirty(true); }} /></Field></>}
               <Field label="ملاحظة" alignStart><textarea rows={3} value={notes} onChange={e => { setNotes(e.target.value); setIsDirty(true); }} /></Field>
               </div>
             </div>
