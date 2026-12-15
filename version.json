@@ -1,8 +1,8 @@
 {
-  "version": "1.0.44",
-  "build": "20261213.001",
-  "releaseDate": "2026-12-13",
-  "schemaVersion": "0169_backup_weekly_monthly",
+  "version": "1.0.45",
+  "build": "20261216.001",
+  "releaseDate": "2026-12-16",
+  "schemaVersion": "0179_count_basis",
   "product": "OneSoft ERP",
   "channel": "stable"
 }
