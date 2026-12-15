@@ -1,12 +1,10 @@
 import { usePrintOnSave } from "@/shared/hooks/usePrintOnSave";
-import { RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { useRef, useState } from "react";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { trpc } from "@/shared/lib/trpc";
 import { Button } from "@/core/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
@@ -18,41 +16,6 @@ type VoucherType = "receipt" | "issue" | "transfer" | "revaluation";
 const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل", revaluation: "سند تقييم" };
 const TITLES: Record<VoucherType, string> = { receipt: "سند توريد مخزني", issue: "سند صرف مخزني", transfer: "سند تحويل مخزني", revaluation: "سند تقييم المخزون" };
 
-function VoucherDetails({ voucher, onClose }: { voucher: any; onClose: () => void }) {
-  const { data, error } = trpc.stockVouchers.get.useQuery({ id: voucher.id });
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
-        <DialogHeader><DialogTitle>{TYPES[voucher.type as VoucherType]} {voucher.voucherNumber}</DialogTitle></DialogHeader>
-        {(voucher.reason || voucher.notes) && <p className="text-sm">{[voucher.reason, voucher.notes].filter(Boolean).join(" — ")}</p>}
-        {error && <p className="text-sm text-destructive">{error.message}</p>}
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-right">الصنف</TableHead><TableHead className="text-right">الوحدة</TableHead><TableHead className="text-right">{voucher.type === "revaluation" ? "الكمية المرحلة" : "الكمية"}</TableHead>
-              {voucher.type === "revaluation" && <TableHead className="text-right">التكلفة القديمة</TableHead>}
-              <TableHead className="text-right">{voucher.type === "revaluation" ? "التكلفة الجديدة" : "تكلفة الوحدة"}</TableHead><TableHead className="text-right">{voucher.type === "revaluation" ? "الفرق" : "الإجمالي"}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {(data?.items ?? []).map((item) => (
-              <TableRow key={item.id}>
-                <TableCell>{item.productName}</TableCell><TableCell>{item.unit}</TableCell>
-                <TableCell className="font-mono">{Number(item.quantity)}</TableCell>
-                {voucher.type === "revaluation" && <TableCell className="font-mono">{item.avgCostBefore == null ? "—" : Number(item.avgCostBefore).toFixed(3)}</TableCell>}
-                <TableCell className="font-mono">{Number(item.unitCost).toFixed(3)}</TableCell>
-                <TableCell className="font-mono">{Number(item.totalCost).toFixed(3)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <section className="space-y-2"><h3 className="text-sm font-bold">مستندات مرتبطة</h3><RelatedDocuments doc={{ kind: "stock", id: voucher.id }} /></section>
-        {!voucher.isPosted && voucher.type !== "receipt" && <p className="text-xs text-muted-foreground">{voucher.type === "revaluation" ? "الكمية والفرق يُحسبان عند الترحيل." : "التكلفة هتظهر بعد الترحيل."}</p>}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export default function StockVouchers({ initialTab = "receipt" }: { initialTab?: VoucherType }) {
   const utils = trpc.useUtils();
   const [type, setType] = useState<VoucherType>(initialTab);
@@ -62,12 +25,13 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
   const { data: products = [] } = trpc.products.list.useQuery(undefined, { select: forDocuments });
   const [creating, setCreatingOnly] = useState(false);
   const [editing, setEditing] = useState<EditedVoucher | undefined>();
-  const setCreating = (open: boolean) => { setEditing(undefined); setCreatingOnly(open); };
-  const edit = async (id: number) => {
-    try { setEditing(await utils.stockVouchers.get.fetch({ id }, { staleTime: 0 })); setCreatingOnly(true); }
+  const [viewing, setViewing] = useState(false);
+  const setCreating = (open: boolean) => { setEditing(undefined); setViewing(false); setCreatingOnly(open); };
+  /** The voucher in its own window: to change it, or only to see it (`view`). */
+  const edit = async (id: number, view = false) => {
+    try { setEditing(await utils.stockVouchers.get.fetch({ id }, { staleTime: 0 })); setViewing(view); setCreatingOnly(true); }
     catch (e) { toast.error(e instanceof Error ? e.message : "تعذر فتح السند"); }
   };
-  const [details, setDetails] = useState<any>(null);
   const [printId, setPrintId] = useState<number | null>(null);
   const closeReceiptRef = useRef<() => void>(() => setCreating(false));
 
@@ -130,7 +94,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
                   <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
                   <TableCell>
                     <div className="flex gap-1">
-                      <Button size="sm" variant="outline" className="h-7" onClick={() => setDetails(v)}>عرض</Button>
+                      <Button size="sm" variant="outline" className="h-7" onClick={() => void edit(v.id, true)}>عرض</Button>
                       <Button size="sm" variant="outline" className="h-7" onClick={() => setPrintId(v.id)}>طباعة</Button>
                       {!generated && !v.isPosted && (
                         <>
@@ -155,6 +119,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
             type={type}
             open
             edited={editing}
+            viewOnly={viewing}
             onClose={() => setCreating(false)}
             warehouses={warehouses as any}
             suppliers={suppliers as any}
@@ -165,7 +130,6 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
         </DesktopWorkWindow>
       )}
       {printId && <DocumentPrintWindow doc={{ kind: "stock", id: printId }} onClose={() => setPrintId(null)} />}
-      {details && <VoucherDetails voucher={details} onClose={() => setDetails(null)} />}
     </div>
   );
 }

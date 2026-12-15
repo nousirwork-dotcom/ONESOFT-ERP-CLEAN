@@ -55,7 +55,7 @@ import AssetsModule, {
 import InventoryModule, {
   InvProductsTab, InvUnitsTab, InvGroupsTab, InvCategoriesTab, InvAttributesTab, InvVariantsTab, InvCombosTab,
   InvPricingTab, InvFreeProductsTab, InvStoppedProductsTab, InvTransferTab, InvReceiptTab, InvIssueTab, InvRevaluationTab,
-  InvCountTab, InvStockReportsTab, InvVoucherReportsTab, InvReinstateTab, InvRegenerateTab,
+  InvCountTab, InvStockReportsTab, InvVoucherReportsTab,
 } from "@/modules/inventory/pages/InventoryModule";
 import SettingsModule, {
   CfgCompanyTab, CfgCurrenciesTab, CfgTaxesTab, CfgFiscalTab,
@@ -285,8 +285,6 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/inv/count":           InvCountTab,
   "/inv/stock-reports":   InvStockReportsTab,
   "/inv/voucher-reports": InvVoucherReportsTab,
-  "/inv/reinstate":       InvReinstateTab,
-  "/inv/regenerate":      InvRegenerateTab,
   // Settings/Config
   "/cfg/company":           CfgCompanyTab,
   "/cfg/currencies":        CfgCurrenciesTab,

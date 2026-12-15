@@ -49,6 +49,8 @@ type Props = {
   open: boolean; onClose: () => void; warehouses: Warehouse[];
   suppliers: Supplier[]; products: Product[]; onSaved: (saved: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
   registerClose?: (closeRequest: () => void) => void;
+  /** Shown as it is, nothing to change: «عرض» from the list. */
+  viewOnly?: boolean;
 };
 
 const today = todayISO;
@@ -71,7 +73,7 @@ type GridCell = { rowId: number; columnKey: GridColumnKey };
  * A stock voucher: receipt, issue or transfer. An issue and a transfer take no cost:
  * the goods go out at the warehouse's average cost when the voucher is posted.
  */
-export default function SupplyReceiptDialog({ type = "receipt", edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose }: Props) {
+export default function SupplyReceiptDialog({ type = "receipt", edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose, viewOnly = false }: Props) {
   const isReceipt = type === "receipt"; const kind = KINDS[type]; const revaluing = type === "revaluation";
   /** The columns a line has: an issue or a transfer ends at the quantity; a revaluation has the new cost instead. */
   const columns: readonly GridColumnKey[] = revaluing ? revaluationColumns : editableColumns;
@@ -127,6 +129,11 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const stock = trpc.reports.stockByWarehouse.useQuery({ warehouseId: Number(warehouseId) }, { enabled: open && !isReceipt && !!warehouseId, staleTime: 30_000, retry: false });
   const averageOf = useMemo(() => new Map((stock.data ?? []).map(row => [row.productId, Number(row.costPrice) || 0])), [stock.data]);
   const costOf = (line: Line) => (isReceipt ? Number(line.unitCost) || 0 : Number(line.unitCost) > 0 ? Number(line.unitCost) : line.productId ? averageOf.get(line.productId) ?? 0 : 0);
+  /** A revaluation's old cost: the one it replaced once posted, the warehouse's average now before. */
+  const oldCostOf = (productId: number) => {
+    const before = edited?.isPosted ? edited.items.find(item => item.productId === productId)?.avgCostBefore : null;
+    return before != null ? Number(before) : averageOf.get(productId) ?? 0;
+  };
   const users = (usersQ.data ?? []) as User[];
   const completedLines = lines.filter(line =>
     line.productId &&
@@ -345,22 +352,23 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const saveRef = useRef(save); saveRef.current = save;
   const closeRef = useRef(close); closeRef.current = close;
   const actions = useMemo<ToolbarActionMap>(() => ({
-    save: { supported: true, stateEnabled: !create.isPending && !reserving, loading: create.isPending, onClick: async () => { try { await saveRef.current(); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حفظ السند"); } } },
-    draft: { supported: false }, new: { supported: !edited, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
+    save: { supported: !viewOnly, stateEnabled: !create.isPending && !reserving, loading: create.isPending, onClick: async () => { try { await saveRef.current(); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حفظ السند"); } } },
+    draft: { supported: false }, new: { supported: !edited && !viewOnly, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
     duplicate: { supported: false }, tools: { supported: true }, edit: { supported: false }, delete: { supported: false },
     first: { supported: false }, previous: { supported: false }, next: { supported: false }, last: { supported: false },
     approve: { supported: false }, cancel: { supported: false }, preview: { supported: true, onClick: previewFocusedEntity }, send: { supported: false },
     print: { supported: false }, exit: { supported: true, onClick: () => closeRef.current() },
-  }), [create.isPending, isDirty, previewFocusedEntity, reserving, edited]);
+  }), [create.isPending, isDirty, previewFocusedEntity, reserving, edited, viewOnly]);
   useToolbarActions(actions, undefined, create.isPending ? "save" : undefined);
 
   if (!open) return null;
   return (
       <div className="supply-receipt-window" dir="rtl">
-        <div className="supply-receipt-subtitle">{edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
+        <div className="supply-receipt-subtitle">{viewOnly && edited ? `عرض السند ${edited.voucherNumber}` : edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{viewOnly ? (edited?.isPosted ? "مرحّل" : "غير مرحّل") : isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
         <OwnershipBar table="stock" id={edited?.id} className="mx-2 mt-1" />
         <div className="supply-receipt-scroll">
-          <div className="supply-receipt-main-layout">
+          {/* Viewing: a disabled fieldset leaves every field as it is, unchangeable. */}
+          <fieldset disabled={viewOnly} className="supply-receipt-main-layout" style={{ border: 0, margin: 0 }}>
             <div className="supply-receipt-materials">
               <div className="supply-receipt-materials-title">
                 <span>{kind.lines}</span>
@@ -403,7 +411,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                         const column = offset + 2;
                         if (hiddenColumn(column)) return null;
                         return <React.Fragment key={key as string}>
-                        {revaluing && key === "unitCost" && gridCols.shows("old") && <td className="numeric-input ev-old" dir="ltr">{line.productId ? money(averageOf.get(line.productId) ?? 0) : ""}</td>}
+                        {revaluing && key === "unitCost" && gridCols.shows("old") && <td className="numeric-input ev-old" dir="ltr">{line.productId ? money(oldCostOf(line.productId)) : ""}</td>}
                         <td>
                           <EditableGridCell value={value as string} disabled={!line.productId} onChange={next => updateLine(i, key as keyof Line, next)}
                             onNavigate={event => handleCellKeyDown(event, i, column)}
@@ -479,7 +487,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
               <Field label="ملاحظة" alignStart><textarea rows={3} value={notes} onChange={e => { setNotes(e.target.value); setIsDirty(true); }} /></Field>
               </div>
             </div>
-          </div>
+          </fieldset>
         </div>
       <UnsavedChangesDialog open={confirmOpen} onSave={() => confirmSave(save)} onDiscard={confirmDiscard} onCancel={confirmCancel} isSaving={create.isPending} />
     </div>

@@ -7,8 +7,7 @@ import { useLocation } from "wouter";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import {
   ChevronDown, ChevronRight, FolderTree,    
-      RefreshCw,
-   Settings, Building2, Warehouse, Package,  AlertTriangle, CheckCircle2, TrendingDown
+   Settings, Building2, Warehouse, Package, CheckCircle2
 } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/ui/select";
@@ -31,45 +30,6 @@ import Products from "./Products";
 
 
 
-// ─── إعادة تثبيت الفواتير ──────────────────────────────────────────────────
-function ReinstateInvoices() {
-  return (
-    <div className="space-y-5 max-w-xl">
-      <div className="flex items-center gap-2">
-        <RefreshCw className="w-5 h-5 text-primary" />
-        <h2 className="text-lg font-bold">إعادة تثبيت الفواتير</h2>
-      </div>
-      <div className="border border-amber-400/30 bg-amber-500/5 rounded-xl p-4 flex gap-3">
-        <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-        <div className="text-sm text-amber-700 dark:text-amber-400 space-y-1">
-          <p className="font-semibold">العملية غير متاحة حاليًا</p>
-          <p>لا توجد عملية خادم معتمدة لإعادة تثبيت الفواتير في هذا الإصدار. لم يتم ربط الشاشة بسلوك غير منفّذ.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── إعادة توليد الأسعار ──────────────────────────────────────────────────
-function RegeneratePricing() {
-  return (
-    <div className="space-y-5 max-w-xl">
-      <div className="flex items-center gap-2">
-        <TrendingDown className="w-5 h-5 text-primary" />
-        <h2 className="text-lg font-bold">إعادة توليد متوسط التكلفة</h2>
-      </div>
-      <div className="border border-blue-400/30 bg-blue-500/5 rounded-xl p-4 flex gap-3">
-        <AlertTriangle className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
-        <div className="text-sm text-blue-700 dark:text-blue-400 space-y-1">
-          <p className="font-semibold">العملية غير متاحة حاليًا</p>
-          <p>لا توجد عملية خادم معتمدة لإعادة توليد متوسط التكلفة في هذا الإصدار. لم يتم ربط الشاشة بسلوك غير منفّذ.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-
 function InventoryContent({ activeId }: { activeId: string }) {
   switch (activeId) {
 
@@ -90,8 +50,6 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "inventory-count": return <InventoryCount />;
     case "stock-reports":
     case "voucher-reports": return <InventoryReports />;
-    case "reinstate-invoices": return <ReinstateInvoices />;
-    case "regenerate-invoices": return <RegeneratePricing />;
     default:
       return (
         <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
@@ -139,5 +97,3 @@ export function InvRevaluationTab()    { return <InvSubPage activeId="revaluatio
 export function InvCountTab()          { return <InvSubPage activeId="inventory-count" />; }
 export function InvStockReportsTab()   { return <InvSubPage activeId="stock-reports" />; }
 export function InvVoucherReportsTab() { return <InvSubPage activeId="voucher-reports" />; }
-export function InvReinstateTab()      { return <InvSubPage activeId="reinstate-invoices" />; }
-export function InvRegenerateTab()     { return <InvSubPage activeId="regenerate-invoices" />; }

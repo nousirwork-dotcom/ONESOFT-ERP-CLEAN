@@ -1,5 +1,5 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
-import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, RefreshCw, BarChart3, Settings } from "lucide-react";
+import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, BarChart3, Settings } from "lucide-react";
 
 type MenuChild = {
   id: string;
@@ -38,15 +38,6 @@ export const menuSections: MenuSection[] = [
     label: "شاشة جرد المخزون",
     icon: ClipboardList,
     path: "/inv/count",
-  },
-  {
-    id: "invoice-ops",
-    label: "عمليات الفواتير",
-    icon: RefreshCw,
-    children: [
-      { id: "reinstate-invoices",  label: "إعادة تثبيت الفواتير",  icon: RefreshCw, path: "/inv/reinstate" },
-      { id: "regenerate-invoices", label: "إعادة توليد الفواتير",   icon: RefreshCw, path: "/inv/regenerate" },
-    ],
   },
   {
     id: "reports-section",
