@@ -363,6 +363,31 @@ export const productsRouter = router({
       return { count: inserted.length };
     }),
 
+  /**
+   * The card's quantities: every branch the user works in, with what is there now (live), what of it is posted, what
+   * is waiting to be posted, its average cost and value, and the last confirmed count. A branch with none is listed too.
+   */
+  quantities: protectedProcedure.input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
+    const { orgId } = ctx.user; const n = (value: unknown) => Number(value ?? 0);
+    const product = await db.query.products.findFirst({ where: and(eq(products.id, input.id), eq(products.orgId, orgId)), columns: { id: true } });
+    if (!product) throw new TRPCError({ code: 'NOT_FOUND', message: 'الصنف غير موجود' });
+    const { branches } = await rightsOf(ctx.user); const noCost = await hidesCost(ctx.user);
+    const { rows } = await db.execute(sql`
+      SELECT w.id, w.name, COALESCE(sum(i.quantity), 0) AS live, COALESCE(sum(i.unposted_quantity), 0) AS unposted, COALESCE(max(i.avg_cost), 0) AS cost,
+        (SELECT ci.actual_quantity FROM inventory_count_items ci JOIN inventory_counts c ON c.id = ci.count_id
+          WHERE ci.product_id = ${input.id} AND c.org_id = ${orgId} AND c.warehouse_id = w.id AND c.status = 'confirmed' ORDER BY COALESCE(c.count_date::timestamp, c.confirmed_at) DESC, c.id DESC LIMIT 1) AS counted,
+        (SELECT COALESCE(c.count_date::text, to_char(c.confirmed_at, 'YYYY-MM-DD')) FROM inventory_count_items ci JOIN inventory_counts c ON c.id = ci.count_id
+          WHERE ci.product_id = ${input.id} AND c.org_id = ${orgId} AND c.warehouse_id = w.id AND c.status = 'confirmed' ORDER BY COALESCE(c.count_date::timestamp, c.confirmed_at) DESC, c.id DESC LIMIT 1) AS counted_on
+      FROM warehouses w LEFT JOIN inventory i ON i.warehouse_id = w.id AND i.product_id = ${input.id} AND i.org_id = ${orgId}
+      WHERE w.org_id = ${orgId} AND (w.is_active OR i.quantity <> 0) ${branches.length ? sql`AND w.id IN (${sql.join(branches.map((b) => sql`${b}`), sql`, `)})` : sql``}
+      GROUP BY w.id, w.name, w.code ORDER BY w.code, w.id`);
+    return {
+      showCost: !noCost,
+      branches: rows.map((row) => ({ id: n(row.id), name: String(row.name), live: n(row.live), posted: n(row.live) - n(row.unposted), unposted: n(row.unposted),
+        cost: noCost ? null : n(row.cost), counted: row.counted == null ? null : n(row.counted), countedOn: row.counted_on ? String(row.counted_on) : null })),
+    };
+  }),
+
   /** A saved product's picture is kept as soon as it is chosen. */
   setPicture: protectedProcedure.input(z.object({ id: z.number().int().positive(), image: z.string().max(4_000_000, 'الصورة كبيرة') })).mutation(async ({ ctx, input }) => {
     const mine = and(eq(products.id, input.id), eq(products.orgId, ctx.user.orgId));

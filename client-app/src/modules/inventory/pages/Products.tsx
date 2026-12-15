@@ -1,4 +1,5 @@
 import { ProductCombo } from "@/shared/components/ProductCombos";
+import { ProductQuantities } from "./ProductQuantities";
 import { fmtDate } from "@/shared/utils/dateUtils";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
@@ -545,32 +546,6 @@ export function ProductCard({
     syncExtRows(extRows.filter((_, i) => i !== idx));
   };
 
-  const { data: stockRows = [], isLoading: loadingStock } = trpc.reports.stockByWarehouse.useQuery(
-    undefined,
-    { enabled: isEdit && activeTab === "qty" }
-  );
-  const stockData = useMemo(() => {
-    const rows = (stockRows as Array<{
-      productId: number;
-      warehouseId: number | null;
-      warehouseName: string;
-      totalQuantity: string | number;
-      costPrice: string | number;
-    }>).filter((row) => row.productId === productId);
-    const total = rows.reduce((sum, row) => sum + Number(row.totalQuantity ?? 0), 0);
-    const avgCost = total
-      ? rows.reduce((sum, row) => sum + Number(row.totalQuantity ?? 0) * Number(row.costPrice ?? 0), 0) / total
-      : 0;
-    return {
-      total,
-      avgCost,
-      rows: rows.map((row) => ({
-        warehouseId: row.warehouseId ?? row.warehouseName,
-        warehouseName: row.warehouseName,
-        quantity: row.totalQuantity,
-      })),
-    };
-  }, [productId, stockRows]);
   let costsData: {
     lastVoucherDate?: Date | string;
     lastSupplierName?: string;
@@ -1361,99 +1336,8 @@ export function ProductCard({
         {/* ===== التبويب 5: كميات ===== */}
         {activeTab === "qty" && (
           <div className="space-y-3">
-            {/* شريط الإجماليات */}
-            {isEdit && (
-              <div className="border border-slate-200 dark:border-slate-700 rounded">
-                <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">وحدة الكميات</span>
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{form.unit || "قطعة"}</span>
-                </div>
-                <div className="p-3 grid grid-cols-4 gap-3">
-                  {loadingStock ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <div key={i} className="h-10 bg-slate-100 dark:bg-slate-700 rounded animate-pulse" />
-                    ))
-                  ) : (
-                    <>
-                      <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-2 text-center">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">إجمالي الكميات</p>
-                        <p className="text-lg font-bold text-blue-700 dark:text-blue-300 font-mono">{Number(stockData?.total ?? 0).toFixed(3)}</p>
-                      </div>
-                      <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded p-2 text-center">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">متوسط التكلفة</p>
-                        <p className="text-lg font-bold text-emerald-700 dark:text-emerald-300 font-mono">{Number(stockData?.avgCost ?? 0).toFixed(4)}</p>
-                      </div>
-                      <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-2 text-center">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">محجوز للبيع</p>
-                        <p className="text-lg font-bold text-slate-600 dark:text-slate-300 font-mono">0.000</p>
-                      </div>
-                      <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-2 text-center">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">مشتروات لم تستلم</p>
-                        <p className="text-lg font-bold text-slate-600 dark:text-slate-300 font-mono">0.000</p>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* جدول الكميات حسب المخزن */}
-            <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">الكميات حسب المخزن / الفرع</span>
-              </div>
-              {isEdit ? (
-                loadingStock ? (
-                  <div className="p-4 text-center text-slate-400 text-sm">جاري التحميل...</div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-[var(--tone-F0EDE8)] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-8">#</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">اسم المخزن</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-32">الكمية الآنية</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-32">الكمية المرحلة</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-28">حد أقصى</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-28">حد الطلب</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-28">كمية الجرد</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {/* صف الإجماليات */}
-                      <tr className="border-b border-slate-200 dark:border-slate-600 bg-blue-50/50 dark:bg-blue-900/10 font-semibold">
-                        <td className="px-3 py-1.5 text-xs text-slate-500">—</td>
-                        <td className="px-3 py-1.5 text-sm text-blue-700 dark:text-blue-400">إجماليات</td>
-                        <td className="px-3 py-1.5 font-mono text-sm text-blue-700 dark:text-blue-400">{Number(stockData?.total ?? 0).toFixed(3)}</td>
-                        <td className="px-3 py-1.5 font-mono text-sm text-blue-700 dark:text-blue-400">{Number(stockData?.total ?? 0).toFixed(3)}</td>
-                        <td className="px-3 py-1.5 font-mono text-sm text-slate-500">{Number(form.maxStock || 0).toFixed(3)}</td>
-                        <td className="px-3 py-1.5 font-mono text-sm text-slate-500">{Number(form.minStock || 0).toFixed(3)}</td>
-                        <td className="px-3 py-1.5 font-mono text-sm text-slate-500">0.000</td>
-                      </tr>
-                      {stockData?.rows?.length === 0 && (
-                        <tr>
-                          <td colSpan={7} className="px-3 py-6 text-center text-slate-400 text-sm">لا توجد كميات مسجلة بالمخازن</td>
-                        </tr>
-                      )}
-                      {(stockData?.rows ?? []).map((row: any, i: number) => (
-                        <tr key={row.warehouseId} className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                          <td className="px-3 py-1.5 text-xs text-slate-500">{i + 1}</td>
-                          <td className="px-3 py-1.5 text-sm text-slate-700 dark:text-slate-300">{row.warehouseName}</td>
-                          <td className="px-3 py-1.5 font-mono text-sm font-semibold text-slate-700 dark:text-slate-200">{Number(row.quantity).toFixed(3)}</td>
-                          <td className="px-3 py-1.5 font-mono text-sm text-slate-600 dark:text-slate-300">{Number(row.quantity).toFixed(3)}</td>
-                          <td className="px-3 py-1.5 font-mono text-sm text-slate-500">—</td>
-                          <td className="px-3 py-1.5 font-mono text-sm text-slate-500">—</td>
-                          <td className="px-3 py-1.5 font-mono text-sm text-slate-500">0.000</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )
-              ) : (
-                <div className="p-4 text-center text-slate-400 text-sm">
-                  <p>تُعرض الكميات بعد حفظ الصنف وربطه بالمخازن عبر سندات التوريد.</p>
-                </div>
-              )}
-            </div>
+            {isEdit && productId ? <ProductQuantities productId={productId} units={unitRows.filter(r => r.unit).map(r => ({ unit: r.unit, conv: Number(r.conv) || 1 }))} />
+              : <p className="rounded border border-slate-200 p-4 text-center text-sm text-slate-400 dark:border-slate-700">تظهر الكميات بعد حفظ الصنف.</p>}
 
             {/* حدود المخزون */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
