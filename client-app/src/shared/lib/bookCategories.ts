@@ -9,12 +9,12 @@ type Book = { id: number; docType: string; optionsConfig?: unknown; issuanceConf
 
 /** The stock books a category is given to, and what one without a category is. */
 export const DEFAULT_CATEGORY: Record<string, string> = {
-  stock_issue_items: "صرف عام", stock_issue: "صرف عام", stock_receipt_items: "توريد عام", stock_receipt: "توريد عام", stock_transfer: "تحويل عام", inventory_count: "جرد",
+  stock_issue_items: "صرف عام", stock_issue: "صرف عام", stock_receipt_items: "توريد عام", stock_receipt: "توريد عام", stock_transfer: "تحويل بين الفروع", inventory_count: "جرد",
 };
 export const SUGGESTED_CATEGORIES: Record<string, string[]> = {
   stock_issue_items: ["صرف عام", "تكلفة المبيعات", "توالف", "استخدام داخلي", "هدايا وعينات"],
   stock_receipt_items: ["توريد عام", "مردود المبيعات", "زيادة مخزون", "هدايا من الموردين"],
-  stock_transfer: ["تحويل عام"],
+  stock_transfer: ["تحويل بين الفروع"],
   inventory_count: ["جرد", "جرد دوري", "جرد سنوي"],
   sales_invoice: ["مبيعات نقدية", "مبيعات آجلة", "مبيعات جملة", "مبيعات تجزئة", "نقاط البيع"],
   sales_return: ["مردود نقدي", "مردود آجل"],
@@ -35,6 +35,8 @@ export const ownCategory = (book: Pick<Book, "optionsConfig">) => String((book.o
 export const categoryOf = (book: Pick<Book, "docType" | "optionsConfig">, system = false) =>
   ownCategory(book) || (system ? SYSTEM_CATEGORY[book.docType] : "") || DEFAULT_CATEGORY[book.docType] || "";
 
-/** The books invoices issue their stock vouchers into. */
-export const systemBookIds = (books: Array<Pick<Book, "issuanceConfig">>) =>
-  new Set(books.map(book => Number((book.issuanceConfig as { inventoryDocBookId?: unknown } | null)?.inventoryDocBookId)).filter(id => id > 0));
+/** The books invoices issue their stock vouchers into, and counts their «ضبط مخزون». */
+export const systemBookIds = (books: Array<Pick<Book, "issuanceConfig">>) => new Set(books.flatMap(book => {
+  const config = (book.issuanceConfig ?? {}) as { inventoryDocBookId?: unknown; adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown };
+  return [config.inventoryDocBookId, config.adjustIssueBookId, config.adjustReceiptBookId].map(Number).filter(id => id > 0);
+}));

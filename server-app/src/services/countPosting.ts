@@ -1,13 +1,13 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
 import {
-  documentJournals, inventoryCountItems, inventoryCounts, journalEntries, pendingStockMovements, unpostAudit,
+  documentJournals, inventoryCountItems, inventoryCounts, journalEntries, pendingStockMovements, stockVoucherItems, stockVouchers, unpostAudit,
 } from '../schema.js';
 import { averageCostForPosting } from './costing.js';
 import { enterPostingMode } from './postingMode.js';
-import { insertJournalEntry, validateAccounts, type DbClient } from './PostingEngine.js';
-import { stockAccounts } from './bookLinks.js';
+import { insertJournalEntry, reserveDocumentNumber, validateAccounts, type DbClient } from './PostingEngine.js';
+import { requiredStockAccounts, stockAccounts } from './bookLinks.js';
 import { moveQuantity } from './stockVoucherPosting.js';
 import type { PostingHooks, PostingUser } from './documentPosters.js';
 
@@ -18,6 +18,11 @@ import type { PostingHooks, PostingUser } from './documentPosters.js';
  * system had when the count started, not up to the counted quantity: sales made
  * while counting stay counted. Posting values every difference at the warehouse
  * average, which a count never changes.
+ *
+ * When the count's book names «ضبط مخزون» books (its issued documents), posting
+ * issues what is short on one and receives what is over on the other, each a
+ * voucher with its own entry by its book's accounts, as Aswaq does. Without
+ * them, one entry by the count's book carries the net difference.
  */
 
 export const COUNT_SOURCE = 'inventory_count';
@@ -76,6 +81,63 @@ export async function countAccounts(tx: DbClient, count: Count) {
   return { stock: accounts.stock, difference: accounts.other, journalId: target || count.journalId };
 }
 
+type Book = typeof documentJournals.$inferSelect;
+type Priced = { productId: number; productName: string; quantity: number; unitCost: number };
+
+/** The «ضبط مخزون» books of the count's book: null when it names none. */
+async function adjustmentBooks(tx: DbClient, count: Count) {
+  if (!count.journalId) return null;
+  const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, count.orgId)) });
+  const config = (book?.issuanceConfig ?? {}) as { adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown };
+  const ids = { out: Number(config.adjustIssueBookId) || 0, in: Number(config.adjustReceiptBookId) || 0 };
+  if (!ids.out && !ids.in) return null;
+  const books = await tx.query.documentJournals.findMany({ where: and(eq(documentJournals.orgId, count.orgId), inArray(documentJournals.id, [ids.out, ids.in].filter(Boolean))) });
+  return { out: books.find((b) => b.id === ids.out) ?? null, in: books.find((b) => b.id === ids.in) ?? null };
+}
+
+/** One «ضبط مخزون» voucher and its entry. The stock moved when the count was saved. */
+async function issueAdjustment(tx: DbClient, user: PostingUser, count: Count, book: Book | null, moving: 'in' | 'out', lines: Priced[]) {
+  const kind = moving === 'out' ? 'صرف' : 'توريد';
+  if (!book || !book.isActive || book.docType !== (moving === 'out' ? 'stock_issue_items' : 'stock_receipt_items')) {
+    throw new Error(`حدد دفتر «ضبط مخزون - ${kind}» في خصائص السندات المصدرة لدفتر الجرد`);
+  }
+  if (book.warehouseId !== count.warehouseId) throw new Error(`دفتر ${book.name} ليس لمخزن الجرد`);
+  const accounts = await requiredStockAccounts(tx, count.orgId, book, 'manual', moving);
+  await validateAccounts([accounts.stock, accounts.other], tx);
+  const { number } = await reserveDocumentNumber(book.id, count.orgId, tx);
+  const total = lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0).toFixed(4);
+  const [voucher] = await tx.insert(stockVouchers).values({
+    orgId: count.orgId, voucherNumber: number, type: moving === 'out' ? 'issue' : 'receipt', voucherDate: count.createdAt,
+    warehouseId: count.warehouseId, branchId: null, reason: `${moving === 'out' ? 'عجز' : 'زيادة'} جرد ${count.countNumber}`,
+    totalCost: total, status: 'confirmed', userId: user.id,
+    sourceDocType: COUNT_SOURCE, sourceDocId: count.id, sourceDocNumber: count.countNumber, sourceJournalId: book.id,
+  }).returning();
+  await tx.insert(stockVoucherItems).values(lines.map((line, index) => ({
+    voucherId: voucher.id, orgId: count.orgId, productId: line.productId, productName: line.productName,
+    quantity: line.quantity.toFixed(4), unitCost: line.unitCost.toFixed(4), totalCost: (line.quantity * line.unitCost).toFixed(4), sortOrder: index,
+  })));
+  let entry: { id: number; entryNumber: string } | null = null;
+  if (Number(total) > 0) {
+    const description = `${kind} ضبط مخزون ${number} من جرد ${count.countNumber}`;
+    const [debit, credit] = moving === 'out' ? [accounts.other, accounts.stock] : [accounts.stock, accounts.other];
+    entry = await insertJournalEntry({
+      orgId: count.orgId, userId: user.id, date: count.createdAt, description, reference: number,
+      sourceDocType: moving === 'out' ? 'stock_issue' : 'stock_receipt', sourceDocId: voucher.id, sourceDocNumber: number,
+      journalId: Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId) || book.id,
+      generatedDocType: book.docType,
+      lines: [
+        { accountId: debit, accountCode: '', accountName: '', debit: total, credit: '0.0000', description },
+        { accountId: credit, accountCode: '', accountName: '', debit: '0.0000', credit: total, description },
+      ],
+      tx,
+    });
+    await tx.update(stockVouchers).set({ generatedJournalEntryId: entry.id }).where(eq(stockVouchers.id, voucher.id));
+  }
+  await tx.update(pendingStockMovements)
+    .set({ status: 'linked', linkedJournalEntryId: entry?.id ?? null, linkedStockVoucherId: voucher.id, updatedAt: new Date() })
+    .where(and(ownMovements(count), moving === 'out' ? lt(pendingStockMovements.quantity, '0') : gt(pendingStockMovements.quantity, '0')));
+}
+
 export async function postCount(user: PostingUser, input: { invoiceId: number }, hooks: PostingHooks = {}) {
   return db.transaction(async (tx) => {
     await enterPostingMode(tx);
@@ -83,10 +145,22 @@ export async function postCount(user: PostingUser, input: { invoiceId: number },
     const count = await lockCount(tx, user.orgId, input.invoiceId);
     if (count.isPosted) throw new Error('الجرد مرحَّل مسبقاً');
     let value = 0;
+    const priced: Array<Priced & { difference: number }> = [];
     for (const item of await differences(tx, count.id)) {
       const unitCost = await averageCostForPosting(tx, { orgId: count.orgId, productId: item.productId!, warehouseId: count.warehouseId });
       value += Number(item.difference) * unitCost;
+      priced.push({ productId: item.productId!, productName: item.productName ?? '', quantity: Math.abs(Number(item.difference)), unitCost, difference: Number(item.difference) });
       await tx.update(inventoryCountItems).set({ unitCost: unitCost.toFixed(4) }).where(eq(inventoryCountItems.id, item.id));
+    }
+    const adjusting = await adjustmentBooks(tx, count);
+    if (adjusting) {
+      const short = priced.filter((line) => line.difference < 0);
+      const over = priced.filter((line) => line.difference > 0);
+      if (short.length) await issueAdjustment(tx, user, count, adjusting.out, 'out', short);
+      if (over.length) await issueAdjustment(tx, user, count, adjusting.in, 'in', over);
+      await tx.update(inventoryCounts).set({ isPosted: true, postedAt: new Date(), generatedJournalEntryId: null }).where(eq(inventoryCounts.id, count.id));
+      await hooks.done?.(tx, null);
+      return { success: true, journalEntryId: null, entryNumber: null };
     }
     const accounts = await countAccounts(tx, count);
     const amount = Math.abs(value).toFixed(4);
@@ -126,18 +200,24 @@ export async function unpostCount(user: PostingUser, input: { invoiceId: number;
     await tx.update(inventoryCounts)
       .set({ isPosted: false, postedAt: null, generatedJournalEntryId: null }).where(eq(inventoryCounts.id, count.id));
     await tx.update(pendingStockMovements)
-      .set({ status: 'unposted', linkedJournalEntryId: null, updatedAt: new Date() }).where(ownMovements(count));
-    const deleted = count.generatedJournalEntryId
+      .set({ status: 'unposted', linkedJournalEntryId: null, linkedStockVoucherId: null, updatedAt: new Date() }).where(ownMovements(count));
+    // Its «ضبط مخزون» vouchers go with their entries.
+    const vouchers = await tx.delete(stockVouchers)
+      .where(and(eq(stockVouchers.orgId, count.orgId), eq(stockVouchers.sourceDocType, COUNT_SOURCE), eq(stockVouchers.sourceDocId, count.id)))
+      .returning({ id: stockVouchers.id, number: stockVouchers.voucherNumber, journalId: stockVouchers.sourceJournalId, entryId: stockVouchers.generatedJournalEntryId });
+    const entryIds = [count.generatedJournalEntryId, ...vouchers.map((voucher) => voucher.entryId)].filter((id): id is number => !!id);
+    const deleted = entryIds.length
       ? await tx.delete(journalEntries)
-          .where(and(eq(journalEntries.id, count.generatedJournalEntryId), eq(journalEntries.orgId, count.orgId)))
+          .where(and(inArray(journalEntries.id, entryIds), eq(journalEntries.orgId, count.orgId)))
           .returning({ id: journalEntries.id, number: journalEntries.entryNumber, journalId: journalEntries.journalId })
       : [];
     await tx.insert(unpostAudit).values({
       orgId: count.orgId, postingBatchId: randomUUID(), sourceDocumentType: COUNT_SOURCE, sourceDocumentId: count.id,
       sourceDocumentNumber: count.countNumber, userId: user.id, reason: input.reason ?? null,
-      deletedDocuments: deleted.map((entry) => ({
-        documentType: 'journal_entry', documentId: entry.id, documentNumber: entry.number, journalId: entry.journalId,
-      })),
+      deletedDocuments: [
+        ...deleted.map((entry) => ({ documentType: 'journal_entry', documentId: entry.id, documentNumber: entry.number, journalId: entry.journalId })),
+        ...vouchers.map((voucher) => ({ documentType: 'stock_voucher', documentId: voucher.id, documentNumber: voucher.number, journalId: voucher.journalId })),
+      ],
     });
     await hooks.done?.(tx, null);
     return { success: true };

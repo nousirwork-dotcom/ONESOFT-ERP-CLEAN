@@ -574,6 +574,33 @@ async function main() {
     await refused(() => cashier.postingEngine.setBookAccount({ journalIds: [countBook], field: 'cost', accountId: null }), '', 'a cashier changing accounts');
     pass('inventory counts: difference, reopen, post, unpost, permissions');
 
+    // ── «ضبط مخزون»: a count whose book names them issues what is short as a voucher of its own ──
+    {
+      await caller.inventoryCount.unpost({ id: countId });
+      const adjustOut = await createJournal('stock_issue_items', 'AD', { inventoryAccountId: acc.get('1300'), cogsAccountId: acc.get('5100') });
+      const adjustIn = await createJournal('stock_receipt_items', 'AR', { inventoryAccountId: acc.get('1300'), purchaseAccountId: acc.get('5000') });
+      await q(client, 'UPDATE document_journals SET warehouse_id = $2 WHERE id = ANY($1)', [[adjustOut, adjustIn], wh3]);
+      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify({ adjustIssueBookId: adjustOut, adjustReceiptBookId: adjustIn })]);
+      await caller.inventoryCount.post({ id: countId });
+      const vouchers = (await q(client, "SELECT v.id, v.type, v.voucher_number, v.source_journal_id, v.total_cost, v.generated_journal_entry_id FROM stock_vouchers v WHERE v.source_doc_type = 'inventory_count' AND v.source_doc_id = $1", [countId])).rows;
+      assert(vouchers.length === 1 && vouchers[0].type === 'issue' && vouchers[0].source_journal_id === adjustOut && vouchers[0].voucher_number === 'AD0001' && Number(vouchers[0].total_cost) === 30,
+        'the shortage is issued on the «ضبط مخزون» book: ' + JSON.stringify(vouchers));
+      const lines = (await q(client, 'SELECT account_id, debit, credit FROM journal_entry_lines WHERE entry_id = $1 ORDER BY id', [vouchers[0].generated_journal_entry_id])).rows;
+      assert(lines[0].account_id === acc.get('5100') && Number(lines[0].debit) === 30 && lines[1].account_id === acc.get('1300') && Number(lines[1].credit) === 30, 'its entry, by its book: ' + JSON.stringify(lines));
+      const count = (await q(client, 'SELECT generated_journal_entry_id FROM inventory_counts WHERE id = $1', [countId])).rows[0];
+      assert(count.generated_journal_entry_id === null && await counted() === '12/12@10', 'no entry of the count itself; the stock is posted');
+      await caller.inventoryCount.unpost({ id: countId });
+      const left = (await q(client, "SELECT (SELECT count(*) FROM stock_vouchers WHERE source_doc_type = 'inventory_count' AND source_doc_id = $1) AS v, (SELECT count(*) FROM journal_entries WHERE id = $2) AS e", [countId, vouchers[0].generated_journal_entry_id])).rows[0];
+      assert(Number(left.v) === 0 && Number(left.e) === 0 && await counted() === '12/15@10', 'unposting takes the voucher and its entry away: ' + JSON.stringify(left));
+      await q(client, 'UPDATE document_journals SET warehouse_id = NULL WHERE id = $1', [adjustOut]);
+      await refused(() => caller.inventoryCount.post({ id: countId }), 'ليس لمخزن الجرد', 'a «ضبط مخزون» book of another warehouse');
+      await q(client, 'UPDATE document_journals SET warehouse_id = $2 WHERE id = $1', [adjustOut, wh3]);
+      const books = await caller.stockVouchers.books({ type: 'issue' });
+      assert(!books.some((b) => b.id === adjustOut), 'a «ضبط مخزون» book is the program\'s, not offered to a manual voucher');
+      await caller.inventoryCount.post({ id: countId });
+    }
+    pass('a count issues its shortage on its «ضبط مخزون» book, and unposting takes it back');
+
     // ── Old phase-two entries cannot duplicate what posting already entered ──
     const cogsAgain = await caller.posting.previewPostSalesCOGS({});
     const inventoryAgain = await caller.posting.previewPostPurchasesToInventory({});

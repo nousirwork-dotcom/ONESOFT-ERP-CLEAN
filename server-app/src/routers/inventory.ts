@@ -12,7 +12,7 @@ import { assertFiscalDay } from '../services/fiscalYears.js';
 import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 
-import { categoryOf } from '../../../client-app/src/shared/lib/bookCategories.js';
+import { categoryOf, systemBookIds } from '../../../client-app/src/shared/lib/bookCategories.js';
 
 const voucherType = z.enum(['receipt', 'issue', 'transfer']);
 
@@ -27,7 +27,7 @@ async function manualVoucherBooks(client: DbClient, orgId: number, warehouseId: 
     where: and(eq(documentJournals.orgId, orgId), eq(documentJournals.isActive, true)),
     orderBy: (book, { asc }) => [asc(book.sortOrder), asc(book.code), asc(book.id)],
   });
-  const generated = new Set(books.map((book) => Number((book.issuanceConfig as { inventoryDocBookId?: unknown } | null)?.inventoryDocBookId)));
+  const generated = systemBookIds(books);
   return books.filter((book) => (warehouseId === null || book.warehouseId === warehouseId) && docTypes.includes(book.docType) && !generated.has(book.id));
 }
 /** The one asked for, when it is one of them; else the first. */
