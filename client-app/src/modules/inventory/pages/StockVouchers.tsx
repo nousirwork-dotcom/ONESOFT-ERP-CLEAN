@@ -8,7 +8,7 @@ import { Button } from "@/core/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
-import SupplyReceiptDialog, { type EditedVoucher } from "./SupplyReceiptDialog";
+import SupplyReceiptDialog, { type EditedVoucher, type ListTools } from "./SupplyReceiptDialog";
 import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
 
@@ -45,6 +45,20 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
   const busy = post.isPending || remove.isPending;
   const warehouseName = (id: number | null) => (warehouses as any[]).find((w) => w.id === id)?.name ?? "—";
   const printOnSave = usePrintOnSave();
+  // The open voucher's toolbar: the vouchers around it in the list, and what the list does to it.
+  const at = editing ? vouchers.findIndex((v) => v.id === editing.id) : -1;
+  const openAt = (i: number) => (at >= 0 && i !== at && vouchers[i] ? () => void edit(vouchers[i].id, true) : undefined);
+  const listTools: ListTools | undefined = editing && {
+    onEdit: () => setViewing(false),
+    onDelete: () => {
+      if (!window.confirm(`حذف السند ${editing.voucherNumber}؟ ستعود كمياته كما كانت.`)) return;
+      remove.mutate({ id: editing.id }, { onSuccess: () => setCreating(false) });
+    },
+    onPrint: () => setPrintId(editing.id),
+    onNew: () => setCreating(true),
+    onPost: () => post.mutate({ id: editing.id }, { onSuccess: () => void edit(editing.id, viewing) }),
+    nav: { first: openAt(0), previous: openAt(at - 1), next: openAt(at + 1), last: openAt(vouchers.length - 1) },
+  };
   const saved = (voucher: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => {
     setCreating(false);
     void utils.stockVouchers.list.invalidate();
@@ -116,6 +130,8 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
       {creating && (
         <DesktopWorkWindow title={TITLES[type]} preset="wide" placement="top-right" onClose={() => closeReceiptRef.current()}>
           <SupplyReceiptDialog
+            key={editing?.id ?? "new"}
+            listTools={listTools}
             type={type}
             open
             edited={editing}

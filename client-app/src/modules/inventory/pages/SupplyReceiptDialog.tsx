@@ -21,6 +21,9 @@ import {
 import "./SupplyReceiptDialog.css";
 import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
+import { useDocumentToolsMenu } from "@/components/unified-toolbar/DocumentToolsMenu";
+import { usePostingHold } from "@/shared/components/PostingHold";
+import { RelatedCount, RelatedDocuments } from "@/shared/components/RelatedDocuments";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../../server-app/src/routers/index";
 
@@ -51,6 +54,14 @@ type Props = {
   registerClose?: (closeRequest: () => void) => void;
   /** Shown as it is, nothing to change: «عرض» from the list. */
   viewOnly?: boolean;
+  /** What the toolbar does with a saved voucher, from the list: a posted one or one made by an invoice is not edited or deleted. */
+  listTools?: ListTools;
+};
+/** The list's side of a saved voucher's toolbar. */
+export type ListTools = {
+  onEdit: () => void; onDelete: () => void; onPrint: () => void; onNew: () => void; onPost: () => void;
+  /** The vouchers around it in the list; a missing one greys its button. */
+  nav: Partial<Record<"first" | "previous" | "next" | "last", () => void>>;
 };
 
 const today = todayISO;
@@ -73,7 +84,7 @@ type GridCell = { rowId: number; columnKey: GridColumnKey };
  * A stock voucher: receipt, issue or transfer. An issue and a transfer take no cost:
  * the goods go out at the warehouse's average cost when the voucher is posted.
  */
-export default function SupplyReceiptDialog({ type = "receipt", edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose, viewOnly = false }: Props) {
+export default function SupplyReceiptDialog({ type = "receipt", edited, open, onClose, warehouses, suppliers, products, onSaved, registerClose, viewOnly = false, listTools }: Props) {
   const isReceipt = type === "receipt"; const kind = KINDS[type]; const revaluing = type === "revaluation";
   /** The columns a line has: an issue or a transfer ends at the quantity; a revaluation has the new cost instead. */
   const columns: readonly GridColumnKey[] = revaluing ? revaluationColumns : editableColumns;
@@ -349,17 +360,46 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     });
   };
   // Save and close are new on every render: the toolbar calls them through refs, so its actions change only with its state (a new map each render loops the toolbar).
+  // A saved voucher's tools: posting, hold, related documents. One an invoice made goes with that invoice.
+  const generated = edited?.sourceDocId != null;
+  const posted = !!edited?.isPosted;
+  /** It may still be changed or deleted: saved by hand and not posted. */
+  const changeable = !!edited && !posted && !generated;
+  const postingHold = usePostingHold(edited && !generated ? { table: "stock", id: edited.id, number: edited.voucherNumber } : null, posted);
+  const unavailable = useMemo(() => ({ reverse: "لا يوجد عكس لسندات المخزن", ...(generated ? { post: "يُرحَّل مع فاتورته", suspend: "يُرحَّل مع فاتورته" } : {}) }), [generated]);
+  const listRef = useRef(listTools); listRef.current = listTools;
+  const postViaList = useCallback(() => listRef.current?.onPost(), []);
+  // Made once per voucher: the menu is rebuilt (and the toolbar told again) whenever these change.
+  const related = useMemo(() => (edited ? <RelatedDocuments doc={{ kind: "stock", id: edited.id }} /> : undefined), [edited?.id]);
+  const relatedCount = useMemo(() => (edited ? <RelatedCount doc={{ kind: "stock", id: edited.id }} /> : undefined), [edited?.id]);
+  const documentTools = useDocumentToolsMenu({
+    documentType: `stock_${type}`, documentTypeLabel: kind.lines, documentId: edited?.id ?? null, documentNumber: edited?.voucherNumber ?? "",
+    documentStatus: posted ? "مرحّل" : "غير مرحّل", isPosted: posted, isSaved: !!edited, isAr: true,
+    onPost: listTools ? postViaList : undefined, hold: postingHold, unavailable,
+    related, relatedCount,
+  });
+  const nav = listTools?.nav ?? {};
+  /** Through the ref: the buttons change only when a neighbour comes or goes, not with every render of the list. */
+  const go = (to: keyof ListTools["nav"]) => () => listRef.current?.nav[to]?.();
   const saveRef = useRef(save); saveRef.current = save;
   const closeRef = useRef(close); closeRef.current = close;
   const actions = useMemo<ToolbarActionMap>(() => ({
     save: { supported: !viewOnly, stateEnabled: !create.isPending && !reserving, loading: create.isPending, onClick: async () => { try { await saveRef.current(); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر حفظ السند"); } } },
-    draft: { supported: false }, new: { supported: !edited && !viewOnly, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
-    duplicate: { supported: false }, tools: { supported: true }, edit: { supported: false }, delete: { supported: false },
-    first: { supported: false }, previous: { supported: false }, next: { supported: false }, last: { supported: false },
+    draft: { supported: false },
+    new: viewOnly && listTools ? { supported: true, onClick: () => listRef.current?.onNew() }
+      : { supported: !edited, stateEnabled: !create.isPending, onClick: () => { if (isDirty) { toast.info("احفظ السند أو أغلق النافذة أولًا"); return; } reset(); } },
+    duplicate: { supported: false }, tools: { supported: true },
+    edit: { supported: viewOnly && !!listTools, stateEnabled: changeable, onClick: () => listRef.current?.onEdit() },
+    delete: { supported: !!edited && !!listTools, stateEnabled: changeable && !isDirty && !create.isPending, onClick: () => listRef.current?.onDelete() },
+    // Moving between vouchers only while viewing: an edit would be lost.
+    first: { supported: viewOnly && !!listTools, stateEnabled: !!nav.first, onClick: go("first") },
+    previous: { supported: viewOnly && !!listTools, stateEnabled: !!nav.previous, onClick: go("previous") },
+    next: { supported: viewOnly && !!listTools, stateEnabled: !!nav.next, onClick: go("next") },
+    last: { supported: viewOnly && !!listTools, stateEnabled: !!nav.last, onClick: go("last") },
     approve: { supported: false }, cancel: { supported: false }, preview: { supported: true, onClick: previewFocusedEntity }, send: { supported: false },
-    print: { supported: false }, exit: { supported: true, onClick: () => closeRef.current() },
-  }), [create.isPending, isDirty, previewFocusedEntity, reserving, edited, viewOnly]);
-  useToolbarActions(actions, undefined, create.isPending ? "save" : undefined);
+    print: { supported: !!edited && !!listTools, onClick: () => listRef.current?.onPrint() }, exit: { supported: true, onClick: () => closeRef.current() },
+  }), [create.isPending, isDirty, previewFocusedEntity, reserving, edited, viewOnly, changeable, !!listTools, !!nav.first, !!nav.previous, !!nav.next, !!nav.last]);
+  useToolbarActions(actions, documentTools.tools, create.isPending ? "save" : undefined);
 
   if (!open) return null;
   return (
@@ -489,6 +529,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
             </div>
           </fieldset>
         </div>
+      {documentTools.dialog}
+      {postingHold.dialog}
       <UnsavedChangesDialog open={confirmOpen} onSave={() => confirmSave(save)} onDiscard={confirmDiscard} onCancel={confirmCancel} isSaving={create.isPending} />
     </div>
   );

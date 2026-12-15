@@ -29,6 +29,8 @@ export interface DocumentToolsMenuProps {
   onPost?: () => void;
   /** «تعليق الترحيل» of this document (usePostingHold). */
   hold: { label: string; ask: () => void };
+  /** Tools this document has not, each with why (shown on the greyed item). */
+  unavailable?: Partial<Record<DocumentToolsAction, string>>;
 }
 
 type DialogState = DocumentToolsAction | null;
@@ -168,6 +170,7 @@ export function useDocumentToolsMenu({
   relatedCount,
   onPost,
   hold,
+  unavailable,
 }: DocumentToolsMenuProps) {
   const text = labels[isAr ? "ar" : "en"];
   const lang = isAr ? "ar" : "en";
@@ -183,10 +186,11 @@ export function useDocumentToolsMenu({
 
   const disabledReason = useCallback((action: DocumentToolsAction) => {
     if (!isSaved) return isAr ? "يجب حفظ المستند أولًا" : "Save the document first";
+    if (unavailable?.[action]) return unavailable[action];
     if (action === "post" && isPosted) return isAr ? "المستند مرحّل بالفعل" : "Document is already posted";
     if (action === "suspend" && isPosted) return isAr ? "لا يمكن تعليق مستند مرحّل" : "A posted document cannot be suspended";
     return undefined;
-  }, [isAr, isPosted, isSaved]);
+  }, [isAr, isPosted, isSaved, unavailable]);
 
   const toolTranslationKeys = {
     reverse: "tbReverse",
