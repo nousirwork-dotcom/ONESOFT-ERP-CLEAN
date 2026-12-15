@@ -18,7 +18,7 @@ export const designsSchema = z.partialRecord(z.enum(printTypes), z.string().max(
 export type Designs = z.infer<typeof designsSchema>;
 /** One set that goes together, for who has chosen nothing. */
 export const STANDARD: Designs = {
-  out_invoice: 'std-gold', out_refund: 'std-gold', quotation: 'std-gold', sale_order: 'std-gold', in_invoice: 'std-gold', in_refund: 'std-gold', purchase_order: 'std-gold', payment_in: 'std-voucher', payment_out: 'std-voucher', journal_entry: 'std-journal', pos_receipt: 'pos21', picking_in: 'std-stock', picking_out: 'std-stock', picking_int: 'std-stock', confirmation: 'confirm1',
+  out_invoice: 'std-gold', out_refund: 'std-gold', quotation: 'std-gold', sale_order: 'std-gold', in_invoice: 'std-gold', in_refund: 'std-gold', purchase_order: 'std-gold', payment_in: 'std-voucher', payment_out: 'std-voucher', journal_entry: 'std-journal', pos_receipt: 'pos22', picking_in: 'std-stock', picking_out: 'std-stock', picking_int: 'std-stock', confirmation: 'confirm1',
 };
 /** What the template designer draws, by its names. */
 const DESIGNER: Partial<Record<PrintType, string>> = { out_invoice: 'sales_invoice', out_refund: 'sales_return', in_invoice: 'purchase_invoice', in_refund: 'purchase_return', purchase_order: 'purchase_order', payment_in: 'receipt_voucher', payment_out: 'payment_voucher' };
@@ -82,8 +82,9 @@ const withoutCustomer = <V extends Record<string, any>>(values: V): V => {
 const withOrderNumber = (html: string, number: string) => {
   if (!number) return html;
   const place = '<div class="osr-order"></div>';
-  if (html.includes(place)) return html.replace(place, `<div class="osr-order">رقم الطلب ${number}</div>`);
-  return html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:4px 0 6px;padding:4px">رقم الطلب ${number}</div>`);
+  // The number alone: the label was asked away.
+  if (html.includes(place)) return html.replace(place, `<div class="osr-order">${number}</div>`);
+  return html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:4px 0 6px;padding:4px">${number}</div>`);
 };
 
 /** null: it has the designer's template, which the screen draws. `design` tries another without saving it. */

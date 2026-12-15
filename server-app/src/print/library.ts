@@ -18,6 +18,9 @@ const LIBRARY = JSON.parse(LIBRARY_JSON) as { templates: Templates; catalogue: D
 // underlined with the order number under it, one line an item, the totals in a box. First in the list.
 LIBRARY.receipts.pos21 = { header: 'box', bilingual: false, title: 'underline', sep: 'dashed', lines: 'compact', totals: 'boxed', qr: 'bottom', order: 'title' };
 LIBRARY.catalogue.push({ ...LIBRARY.catalogue.find((one) => one.code === 'pos5')!, code: 'pos21', number: 521, sequence: 500 });
+// «أودو القياسي»: Odoo's standard till receipt (receipt.ts, odooReceipt). First of all.
+LIBRARY.receipts.pos22 = { layout: 'odoo', header: 'center', bilingual: true, title: 'plain', sep: 'dashed', lines: 'two_line', totals: 'plain', qr: 'bottom' };
+LIBRARY.catalogue.push({ ...LIBRARY.catalogue.find((one) => one.code === 'pos1')!, code: 'pos22', number: 522, sequence: 499 });
 export const DESIGNS = LIBRARY.catalogue.map((one) => (one.category === 'confirmation' ? { ...one, types: ['confirmation'] } : one)).sort((a, b) => a.sequence - b.sequence);
 export const designOf = (code: string) => DESIGNS.find((one) => one.code === code);
 
@@ -194,6 +197,17 @@ const odooCss = (values: Record<string, unknown>) => {
     + `.osr-pos21 .osr-info{direction:ltr;width:100%}.osr-pos21 .osr-info td{direction:rtl}.osr-pos21 .osr-info .osr-k{text-align:left}.osr-pos21 .osr-info .osr-v{text-align:right}.osr-pos21 .osr-info .osr-num{direction:ltr}`
     + (unit ? `.osr-pos21 .osr-amt::before,.osr-pos21 .osr-totals .osr-num::before,.osr-pos21 .osr-payments .osr-num::before{content:"${unit} "}` : '');
 };
+/** «أودو القياسي», drawn as Odoo draws its till receipt. */
+const ODOO_STANDARD_CSS = '.odr{font-size:12px;color:#000}.odr .osr-num{direction:ltr;unicode-bidi:embed;white-space:nowrap}'
+  + '.odr-head{text-align:center;font-size:10.5px;line-height:1.5}.odr-logo img{max-width:60%;max-height:80px}.odr-name{font-size:15px;font-weight:bold;margin:2px 0}'
+  + '.odr .osr-order{border:0;padding:0;margin:4px 0 22px;font:normal 26px Tahoma,sans-serif}'
+  + '.odr-title{text-align:center;font-size:15px;line-height:1.6;margin-bottom:8px}'
+  + '.odr-sep{border-top:1px dashed #000;margin:8px 0}.odr-sep.odr-short{margin:8px 15%}'
+  + '.odr-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:1px 0}.odr-label{min-width:0}'
+  + '.odr-line{margin:4px 0 6px}.odr-item{font-weight:bold}.odr-sub{font-size:11px;margin-top:1px}.odr-qty{border:1px solid #000;padding:0 3px;font-weight:bold}'
+  + '.odr-strong .odr-label{font-weight:bold}.odr-total{font-size:15px;margin-top:2px}.odr-gap{margin-top:12px}'
+  + '.odr-qr{text-align:center;margin:12px 0 4px}.odr-qr img{width:110px;height:110px}.odr-footer{text-align:center;white-space:pre-line;margin-top:8px}'
+  + '.odr-foot{text-align:center;font-size:10px;margin-top:14px;line-height:1.5}';
 /** One document, ready for a browser to print. Fonts are addresses until withFonts() puts them in. */
 export function printPage(code: string, values: Record<string, unknown>, options: PrintOptions, extra: Extra & { title: string }): Printed {
   const one = designOf(code); if (!one) throw new Error('النموذج غير موجود في المكتبة');
@@ -202,7 +216,7 @@ export function printPage(code: string, values: Record<string, unknown>, options
     const faces = Object.entries(FILES).filter(([family]) => css.includes(family) || body.includes(family)).map(([family, file]) => `@font-face{font-family:'${family}';src:url('/print-library/fonts/${file}.ttf') format('truetype')}`).join('');
     return { html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escape(extra.title)}</title><style>${faces}${css}</style></head><body>${body}</body></html>`, paper: { width, height } };
   };
-  if (one.category === 'pos') return page(`${RESET}@page{size:72mm ${110 + (Array.isArray(values.lines) ? values.lines.length : 0) * 11 + (values.company_logo ? 25 : 0) + (values.qr ? 35 : 0)}mm;margin:3mm 1mm}.osr{width:70mm;margin:0 auto}@media screen{body{padding:3mm 1mm;width:72mm;margin:0 auto}}${LIBRARY.receiptCss}${ORDER_CSS}${one.code === 'pos21' ? odooCss(values) : ''}`, write([receipt(LIBRARY.receipts[one.code], one.code, values as any)]), 80, 200);
+  if (one.category === 'pos') return page(`${RESET}@page{size:72mm ${110 + (Array.isArray(values.lines) ? values.lines.length : 0) * 11 + (values.company_logo ? 25 : 0) + (values.qr ? 35 : 0)}mm;margin:3mm 1mm}.osr{width:70mm;margin:0 auto}@media screen{body{padding:3mm 1mm;width:72mm;margin:0 auto}}${LIBRARY.receiptCss}${ORDER_CSS}${one.code === 'pos21' ? odooCss(values) : ''}${one.code === 'pos22' ? ODOO_STANDARD_CSS : ''}`, write([receipt(LIBRARY.receipts[one.code], one.code, values as any)]), 80, 200);
   const confirmation = one.category === 'confirmation';
   const drawn = render(LIBRARY.templates, one.body, { d: values, ...(confirmation ? { data: values.data, l: values.l } : {}) });
   const root: Html = { tag: 'div', attrs: { class: `os-styled os-root${confirmation ? ' osbc' : ''}` }, children: confirmation ? [...render(LIBRARY.templates, 'confirmation_css', {}), ...drawn] : drawn };
