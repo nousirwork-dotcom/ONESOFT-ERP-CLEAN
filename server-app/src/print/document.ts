@@ -78,7 +78,13 @@ const withoutCustomer = <V extends Record<string, any>>(values: V): V => {
   const none = { ...values.customer, name: '', vat: '', registry: '', ref: '' }; const noContact = { ...values.cu_x, mobile: '', phone: '', address: '', ref: '' };
   return { ...values, customer: none, cu_x: noContact, party: none, party_x: noContact, party_name: '', party_vat: '', party_ref: '', customer_email: '' };
 };
-const withOrderNumber = (html: string, number: string) => (number ? html.replace(/<body[^>]*>/, (body) => `${body}<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:0 0 6px;padding:4px">رقم الطلب ${number}</div>`) : html);
+/** A till's order number, in a box: under the company's name on a library receipt, at the top of any other page. */
+const withOrderNumber = (html: string, number: string) => {
+  if (!number) return html;
+  const box = `<div style="text-align:center;font:bold 22px Tahoma;border:2px solid #000;margin:4px 0 6px;padding:4px">رقم الطلب ${number}</div>`;
+  const place = '<div class="osr-order"></div>';
+  return html.includes(place) ? html.replace(place, box) : html.replace(/<body[^>]*>/, (body) => `${body}${box}`);
+};
 
 /** null: it has the designer's template, which the screen draws. `design` tries another without saving it. */
 export async function printDocument(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found, design?: string): Promise<(Printed & { design: string; type: PrintType; number: string; branch: number | null; second: string }) | null> {

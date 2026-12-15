@@ -27,7 +27,8 @@ export function receipt(o: ReceiptDesign, code: string, d: Values): Html {
   return { ...el('div', `osr osr-${code} osr-h-${o.header} osr-t-${o.title} osr-s-${o.sep} osr-l-${o.lines} osr-tot-${o.totals}${o.size === 'large' ? ' osr-large' : ''}${o.bold ? ' osr-bold' : ''}`,
     el('div', 'osr-head', ...head, el('div', 'osr-co', co.tagline_ar && el('div', 'osr-tagline', co.tagline_ar), co.vat && el('div', '', 'الرقم الضريبي', en('VAT'), ': ', num(co.vat)), co.cr && el('div', '', 'السجل التجاري', en('C.R.'), ': ', num(co.cr)),
       co.addr_street && el('div', '', co.addr_street), co.addr_national && el('div', '', co.addr_national), co.addr_postal && el('div', '', co.addr_postal), co.phone && el('div', '', 'هاتف: ', num(co.phone)))),
-    separator(), el('div', 'osr-title', el('div', '', d.title_ar), o.bilingual && el('div', 'osr-title-en', d.title_en)), o.qr === 'top' && qr,
+    // Where a sale's order number goes: under the company's name, as on a till's receipt.
+    el('div', 'osr-order'), separator(), el('div', 'osr-title', el('div', '', d.title_ar), o.bilingual && el('div', 'osr-title-en', d.title_en)), o.qr === 'top' && qr,
     el('table', 'osr-info', info('رقم الفاتورة', 'No.', d.invoice_no), info('التاريخ', 'Date', d.invoice_dt), info('البائع', 'Cashier', d.salesman || d.printed_by, true), info('العميل', 'Customer', d.customer.name, true), info('ضريبي العميل', 'VAT', d.customer.vat), info('جوال العميل', '', d.cu_x.mobile)),
     separator(), lines, separator(),
     el('div', 'osr-totals', row(['الإجمالي قبل الضريبة', en('Subtotal')], d.untaxed), /[1-9]/.test(d.discount) && row(['منه خصومات', en('Discounts')], d.discount), row(['ضريبة القيمة المضافة', en('VAT')], d.tax), row(['الإجمالي', en('TOTAL')], d.total, 'osr-grand')),
