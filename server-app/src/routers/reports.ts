@@ -1,3 +1,4 @@
+import { limitsFor } from '../lib/productLimits.js';
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -17,7 +18,8 @@ export const reportsRouter = router({
       ]);
       const prodMap = new Map(prods.map(p => [p.id, p]));
       const whMap   = new Map(warehouseList.map(w => [w.id, w]));
-      return invRows.map(r => {
+      const { hidden } = await limitsFor(ctx.user);
+      return invRows.filter(r => !hidden.has(r.productId)).map(r => {
         const p          = prodMap.get(r.productId);
         const costPrice  = r.avgCost ?? p?.purchasePrice ?? '0';
         const totalValue = Number(r.quantity) * Number(costPrice);
@@ -54,9 +56,10 @@ export const reportsRouter = router({
     ]);
     const prodMap = new Map(prods.map(p => [p.id, p]));
     const whMap   = new Map(warehouseList.map(w => [w.id, w]));
+    const { hidden } = await limitsFor(ctx.user);
     return invRows.filter(r => {
       const p = prodMap.get(r.productId);
-      return p && Number(r.quantity) < Number(p.minStock ?? 0);
+      return p && !hidden.has(p.id) && Number(r.quantity) < Number(p.minStock ?? 0);
     }).map(r => {
       const p = prodMap.get(r.productId)!;
       return {

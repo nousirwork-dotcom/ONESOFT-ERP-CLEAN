@@ -1,3 +1,4 @@
+import type { UseLimit } from '../../client-app/src/shared/lib/productLimits.js';
 import { pgTable, serial, varchar, text, integer, smallint, time, boolean, decimal, timestamp, date, pgEnum, uniqueIndex, jsonb, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 
@@ -307,9 +308,8 @@ export const products = pgTable('products', {
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).default('0'),
   minStock: decimal('min_stock', { precision: 18, scale: 4 }).default('0'),
   itemType: varchar('item_type', { length: 20 }).notNull().default('stock'),
-  // Taken on no new sale or purchase since then (lib/stoppedProducts.ts); inactive is deleted.
-  stoppedAt: timestamp('stopped_at', { withTimezone: true }),
-  stopReason: varchar('stop_reason', { length: 300 }),
+  // Whom it is stopped for or hidden from (lib/productLimits.ts); inactive is deleted.
+  useLimits: jsonb('use_limits').$type<UseLimit[]>().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
   notes: text('notes'),
   createdAt: timestamp('created_at').notNull().defaultNow(),

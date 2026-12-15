@@ -7,7 +7,8 @@
  * - تنقل Tab/Enter بين خلايا الجدول
  * - بحث الأصناف بالاسم أو الكود
  */
-import { forDocuments, inUse, stoppedMessage } from "@/shared/lib/documentProducts";
+import { forDocuments } from "@/shared/lib/documentProducts";
+import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { hides, invoiceField } from "@/shared/lib/rights";
@@ -379,7 +380,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const customersQuery   = trpc.customers.list.useQuery();
   const warehousesQuery  = trpc.warehouses.list.useQuery();
   const productsQuery    = trpc.products.list.useQuery(undefined, { select: forDocuments });
-  const offered = useMemo(() => inUse(productsQuery.data ?? []), [productsQuery.data]);
+  const offered = useMemo(() => offeredIn(productsQuery.data ?? [], warehouseId), [productsQuery.data, warehouseId]);
   // ── Touch layout (Alt+F1): item tiles, a keypad and large buttons under the lines; remembered on this device ──
   const [touch, setTouch] = useState(() => localStorage.getItem("onesoft_sales_touch") === "1");
   const [touchRow, setTouchRow] = useState<number | null>(null);
@@ -990,10 +991,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     });
     typedStopped.current = false;
     if (!code.trim()) return;
-    const found = (productsQuery.data ?? []).find(
+    const found = offered.find(
       (p: any) => p.code === code || p.barcode === code || String(p.id) === code
     );
-    if (found?.stoppedAt) { typedStopped.current = true; toast.error(stoppedMessage(found), { id: "stopped-product" }); return; }
+    if (found?.stopped) { typedStopped.current = true; toast.error(found.stopped, { id: "stopped-product" }); return; }
     if (found) {
       const isStock = (found as any).itemType !== "service";
       setLines(prev => {
@@ -1026,7 +1027,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         return updated;
       });
     }
-  }, [productsQuery.data, activeTaxes]);
+  }, [offered, activeTaxes]);
 
   const selectProductForLine = useCallback((idx: number, product: ProductLookupOption) => {
     const isStock = product.itemType !== "service";
@@ -1062,8 +1063,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   }, [activeTaxes]);
 
   const pickTile = useCallback((item: TouchItem) => {
-    const product = (productsQuery.data ?? []).find((p: any) => p.id === item.id) as ProductLookupOption | undefined;
+    const product = offered.find((p: any) => p.id === item.id) as ProductLookupOption | undefined;
     if (!product) return;
+    if (product.stopped) { toast.error(product.stopped, { id: "stopped-product" }); return; }
     const same = lines.findIndex(l => l.productId === product.id && !l.isFree);
     if (same >= 0) { updateLine(same, "quantity", String((parseFloat(lines[same].quantity) || 0) + 1)); setTouchRow(same); setTouchPad(""); return; }
     const empty = lines.findIndex(l => !l.productId && !l.productName.trim());
@@ -1071,7 +1073,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     if (empty < 0) setLines(prev => [...prev, EMPTY_LINE()]);
     selectProductForLine(idx, product);
     setTouchRow(idx); setTouchPad("");
-  }, [lines, productsQuery.data, selectProductForLine, updateLine]);
+  }, [lines, offered, selectProductForLine, updateLine]);
 
   /** The keypad types the chosen line's quantity; C starts it again. */
   const touchKey = useCallback((key: string) => {
@@ -1157,10 +1159,10 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
     // Enter/Tab: اختيار تلقائي إذا كان الكود مطابقًا لصنف مسجل
     if ((e.key === "Enter" || e.key === "Tab") && code) {
-      const found = (productsQuery.data ?? []).find(
+      const found = offered.find(
         (p: any) => p.code === code || p.barcode === code || String(p.id) === code
       );
-      if (found && !found.stoppedAt) {
+      if (found && !found.stopped) {
         e.preventDefault();
         handleProductCodeChange(idx, code);
         requestAnimationFrame(() => cellRefs.current.get(`${idx}-2`)?.focus());
@@ -1179,7 +1181,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     }
 
     handleCellKeyDown(e, idx, 0);
-  }, [lines, productsQuery.data, handleCellKeyDown, handleProductCodeChange, rejectInvalidProduct]);
+  }, [lines, offered, handleCellKeyDown, handleProductCodeChange, rejectInvalidProduct]);
 
   // ── التحقق من مغادرة حقل كود الصنف بدون اختيار صنف مسجل ──────────────────────
   const handleProductCodeBlur = useCallback((idx: number) => {
@@ -3492,6 +3494,7 @@ function ProductNameCell({
   };
 
   const handleSelect = (p: any) => {
+    if (p.stopped) { toast.error(p.stopped, { id: "stopped-product" }); return; }
     setSearch(p.name);
     setOpen(false);
     onSelect(

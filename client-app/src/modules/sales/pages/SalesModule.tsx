@@ -1,7 +1,8 @@
 import { menuSections } from "./SalesMenu";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
-import { forNewDocuments } from "@/shared/lib/documentProducts";
+import { forDocuments } from "@/shared/lib/documentProducts";
+import { withoutHidden } from "@/shared/lib/productLimits";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
@@ -471,7 +472,7 @@ function SalesInvoicePage() {
   const [items, setItems] = useState<{ id: number; name: string; qty: number; price: number; discount: number }[]>([]);
   const [search, setSearch] = useState("");
   const [invoiceFormDate, setInvoiceFormDate] = useState(todayISO());
-  const { data: products } = trpc.products.list.useQuery({ search }, { select: forNewDocuments });
+  const { data: products } = trpc.products.list.useQuery({ search }, { select: list => withoutHidden(forDocuments(list)) });
 
   const addItem = (p: any) => {
     setItems(prev => {
@@ -537,7 +538,7 @@ function SalesInvoicePage() {
             {search && products && products.length > 0 && (
               <div className="border border-border rounded-lg max-h-36 overflow-y-auto bg-card shadow-lg">
                 {products.map((p: any) => (
-                  <button key={p.id} onClick={() => addItem(p)}
+                  <button key={p.id} onClick={() => (p.stopped ? toast.error(p.stopped) : addItem(p))}
                     className="w-full text-right px-3 py-2 text-sm hover:bg-accent/50 flex justify-between items-center border-b border-border/30 last:border-0">
                     <span className="text-foreground">{p.name}</span>
                     <span className="text-primary font-medium">{Number(p.salePrice).toFixed(2)}</span>

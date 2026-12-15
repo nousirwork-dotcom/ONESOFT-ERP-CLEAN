@@ -8,7 +8,7 @@ import { Delete, Search } from "lucide-react";
  */
 
 /** One item that can be tapped onto the invoice. */
-export type TouchItem = { id: number; name: string; code?: string | null; salePrice?: string | number | null; groupId?: number | null; posVisible?: boolean | null };
+export type TouchItem = { stopped?: string; id: number; name: string; code?: string | null; salePrice?: string | number | null; groupId?: number | null; posVisible?: boolean | null };
 export type TouchAction = { label: string; icon: ReactNode; onClick: () => void; tone?: "primary" | "danger"; disabled?: boolean; hint?: string };
 
 /** Nama's sales screen, measured from its picture. */
@@ -66,8 +66,9 @@ export function TouchSide({ items, groups, locked, onPick, number, quantity, tot
         {tiles.map((item) => (
           <button key={item.id} type="button" disabled={locked} onClick={() => onPick(item)} title={item.code ? `${item.name} — ${item.code}` : item.name}
             className="flex flex-col items-center justify-center gap-0.5 overflow-hidden px-1.5 text-center transition hover:brightness-105 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ background: NAMA.tile, color: NAMA.tileText }}>
+            style={{ background: NAMA.tile, color: NAMA.tileText, opacity: item.stopped ? 0.55 : undefined }}>
             <span className="line-clamp-2 text-[12px] font-semibold leading-tight">{item.name}</span>
+            {item.stopped && <span className="text-[10px] font-bold text-red-700">موقوف</span>}
             {item.salePrice != null && item.salePrice !== "" && <span className="text-[11px] tabular-nums opacity-75">{Number(item.salePrice).toFixed(2)}</span>}
           </button>
         ))}

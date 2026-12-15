@@ -3,7 +3,8 @@ import { todayISO } from "@/shared/utils/dateUtils";
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
-import { forDocuments, inUse, stoppedMessage } from "@/shared/lib/documentProducts";
+import { forDocuments } from "@/shared/lib/documentProducts";
+import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import PaymentModal from "@/shared/components/PaymentModal";
 import { supplierMethods } from "@/shared/lib/bookLinks";
@@ -188,6 +189,7 @@ function ProductNameCell({
   };
 
   const handleSelect = (p: any) => {
+    if (p.stopped) { toast.error(p.stopped, { id: "stopped-product" }); return; }
     setSearch(p.name); setOpen(false);
     onSelect(
       p.name,
@@ -428,9 +430,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     refetchOnMount: "always",
   });
   const productsQuery   = trpc.products.list.useQuery({}, { select: forDocuments });
-  // A product out of use comes back on a return or a note still, as the server has it.
+  // A stopped product comes back on a return or a note still, as the server has it.
   const takesStopped = ["return", "credit_note", "debit_note"].includes(config.invoiceType);
-  const offered = useMemo(() => (takesStopped ? productsQuery.data ?? [] : inUse(productsQuery.data ?? [])), [productsQuery.data, takesStopped]);
+  const offered = useMemo(() => offeredIn(productsQuery.data ?? [], warehouseId, takesStopped), [productsQuery.data, warehouseId, takesStopped]);
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
   const journalsQuery   = trpc.documentJournals.list.useQuery({ docType: config.journalDocType });
@@ -838,9 +840,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const handleProductCodeChange = useCallback((idx: number, code: string) => {
     updateLine(idx, "productCode", code);
     if (!code) return;
-    const found = (productsQuery.data ?? []).find(p =>
+    const found = offered.find(p =>
       p.code === code.trim() || (!!p.barcode && p.barcode === code.trim()));
-    if (found?.stoppedAt && !takesStopped) { toast.error(stoppedMessage(found), { id: "stopped-product" }); return; }
+    if (found?.stopped) { toast.error(found.stopped, { id: "stopped-product" }); return; }
     if (found) {
       setLines(prev => {
         const u = [...prev];
@@ -864,7 +866,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         return u;
       });
     }
-  }, [productsQuery.data, activeTaxes, takesStopped]);
+  }, [offered, activeTaxes]);
 
   const handleCellKeyDown = useCallback((
     e: KeyboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number

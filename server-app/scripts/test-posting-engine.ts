@@ -1921,25 +1921,41 @@ async function main() {
     }
     pass('posting on hold: the document is passed over until it is released');
 
-    // ── «توقيف الاستخدام»: a product out of use ──
+    // ── «توقيف وإخفاء الأصناف»: for everyone, a user or a branch ──
     {
-      const { assertInUse } = await import('../src/lib/stoppedProducts.js'); const { asLateSale } = await import('../src/lib/lateSale.js'); const { db: stopDb } = await import('../src/db.js');
-      const one: any = await caller.products.create({ name: 'Stopped one', sku: 'STOP-1', salePrice: '10' } as any); const pid = Number(one.id);
-      const check = (kind: 'sales' | 'purchase', type: string, saved?: number[]) => assertInUse(stopDb, orgId, kind, type, [pid, null], saved);
-      await check('sales', 'sale'); assert((await caller.products.setStopped({ ids: [pid], stopped: true, reason: 'تالف' })).count === 1, 'one product is stopped');
-      for (const [kind, type] of [['sales', 'sale'], ['sales', 'quote'], ['sales', 'order'], ['purchase', 'invoice'], ['purchase', 'order']] as const) await refused(() => check(kind, type), 'موقوف عن الاستخدام: «Stopped one» (تالف)', `a stopped product on a new ${kind} ${type}`);
-      await check('sales', 'return'); await check('purchase', 'return'); await check('sales', 'sale', [pid]);
-      await asLateSale(() => check('sales', 'sale'));
-      const line = { productId: pid, productName: 'Stopped one', quantity: '1', unitPrice: '10', total: '10' };
+      const { assertInUse, limitsFor } = await import('../src/lib/productLimits.js'); const { asLateSale } = await import('../src/lib/lateSale.js'); const { db: stopDb } = await import('../src/db.js');
+      const one: any = await caller.products.create({ name: 'Limited one', sku: 'LIMIT-1', salePrice: '10' } as any); const pid = Number(one.id); const ids = [pid];
+      const cashierId = Number((await q(client, "INSERT INTO users (org_id, username, name, password_hash, role) VALUES ($1, 'limit_cashier', 'Limit cashier', 'x', 'cashier') RETURNING id", [orgId])).rows[0].id);
+      const cashier = createCallerFactory(appRouter)({ req: {} as any, res: {} as any, user: { id: cashierId, orgId, role: 'cashier', username: 'limit_cashier', name: 'Limit cashier', extraPermissions: null } as any });
+      const seller = { id: cashierId, orgId, role: 'cashier' }; const boss = { id: userId, orgId, role: 'admin' };
+      const check = (who: { id: number; orgId: number }, branch: number | null, type = 'sale', kind: 'sales' | 'purchase' = 'sales', saved?: number[]) => assertInUse(stopDb, who, kind, type, branch, [pid, null], saved);
+      const set = (kind: 'stop' | 'hide', to: { userIds?: number[]; warehouseIds?: number[] } = {}, reason = '') => caller.products.setLimits({ ids, kind, reason, ...to }); const clear = () => caller.products.clearLimits({ ids });
+
+      await check(seller, warehouseId); assert((await set('stop', {}, 'تالف')).count === 1, 'one product is stopped');
+      for (const [kind, type] of [['sales', 'sale'], ['sales', 'quote'], ['sales', 'order'], ['purchase', 'invoice'], ['purchase', 'order']] as const) await refused(() => check(boss, null, type, kind), 'الصنف «Limited one» موقوف عن الاستخدام: تالف', `a stopped product on a new ${kind} ${type}`);
+      await check(boss, null, 'return'); await check(boss, null, 'return', 'purchase'); await check(boss, null, 'sale', 'sales', [pid]); await asLateSale(() => check(boss, null));
+      const line = { productId: pid, productName: 'Limited one', quantity: '1', unitPrice: '10', total: '10' };
       const sale = { invoiceNumber: 'x', invoiceType: 'sale' as const, invoiceDate: '2026-01-15', journalId: salesBook, subtotal: '10', total: '10', paidAmount: '10', status: 'paid' as const, warehouseId, items: [line] };
       await refused(() => caller.salesInvoices.create(sale as any), 'موقوف عن الاستخدام', 'a sale of it is refused by the program itself'); await refused(() => caller.salesInvoices.create({ ...sale, status: 'draft' } as any), 'موقوف عن الاستخدام', 'and so is a draft');
-      assert((await caller.products.list()).some((p) => p.id === pid && p.stoppedAt && p.stopReason === 'تالف'), 'it stays in the list, marked');
-      await caller.products.setStopped({ ids: [pid], stopped: false }); await check('sales', 'sale'); const back = (await caller.products.list()).find((p) => p.id === pid)!; assert(!back.stoppedAt && !back.stopReason, 'and comes back into use');
-      const draft: any = await caller.salesInvoices.create({ ...sale, status: 'draft' } as any); await caller.products.setStopped({ ids: [pid], stopped: true });
-      await refused(() => caller.salesInvoices.update({ id: draft.id, status: 'paid' }), 'موقوف عن الاستخدام', 'a draft made before does not become a sale'); await caller.salesInvoices.update({ id: draft.id, status: 'draft', notes: 'still a draft', items: [line] } as any);
+      assert((await caller.products.list()).find((p) => p.id === pid)?.useLimits[0].reason === 'تالف', 'it stays in the list, with why');
+      await clear(); await check(seller, warehouseId); assert(!(await caller.products.list()).find((p) => p.id === pid)!.useLimits.length, 'and comes back into use');
+      const draft: any = await caller.salesInvoices.create({ ...sale, status: 'draft' } as any); await set('stop');
+      await refused(() => caller.salesInvoices.update({ id: draft.id, status: 'paid' }), 'موقوف عن الاستخدام', 'a draft made before does not become a sale'); await caller.salesInvoices.update({ id: draft.id, status: 'draft', notes: 'still a draft', items: [line] } as any); await clear();
+
+      // One seller: stopped is seen and not sold, hidden is not seen; the others go on.
+      await set('stop', { userIds: [cashierId] }); await refused(() => check(seller, warehouseId), 'موقوف', 'stopped for this seller'); await check(boss, warehouseId); assert(!(await limitsFor(seller)).hidden.has(pid) && (await limitsFor(seller)).mine(pid).length === 1 && (await limitsFor(boss)).mine(pid).length === 0, 'seen, and marked for that seller only');
+      await set('hide', { userIds: [cashierId] }); assert((await caller.products.limits()).find((p) => p.productId === pid)!.limits.length === 1, 'hiding takes the place of stopping for the same seller');
+      assert((await limitsFor(seller)).hidden.has(pid) && !(await limitsFor(boss)).hidden.has(pid), 'hidden from that seller only'); await refused(() => check(seller, warehouseId), 'غير متاح لك', 'nor sold by its code');
+      assert(!(await cashier.products.list()).some((p) => p.id === pid) && !(await cashier.products.search({ q: 'Limited' })).length && !(await cashier.salesInvoices.searchProducts({ q: 'Limited' })).length && !(await cashier.products.getById({ id: pid })), 'not in the list, a search, or by its number'); assert((await caller.products.search({ q: 'Limited' })).length === 1, 'others find it'); await clear();
+
+      // One branch: on its documents, whoever makes them.
+      await set('stop', { warehouseIds: [warehouseId] }); await refused(() => check(boss, warehouseId), 'موقوف', 'stopped in this branch'); await check(boss, warehouseId + 1); await check(seller, null);
+      await set('hide', { warehouseIds: [warehouseId] }); await set('stop'); await refused(() => check(seller, warehouseId), 'غير متاح', 'the stricter of two limits'); await caller.products.clearLimits({ ids, target: { userId: null, warehouseId: null } }); await check(seller, warehouseId + 1);
+      assert((await caller.products.limits()).find((p) => p.productId === pid)!.limits[0].warehouseId === warehouseId, 'one limit is taken off, the other stays'); await clear();
+      await refused(() => cashier.products.setLimits({ ids, kind: 'hide' }), 'ليس لديك صلاحية', 'a cashier sets no limits'); assert(!(await cashier.products.limits()).length, 'nor reads them');
       await caller.salesInvoices.delete({ id: draft.id }).catch(() => undefined); await caller.products.delete({ id: pid });
     }
-    pass('a stopped product is sold and bought no more, and returns still take it');
+    pass('products stopped and hidden, for everyone, a seller or a branch');
 
     // ── Branch server: saves, never posts ──
     await caller.postingEngine.setRule({ kind: 'purchase', mode: 'auto', allowUnpost: true });

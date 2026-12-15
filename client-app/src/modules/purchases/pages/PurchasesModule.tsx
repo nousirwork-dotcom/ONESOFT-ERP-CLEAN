@@ -1,7 +1,8 @@
 import { menuSections } from "./PurchasesMenu";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { OwnershipBadge, useOwnershipOf } from "@/shared/components/OwnershipBar";
-import { forNewDocuments } from "@/shared/lib/documentProducts";
+import { forDocuments } from "@/shared/lib/documentProducts";
+import { withoutHidden } from "@/shared/lib/productLimits";
 import { useState, useMemo, useCallback } from "react";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
@@ -472,7 +473,7 @@ type InvoiceType = "invoice" | "return" | "order";
 
 function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
   const suppliersQuery = trpc.suppliers.list.useQuery();
-  const productsQuery = trpc.products.list.useQuery(undefined, { select: forNewDocuments });
+  const productsQuery = trpc.products.list.useQuery(undefined, { select: list => withoutHidden(forDocuments(list)) });
   const listQuery = trpc.purchases.list.useQuery({ invoiceType });
   const ownership = useOwnershipOf("purchase", (listQuery.data ?? []).map(r => r.id));
   const createMutation = trpc.purchases.create.useMutation({
@@ -732,6 +733,7 @@ function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
                               code: (p as any).sku ?? (p as any).code,
                               barcode: (p as any).barcode,
                               unit: (p as any).unit,
+                              stopped: p.stopped,
                               purchasePrice: (p as any).purchasePrice ?? (p as any).costPrice,
                             })) as ProductLookupOption[]}
                             onChange={value => setLines(prev => prev.map((l, idx) => idx === i

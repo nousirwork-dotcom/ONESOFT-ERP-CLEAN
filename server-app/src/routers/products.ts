@@ -5,7 +5,9 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { PRODUCT_EXTRAS, stockTypeOf } from '../../../client-app/src/shared/lib/productExtras.js';
-import { hidesCost } from '../lib/permissions.js';
+import { can, hidesCost, isAdmin, rightsOf } from '../lib/permissions.js';
+import { changeLimits, limitsFor, withLimits } from '../lib/productLimits.js';
+import { sameTarget, type UseLimit } from '../../../client-app/src/shared/lib/productLimits.js';
 import { products, productGroups, taxDefinitions, warehouses } from '../schema.js';
 import { eq, and, or, like, desc, asc, isNotNull, ne, sql } from 'drizzle-orm';
 
@@ -69,6 +71,8 @@ export async function assertPosCategory(id: number | null | undefined, orgId: nu
   if (!rows.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'فئة نقطة البيع غير موجودة' });
 }
 
+const productIds = z.array(z.number().int().positive()).min(1).max(5000);
+
 export const productsRouter = router({
   /** The product's own discount, its limit, and whether automatic discounts leave it alone. */
   setDiscount: protectedProcedure
@@ -80,19 +84,36 @@ export const productsRouter = router({
       return { success: true };
     }),
 
-  /** «توقيف الاستخدام» of products, or back in use. A product's variants go with it. */
-  setStopped: protectedProcedure
-    .input(z.object({ ids: z.array(z.number().int().positive()).min(1).max(5000), stopped: z.boolean(), reason: z.string().trim().max(300).optional() }))
+  /** Every limit on the products, for whoever sets them. */
+  limits: protectedProcedure.query(async ({ ctx }) => {
+    if (!isAdmin(ctx.user) && !can(await rightsOf(ctx.user), 'products', 'edit')) return [];
+    const { rows } = await db.execute(sql`SELECT id, use_limits FROM products WHERE org_id = ${ctx.user.orgId} AND is_active AND use_limits <> '[]'::jsonb`);
+    return rows.map((row) => ({ productId: Number(row.id), limits: row.use_limits as UseLimit[] }));
+  }),
+
+  /** Stops products for, or hides them from, everyone, some users or some branches. */
+  setLimits: protectedProcedure
+    .input(z.object({
+      ids: productIds, kind: z.enum(['stop', 'hide']), reason: z.string().trim().max(300).default(''),
+      /** None of either: everyone. */
+      userIds: z.array(z.number().int().positive()).max(500).default([]), warehouseIds: z.array(z.number().int().positive()).max(500).default([]),
+    }))
     .mutation(async ({ ctx, input }) => {
-      const ids = `{${input.ids.join(',')}}`;
-      const { rowCount } = await db.execute(sql`UPDATE products SET stopped_at = ${input.stopped ? sql`COALESCE(stopped_at, now())` : sql`NULL`}, stop_reason = ${input.stopped ? input.reason || null : null}
-        WHERE org_id = ${ctx.user.orgId} AND is_active AND (id = ANY(${ids}::int[]) OR variant_of = ANY(${ids}::int[]))`);
-      return { count: rowCount ?? 0 };
+      const limit = { kind: input.kind, reason: input.reason, by: ctx.user.name ?? '', at: new Date().toISOString() };
+      const targets = [...input.userIds.map((userId) => ({ userId, warehouseId: null })), ...input.warehouseIds.map((warehouseId) => ({ userId: null, warehouseId }))];
+      const added: UseLimit[] = (targets.length ? targets : [{ userId: null, warehouseId: null }]).map((target) => ({ ...limit, ...target }));
+      return { count: await changeLimits(ctx.user.orgId, input.ids, (now) => withLimits(now, added)) };
     }),
+
+  /** Takes every limit off products, or the one on a user, a branch or everyone. */
+  clearLimits: protectedProcedure
+    .input(z.object({ ids: productIds, target: z.object({ userId: z.number().int().nullable(), warehouseId: z.number().int().nullable() }).optional() }))
+    .mutation(async ({ ctx, input }) => ({ count: await changeLimits(ctx.user.orgId, input.ids, (now) => (input.target ? now.filter((limit) => !sameTarget(limit, input.target as UseLimit)) : [])) })),
 
   getById: protectedProcedure
     .input(z.object({ id: z.number().int().positive() }))
     .query(async ({ ctx, input }) => {
+      if ((await limitsFor(ctx.user)).hidden.has(input.id)) return undefined;
       return db.query.products.findFirst({
         where: and(
           eq(products.id, input.id),
@@ -126,20 +147,23 @@ export const productsRouter = router({
       // A template (its attributes make variants) is not picked on a document: its variants are.
       const { rows: templates } = await db.execute(sql`SELECT p.id FROM products p WHERE p.org_id = ${ctx.user.orgId} AND ${isTemplate(sql`p.id`)}`);
       const ids = new Set(templates.map((t) => Number(t.id)));
-      return list.map((p) => ({ ...p, isTemplate: ids.has(p.id) }));
+      const { hidden, mine } = await limitsFor(ctx.user);
+      return list.filter((p) => !hidden.has(p.id)).map((p) => ({ ...p, isTemplate: ids.has(p.id), useLimits: mine(p.id) }));
     }),
 
   search: protectedProcedure
     .input(z.object({ q: z.string() }))
     .query(async ({ ctx, input }) => {
-      return db.query.products.findMany({
+      const { hidden } = await limitsFor(ctx.user);
+      const found = await db.query.products.findMany({
         where: and(
           eq(products.orgId, ctx.user.orgId),
           eq(products.isActive, true),
           or(like(products.name, `%${input.q}%`), like(products.code, `%${input.q}%`))
         ),
-        limit: 20,
+        limit: 20 + hidden.size,
       });
+      return found.filter((product) => !hidden.has(product.id)).slice(0, 20);
     }),
 
   create: protectedProcedure

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, Ref } from "react";
+import { toast } from "sonner";
 import "./ProductLookupCell.css";
 
 export type ProductLookupOption = {
@@ -13,6 +14,8 @@ export type ProductLookupOption = {
   salePrice?: string | number | null;
   taxRate?: string | number | null;
   itemType?: string | null;
+  /** Why it cannot be chosen («توقيف»): it is shown, and choosing it says so. */
+  stopped?: string;
 };
 
 export type ProductLookupSearch = (
@@ -150,6 +153,11 @@ export default function ProductLookupCell({
   };
 
   const select = (product: ProductLookupOption) => {
+    if (product.stopped) {
+      toast.error(product.stopped, { id: "stopped-product" });
+      requestAnimationFrame(() => internalRef.current?.select());
+      return;
+    }
     setQuery(getDisplayValue(product));
     setOpen(false);
     setHighlighted(0);
@@ -273,7 +281,8 @@ export default function ProductLookupCell({
               onClick={() => select(product)}
             >
               <b>{product.code ?? product.barcode ?? "—"}</b>
-              <span>{product.name}</span>
+              <span style={product.stopped ? { opacity: 0.55 } : undefined}>{product.name}</span>
+              {product.stopped && <small style={{ color: "#b91c1c", fontWeight: 700 }}>موقوف</small>}
               <small>{product.unit ?? "وحدة"}</small>
               {product.barcode && <small className="product-lookup-barcode">{product.barcode}</small>}
             </button>

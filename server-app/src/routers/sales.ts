@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
-import { assertInUse } from '../lib/stoppedProducts.js';
+import { assertInUse, limitsFor } from '../lib/productLimits.js';
 import { eq, and, desc, like, or, inArray, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -754,7 +754,7 @@ export const salesRouter = router({
           throw e;
         }
         await assertNoTemplates(tx, ctx.user.orgId, items.map((item: { productId?: number | null }) => item.productId));
-        await assertInUse(tx, orgId, 'sales', invoiceData.invoiceType, items.map((item) => item.productId));
+        await assertInUse(tx, ctx.user, 'sales', invoiceData.invoiceType, resolvedWarehouseId, items.map((item) => item.productId));
         if (items.length > 0) {
           await tx.insert(salesInvoiceItems).values(
             items.map((item, idx) => ({
@@ -1132,7 +1132,7 @@ export const salesRouter = router({
         if (items || isFinalizing) {
           const saved = (await tx.select({ productId: salesInvoiceItems.productId }).from(salesInvoiceItems).where(eq(salesInvoiceItems.invoiceId, id))).map((item) => item.productId);
           // A draft becoming an invoice is a new sale of everything on it.
-          await assertInUse(tx, ctx.user.orgId, 'sales', rest.invoiceType ?? existing?.invoiceType, items?.map((item) => item.productId) ?? saved, isFinalizing ? [] : saved);
+          await assertInUse(tx, ctx.user, 'sales', rest.invoiceType ?? existing?.invoiceType, resolvedWarehouseId, items?.map((item) => item.productId) ?? saved, isFinalizing ? [] : saved);
         }
         if (items) {
           await tx.delete(salesInvoiceItems).where(eq(salesInvoiceItems.invoiceId, id));
@@ -1733,7 +1733,8 @@ export const salesRouter = router({
   searchProducts: protectedProcedure
     .input(z.object({ q: z.string() }))
     .query(async ({ ctx, input }) => {
-      return db.query.products.findMany({
+      const { hidden } = await limitsFor(ctx.user);
+      const found = await db.query.products.findMany({
         where: and(
           eq(products.orgId, ctx.user.orgId),
           eq(products.isActive, true),
@@ -1742,7 +1743,8 @@ export const salesRouter = router({
             like(products.code, `%${input.q}%`),
           )
         ),
-        limit: 20,
+        limit: 20 + hidden.size,
       });
+      return found.filter((product) => !hidden.has(product.id)).slice(0, 20);
     }),
 });

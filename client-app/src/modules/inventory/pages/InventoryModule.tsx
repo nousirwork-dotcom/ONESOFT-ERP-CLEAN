@@ -21,7 +21,7 @@ import Units from "./Units";
 import ProductGroups from "./ProductGroups";
 import AutoPricing from "./AutoPricing";
 import FreeProducts from "./FreeProducts";
-import StoppedProducts from "./StoppedProducts";
+import ProductLimits from "./ProductLimits";
 import StockVouchers from "./StockVouchers";
 import InventoryCount from "./InventoryCount";
 import InventoryReports from "./InventoryReports";
@@ -82,7 +82,7 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "combos": return <CombosForm />;
     case "auto-pricing": return <AutoPricing />;
     case "free-products": return <FreeProducts />;
-    case "stopped-products": return <StoppedProducts />;
+    case "stopped-products": return <ProductLimits />;
     case "transfer-voucher": return <StockVouchers initialTab="transfer" />;
     case "receipt-voucher": return <StockVouchers initialTab="receipt" />;
     case "issue-voucher": return <StockVouchers initialTab="issue" />;

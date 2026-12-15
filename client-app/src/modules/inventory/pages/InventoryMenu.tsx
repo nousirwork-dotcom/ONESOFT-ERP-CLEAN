@@ -30,7 +30,7 @@ export const menuSections: MenuSection[] = [
       { id: "combos",           label: "خيارات التركيبات",         icon: Layers,    path: "/inv/combos" },
       { id: "auto-pricing",     label: "تسعير الأصناف آلياً",     icon: TrendingUp,path: "/inv/pricing" },
       { id: "free-products",    label: "الأصناف المجانية",         icon: Gift,      path: "/inv/free-products" },
-      { id: "stopped-products", label: "توقيف الأصناف",           icon: Ban,       path: "/inv/stopped-products" },
+      { id: "stopped-products", label: "توقيف وإخفاء الأصناف",     icon: Ban,       path: "/inv/stopped-products" },
     ],
   },
   {

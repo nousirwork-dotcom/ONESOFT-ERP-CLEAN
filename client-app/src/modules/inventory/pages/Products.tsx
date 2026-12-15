@@ -42,7 +42,7 @@ import { useModalAttention } from "@/modules/settings/pages/useModalAttention";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
 import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 import BranchPrices from "./BranchPrices";
-import { StopUseDialog } from "./StoppedProducts";
+import { ProductLimitsDialog } from "./ProductLimits";
 import { onAskedProduct } from "@/shared/lib/askProduct";
 import { PRODUCT_EXTRAS } from "@/shared/lib/productExtras";
 import { smallerPicture } from "@/shared/lib/smallerPicture";
@@ -1972,16 +1972,19 @@ export default function Products() {
   });
   useEffect(() => { let off = () => {}; const wait = setTimeout(() => { off = onAskedProduct(id => openAsked.current(id)); }); return () => { clearTimeout(wait); off(); }; }, []);
 
-  const [stopping, setStopping] = useState(false);
+  const [limiting, setLimiting] = useState(false);
+  const { data: limitRows = [] } = trpc.products.limits.useQuery(undefined, { staleTime: 10000 });
+  const limitsOf = useMemo(() => new Map(limitRows.map(row => [row.productId, row.limits])), [limitRows]);
+  /** «موقوف» or «مخفي» for everyone; "for some" when only on some sellers or branches. */
+  const standing = (id: number) => { const limits = limitsOf.get(id); if (!limits) return null; const whole = limits.find(l => l.userId === null && l.warehouseId === null); return whole ? (whole.kind === "hide" ? "مخفي" : "موقوف") : `${limits.some(l => l.kind === "hide") ? "مخفي" : "موقوف"} على البعض`; };
   // From the whole list: the one shown may be narrowed by a search.
   const { data: everyProduct } = trpc.products.list.useQuery(undefined, { staleTime: 10000, enabled: !!editId });
   const edited = everyProduct?.find(p => p.id === editId);
-  const isStopped = !!edited?.stoppedAt;
   const toolbarTools = useMemo<ToolbarToolItem[]>(() => [
     { id: "activity", label: "نشاط المستخدمين", onClick: () => { toast.info("نشاط المستخدمين"); } },
-    { id: "suspend", label: isStopped ? "إعادة الاستخدام" : "توقيف الاستخدام", enabled: !!edited, disabledReason: "احفظ الصنف أولًا", onClick: () => setStopping(true) },
+    { id: "suspend", label: "توقيف أو إخفاء الصنف", enabled: !!edited, disabledReason: "احفظ الصنف أولًا", onClick: () => setLimiting(true) },
     { id: "permissions", label: "قصر المطالعة على", separatorBefore: true, onClick: () => { toast.info("قصر المطالعة على"); } },
-  ], [edited, isStopped]);
+  ], [edited]);
 
   const toolbarActions = useMemo<ToolbarActionMap>(() => ({
     save: {
@@ -2403,10 +2406,10 @@ export default function Products() {
                     </TableCell>
                     <TableCell>
                       <Badge
-                        variant={p.stoppedAt ? "destructive" : "default"}
+                        variant={standing(p.id) ? "destructive" : "default"}
                         className="text-xs"
                       >
-                        {p.stoppedAt ? "موقوف" : "نشط"}
+                        {standing(p.id) ?? "نشط"}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -2849,7 +2852,7 @@ export default function Products() {
                  background: "var(--tone-F2F0EC)", borderBottom: "1px solid #c7c8c8",
                 display: "flex", justifyContent: "space-between", alignItems: "center",
               }}>
-                <b>{editId ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}{isStopped && <span className="mr-2 rounded bg-destructive px-1.5 py-0.5 text-white">موقوف عن الاستخدام{edited?.stopReason ? `: ${edited.stopReason}` : ""}</span>}</b>
+                <b>{editId ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}{editId && standing(editId) && <span className="mr-2 rounded bg-destructive px-1.5 py-0.5 text-white">{standing(editId)}</span>}</b>
                 <span>{editId ? `رقم السجل: ${editId}` : "سجل جديد"} • {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
               </div>
 
@@ -2892,7 +2895,7 @@ export default function Products() {
         workspaceEl
       )}
 
-      {stopping && edited && <StopUseDialog products={[edited]} stopped={!isStopped} onClose={() => setStopping(false)} />}
+      {limiting && edited && <ProductLimitsDialog products={[edited]} onClose={() => setLimiting(false)} />}
 
       {/* جديد / F1 / إغلاق الشاشة وفيها تعديلات غير محفوظة */}
       <UnsavedChangesDialog
