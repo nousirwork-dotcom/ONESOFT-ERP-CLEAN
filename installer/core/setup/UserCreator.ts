@@ -29,7 +29,12 @@ export class UserCreator {
 
       // ── ضمان دفاعي: تأكّد من وجود الأعمدة الحيوية حتى لو جاءت الـ migrations ناقصة
       // (يحدث عند إعادة التثبيت على قاعدة بيانات فيها بيانات متبقية من محاولة سابقة فاشلة)
-      await client.query(`
+      // Only when one is missing: the table belongs to the schema's owner, and the program's own
+      // role (this connection) may not alter it — on a sound database it has nothing to add.
+      const NEEDED = ['password_status', 'extra_permissions', 'phone_verified_at', 'email_verified_at', 'password_changed_at', 'force_password_change', 'recovery_enabled_phone', 'recovery_enabled_email'];
+      const { rows: present } = await client.query<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = ANY($1)`, [NEEDED]);
+      if (present.length < NEEDED.length) await client.query(`
         ALTER TABLE users
           ADD COLUMN IF NOT EXISTS password_status       VARCHAR(20)  NOT NULL DEFAULT 'set',
           ADD COLUMN IF NOT EXISTS extra_permissions     JSONB                 DEFAULT '{}'::jsonb,
