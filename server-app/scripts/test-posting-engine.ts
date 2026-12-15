@@ -580,7 +580,9 @@ async function main() {
       const adjustOut = await createJournal('stock_issue_items', 'AD', { inventoryAccountId: acc.get('1300'), cogsAccountId: acc.get('5100') });
       const adjustIn = await createJournal('stock_receipt_items', 'AR', { inventoryAccountId: acc.get('1300'), purchaseAccountId: acc.get('5000') });
       await q(client, 'UPDATE document_journals SET warehouse_id = $2 WHERE id = ANY($1)', [[adjustOut, adjustIn], wh3]);
-      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify({ adjustIssueBookId: adjustOut, adjustReceiptBookId: adjustIn })]);
+      // As any book: its «دفتر مستند المخزون» names the issue book; the receipt book is its counterpart (same warehouse, same category).
+      await q(client, "UPDATE document_journals SET options_config = '{\"category\": \"ضبط مخزون\"}' WHERE id = ANY($1)", [[adjustOut, adjustIn]]);
+      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify({ inventoryDocType: 'stock_issue_items', inventoryDocBookId: adjustOut })]);
       await caller.inventoryCount.post({ id: countId });
       const vouchers = (await q(client, "SELECT v.id, v.type, v.voucher_number, v.source_journal_id, v.total_cost, v.generated_journal_entry_id FROM stock_vouchers v WHERE v.source_doc_type = 'inventory_count' AND v.source_doc_id = $1", [countId])).rows;
       assert(vouchers.length === 1 && vouchers[0].type === 'issue' && vouchers[0].source_journal_id === adjustOut && vouchers[0].voucher_number === 'AD0001' && Number(vouchers[0].total_cost) === 30,
@@ -665,7 +667,8 @@ async function main() {
       await q(client, 'UPDATE products SET sale_price = 15 WHERE id = $1', [item3]);
       const priceAccount = acc.get('4100')!;
       const config = (await q(client, 'SELECT issuance_config FROM document_journals WHERE id = $1', [countBook])).rows[0].issuance_config;
-      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify({ ...config, priceAtSale: true, priceDiffAccountId: priceAccount })]);
+      // The sale price values the count when its book has the link «فرق تسعير الجرد».
+      await q(client, 'UPDATE document_journals SET payment_types_config = $2 WHERE id = $1', [countBook, JSON.stringify({ accountLinks: [{ postingName: 'COUNT_PRICE_DIFF', postingSide: 'credit', accountId: priceAccount }] })]);
       const sheet2 = await caller.inventoryCount.create({ warehouseId: wh3 });
       const got = await caller.inventoryCount.get({ id: sheet2 });
       const mine = got.items.find((i) => i.productId === item3)!;
@@ -685,7 +688,7 @@ async function main() {
       await caller.inventoryCount.unpost({ id: sheet2 });
       await caller.inventoryCount.reopen({ id: sheet2 });
       await caller.inventoryCount.delete({ id: sheet2 });
-      await q(client, 'UPDATE document_journals SET issuance_config = $2 WHERE id = $1', [countBook, JSON.stringify(config)]);
+      await q(client, 'UPDATE document_journals SET issuance_config = $2, payment_types_config = NULL WHERE id = $1', [countBook, JSON.stringify(config)]);
     }
     pass('count sheet places, sale price valuation, count result and item movements');
 

@@ -6,8 +6,10 @@ import {
 } from '../schema.js';
 import { averageCostForPosting } from './costing.js';
 import { enterPostingMode } from './postingMode.js';
-import { insertJournalEntry, reserveDocumentNumber, validateAccounts, type DbClient } from './PostingEngine.js';
+import { insertJournalEntry, reserveDocumentNumber, validateAccounts, type AccountLinkConfig, type DbClient, type PaymentTypesConfig } from './PostingEngine.js';
 import { requiredStockAccounts, stockAccounts } from './bookLinks.js';
+import { bookTable } from '../../../client-app/src/shared/lib/bookLinks.js';
+import { categoryOf } from '../../../client-app/src/shared/lib/bookCategories.js';
 import { moveQuantity } from './stockVoucherPosting.js';
 import type { PostingHooks, PostingUser } from './documentPosters.js';
 
@@ -94,26 +96,44 @@ type Priced = { productId: number; productName: string; quantity: number; unitCo
 const markupOf = (lines: Priced[]) => lines.reduce((sum, line) => sum + line.quantity * Math.max(line.salePrice - line.unitCost, 0), 0);
 
 /** The count book's «تقييم بسعر البيع»: its price difference account, or null when it values at cost. */
-async function salePricing(tx: DbClient, count: Count) {
+export async function salePricing(tx: DbClient, count: Pick<Count, 'journalId' | 'orgId'>, check = true) {
   if (!count.journalId) return null;
   const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, count.orgId)) });
-  const config = (book?.issuanceConfig ?? {}) as { priceAtSale?: unknown; priceDiffAccountId?: unknown };
-  if (config.priceAtSale !== true) return null;
-  const account = Number(config.priceDiffAccountId);
-  if (!account) throw new Error('حدد «حساب فرق تسعير الجرد» في دفتر الجرد، أو ألغِ تقييم الجرد بسعر البيع');
-  await validateAccounts([account], tx);
+  if (!book) return null;
+  // The count book's link «فرق تسعير الجرد» (its accounting links, as any book's): with it, the sale price values the count.
+  const { links } = bookTable<AccountLinkConfig>(book.paymentTypesConfig as PaymentTypesConfig | null, book.docType);
+  const link = links.find((line) => String(line.postingName ?? '').trim().toUpperCase() === PRICE_DIFF);
+  if (!link) return null;
+  const account = Number(link.accountId);
+  if (!account) throw new Error('سطر «فرق تسعير الجرد» في روابط دفتر الجرد بلا حساب: حدد الحساب أو احذف السطر');
+  if (check) await validateAccounts([account], tx);
   return account;
 }
+/** The accounting link that values a count at the sale price. */
+export const PRICE_DIFF = 'COUNT_PRICE_DIFF';
 
 /** The «ضبط مخزون» books of the count's book: null when it names none. */
-async function adjustmentBooks(tx: DbClient, count: Count) {
+/**
+ * The «ضبط مخزون» books of the count's book: the one its «دفتر مستند المخزون»
+ * names, and its counterpart, the book of the other way in the same warehouse
+ * with the same category. Null when it names none.
+ */
+export async function adjustmentBooks(tx: DbClient, count: Pick<Count, 'journalId' | 'orgId' | 'warehouseId'>) {
   if (!count.journalId) return null;
   const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, count.orgId)) });
-  const config = (book?.issuanceConfig ?? {}) as { adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown };
-  const ids = { out: Number(config.adjustIssueBookId) || 0, in: Number(config.adjustReceiptBookId) || 0 };
+  const config = (book?.issuanceConfig ?? {}) as { inventoryDocType?: unknown; inventoryDocBookId?: unknown; adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown };
+  const named = Number(config.inventoryDocBookId) || 0;
+  const ids = {
+    out: config.inventoryDocType === 'stock_issue_items' ? named : Number(config.adjustIssueBookId) || 0,
+    in: config.inventoryDocType === 'stock_receipt_items' ? named : Number(config.adjustReceiptBookId) || 0,
+  };
   if (!ids.out && !ids.in) return null;
-  const books = await tx.query.documentJournals.findMany({ where: and(eq(documentJournals.orgId, count.orgId), inArray(documentJournals.id, [ids.out, ids.in].filter(Boolean))) });
-  return { out: books.find((b) => b.id === ids.out) ?? null, in: books.find((b) => b.id === ids.in) ?? null };
+  const books = await tx.query.documentJournals.findMany({ where: and(eq(documentJournals.orgId, count.orgId), eq(documentJournals.isActive, true)) });
+  const byId = (id: number) => books.find((b) => b.id === id) ?? null;
+  const counterpart = (of: Book | null, docType: string) => (of ? books.find((b) => b.docType === docType && b.warehouseId === of.warehouseId && categoryOf(b) === categoryOf(of)) ?? null : null);
+  const out = ids.out ? byId(ids.out) : null;
+  const inBook = ids.in ? byId(ids.in) : null;
+  return { out: out ?? counterpart(inBook, 'stock_issue_items'), in: inBook ?? counterpart(out, 'stock_receipt_items') };
 }
 
 /** One «ضبط مخزون» voucher and its entry. The stock moved when the count was saved. */

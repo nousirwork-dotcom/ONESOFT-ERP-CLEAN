@@ -55,6 +55,7 @@ const SEED_FIELDS = [
   { code: 'LINE_TOTAL',      nameAr: 'إجمالي السطر',           nameEn: 'Line Total',        fieldType: 'Amount',   category: 'Item Fields',      isSystem: true },
   // Inventory Fields
   { code: 'STOCK_QTY',       nameAr: 'كمية المخزون',           nameEn: 'Stock Quantity',    fieldType: 'Number',   category: 'Inventory Fields', isSystem: true },
+  { code: 'COUNT_PRICE_DIFF', nameAr: 'فرق تسعير الجرد',       nameEn: 'Count Price Difference', fieldType: 'Amount', category: 'Inventory Fields', isSystem: true },
   { code: 'AVAILABLE_QTY',   nameAr: 'الكمية المتاحة',         nameEn: 'Available Qty',     fieldType: 'Number',   category: 'Inventory Fields', isSystem: true },
   // System Fields
   { code: 'USER_NAME',       nameAr: 'اسم المستخدم',           nameEn: 'User Name',         fieldType: 'User',     category: 'System Fields',    isSystem: true },

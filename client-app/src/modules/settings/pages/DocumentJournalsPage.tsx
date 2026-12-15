@@ -56,10 +56,6 @@ type JournalForm = {
   taxAccountId: string; discountAccountId: string;
   issuanceJournalType: string; issuanceJournalBookId: string;
   issuanceInventoryDocType: string; issuanceInventoryDocBookId: string;
-  /** A count's «ضبط مخزون» books: what is short is issued on one, what is over received on the other. */
-  adjustIssueBookId: string; adjustReceiptBookId: string;
-  /** «تقييم الجرد بسعر البيع» and its «فرق تسعير الجرد» account. */
-  priceAtSale: boolean; priceDiffAccountId: number | null;
   printPageSize: string; thermalPrint: boolean; thermalWidth: string;
   trackQuantity: boolean; noTax: boolean; salesmanStats: boolean;
   itemStats: boolean; customerSupplierStats: boolean;
@@ -124,7 +120,7 @@ const EMPTY: JournalForm = {
   salesAccountId: "", cashAccountId: "", creditAccountId: "",
   taxAccountId: "", discountAccountId: "",
   issuanceJournalType: "", issuanceJournalBookId: "",
-  issuanceInventoryDocType: "", issuanceInventoryDocBookId: "", adjustIssueBookId: "", adjustReceiptBookId: "", priceAtSale: false, priceDiffAccountId: null,
+  issuanceInventoryDocType: "", issuanceInventoryDocBookId: "",
   printPageSize: "A4", thermalPrint: false, thermalWidth: "80mm",
   trackQuantity: false, noTax: false, salesmanStats: false,
   itemStats: false, customerSupplierStats: false,
@@ -608,10 +604,6 @@ function dbToForm(j: DBJournal): JournalForm {
     issuanceJournalBookId:     ic.journalBookId          ?? "",
     issuanceInventoryDocType:  ic.inventoryDocType       ?? "",
     issuanceInventoryDocBookId:ic.inventoryDocBookId     ?? "",
-    adjustIssueBookId:         ic.adjustIssueBookId != null ? String(ic.adjustIssueBookId) : "",
-    priceAtSale:               ic.priceAtSale === true,
-    priceDiffAccountId:        ic.priceDiffAccountId ? Number(ic.priceDiffAccountId) : null,
-    adjustReceiptBookId:       ic.adjustReceiptBookId != null ? String(ic.adjustReceiptBookId) : "",
     printPageSize:       oc.printPageSize       ?? "A4",
     thermalPrint:        oc.thermalPrint        ?? false,
     thermalWidth:        oc.thermalWidth        ?? "80mm",
@@ -906,17 +898,11 @@ export default function DocumentJournalsPage() {
       taxAccountId:      form.taxAccountId      ? parseInt(form.taxAccountId)      : null,
       discountAccountId: form.discountAccountId ? parseInt(form.discountAccountId) : null,
       requireCustomer:   form.requireCustomer,
-      issuanceConfig:    (form.issuanceJournalType || form.issuanceJournalBookId || form.issuanceInventoryDocType || form.issuanceInventoryDocBookId || form.adjustIssueBookId || form.adjustReceiptBookId || form.priceAtSale) ? {
+      issuanceConfig:    (form.issuanceJournalType || form.issuanceJournalBookId || form.issuanceInventoryDocType || form.issuanceInventoryDocBookId) ? {
         journalEntryType: form.issuanceJournalType      || null,
         journalBookId:    form.issuanceJournalBookId    || null,
         inventoryDocType: form.issuanceInventoryDocType || null,
         inventoryDocBookId: form.issuanceInventoryDocBookId || null,
-        ...((form.docType || selectedType) === "inventory_count" ? {
-          adjustIssueBookId: form.adjustIssueBookId ? Number(form.adjustIssueBookId) : null,
-          adjustReceiptBookId: form.adjustReceiptBookId ? Number(form.adjustReceiptBookId) : null,
-          priceAtSale: form.priceAtSale,
-          priceDiffAccountId: form.priceAtSale ? form.priceDiffAccountId : null,
-        } : {}),
       } : null,
       optionsConfig: {
         printPageSize:            form.printPageSize,
@@ -1779,35 +1765,6 @@ export default function DocumentJournalsPage() {
                     </FS>
                   </R>
                 </div>
-                {(form.docType || selectedType) === "inventory_count" && (
-                  <div className="mt-3 border-t border-border pt-3">
-                    <p className="mb-2 text-[11px] text-muted-foreground">عند ترحيل الجرد يُصدَر بالعجز سند صرف وبالزيادة سند توريد على دفتري ضبط المخزون، وقيد كل سند من روابط دفتره. بدونهما يُرحَّل الجرد بقيد واحد للفرق من روابط دفتر الجرد.</p>
-                    <div className="grid grid-cols-2 gap-x-5 gap-y-2.5">
-                      {([["adjustIssueBookId", "ضبط مخزون - صرف (العجز)", "stock_issue_items"], ["adjustReceiptBookId", "ضبط مخزون - توريد (الزيادة)", "stock_receipt_items"]] as const).map(([key, label, type]) => (
-                        <R key={key} label={label} lw={145}>
-                          <FS id={key} value={form[key] || NONE} onValueChange={v => set(key, v === NONE ? "" : v)}>
-                            <SelectItem value={NONE}>بدون</SelectItem>
-                            {allJournals.filter(j => j.docType === type && (!form.warehouse || String((j as any).warehouseId ?? "") === form.warehouse)).map(j => (
-                              <SelectItem key={j.id} value={String(j.id)}>{j.numberPrefix ? `${j.numberPrefix} — ${j.name}` : j.name}</SelectItem>
-                            ))}
-                          </FS>
-                        </R>
-                      ))}
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5">
-                      <label className="col-span-2 flex items-center gap-2 text-[12px] cursor-pointer">
-                        <input type="checkbox" checked={form.priceAtSale} onChange={e => set("priceAtSale", e.target.checked)} />
-                        تقييم فروقات الجرد بسعر البيع
-                      </label>
-                      {form.priceAtSale && <>
-                        <R label="حساب فرق تسعير الجرد" lw={145}>
-                          <AccCodeSearch allAccounts={chartAccounts as any[]} selectedId={form.priceDiffAccountId} onChange={v => set("priceDiffAccountId", v)} />
-                        </R>
-                        <p className="col-span-2 text-[11px] text-muted-foreground">قيد المخزون يفضل بالتكلفة. ومعاه في نفس القيد: العجز مدين حساب الجرد ودائن «فرق تسعير الجرد»، والزيادة بالعكس، بمبلغ الكمية × (سعر البيع من غير ضريبة − التكلفة). الصنف اللي سعر بيعه مش أعلى من تكلفته مالوش فرق.</p>
-                      </>}
-                    </div>
-                  </div>
-                )}
                 {missingIssued.length > 0 && <p role="alert" className="mt-3 text-[12px] text-destructive">مطلوب: {missingIssued.map(key => ISSUED_FIELDS[key]).join("، ")}. منها يأخذ القيد وسند المخزون رقميهما، وبدونها لا تُرحَّل فواتير الدفتر.</p>}
               </P>
             </div>

@@ -5,7 +5,7 @@
  * warehouse and its category. A book that invoices issue their vouchers into
  * has a category too; without one, it is the cost of what invoices take out.
  */
-type Book = { id: number; docType: string; optionsConfig?: unknown; issuanceConfig?: unknown };
+type Book = { id: number; docType: string; optionsConfig?: unknown; issuanceConfig?: unknown; warehouseId?: number | null };
 
 /** The stock books a category is given to, and what one without a category is. */
 export const DEFAULT_CATEGORY: Record<string, string> = {
@@ -37,7 +37,18 @@ export const categoryOf = (book: Pick<Book, "docType" | "optionsConfig">, system
   ownCategory(book) || (system ? SYSTEM_CATEGORY[book.docType] : "") || DEFAULT_CATEGORY[book.docType] || "";
 
 /** The books invoices issue their stock vouchers into, and counts their «ضبط مخزون». */
-export const systemBookIds = (books: Array<Pick<Book, "issuanceConfig">>) => new Set(books.flatMap(book => {
-  const config = (book.issuanceConfig ?? {}) as { inventoryDocBookId?: unknown; adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown };
-  return [config.inventoryDocBookId, config.adjustIssueBookId, config.adjustReceiptBookId].map(Number).filter(id => id > 0);
-}));
+export const systemBookIds = (books: Array<Pick<Book, "issuanceConfig"> & Partial<Book>>) => {
+  const named = books.flatMap(book => {
+    const config = (book.issuanceConfig ?? {}) as { inventoryDocBookId?: unknown; adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown };
+    const ids = [config.inventoryDocBookId, config.adjustIssueBookId, config.adjustReceiptBookId].map(Number).filter(id => id > 0);
+    // A count's «ضبط مخزون» book brings its counterpart: the other way, same warehouse, same category.
+    if (book.docType !== "inventory_count") return ids;
+    return ids.flatMap(id => {
+      const of = books.find(b => b.id === id);
+      if (!of?.docType) return [id];
+      const other = of.docType === "stock_issue_items" ? "stock_receipt_items" : "stock_issue_items";
+      return [id, ...books.filter(b => b.docType === other && b.warehouseId === of.warehouseId && categoryOf(b as Book) === categoryOf(of as Book)).map(b => b.id!)];
+    });
+  });
+  return new Set(named);
+};

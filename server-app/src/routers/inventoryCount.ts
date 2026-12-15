@@ -8,7 +8,7 @@ import { documentJournals, inventory, inventoryCountItems, inventoryCounts, prod
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
-import { countDay, lockCount, removeCountEffects, saveCountEffects } from '../services/countPosting.js';
+import { adjustmentBooks, countDay, lockCount, removeCountEffects, salePricing, saveCountEffects } from '../services/countPosting.js';
 import { today as todayISO } from '../services/fiscalYears.js';
 import { isTemplate } from '../lib/variants.js';
 
@@ -82,9 +82,10 @@ export const inventoryCountRouter = router({
       GROUP BY p.id`) as unknown as { rows: Array<{ id: number; live: string; unposted: string; unpostedAtDate: string; cost: string; price: string; code: string | null; unit: string | null; shelf: string | null; turn: number | null }> }).rows.map((row) => [Number(row.id), row]));
     // What posting will issue, shown before it: the «ضبط مخزون» books and whether the sale price values it.
     const book = count.journalId ? await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, count.journalId), eq(documentJournals.orgId, ctx.user.orgId)) }) : null;
-    const config = (book?.issuanceConfig ?? {}) as { adjustIssueBookId?: unknown; adjustReceiptBookId?: unknown; priceAtSale?: unknown };
-    const bookOf = async (id: unknown) => (Number(id) ? (await db.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, Number(id)), eq(documentJournals.orgId, ctx.user.orgId)), columns: { id: true, name: true, numberPrefix: true } })) ?? null : null);
-    const issued = { out: await bookOf(config.adjustIssueBookId), in: await bookOf(config.adjustReceiptBookId), book: book?.name ?? null, atSale: config.priceAtSale === true };
+    const adjusting = await adjustmentBooks(db, count);
+    const brief = (b: { id: number; name: string; numberPrefix: string | null } | null | undefined) => (b ? { id: b.id, name: b.name, numberPrefix: b.numberPrefix } : null);
+    const atSale = await salePricing(db, count, false).then((account) => account !== null, () => true);
+    const issued = { out: brief(adjusting?.out), in: brief(adjusting?.in), book: book?.name ?? null, atSale };
     // The vouchers and entries it issued, once posted.
     const vouchers = (await db.execute(sql`
       SELECT v.id, v.type, v.voucher_number AS number, v.total_cost AS total, e.entry_number AS entry
