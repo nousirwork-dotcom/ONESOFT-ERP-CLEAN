@@ -106,7 +106,7 @@ export default function InventoryModule() {
   const [activeId, setActiveId] = useState("products-list");
 
   return (
-    <ModuleShell title="المخزون" icon={Warehouse} sections={menuSections} activeId={activeId} onSelect={setActiveId} openSections={["products-section", "vouchers-section"]}>
+    <ModuleShell title="المخزون" icon={Warehouse} sections={menuSections} activeId={activeId} onSelect={setActiveId} openSections={["vouchers-section", "settings-section"]}>
       <InventoryContent activeId={activeId} />
     </ModuleShell>
   );

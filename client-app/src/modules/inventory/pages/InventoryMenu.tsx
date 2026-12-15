@@ -1,5 +1,5 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
-import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, RefreshCw, BarChart3 } from "lucide-react";
+import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, RefreshCw, BarChart3, Settings } from "lucide-react";
 
 type MenuChild = {
   id: string;
@@ -17,21 +17,10 @@ type MenuSection = {
 
 export const menuSections: MenuSection[] = [
   {
-    id: "products-section",
+    id: "products-list",
     label: "الأصناف",
     icon: Package,
-    children: [
-      { id: "products-list",    label: "دليل الأصناف",          icon: Package,   path: "/inv/products" },
-      { id: "units",            label: "وحدات الأصناف",          icon: Ruler,     path: "/inv/units" },
-      { id: "product-groups",   label: "مجموعات الأصناف",        icon: Layers,    path: "/inv/groups" },
-      { id: "categories",       label: "فئات الأصناف",            icon: Tag,       path: "/inv/categories" },
-      { id: "attributes",       label: "الخصائص",                 icon: Tag,       path: "/inv/attributes" },
-      { id: "variants",         label: "متغيرات الأصناف",          icon: Layers,    path: "/inv/variants" },
-      { id: "combos",           label: "خيارات التركيبات",         icon: Layers,    path: "/inv/combos" },
-      { id: "auto-pricing",     label: "تسعير الأصناف آلياً",     icon: TrendingUp,path: "/inv/pricing" },
-      { id: "free-products",    label: "الأصناف المجانية",         icon: Gift,      path: "/inv/free-products" },
-      { id: "stopped-products", label: "توقيف وإخفاء الأصناف",     icon: Ban,       path: "/inv/stopped-products" },
-    ],
+    path: "/inv/products",
   },
   {
     id: "vouchers-section",
@@ -66,6 +55,22 @@ export const menuSections: MenuSection[] = [
     children: [
       { id: "stock-reports",   label: "تقارير المخزون والأصناف", icon: BarChart3, path: "/inv/stock-reports" },
       { id: "voucher-reports", label: "تقارير سندات المخزن",     icon: FileText,  path: "/inv/voucher-reports" },
+    ],
+  },
+  {
+    id: "settings-section",
+    label: "الإعدادات",
+    icon: Settings,
+    children: [
+      { id: "units",            label: "وحدات الأصناف",          icon: Ruler,     path: "/inv/units" },
+      { id: "product-groups",   label: "مجموعات الأصناف",        icon: Layers,    path: "/inv/groups" },
+      { id: "categories",       label: "فئات الأصناف",            icon: Tag,       path: "/inv/categories" },
+      { id: "attributes",       label: "الخصائص",                 icon: Tag,       path: "/inv/attributes" },
+      { id: "variants",         label: "متغيرات الأصناف",          icon: Layers,    path: "/inv/variants" },
+      { id: "combos",           label: "خيارات التركيبات",         icon: Layers,    path: "/inv/combos" },
+      { id: "auto-pricing",     label: "تسعير الأصناف آلياً",     icon: TrendingUp,path: "/inv/pricing" },
+      { id: "free-products",    label: "الأصناف المجانية",         icon: Gift,      path: "/inv/free-products" },
+      { id: "stopped-products", label: "توقيف وإخفاء الأصناف",     icon: Ban,       path: "/inv/stopped-products" },
     ],
   },
 ];
