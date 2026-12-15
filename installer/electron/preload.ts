@@ -45,7 +45,7 @@ contextBridge.exposeInMainWorld('installer', {
   // Config
   getConfig:     ()            => ipcRenderer.invoke('config:get'),
   saveConfig:    (cfg: unknown) => ipcRenderer.invoke('config:save', cfg),
-  verifyConfig:  ()            => ipcRenderer.invoke('backend:verify-config'),
+  verifyConfig:  (admin?: { user: string; password: string }) => ipcRenderer.invoke('backend:verify-config', admin),
   clearConfig:   ()            => ipcRenderer.invoke('backend:clear-config'),
 
   // Upgrade

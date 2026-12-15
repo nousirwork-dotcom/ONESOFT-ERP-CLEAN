@@ -69,7 +69,7 @@ interface InstallerAPI {
   // Config
   getConfig:     () => Promise<import('../core/types').OneSoftConfig | null>;
   saveConfig:    (cfg: Partial<import('../core/types').OneSoftConfig>) => Promise<{ ok: boolean }>;
-  verifyConfig:  () => Promise<{ ok: boolean; detail?: string; configPath?: string; ms?: number } | null>;
+  verifyConfig:  (admin?: { user: string; password: string }) => Promise<{ ok: boolean; detail?: string; configPath?: string; ms?: number } | null>;
   clearConfig:   () => Promise<{ ok: boolean; detail?: string }>;
 
   // Upgrade

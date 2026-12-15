@@ -62,7 +62,7 @@ export function registerServicesIpc(ipc: IpcMain, win: BrowserWindow | null) {
   });
 
   // ── اختبار تجريبي: التحقق من صحة الإعدادات المحفوظة قبل تثبيت الخدمة ────
-  ipc.handle('backend:verify-config', async () => {
+  ipc.handle('backend:verify-config', async (_event: unknown, admin?: { user?: string; password?: string }) => {
     const start = Date.now();
     try {
       if (!ConfigManager.exists()) {
@@ -121,6 +121,23 @@ export function registerServicesIpc(ipc: IpcMain, win: BrowserWindow | null) {
       const raw = e instanceof Error ? e.message : String(e);
       const ms  = Date.now() - start;
       emit({ level: 'error', message: `❌ فشل الاختبار: ${raw}`, timestamp: new Date().toISOString() });
+
+      // A fresh install on a PostgreSQL already there: the program's own role (onesoft_app) is
+      // made later, by provisioning, with a password of its own — so it cannot sign in yet. With
+      // the administrator's credentials of this step (never stored), that is told from a wrong one.
+      if (raw.toLowerCase().includes('password authentication failed') && admin?.user && admin.password) {
+        try {
+          const cfg = ConfigManager.load(); const db = cfg.database;
+          const adminPool = new Pool({ host: db.host, port: db.port, database: 'postgres', user: admin.user, password: admin.password, connectionTimeoutMillis: 8000, max: 1 });
+          try {
+            const { rows } = await adminPool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [db.user]);
+            if (!rows.length) {
+              emit({ level: 'success', message: `✅ الإعدادات محفوظة — المستخدم "${db.user}" يُنشأ في خطوة قاعدة البيانات`, timestamp: new Date().toISOString() });
+              return { ok: true, detail: `الإعدادات صحيحة — مستخدم البرنامج "${db.user}" يُنشأ عند إعداد قاعدة البيانات`, configPath: ConfigManager.getConfigPath(), dbUser: db.user, dbHost: db.host, dbPort: db.port, dbName: db.name, ms: Date.now() - start };
+            }
+          } finally { await adminPool.end().catch(() => {}); }
+        } catch { /* the administrator could not sign in either: the error below stands */ }
+      }
 
       let detail = `فشل الاتصال: ${raw}`;
       let hint   = 'راجع ملف الإعدادات وتأكد من صحة بيانات قاعدة البيانات';

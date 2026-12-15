@@ -189,7 +189,8 @@ export default function Step06DatabaseMode() {
     setVerifyState('running');
 
     try {
-      const verify = await (window.installer as any)?.verifyConfig?.() ?? null;
+      // The administrator's credentials of this step, so a role still to be made is not a wrong password.
+      const verify = await (window.installer as any)?.verifyConfig?.({ user: dbOpts.user, password: dbOpts.password }) ?? null;
       if (verify?.ok) {
         setVerifyState('ok');
         setConfigPath(verify.configPath ?? null);
