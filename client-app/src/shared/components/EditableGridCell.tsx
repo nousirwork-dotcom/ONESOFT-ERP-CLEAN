@@ -236,8 +236,11 @@ export default function EditableGridCell({
       event.preventDefault();
       setSelectionMode();
       if (event.target instanceof HTMLInputElement) inputElement.current = event.target;
-      // The first click is selection only. Do not focus or select the input:
-      // the second click must enter edit mode at the browser's click position.
+      // The first click selects. The input takes the focus, still read-only, so the
+      // first key typed starts editing (and a lookup's search); the caret is not
+      // placed, so the second click still enters edit mode at the click position.
+      const input = inputElement.current;
+      requestAnimationFrame(() => input?.focus({ preventScroll: true }));
       return;
     }
     if (!editingRef.current) {
