@@ -338,7 +338,8 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/cfg/system-info":            CfgSystemInfoTab,
   "/cfg/service-management":     CfgServiceManagementTab,
   "/cfg/updates":                CfgUpdatesTab,
-  "/dev/source-code":            SourceCodeViewerPage,
+  // A developer's tool, not in a customer's program.
+  ...(import.meta.env.DEV ? { "/dev/source-code": SourceCodeViewerPage } : {}),
   "/cfg/branding":               BrandingSettingsPage,
   "/cfg/license":                LicenseActivationPage,
 };

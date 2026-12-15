@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
 import fs from 'fs';
 import path from 'path';
@@ -53,11 +54,18 @@ function buildTree(dir: string, relBase: string): FileNode[] {
   return nodes;
 }
 
+/**
+ * A developer's tool: on a customer's installation (production) it answers nothing, whoever asks —
+ * the program's source is not theirs to read, even where it happens to be on the disk.
+ */
+function assertDevelopment(role: string | undefined) {
+  if ((process.env['NODE_ENV'] ?? 'development') === 'production') throw new TRPCError({ code: 'NOT_FOUND', message: 'غير متاح' });
+  if (role !== 'superadmin' && role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN', message: 'غير مصرح' });
+}
+
 export const sourceCodeRouter = router({
   getTree: protectedProcedure.query(async ({ ctx }) => {
-    if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') {
-      throw new Error('غير مصرح');
-    }
+    assertDevelopment(ctx.user?.role);
     return ALLOWED_DIRS.map(dir => {
       const fullDir = path.join(ROOT, dir);
       const parts   = dir.split('/');
@@ -73,9 +81,7 @@ export const sourceCodeRouter = router({
   getFile: protectedProcedure
     .input(z.object({ filePath: z.string().max(300) }))
     .query(async ({ ctx, input }) => {
-      if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') {
-        throw new Error('غير مصرح');
-      }
+      assertDevelopment(ctx.user?.role);
 
       const allowed = ALLOWED_DIRS.some(d => input.filePath.startsWith(d + '/') || input.filePath === d);
       if (!allowed) throw new Error('مسار غير مسموح');
@@ -96,9 +102,7 @@ export const sourceCodeRouter = router({
   search: protectedProcedure
     .input(z.object({ query: z.string().max(100) }))
     .query(async ({ ctx, input }) => {
-      if (ctx.user?.role !== 'superadmin' && ctx.user?.role !== 'admin') {
-        throw new Error('غير مصرح');
-      }
+      assertDevelopment(ctx.user?.role);
       if (!input.query.trim()) return [];
 
       const results: { path: string; line: number; text: string }[] = [];

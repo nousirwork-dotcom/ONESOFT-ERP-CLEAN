@@ -53,13 +53,13 @@ export default function SuperAdminPage() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <button
+          {import.meta.env.DEV && <button
             onClick={() => window.location.href = '/dev/source-code'}
             title="مستعرض الكود البرمجي"
             style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: 8, padding: '6px 14px', color: '#94a3b8', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <span style={{ fontSize: 14 }}>🗂️</span> مستعرض الكود
-          </button>
+          </button>}
           <button
             onClick={async () => { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); window.location.href = '/login'; }}
             className="text-sm text-slate-400 hover:text-white transition"
