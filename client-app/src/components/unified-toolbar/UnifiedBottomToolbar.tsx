@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { cardUnderFocus, hasCard } from "./FocusedEntityRegistry";
 import { createPortal } from "react-dom";
 import {
   DEFAULT_DOCUMENT_TOOLS,
@@ -73,6 +74,7 @@ export function UnifiedBottomToolbar({
   className = "",
   compact = false,
 }: UnifiedBottomToolbarProps) {
+  const registry = useFocusedEntityRegistrySafe();
   const { focusedEntity, previewFocusedEntity } = useFocusedEntityRegistrySafe();
   const [toolsOpen, setToolsOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -143,8 +145,11 @@ export function UnifiedBottomToolbar({
       setToolsOpen((current) => !current);
       return;
     }
+    // «معاينة»: the card of the field the user stands on, before the screen's own preview.
+    if (actionId === "preview" && (cardUnderFocus() || hasCard(focusedEntity))) { setToolsOpen(false); registry.previewFocusedEntity(); return; }
     if (!canExecuteAction(actionId, actions)) return;
     setToolsOpen(false);
+    if (actionId === "preview") { registry.previewFocusedEntity(() => void actions.preview?.onClick?.()); return; }
     await actions[actionId]?.onClick?.();
   }
 
@@ -169,7 +174,7 @@ export function UnifiedBottomToolbar({
                   item.id === "tools"
                     ? toolsEnabled
                      : item.id === "preview"
-                       ? canExecuteAction(item.id, actions) && !!focusedEntity
+                       ? canExecuteAction(item.id, actions) || hasCard(focusedEntity)
                        : canExecuteAction(item.id, actions);
 
                 const isActive =
@@ -178,8 +183,8 @@ export function UnifiedBottomToolbar({
                  const disabledReason =
                   item.id === "tools" && tools.length === 0
                     ? "لا توجد أدوات متاحة في هذه الشاشة"
-                     : item.id === "preview" && !focusedEntity
-                       ? "لا يوجد سجل مرتبط بالحقل الحالي"
+                     : item.id === "preview" && !hasCard(focusedEntity) && !canExecuteAction(item.id, actions)
+                       ? "قف على حقل له كارت (صنف، حساب، عميل، مورد، دفتر، مخزن)"
                     : getDisabledReason(item.id, actions);
 
                 return (

@@ -732,7 +732,8 @@ export default function DocumentJournalsPage() {
   useEffect(() => {
     if (!djpIntentRef.current?.editId || allJournals.length === 0) return;
     const j = allJournals.find(jj => jj.id === djpIntentRef.current!.editId);
-    if (j) { recordNavigationRef.current?.(j.id); }
+    // Only the book may be named (from «معاينة»): its type comes from it.
+    if (j) { setSelectedType(j.docType); setTimeout(() => recordNavigationRef.current?.(j.id), 60); }
     djpIntentRef.current = null;
   }, [allJournals]);
 
@@ -743,7 +744,7 @@ export default function DocumentJournalsPage() {
       if (detail.docType) setSelectedType(detail.docType);
       if (detail.editId) {
         const j = allJournals.find(jj => jj.id === detail.editId);
-        if (j) { recordNavigationRef.current?.(j.id); }
+        if (j) { setSelectedType(j.docType); setTimeout(() => recordNavigationRef.current?.(j.id), 60); }
         else { djpIntentRef.current = detail; }
       }
     };

@@ -12,6 +12,24 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dial
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { ProductCard, productToForm, type ProductForm } from "@/modules/inventory/pages/Products";
+import { AccountCardBody } from "@/modules/accounting/pages/AccountCard";
+import { ToolbarActionsProvider } from "./ToolbarActionsContext";
+import { WorkWindowToolbarFooter } from "@/components/work-window/WorkWindowToolbarFooter";
+import CustomerFormDialog from "@/shared/components/CustomerFormDialog";
+import SupplierFormDialog from "@/shared/components/SupplierFormDialog";
+import { useTabManagerSafe } from "@/core/contexts/TabManagerContext";
+import { BookOpen, Warehouse } from "lucide-react";
+
+/** What «معاينة» opens a card for: in a dialog here, or in its own screen. */
+const CARDS: FocusedEntityType[] = ["product", "account", "customer", "supplier", "documentBook", "warehouse"];
+/** The card-bearing field the user stands on now, if any. */
+export const cardUnderFocus = () => {
+  const marker = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-focused-entity-type]");
+  const id = marker?.dataset.focusedEntityId;
+  return !!marker && !!id && id !== "0" && CARDS.includes(marker.dataset.focusedEntityType as FocusedEntityType);
+};
+export const hasCard = (entity: FocusedEntity | null | undefined) =>
+  !!entity && entity.entityId !== "" && entity.entityId != null && entity.entityId !== "0" && CARDS.includes(entity.entityType);
 
 export type FocusedEntityType =
   | "product"
@@ -41,7 +59,8 @@ export interface FocusedEntity {
 interface FocusedEntityRegistryValue {
   focusedEntity: FocusedEntity | null;
   focusEntity: (entity: FocusedEntity | null) => void;
-  previewFocusedEntity: () => void;
+  /** Opens the card of what the user stands on; with none, does what the screen's own preview does (when given). */
+  previewFocusedEntity: (otherwise?: () => void) => void;
 }
 
 const FocusedEntityRegistryContext =
@@ -88,6 +107,13 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
     staleTime: 60000,
   });
   const [previewProductForm, setPreviewProductForm] = useState<ProductForm>(productToForm(null));
+  const tabs = useTabManagerSafe();
+  const previewType = previewEntity?.entityType;
+  const previewId = Number(previewEntity?.entityId ?? 0);
+  const accountsList = trpc.accounts.list.useQuery(undefined, { enabled: previewType === "account", staleTime: 30000 });
+  const customersList = trpc.customers.list.useQuery(undefined, { enabled: previewType === "customer", staleTime: 30000 });
+  const suppliersList = trpc.suppliers.list.useQuery(undefined, { enabled: previewType === "supplier", staleTime: 30000 });
+  const closePreview = () => { setPreviewEntity(null); requestAnimationFrame(() => previewFocusRef.current?.focus()); };
 
   useEffect(() => {
     setPreviewProductForm(productToForm(previewProduct));
@@ -117,7 +143,10 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
       });
     };
     const onFocusIn = (event: FocusEvent) => {
-      updateFromMarker(readMarker(event.target) ?? null);
+      const marker = readMarker(event.target) ?? null;
+      // Another field taken: what was stood on before is left (the toolbar's buttons are no fields).
+      if (!marker && (event.target as HTMLElement | null)?.matches?.("input, textarea, select, [role=combobox]")) { setFocusedEntity(null); return; }
+      updateFromMarker(marker);
     };
     const onPointerDown = (event: PointerEvent) => {
       updateFromMarker(readMarker(event.target) ?? null);
@@ -134,19 +163,29 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
     setFocusedEntity(entity);
   }, []);
 
-  const previewFocusedEntity = useCallback(() => {
-    if (
-      !focusedEntity ||
-      focusedEntity.entityType !== "product" ||
-      focusedEntity.entityId === "" ||
-      focusedEntity.entityId == null
-    ) {
-      toast.error("اختر صنفًا صحيحًا أولًا.");
+  const previewFocusedEntity = useCallback((otherwise?: () => void) => {
+    // The field the user stands on, now (a click on the toolbar takes no focus from it).
+    const marker = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-focused-entity-type]");
+    const entity: FocusedEntity | null = marker?.dataset.focusedEntityId
+      ? { entityType: marker.dataset.focusedEntityType as FocusedEntityType, entityId: marker.dataset.focusedEntityId, fieldName: marker.dataset.focusedField ?? "", sourceScreen: marker.dataset.focusedSource ?? "", title: marker.dataset.focusedEntityTitle ?? "" }
+      : focusedEntity;
+    if (!hasCard(entity)) {
+      if (otherwise) otherwise();
+      else toast.error("لا يوجد كارت مرتبط بالحقل الحالي.");
       return;
     }
     previewFocusRef.current = lastEntityElementRef.current;
-    setPreviewEntity(focusedEntity);
-  }, [focusedEntity]);
+    if (entity!.entityType === "documentBook") {
+      // The book in its own screen, opened on it.
+      const intent = { editId: Number(entity!.entityId) };
+      sessionStorage.setItem("djp_intent", JSON.stringify(intent));
+      window.dispatchEvent(new CustomEvent("djp_navigate", { detail: intent }));
+      tabs?.openTab("/cfg/document-journals", "دفاتر المستندات", BookOpen);
+      return;
+    }
+    if (entity!.entityType === "warehouse") { tabs?.openTab("/cfg/warehouses", "المخازن", Warehouse); return; }
+    setPreviewEntity(entity);
+  }, [focusedEntity, tabs]);
 
   const value = useMemo(
     () => ({ focusedEntity, focusEntity, previewFocusedEntity }),
@@ -157,7 +196,7 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
     <FocusedEntityRegistryContext.Provider value={value}>
       {children}
       <Dialog
-        open={!!previewEntity}
+        open={previewType === "product"}
         onOpenChange={(open) => {
           if (open) return;
           setPreviewEntity(null);
@@ -192,6 +231,28 @@ export function FocusedEntityProvider({ children }: { children: ReactNode }) {
           )}
         </DialogContent>
       </Dialog>
+      {/* A dialog, as the windows it is opened from may be: it stands over them. */}
+      <Dialog open={previewType === "account" && !!accountsList.data} onOpenChange={(open) => { if (!open) closePreview(); }}>
+        <DialogContent className="w-[min(980px,calc(100%-2rem))] max-w-none p-0" dir="rtl">
+          <DialogHeader className="border-b px-5 py-3 text-right"><DialogTitle className="text-base">بطاقة الحساب</DialogTitle></DialogHeader>
+          {previewType === "account" && accountsList.data && (
+            <div className="flex h-[min(600px,calc(100vh-8rem))] flex-col overflow-hidden">
+              <ToolbarActionsProvider>
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <AccountCardBody start={{ id: previewId }} accounts={accountsList.data} onDelete={() => toast.info("الحذف من دليل الحسابات")} onClose={closePreview} registerClose={() => {}} />
+                </div>
+                <WorkWindowToolbarFooter />
+              </ToolbarActionsProvider>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      {previewType === "customer" && customersList.data && (
+        <CustomerFormDialog open editData={(customersList.data as any[]).find((c) => c.id === previewId) ?? null} onClose={closePreview} onSaved={closePreview} />
+      )}
+      {previewType === "supplier" && suppliersList.data && (
+        <SupplierFormDialog open editData={(suppliersList.data as any[]).find((s) => s.id === previewId) ?? null} onClose={closePreview} onSaved={closePreview} />
+      )}
     </FocusedEntityRegistryContext.Provider>
   );
 }

@@ -49,7 +49,7 @@ export const TOOLBAR_ITEMS: ToolbarDefinition[] = [
   { id: "last", label: "الأخير", shortcut: "Ctrl+End", icon: ChevronLast },
   { id: "approve", label: "اعتماد", shortcut: "Ctrl+F11", icon: ShieldCheck },
   { id: "cancel", label: "إلغاء", shortcut: "F7", icon: XCircle },
-  { id: "preview", label: "معاينة", icon: Eye },
+  { id: "preview", label: "معاينة", shortcut: "Shift+F4", icon: Eye },
   { id: "send", label: "إرسال", icon: Send },
   { id: "print", label: "طباعة", shortcut: "Ctrl+P", icon: Printer },
   { id: "exit", label: "خروج", shortcut: "F9", icon: LogOut },

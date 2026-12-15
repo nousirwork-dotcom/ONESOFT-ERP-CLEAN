@@ -56,6 +56,9 @@ const Head = ({ children }: { children: ReactNode }) => (
   <div className="border-b border-[#BEBEBE] bg-[var(--tone-EDE7DF)] px-2 py-0.5 text-center dark:border-slate-600"><span className="text-xs font-semibold text-blue-800 dark:text-blue-300">{children}</span></div>
 );
 
+/** The card itself, for a window of another kind (the «معاينة» of a field). */
+export { Card as AccountCardBody };
+
 function Card({ start, accounts, onDelete, onClose, registerClose }: { start: AccountStart; accounts: AccountRow[]; onDelete: (account: AccountRow) => void; onClose: () => void; registerClose: (close: () => void) => void }) {
   const utils = trpc.useUtils();
   const rowOf = (id: number | null | undefined) => accounts.find(row => row.id === id);

@@ -1,4 +1,5 @@
 import { Toaster } from "@/core/ui/sonner";
+import { FocusedEntityProvider } from "@/components/unified-toolbar/FocusedEntityRegistry";
 import { useSmartCopy } from "@/shared/hooks/useSmartCopy";
 import { useGlobalDesktopFields } from "@/shared/hooks/useGlobalDesktopFields";
 import { useGlobalEnterNavigation } from "@/shared/hooks/useGlobalEnterNavigation";
@@ -617,6 +618,7 @@ function App() {
               يُرفع الحجب تلقائياً بعد إعادة التشغيل مع الإصدار الجديد.
             */}
             <TabManagerProvider>
+             <FocusedEntityProvider>
               <ApplicationExitGuard />
               {!mandatoryUpdateActive && (
                 <Switch>
@@ -648,6 +650,7 @@ function App() {
                 </Route>
                 </Switch>
               )}
+             </FocusedEntityProvider>
             </TabManagerProvider>
           </TooltipProvider>
         </ThemeProvider>

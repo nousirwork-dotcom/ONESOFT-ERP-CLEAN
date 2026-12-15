@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useIsTabInFront } from "@/core/contexts/TabManagerContext";
 import type { ToolbarActionId, ToolbarActionMap } from "./toolbar.types";
+import { cardUnderFocus, useFocusedEntityRegistrySafe } from "./FocusedEntityRegistry";
 
 export function resolveShortcutAction(event: KeyboardEvent): ToolbarActionId | null {
   if (event.key === "F10" && !event.ctrlKey) return "save";
@@ -8,6 +9,8 @@ export function resolveShortcutAction(event: KeyboardEvent): ToolbarActionId | n
   if (event.key === "F3" && !event.ctrlKey) return "new";
   if (event.ctrlKey && event.key.toLowerCase() === "k") return "duplicate";
   if (event.ctrlKey && event.key.toLowerCase() === "t") return "tools";
+  // «مطالعة» as in Aswaq: Shift+F4.
+  if (event.key === "F4" && event.shiftKey && !event.ctrlKey) return "preview";
   if (event.key === "F4" && !event.ctrlKey) return "edit";
   if (event.ctrlKey && event.key === "Delete") return "delete";
   if (event.ctrlKey && event.key === "Home") return "first";
@@ -43,11 +46,17 @@ export function useToolbarShortcuts(
   first = false,
 ) {
   const inFront = useIsTabInFront();
+  const registry = useFocusedEntityRegistrySafe();
   useEffect(() => {
     if (!inFront) return;
     function handleKeyboardShortcut(event: KeyboardEvent) {
       const shortcutAction = resolveShortcutAction(event);
       if (!shortcutAction) return;
+      if (shortcutAction === "preview" && cardUnderFocus()) {
+        event.preventDefault(); if (first) event.stopImmediatePropagation(); else event.stopPropagation();
+        registry.previewFocusedEntity();
+        return;
+      }
       if (!canExecuteAction(shortcutAction, actions)) return;
 
       event.preventDefault();
@@ -63,5 +72,5 @@ export function useToolbarShortcuts(
 
     window.addEventListener("keydown", handleKeyboardShortcut, first);
     return () => window.removeEventListener("keydown", handleKeyboardShortcut, first);
-  }, [actions, onToggleTools, inFront, first]);
+  }, [actions, onToggleTools, inFront, first, registry]);
 }

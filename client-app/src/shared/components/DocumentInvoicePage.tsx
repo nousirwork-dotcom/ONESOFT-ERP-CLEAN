@@ -1592,6 +1592,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                       className="classic-input w-full cursor-pointer text-right font-bold"
                       style={{ borderColor: "#c8ad93", color: "#4b3424", background: "var(--tone-FFFDF8)" }}
                       onClick={() => setSupplierPickerOpen(open => !open)}
+                      data-focused-entity-type={selectedSupplier ? (config.docCategory === "purchase" ? "supplier" : "customer") : undefined}
+                      data-focused-entity-id={selectedSupplier ? String(selectedSupplier.id) : undefined}
                       onContextMenu={event => { event.preventDefault(); setSupplierPickerOpen(true); }}
                       onDoubleClick={() => { setSupplierSearch(selectedSupplier?.name ?? ""); setSupplierPickerOpen(true); }}
                       title="اضغط لعرض الموردين، كليك يمين لفتح القائمة، ودبل كليك للبحث"

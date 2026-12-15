@@ -414,6 +414,9 @@ function SmartAccountInput({
     <div ref={wrapRef} className="relative w-full">
       <input
         ref={el => { (inputRef as any).current = el; externalInputRef?.(el); }}
+        data-focused-entity-type={selected ? "account" : undefined}
+        data-focused-entity-id={selected ? String(selected.id) : undefined}
+        data-focused-entity-title={selected ? `${selected.code} ${selected.name}` : undefined}
         value={displayText}
         dir="rtl"
         onChange={e => { setQ(e.target.value); setOpen(true); setHi(0); }}
@@ -1286,7 +1289,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 <div className="flex items-center gap-2">
                   <Label className="w-14 shrink-0 text-xs text-muted-foreground">قيد #</Label>
                   <Select value={jeJournalId ? jeJournalId.toString() : "none"} onValueChange={v => setJeJournalId(v === "none" ? null : parseInt(v))} disabled={entryType === "auto" || (entryStatus !== "new" && entryStatus !== "draft")}>
-                    <SelectTrigger className="h-7 w-48 text-xs font-mono" title={jeJournalId && selBook ? `${nextSerial} — ${selBook.code} ${selBook.name}` : undefined}>
+                    <SelectTrigger className="h-7 w-48 text-xs font-mono" title={jeJournalId && selBook ? `${nextSerial} — ${selBook.code} ${selBook.name}` : undefined}
+                      data-focused-entity-type={jeJournalId ? "documentBook" : undefined} data-focused-entity-id={jeJournalId ? String(jeJournalId) : undefined}>
                       {jeJournalId && selBook
                         ? <span className="truncate font-mono text-xs">{nextSerial} — {selBook.code} {selBook.name}</span>
                         : <span className="text-muted-foreground text-xs">اختر الدفتر...</span>

@@ -2100,7 +2100,6 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                       value={customerId ? (customerCode ? `${customerCode} - ${customerName}` : customerName) : custSearch}
                       onChange={e => { if (customerId || customerLocked) return; setCustSearch(e.target.value); setShowCustDrop(true); }}
                       onFocus={() => { if (!customerLocked && !customerId) setShowCustDrop(true); }}
-                      onClick={() => { if (!customerLocked && customerId) clearCustomer(); }}
                       readOnly={!!(customerId || customerLocked)}
                       aria-expanded={showCustDrop ? "true" : "false"}
                       placeholder="ابحث عن عميل..."
@@ -2111,7 +2110,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                         background: customerLocked ? "#f3f4f6" : undefined,
                         paddingLeft: customerId && !customerLocked ? 20 : undefined,
                       }}
-                      title={customerId && !customerLocked ? "انقر لتغيير العميل" : undefined}
+                      title={customerId && !customerLocked ? "معاينة (Shift+F4) تفتح كارت العميل، و✕ تغيّره" : undefined}
                       data-focused-entity-type={customerId ? "customer" : undefined}
                       data-focused-entity-id={customerId ?? undefined}
                       data-focused-field="customer"
