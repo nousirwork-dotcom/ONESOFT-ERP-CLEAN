@@ -82,3 +82,8 @@
 .count-table .count-turn { width: 48px; }
 .count-table .count-note { min-width: 0; width: 110px; }
 .count-table td.num { padding-inline: 6px; }
+/* The head's cells are bordered: each column and each group's title stand apart. */
+.count-table thead th { border: 1px solid color-mix(in srgb, var(--border) 85%, var(--foreground) 15%); }
+.count-table thead tr:first-child th { border-top: 0; }
+.count-table thead th:first-child { border-inline-start: 0; }
+.count-table thead th.count-group { white-space: nowrap; }
