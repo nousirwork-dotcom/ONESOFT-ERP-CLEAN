@@ -388,6 +388,49 @@ export const productsRouter = router({
     };
   }),
 
+  /**
+   * The card's costs and statistics, from the documents: the last two purchase prices and suppliers, the last order
+   * price, the average cost of what is in stock, and what was bought and sold month by month over the last year.
+   * Prices are per base unit after the line discount, in the document's currency with its rate. Drafts and cancelled
+   * documents are left out. Whoever is not shown the cost gets no purchase prices.
+   */
+  history: protectedProcedure.input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
+    const { orgId } = ctx.user; const n = (value: unknown) => Number(value ?? 0); const day = (value: unknown) => (value ? String(value) : null);
+    const product = await db.query.products.findFirst({ where: and(eq(products.id, input.id), eq(products.orgId, orgId)), columns: { id: true } });
+    if (!product) throw new TRPCError({ code: 'NOT_FOUND', message: 'الصنف غير موجود' });
+    const noCost = await hidesCost(ctx.user);
+    const bought = (type: string, limit: number) => db.execute(sql`
+      SELECT i.invoice_number, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, COALESCE(NULLIF(i.supplier_name, ''), sp.name) AS supplier_name, COALESCE(NULLIF(i.currency, ''), 'SAR') AS currency, COALESCE(i.base_rate, 1) AS rate,
+        (it.quantity * it.unit_price - COALESCE(it.discount_amount, 0)) / NULLIF(it.quantity, 0) AS price
+      FROM purchase_invoice_items it JOIN purchase_invoices i ON i.id = it.invoice_id LEFT JOIN suppliers sp ON sp.id = i.supplier_id
+      WHERE it.product_id = ${input.id} AND i.org_id = ${orgId} AND i.invoice_type = ${type} AND i.status NOT IN ('draft', 'cancelled') AND it.quantity > 0
+      ORDER BY i.invoice_date DESC, i.id DESC LIMIT ${limit}`);
+    const price = (row: Record<string, unknown> | undefined) => (row ? { price: noCost ? null : n(row.price), currency: String(row.currency), rate: n(row.rate), date: day(row.invoice_date), number: String(row.invoice_number ?? ''), supplier: String(row.supplier_name ?? '') } : null);
+    const { rows: purchases } = await bought('invoice', 2); const { rows: [order] } = await bought('order', 1);
+    const { rows: [stock] } = await db.execute(sql`SELECT COALESCE(sum(quantity), 0) AS qty, COALESCE(sum(CASE WHEN quantity > 0 THEN quantity * avg_cost END) / NULLIF(sum(CASE WHEN quantity > 0 THEN quantity END), 0), max(NULLIF(avg_cost, 0))) AS avg FROM inventory WHERE org_id = ${orgId} AND product_id = ${input.id}`);
+    const { rows: [sold] } = await db.execute(sql`SELECT to_char(max(i.invoice_date), 'YYYY-MM-DD') AS last FROM sales_invoice_items it JOIN sales_invoices i ON i.id = it.invoice_id WHERE it.product_id = ${input.id} AND i.org_id = ${orgId} AND i.invoice_type = 'sale' AND i.status NOT IN ('draft', 'cancelled')`);
+    // The last twelve months, this one included: sold less returned, and bought less returned, in base units and in the home currency before tax.
+    const { rows: months } = await db.execute(sql`
+      WITH m AS (SELECT to_char(d, 'YYYY-MM') AS month FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') d),
+      s AS (SELECT to_char(i.invoice_date, 'YYYY-MM') AS month, sum(CASE WHEN i.invoice_type = 'return' THEN -it.quantity ELSE it.quantity END) AS qty,
+              sum(CASE WHEN i.invoice_type = 'return' THEN -1 ELSE 1 END * (it.quantity * it.unit_price - COALESCE(it.discount_amount, 0)) * COALESCE(i.base_rate, 1)) AS amount
+            FROM sales_invoice_items it JOIN sales_invoices i ON i.id = it.invoice_id
+            WHERE it.product_id = ${input.id} AND i.org_id = ${orgId} AND i.invoice_type IN ('sale', 'return') AND i.status NOT IN ('draft', 'cancelled') AND i.invoice_date >= date_trunc('month', now()) - interval '11 months' GROUP BY 1),
+      p AS (SELECT to_char(i.invoice_date, 'YYYY-MM') AS month, sum(CASE WHEN i.invoice_type = 'return' THEN -it.quantity ELSE it.quantity END) AS qty,
+              sum(CASE WHEN i.invoice_type = 'return' THEN -1 ELSE 1 END * (it.quantity * it.unit_price - COALESCE(it.discount_amount, 0)) * COALESCE(i.base_rate, 1)) AS amount
+            FROM purchase_invoice_items it JOIN purchase_invoices i ON i.id = it.invoice_id
+            WHERE it.product_id = ${input.id} AND i.org_id = ${orgId} AND i.invoice_type IN ('invoice', 'return') AND i.status NOT IN ('draft', 'cancelled') AND i.invoice_date >= date_trunc('month', now()) - interval '11 months' GROUP BY 1)
+      SELECT m.month, COALESCE(s.qty, 0) AS sold, COALESCE(s.amount, 0) AS sales, COALESCE(p.qty, 0) AS bought, COALESCE(p.amount, 0) AS purchases
+      FROM m LEFT JOIN s ON s.month = m.month LEFT JOIN p ON p.month = m.month ORDER BY m.month DESC`);
+    return {
+      showCost: !noCost,
+      last: price(purchases[0]), previous: price(purchases[1]), order: price(order),
+      avgCost: noCost || stock?.avg == null ? null : n(stock.avg), quantity: n(stock?.qty),
+      lastSale: day(sold?.last),
+      months: months.map((m) => ({ month: String(m.month), sold: n(m.sold), sales: n(m.sales), bought: n(m.bought), purchases: noCost ? null : n(m.purchases) })),
+    };
+  }),
+
   /** A saved product's picture is kept as soon as it is chosen. */
   setPicture: protectedProcedure.input(z.object({ id: z.number().int().positive(), image: z.string().max(4_000_000, 'الصورة كبيرة') })).mutation(async ({ ctx, input }) => {
     const mine = and(eq(products.id, input.id), eq(products.orgId, ctx.user.orgId));

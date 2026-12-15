@@ -1,6 +1,6 @@
 import { ProductCombo } from "@/shared/components/ProductCombos";
 import { ProductQuantities } from "./ProductQuantities";
-import { fmtDate } from "@/shared/utils/dateUtils";
+import { LastSuppliers, ProductCosts, ProductStats } from "./ProductHistory";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import type { RecordPolicy } from "@/shared/components/FoundationPolicyPanel";
 import { Badge } from "@/core/ui/badge";
@@ -12,14 +12,12 @@ import { Rnd } from "react-rnd";
 import { Input } from "@/core/ui/input";
 import { Textarea } from "@/core/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/ui/select";
-import { Switch } from "@/core/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/ui/table";
 import { trpc } from "@/shared/lib/trpc";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
 import * as XLSX from "xlsx";
 import {
   Archive,
-  AlertTriangle,
   Download,
   Edit,
   FileUp,
@@ -87,6 +85,7 @@ export type ProductForm = {
   weight: string;
   size: string;
   colorCode: string;
+  codeType: string;
   itemSize: string;
   // ضريبة
   taxType: string;
@@ -155,7 +154,7 @@ const emptyForm: ProductForm = {
   barcode: "", barcode2: "", barcode3: "",
   category1: "", category2: "", category3: "",
   unitsJson: "", catsJson: "",
-  distinguishNo: "", weight: "", size: "", colorCode: "", itemSize: "",
+  distinguishNo: "", weight: "", size: "", colorCode: "", codeType: "", itemSize: "",
   taxType: "", taxable: true, taxId: "", vatRate: "15",
   nameEn: "", brand: "", model: "", description: "",
   purchaseUnit: "", saleUnit: "", minStock: "0", maxStock: "0", reorderPoint: "0",
@@ -230,6 +229,7 @@ export function productToForm(record: any): ProductForm {
     weight: p?.weight ?? "",
     size: p?.size ?? "",
     colorCode: p?.colorCode ?? "",
+    codeType: p?.codeType ?? "",
     itemSize: p?.itemSize ?? "",
     taxType: p?.taxType ?? "",
     taxable: p?.taxable ?? true,
@@ -540,22 +540,13 @@ export function ProductCard({
   };
   const updateExtRow = (idx: number, field: "desc" | "val", value: string) =>
     syncExtRows(extRows.map((r, i) => i === idx ? { ...r, [field]: value } : r));
-  const addExtRow = () => syncExtRows([...extRows, { desc: "", val: "" }]);
+  /** The card keeps six of them. */
+  const addExtRow = () => { if (extRows.length < 6) syncExtRows([...extRows, { desc: "", val: "" }]); };
   const removeExtRow = (idx: number) => {
     if (extRows.length <= 1) return;
     syncExtRows(extRows.filter((_, i) => i !== idx));
   };
 
-  let costsData: {
-    lastVoucherDate?: Date | string;
-    lastSupplierName?: string;
-    lastCost?: string | number;
-    prevCost?: string | number;
-    avgCost?: string | number;
-    lastOrderCost?: string | number;
-    standardCost?: string | number;
-  } | undefined;
-  const loadingCosts = false;
   const set = (key: keyof ProductForm, val: string | boolean) => {
     if (!readOnly) setForm({ ...form, [key]: val });
   };
@@ -963,7 +954,7 @@ export function ProductCard({
                   { label: "الرقم المميز", key: "distinguishNo", type: "text" },
                   { label: "وزن", key: "weight", type: "number" },
                   { label: "مقاس", key: "size", type: "text" },
-                  { label: "نوع الكود", key: "colorCode", type: "text" },
+                  { label: "نوع الكود", key: "codeType", type: "text" },
                   { label: "لون", key: "colorCode", type: "text" },
                   { label: "حجم", key: "itemSize", type: "text" },
                 ].map((r, i) => (
@@ -1061,8 +1052,9 @@ export function ProductCard({
                   <thead>
                     <tr className="bg-[var(--tone-F0EDE8)] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
                       <th className="text-center px-1 py-0.5 font-semibold text-slate-500 w-6 border-l border-[#DEDCDA] dark:border-slate-700">#</th>
-                      <th className="text-right px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-400 border-l border-[#DEDCDA] dark:border-slate-700">وصف إضافي</th>
-                      <th className="w-6"></th>
+                      <th className="text-right px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-400 border-l border-[#DEDCDA] dark:border-slate-700">البيان</th>
+                      <th className="text-right px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-400 border-l border-[#DEDCDA] dark:border-slate-700">القيمة</th>
+                      <th className="w-6"><span className="sr-only">حذف</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1077,7 +1069,18 @@ export function ProductCard({
                             type="text"
                             value={row.desc}
                             onChange={(e) => updateExtRow(idx, "desc", e.target.value)}
-                            placeholder={`وصف إضافي ${idx + 1}`}
+                            placeholder={`مثل: بلد المنشأ`}
+                            aria-label={`بيان الوصف الإضافي ${idx + 1}`}
+                            className="h-6 w-full text-xs border border-slate-300 dark:border-slate-600 rounded px-1 bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-500"
+                          />
+                        </td>
+                        <td className="px-1 py-0.5 border-l border-[#DEDCDA] dark:border-slate-700">
+                          <input
+                            type="text"
+                            value={row.val}
+                            onChange={(e) => updateExtRow(idx, "val", e.target.value)}
+                            placeholder="مثل: السعودية"
+                            aria-label={`قيمة الوصف الإضافي ${idx + 1}`}
                             className="h-6 w-full text-xs border border-slate-300 dark:border-slate-600 rounded px-1 bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-500"
                           />
                         </td>
@@ -1093,11 +1096,11 @@ export function ProductCard({
                     ))}
                   </tbody>
                 </table>
-                <button type="button" onClick={addExtRow}
+                {extRows.length < 6 ? <button type="button" onClick={addExtRow}
                   className="w-full flex items-center justify-center gap-1 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-700/50 border-t border-dashed border-[#BEBEBE] dark:border-slate-600 transition-colors">
                   <Plus className="w-3 h-3" />
                   إضافة وصف إضافي
-                </button>
+                </button> : <p className="py-1 text-center text-[11px] text-slate-400 border-t border-dashed border-[#BEBEBE]">الحد الأقصى ستة أوصاف.</p>}
               </div>
             </div>
 
@@ -1228,14 +1231,7 @@ export function ProductCard({
                 <CField label="خطة التسعير">
                   <CInput value={form.pricingPlan} onChange={(v) => set("pricingPlan", v)} placeholder="اختياري" />
                 </CField>
-                <div className="flex items-end gap-2 pb-0.5">
-                  <Switch
-                    checked={form.priceIncludesTax}
-                    onCheckedChange={(v) => set("priceIncludesTax", v)}
-                    id="priceIncludesTax"
-                  />
-                  <label htmlFor="priceIncludesTax" className="text-sm cursor-pointer">الأسعار تشمل الضريبة (افتراضي)</label>
-                </div>
+                <p className="self-end pb-1 text-[11px] text-slate-400">«يشمل ضريبة» لكل سعر في الجدول أعلاه: سعر البيع 1 يفصل الكاشير والفواتير ضريبته منه.</p>
               </div>
             </div>
           </div>
@@ -1244,92 +1240,37 @@ export function ProductCard({
         {/* ===== التبويب 4: التكاليف ===== */}
         {activeTab === "costs" && (
           <div className="space-y-3">
-            <div className="flex items-start gap-2 rounded border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/20 dark:text-amber-300">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>
-                سجل تاريخ التكلفة التفصيلي غير متاح حاليًا؛ لا توجد عملية خادم معتمدة لهذا التقرير في هذا الإصدار.
-                القيم التالية هي حقول الصنف المحفوظة فقط وليست سجل مشتريات تاريخيًا.
-              </p>
-            </div>
-            {/* رأس: الموردين + آخر مشتريات */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center justify-between">
+              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">بيانات الموردين</span>
-                {isEdit && costsData?.lastVoucherDate && (
-                  <span className="text-xs text-slate-500">آخر مشتروات: {fmtDate(costsData.lastVoucherDate)}</span>
-                )}
               </div>
-              <div className="p-3 grid grid-cols-4 gap-2">
+              <div className="p-3 grid grid-cols-4 gap-3 items-start">
                 <CField label="المورد الافتراضي">
                   <CInput value={form.defaultSupplier} onChange={(v) => set("defaultSupplier", v)} placeholder="—" />
                 </CField>
-                <CField label="آخر مورد 1">
-                  {isEdit
-                    ? <CInput value={costsData?.lastSupplierName ?? "—"} readOnly />
-                    : <CInput value={form.lastSupplier1} onChange={(v) => set("lastSupplier1", v)} placeholder="—" />
-                  }
-                </CField>
-                <CField label="آخر مورد 2">
-                  <CInput value={form.lastSupplier2} onChange={(v) => set("lastSupplier2", v)} placeholder="—" />
-                </CField>
+                {isEdit && productId ? <LastSuppliers productId={productId} /> : <p className="col-span-2 self-center text-xs text-slate-400">يظهر آخر مورد بعد أول فاتورة مشتريات.</p>}
                 <CField label="كمية الطلب الافتراضية">
                   <CInput value={form.defaultOrderQty} onChange={(v) => set("defaultOrderQty", v)} type="number" placeholder="0.000" />
                 </CField>
               </div>
             </div>
-
-            {/* جدول التكاليف — قراءة فقط لصنف موجود */}
             <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700 flex items-center gap-2">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">التكاليف</span>
-                {isEdit && (
-                  <span className="text-xs text-blue-600 bg-blue-50 dark:bg-blue-900/20 px-1.5 py-0.5 rounded">محسوب آلياً من فواتير المشتريات</span>
-                )}
+              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">التكلفة المعتمدة للصنف</span>
               </div>
-              {isEdit ? (
-                loadingCosts ? (
-                  <div className="p-4 text-center text-slate-400 text-sm">جاري التحميل...</div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-[var(--tone-F0EDE8)] dark:bg-slate-800/50 border-b border-[#BEBEBE] dark:border-slate-700">
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-8">#</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">نوع التكلفة</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-36">وحدة 1</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-20">عملة</th>
-                        <th className="text-right px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 w-20">معدل</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        { num: 1, label: "آخر تكلفة", value: costsData?.lastCost ?? "0" },
-                        { num: 2, label: "تكلفة سابقة", value: costsData?.prevCost ?? "0" },
-                        { num: 3, label: "متوسط التكلفة", value: costsData?.avgCost ?? "0" },
-                        { num: 4, label: "آخر طلبية", value: costsData?.lastOrderCost ?? "0" },
-                        { num: 5, label: "تكلفة قياسية", value: costsData?.standardCost ?? "0" },
-                      ].map(row => (
-                        <tr key={row.num} className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                          <td className="px-3 py-1.5 text-xs text-slate-500">{row.num}</td>
-                          <td className="px-3 py-1.5 text-sm text-slate-700 dark:text-slate-300">{row.label}</td>
-                          <td className="px-3 py-1.5">
-                            <span className="font-mono text-sm font-semibold text-slate-700 dark:text-slate-200">
-                              {Number(row.value).toFixed(4)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-1.5 text-xs text-slate-500">ر.س</td>
-                          <td className="px-3 py-1.5 text-xs text-slate-500">1.0000</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )
-              ) : (
-                <div className="p-4 text-center text-slate-400 text-sm">
-                  <p>تُحسب التكاليف تلقائياً من فواتير المشتريات بعد حفظ الصنف.</p>
-                  <p className="text-xs mt-1">النظام يستخدم <strong>متوسط سعر الشراء</strong> لتسعير المخزون.</p>
-                </div>
-              )}
+              <div className="p-3 grid grid-cols-2 gap-3">
+                <CField label="التكلفة الافتراضية">
+                  <CInput value={form.costPrice} onChange={(v) => set("costPrice", v)} type="number" placeholder="0.0000" />
+                  <p className="mt-1 text-[11px] text-slate-400">تُحتسب بها تكلفة البيع عند عدم وجود رصيد أو متوسط تكلفة، وتُستخدم في الأرصدة الافتتاحية.</p>
+                </CField>
+                <CField label="التكلفة القياسية">
+                  <CInput value={form.stdCost} onChange={(v) => set("stdCost", v)} type="number" placeholder="0.0000" />
+                  <p className="mt-1 text-[11px] text-slate-400">مرجع للمقارنة والتسعير فقط، ولا تدخل في القيود.</p>
+                </CField>
+              </div>
             </div>
+            {isEdit && productId ? <ProductCosts productId={productId} unit={form.unit} />
+              : <p className="rounded border border-slate-200 p-4 text-center text-sm text-slate-400 dark:border-slate-700">تظهر التكاليف من المستندات بعد حفظ الصنف وأول فاتورة مشتريات.</p>}
           </div>
         )}
 
@@ -1360,38 +1301,8 @@ export function ProductCard({
         )}
 
         {/* ===== التبويب 6: إحصائيات ===== */}
-        {activeTab === "stats" && (
-          <div className="space-y-4">
-            <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">الإحصائيات الشهرية</span>
-              </div>
-              <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-sm">
-                <p>تُعرض الإحصائيات بعد تسجيل حركات المبيعات والمشتريات.</p>
-                <p className="text-xs mt-1">الجدول الشهري: الفترة، مبيعات كميات/قيمة، مشتريات كميات/قيمة، هدف، %.</p>
-              </div>
-            </div>
-            <div className="border border-slate-200 dark:border-slate-700 rounded">
-              <div className="bg-[var(--tone-EBE7DF)] dark:bg-slate-800 px-3 py-1.5 border-b border-[#CFCFCF] dark:border-slate-700">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">ملخص الحركة</span>
-              </div>
-              <div className="p-3 grid grid-cols-3 gap-3">
-                <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-3 text-center">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">آخر مشتريات</p>
-                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">—</p>
-                </div>
-                <div className="bg-green-50 dark:bg-green-900/20 rounded p-3 text-center">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">آخر مبيعات</p>
-                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">—</p>
-                </div>
-                <div className="bg-amber-50 dark:bg-amber-900/20 rounded p-3 text-center">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">الكمية الآنية</p>
-                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">—</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        {activeTab === "stats" && (isEdit && productId ? <ProductStats productId={productId} unit={form.unit} />
+          : <p className="rounded border border-slate-200 p-4 text-center text-sm text-slate-400 dark:border-slate-700">تظهر الإحصائيات بعد حفظ الصنف.</p>)}
 
       </div>
       </fieldset>
