@@ -1247,6 +1247,13 @@
       "when": 1787557200000,
       "tag": "0178_count_places_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1787643600000,
+      "tag": "0179_count_basis",
+      "breakpoints": true
     }
   ]
 }

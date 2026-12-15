@@ -47,6 +47,7 @@ function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: 
   const [warehouseId, setWarehouseId] = useState("");
   const [countDate, setCountDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
+  const [basis, setBasis] = useState<"live" | "posted">("live");
   const create = trpc.inventoryCount.create.useMutation({
     onSuccess: (newId) => { void utils.inventoryCount.invalidate(); toast.success("بدأ الجرد: الأصناف برصيد آخر يوم الجرد"); onStarted(newId); },
     onError: (e) => toast.error(e.message),
@@ -54,7 +55,7 @@ function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: 
   const start = () => {
     if (!warehouseId) { toast.error("اختر المخزن"); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(countDate)) { toast.error("اكتب تاريخ الجرد"); return; }
-    create.mutate({ warehouseId: Number(warehouseId), countDate, notes: notes.trim() || undefined });
+    create.mutate({ warehouseId: Number(warehouseId), countDate, basis, notes: notes.trim() || undefined });
   };
   const startRef = useRef(start); startRef.current = start;
   const closeRef = useRef(onClose); closeRef.current = onClose;
@@ -89,6 +90,7 @@ function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: 
               </Field>
               <Field label="رقم الجرد"><input readOnly value="" placeholder="يظهر من دفتر الفرع عند البدء" /></Field>
               <Field label="تاريخ الجرد" required><DateSegmentInput className="supply-receipt-date-field" standalone value={countDate} onChange={setCountDate} /></Field>
+              <Field label="حسب الرصيد"><select value={basis} onChange={(e) => setBasis(e.target.value as "live" | "posted")} title="الرصيد اللي العد بيتقارن بيه"><option value="live">الآني (كل المستندات)</option><option value="posted">المرحّل (المستندات المرحّلة بس)</option></select></Field>
               <Field label="ملاحظة"><input value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></Field>
             </div>
             <div className="supply-receipt-card count-side-actions">
@@ -157,7 +159,8 @@ function CountBody({ id, warehouseName, products, isManager, onClose, initialTab
 
   // «الملاحظات»: the count's warnings and explanations, in their own tab.
   const notesList: Array<{ text: ReactNode; warn?: boolean }> = !count ? [] : [
-    ...(isDraft && count.unposted.length ? [{ warn: true, text: `فيه ${count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${count.unposted.slice(0, 10).join("، ")}${count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.` }] : []),
+    ...(isDraft && count.basis === "posted" ? [{ text: `الجرد حسب الرصيد المرحّل: المستندات اللي لسه ماترحّلتش مش محسوبة في الرصيد، ومش بتمنع الاعتماد${count.unposted.length ? ` (${count.unposted.length} مستند لحد تاريخ الجرد)` : ""}. استخدمه لو المستندات دي ماتنفّذتش فعلًا في المخزن.` }] : []),
+    ...(isDraft && count.basis !== "posted" && count.unposted.length ? [{ warn: true, text: `فيه ${count.unposted.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${count.unposted.slice(0, 10).join("، ")}${count.unposted.length > 10 ? ` و${count.unposted.length - 10} غيرها` : ""}. رحّلها من مركز الترحيل قبل اعتماد الجرد.` }] : []),
     ...(isDraft ? [{ text: "الرصيد الدفتري هو رصيد آخر يوم الجرد، والقيد بتاريخه. عند الاعتماد يتعدّل الرصيد الحالي بالفرق بس، فاللي اتباع أو اتورد بعد تاريخ الجرد محسوب ومش هيضيع." }] : []),
     ...(!count.isPosted && (count.issued.out || count.issued.in) ? [{ text: "قيمة السندات اللي هتطلع تقديرية بمتوسط المخزن الآن، وتتثبّت عند الترحيل." }] : []),
     ...(count.issued.atSale ? [{ text: "دفتر الجرد بيقيّم الفروق بسعر البيع: القيد فيه كمان فرق سعر البيع عن التكلفة على حساب «فرق تسعير الجرد»." }] : []),
@@ -224,6 +227,11 @@ function CountBody({ id, warehouseName, products, isManager, onClose, initialTab
                   {isDraft
                     ? <DateSegmentInput className="supply-receipt-date-field" standalone value={day} onChange={(value) => { if (/^\d{4}-\d{2}-\d{2}$/.test(value) && value !== day) changeDate.mutate({ id: count.id, countDate: value }); }} />
                     : <input readOnly value={day} />}
+                </Field>
+                <Field label="حسب الرصيد">
+                  {isDraft
+                    ? <select value={count.basis} disabled={busy} onChange={(e) => changeDate.mutate({ id: count.id, countDate: day, basis: e.target.value as "live" | "posted" })} title="الرصيد اللي العد بيتقارن بيه"><option value="live">الآني (كل المستندات)</option><option value="posted">المرحّل (المستندات المرحّلة بس)</option></select>
+                    : <input readOnly value={count.basis === "posted" ? "المرحّل" : "الآني"} />}
                 </Field>
                 <Field label="الحالة"><input readOnly value={stateOf(count)} /></Field>
                 {count.notes && <Field label="ملاحظة"><input readOnly value={count.notes} /></Field>}

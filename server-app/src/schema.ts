@@ -876,6 +876,8 @@ export const inventoryCounts = pgTable('inventory_counts', {
   confirmedAt: timestamp('confirmed_at'),
   /** «تاريخ الجرد» (0177): its book balance is the stock at the end of this day; its entry is dated by it. */
   countDate: date('count_date', { mode: 'string' }),
+  /** Counted against the live book balance or the posted one (0179). */
+  basis: varchar('basis', { length: 10 }).notNull().default('live'),
   // Posted by the posting engine once confirmed (0107).
   isPosted: boolean('is_posted').notNull().default(true),
   postedAt: timestamp('posted_at'),

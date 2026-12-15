@@ -655,6 +655,12 @@ async function main() {
       await q(client, "UPDATE pending_stock_movements SET status = 'unposted', movement_date = now() - interval '2 days' WHERE id = $1", [moved]);
       assert((await caller.inventoryCount.get({ id: dated })).unposted.includes('TODAY-IN'), 'the screen names what is not posted');
       await refused(() => caller.inventoryCount.confirm({ id: dated }), 'لم يُرحَّل', 'confirming with a document not posted up to the count date');
+      // Against the posted balance: what is not posted is left out, and holds nothing.
+      await caller.inventoryCount.changeDate({ id: dated, countDate: yesterday, basis: 'posted' });
+      const againstPosted = await line();
+      // The five, moved before yesterday and not posted, are in the live balance at its end (20) but not in the posted one.
+      assert(Number(againstPosted.systemQuantity) === live + 3 - 5 && (await caller.inventoryCount.get({ id: dated })).basis === 'posted', 'the posted balance leaves out the five not posted: ' + JSON.stringify(againstPosted));
+      await caller.inventoryCount.changeDate({ id: dated, countDate: yesterday, basis: 'live' });
       await q(client, 'DELETE FROM pending_stock_movements WHERE id = $1', [moved]);
       await q(client, 'UPDATE inventory SET quantity = quantity - 5 WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3', [orgId, item3, wh3]);
       await caller.inventoryCount.delete({ id: dated });

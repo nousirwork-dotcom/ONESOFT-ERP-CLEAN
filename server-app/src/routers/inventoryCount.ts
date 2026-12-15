@@ -22,13 +22,15 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ الجرد غي�
 
 /**
  * The book balance of a warehouse's items at the end of a day: the live
- * quantity less every movement dated after it. Every movement since the
- * posting engine is recorded with its document's date.
+ * quantity less every movement dated after it; the posted balance leaves out
+ * too what is saved and not posted. Every movement since the posting engine is
+ * recorded with its document's date.
  */
-const balanceAt = (orgId: number, warehouseId: number, countDate: string) => sql`
+const basis = z.enum(['live', 'posted']);
+const balanceAt = (orgId: number, warehouseId: number, countDate: string, posted = false) => sql`
   SELECT i.product_id, sum(i.quantity) - coalesce((SELECT sum(m.quantity) FROM pending_stock_movements m
     WHERE m.org_id = ${orgId} AND m.warehouse_id = ${warehouseId} AND m.product_id = i.product_id
-      AND m.movement_date >= (${countDate}::date + 1)), 0) AS quantity
+      AND (m.movement_date >= (${countDate}::date + 1)${posted ? sql` OR m.status = 'unposted'` : sql``})), 0) AS quantity
   FROM inventory i WHERE i.org_id = ${orgId} AND i.warehouse_id = ${warehouseId} GROUP BY i.product_id`;
 
 /** Documents of the warehouse up to the count date not posted yet: the count waits for them (as in Odoo). */
@@ -41,10 +43,10 @@ async function unpostedUntil(client: DbClient, orgId: number, warehouseId: numbe
 }
 
 /** Sets a draft count's lines to the book balance at its date; a line keeps what was counted. */
-async function refreshBalances(tx: DbClient, orgId: number, countId: number, warehouseId: number, countDate: string) {
+async function refreshBalances(tx: DbClient, orgId: number, countId: number, warehouseId: number, countDate: string, posted: boolean) {
   await tx.execute(sql`
     UPDATE inventory_count_items c SET system_quantity = coalesce(b.quantity, 0), difference = c.actual_quantity - coalesce(b.quantity, 0)
-    FROM inventory_count_items x LEFT JOIN (${balanceAt(orgId, warehouseId, countDate)}) b ON b.product_id = x.product_id
+    FROM inventory_count_items x LEFT JOIN (${balanceAt(orgId, warehouseId, countDate, posted)}) b ON b.product_id = x.product_id
     WHERE c.id = x.id AND c.count_id = ${countId}`);
 }
 
@@ -112,7 +114,7 @@ export const inventoryCountRouter = router({
 
   /** Starts a count of a day (today unless chosen) with the warehouse's book balances at its end. */
   create: protectedProcedure
-    .input(z.object({ warehouseId: z.number(), notes: z.string().optional(), countDate: day.optional() }))
+    .input(z.object({ warehouseId: z.number(), notes: z.string().optional(), countDate: day.optional(), basis: basis.optional() }))
     .mutation(({ ctx, input }) => db.transaction(async (tx) => {
       const { orgId } = ctx.user;
       const countDate = input.countDate ?? todayISO();
@@ -137,24 +139,25 @@ export const inventoryCountRouter = router({
       }
       const [count] = await tx.insert(inventoryCounts).values({
         orgId, countNumber, warehouseId: warehouse.id, branchId: warehouse.branchId, journalId: book?.id ?? null,
-        notes: input.notes, userId: ctx.user.id, status: 'draft', isPosted: false, countDate,
+        notes: input.notes, userId: ctx.user.id, status: 'draft', isPosted: false, countDate, basis: input.basis ?? 'live',
       }).returning();
       await tx.execute(sql`
         INSERT INTO inventory_count_items (count_id, org_id, product_id, product_name, system_quantity, actual_quantity, difference, sort_order)
         SELECT ${count.id}, ${orgId}, p.id, p.name, b.quantity, b.quantity, 0, row_number() OVER (ORDER BY p.name, p.id)
-        FROM (${balanceAt(orgId, warehouse.id, countDate)}) b JOIN products p ON p.id = b.product_id
+        FROM (${balanceAt(orgId, warehouse.id, countDate, input.basis === 'posted')}) b JOIN products p ON p.id = b.product_id
       `);
       return count.id;
     })),
 
-  /** «تاريخ الجرد» of a draft count: its lines take the book balance at that day's end. */
+  /** «تاريخ الجرد» (and the balance it is counted against) of a draft count: its lines take the book balance at that day's end. */
   changeDate: protectedProcedure
-    .input(z.object({ id: z.number(), countDate: day }))
+    .input(z.object({ id: z.number(), countDate: day, basis: basis.optional() }))
     .mutation(({ ctx, input }) => db.transaction(async (tx) => {
       if (input.countDate > todayISO()) throw new Error('تاريخ الجرد لا يكون بعد اليوم');
       const count = await lockDraft(tx, ctx.user.orgId, input.id);
-      await tx.update(inventoryCounts).set({ countDate: input.countDate }).where(eq(inventoryCounts.id, count.id));
-      await refreshBalances(tx, ctx.user.orgId, count.id, count.warehouseId!, input.countDate);
+      const against = input.basis ?? (count.basis === 'posted' ? 'posted' : 'live');
+      await tx.update(inventoryCounts).set({ countDate: input.countDate, basis: against }).where(eq(inventoryCounts.id, count.id));
+      await refreshBalances(tx, ctx.user.orgId, count.id, count.warehouseId!, input.countDate, against === 'posted');
       return { success: true };
     })),
 
@@ -167,7 +170,7 @@ export const inventoryCountRouter = router({
       const added = await tx.execute(sql`
         INSERT INTO inventory_count_items (count_id, org_id, product_id, product_name, system_quantity, actual_quantity, difference, sort_order)
         SELECT ${count.id}, ${orgId}, p.id, p.name, coalesce(b.quantity, 0), coalesce(b.quantity, 0), 0, 100000 + row_number() OVER (ORDER BY p.name, p.id)
-        FROM products p LEFT JOIN (${balanceAt(orgId, count.warehouseId!, count.countDate ?? todayISO())}) b ON b.product_id = p.id
+        FROM products p LEFT JOIN (${balanceAt(orgId, count.warehouseId!, count.countDate ?? todayISO(), count.basis === 'posted')}) b ON b.product_id = p.id
         WHERE p.org_id = ${orgId} AND p.is_active AND p.item_type = 'stock' AND NOT ${isTemplate(sql`p.id`)}
           AND NOT EXISTS (SELECT 1 FROM inventory_count_items c WHERE c.count_id = ${count.id} AND c.product_id = p.id)`);
       return { added: Number((added as unknown as { rowCount?: number }).rowCount ?? 0) };
@@ -246,7 +249,7 @@ export const inventoryCountRouter = router({
       await assertNoTemplates(tx, orgId, [product.id]);
       const same = and(eq(inventoryCountItems.countId, count.id), eq(inventoryCountItems.productId, product.id));
       if (await tx.query.inventoryCountItems.findFirst({ where: same })) throw new Error('الصنف موجود في الجرد بالفعل');
-      const balance = (await tx.execute(sql`SELECT quantity FROM (${balanceAt(orgId, count.warehouseId!, count.countDate ?? todayISO())}) b WHERE b.product_id = ${product.id}`) as unknown as { rows: Array<{ quantity: string }> }).rows[0];
+      const balance = (await tx.execute(sql`SELECT quantity FROM (${balanceAt(orgId, count.warehouseId!, count.countDate ?? todayISO(), count.basis === 'posted')}) b WHERE b.product_id = ${product.id}`) as unknown as { rows: Array<{ quantity: string }> }).rows[0];
       const quantity = Number(balance?.quantity ?? 0).toFixed(4);
       await tx.insert(inventoryCountItems).values({
         countId: count.id, orgId, productId: product.id, productName: product.name,
@@ -277,7 +280,8 @@ export const inventoryCountRouter = router({
     await db.transaction(async (tx) => {
       const count = await lockDraft(tx, ctx.user.orgId, input.id);
       await assertOpenDays(tx, ctx.user.orgId, countDay(count));
-      const waiting = await unpostedUntil(tx, ctx.user.orgId, count.warehouseId!, count.countDate ?? todayISO());
+      // Against the posted balance, what is not posted is left out: it holds nothing.
+      const waiting = count.basis === 'posted' ? [] : await unpostedUntil(tx, ctx.user.orgId, count.warehouseId!, count.countDate ?? todayISO());
       if (waiting.length) throw new Error(`فيه ${waiting.length} مستند للمخزن حتى تاريخ الجرد لم يُرحَّل: ${waiting.join('، ')}. رحّلها من مركز الترحيل قبل اعتماد الجرد`);
       const held = await holdForApproval(tx, ctx.user, {
         table: 'count', id: count.id, screen: 'inventory_count', number: count.countNumber, date: count.createdAt, amount: null, warehouseId: count.warehouseId, journalId: count.journalId,
