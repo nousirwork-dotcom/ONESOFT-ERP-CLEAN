@@ -30,6 +30,8 @@ export interface DateSegmentInputProps {
   tabIndex?: number;
   disabled?: boolean;
   readOnly?: boolean;
+  /** A line of a document shows no DD MM YYYY: an empty line is empty. */
+  hideHints?: boolean;
   selectOnFocus?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   onMouseDown?: (event: MouseEvent<HTMLDivElement>) => void;
@@ -87,7 +89,7 @@ function focusPrev(from: HTMLElement | null) {
 
 export function DateSegmentInput({
   value, onChange, onNavigate, style, className, standalone = false, tabIndex, disabled,
-  readOnly = false, selectOnFocus = true, inputRef, onMouseDown, onFocus, onKeyDown,
+  readOnly = false, hideHints = false, selectOnFocus = true, inputRef, onMouseDown, onFocus, onKeyDown,
 }: DateSegmentInputProps) {
   const [dd,   setDd]   = useState("");
   const [mm,   setMm]   = useState("");
@@ -227,7 +229,7 @@ export function DateSegmentInput({
         onChange={e => onDdChange(e.target.value)}
          onKeyDown={onDdKey}
          onFocus={e => { if (selectOnFocus && !readOnly) e.currentTarget.select(); onFocus?.(); }}
-        placeholder="DD"
+        placeholder={hideHints ? "" : "DD"}
         maxLength={2}
         inputMode="numeric"
         disabled={disabled}
@@ -241,7 +243,7 @@ export function DateSegmentInput({
         onChange={e => onMmChange(e.target.value)}
          onKeyDown={onMmKey}
          onFocus={e => { if (selectOnFocus && !readOnly) e.currentTarget.select(); onFocus?.(); }}
-        placeholder="MM"
+        placeholder={hideHints ? "" : "MM"}
         maxLength={2}
         inputMode="numeric"
         disabled={disabled}
@@ -255,7 +257,7 @@ export function DateSegmentInput({
         onChange={e => onYyyyChange(e.target.value)}
          onKeyDown={onYyyyKey}
          onFocus={e => { if (selectOnFocus && !readOnly) e.currentTarget.select(); onFocus?.(); }}
-        placeholder="YYYY"
+        placeholder={hideHints ? "" : "YYYY"}
         maxLength={4}
         inputMode="numeric"
         disabled={disabled}

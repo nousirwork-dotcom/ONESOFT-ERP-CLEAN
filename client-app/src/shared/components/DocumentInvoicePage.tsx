@@ -4,6 +4,7 @@ import { todayISO } from "@/shared/utils/dateUtils";
  * تعمل مع: فاتورة مبيعات/مشتريات، مردود، عرض سعر، أمر بيع/شراء
  */
 import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
+import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import { INVOICE_GRID_COLUMNS, type InvoiceGridColumn } from "@/components/responsive-layout/responsive-layout.presets";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { offeredIn } from "@/shared/lib/productLimits";
@@ -228,7 +229,7 @@ function ProductNameCell({
           }
           onKeyDown(e);
         }}
-        className="inv-cell w-full" placeholder="اسم الصنف..." autoComplete="off"
+        className="inv-cell w-full" autoComplete="off"
       />
       {open && (
         <div ref={dropRef} style={{
@@ -832,10 +833,18 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     });
   }, []);
 
+  /** A new line after the last, only when the last is in use («السطور الخالية غير مقبولة»). */
   const addLine = useCallback(() => {
+    const last = lines[lines.length - 1];
+    if (last && !last.productId && !last.productCode.trim() && !last.productName.trim()) {
+      toast.error(EMPTY_LINE_REFUSED);
+      cellRefs.current.get(`${lines.length - 1}-0`)?.focus();
+      return false;
+    }
     setLines(prev => [...prev, EMPTY_LINE()]);
-    setSelectedLineIdx(prev => prev + 1);
-  }, []);
+    setSelectedLineIdx(lines.length);
+    return true;
+  }, [lines]);
 
   const deleteLine = useCallback((idx: number) => {
     setLines(prev => prev.length === 1 ? [EMPTY_LINE()] : prev.filter((_, i) => i !== idx));
@@ -915,8 +924,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       } else if (rowIdx + 1 < totalRows) {
         setSelectedLineIdx(rowIdx + 1);
         cellRefs.current.get(`${rowIdx + 1}-0`)?.focus();
-      } else {
-        addLine();
+      } else if (addLine()) {
         setTimeout(() => cellRefs.current.get(`${rowIdx + 1}-0`)?.focus(), 50);
       }
       return;
@@ -2054,7 +2062,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); }}
                     value={line.productCode} onChange={e => handleProductCodeChange(rowIdx, e.target.value)}
                     onFocus={() => setSelectedLineIdx(rowIdx)} onKeyDown={e => handleCellKeyDown(e, rowIdx, 0)}
-                    className="inv-cell" placeholder="كود..." />
+                    className="inv-cell" />
                 </td>
                 <td className="inv-td p-0">
                   <ProductNameCell rowIdx={rowIdx} value={line.productName} products={offered} cellRefs={cellRefs}
@@ -2086,7 +2094,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-3`, el); else cellRefs.current.delete(`${rowIdx}-3`); }}
                     value={line.unit} onChange={e => updateLine(rowIdx, "unit", e.target.value)}
                     onFocus={() => setSelectedLineIdx(rowIdx)} onKeyDown={e => handleCellKeyDown(e, rowIdx, 3)}
-                    className="inv-cell text-center" placeholder="وحدة" />
+                    className="inv-cell text-center" />
                 </td>
                 )}
                 {gridCols.shows("price") && (
@@ -2135,7 +2143,6 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                         onFocus={() => setSelectedLineIdx(rowIdx)}
                         onKeyDown={e => handleCellKeyDown(e, rowIdx, 8)}
                         className="inv-cell text-center"
-                        placeholder="تشغيلة"
                       />
                     </td>
                     )}
@@ -2148,7 +2155,6 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                         onFocus={() => setSelectedLineIdx(rowIdx)}
                         onKeyDown={e => handleCellKeyDown(e, rowIdx, 9)}
                         className="inv-cell text-center"
-                        placeholder="YYYY-MM-DD"
                         maxLength={10}
                       />
                     </td>

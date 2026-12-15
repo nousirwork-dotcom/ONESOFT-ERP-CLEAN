@@ -12,6 +12,7 @@ import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import React, { useState, useRef, useCallback, useEffect, useMemo, KeyboardEvent } from "react";
 import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
+import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import { INVOICE_GRID_COLUMNS } from "@/components/responsive-layout/responsive-layout.presets";
 import { hides, invoiceField } from "@/shared/lib/rights";
 import { clearBranchDependentFields } from "@/lib/invoiceBranchLogic";
@@ -971,10 +972,18 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   });
   useEffect(() => { if (automatic) setLines(prev => withDiscounts(prev, automatic, calcLineTotal)); }, [automatic]);
 
+  /** A new line after the last, only when the last is in use («السطور الخالية غير مقبولة»). */
   const addLine = useCallback(() => {
+    const last = lines[lines.length - 1];
+    if (last && !last.productId && !last.productCode.trim() && !last.productName.trim()) {
+      toast.error(EMPTY_LINE_REFUSED);
+      cellRefs.current.get(`${lines.length - 1}-0`)?.focus();
+      return false;
+    }
     setLines(prev => [...prev, EMPTY_LINE()]);
-    setSelectedLineIdx(prev => prev + 1);
-  }, []);
+    setSelectedLineIdx(lines.length);
+    return true;
+  }, [lines]);
 
   const deleteLine = useCallback((idx: number) => {
     setLines(prev => prev.length === 1 ? [EMPTY_LINE()] : prev.filter((_, i) => i !== idx));
@@ -1147,9 +1156,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           const isEmpty = !currentLine?.productId &&
             !currentLine?.productCode.trim() &&
             !currentLine?.productName.trim();
-          if (isEmpty) return;
-          addLine();
-          setTimeout(() => cellRefs.current.get(`${rowIdx + 1}-0`)?.focus(), 50);
+          if (isEmpty) { toast.error(EMPTY_LINE_REFUSED); return; }
+          if (addLine()) setTimeout(() => cellRefs.current.get(`${rowIdx + 1}-0`)?.focus(), 50);
         }
       }
       return;
@@ -2500,7 +2508,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 <td className="inv-td p-0">
                   <ProductLookupCell
                     value={line.productCode}
-                    placeholder="كود / بحث..."
+                    placeholder=""
                     products={offered as ProductLookupOption[]}
                     inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-0`, el); }}
                     className="inv-cell"
@@ -2569,7 +2577,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     onFocus={() => setSelectedLineIdx(rowIdx)}
                   /> : <ProductLookupCell
                     value={line.productName}
-                    placeholder="اسم الصنف / بحث..."
+                    placeholder=""
                     products={offered as ProductLookupOption[]}
                     inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-1`, el); }}
                     className="inv-cell"
@@ -2609,7 +2617,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     onFocus={() => setSelectedLineIdx(rowIdx)}
                     onKeyDown={e => handleCellKeyDown(e, rowIdx, 3)}
                     className="inv-cell text-center"
-                    placeholder="وحدة"
+                    placeholder=""
                   />
                 </td>
                 )}

@@ -1,4 +1,5 @@
 import { FormSection, FormTab, FormWindow, ListPicker, ListTable, type FormRecords } from "@/shared/components/FormWindow";
+import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import VoucherSheet from "@/shared/components/VoucherSheet";
 import { usePrintOnSave } from "@/shared/hooks/usePrintOnSave";
 import { EntryRelationsCount, RelatedCount, RelatedDocuments } from "@/shared/components/RelatedDocuments";
@@ -300,7 +301,10 @@ function SmartAccountInput({
   accounts, selectedId, onSelect, recentIds, onOpenPicker,
   externalKeyDown, onFocusCb,
   inputRef: externalInputRef,
+  placeholder = "كود أو اسم الحساب...",
 }: {
+  /** A line of a document shows none: an empty line is empty. */
+  placeholder?: string;
   accounts: TJAcc[];
   selectedId: string;
   onSelect: (id: string, name: string, nature: string) => void;
@@ -417,7 +421,7 @@ function SmartAccountInput({
         onBlur={() => { setTimeout(() => { if (!wrapRef.current?.contains(document.activeElement)) { setOpen(false); setQ(selected?.code ?? ""); } }, 120); }}
         onKeyDown={onKey}
         data-no-desktop-field
-        placeholder="كود أو اسم الحساب..."
+        placeholder={placeholder}
         className={`h-7 w-full text-xs px-2 py-1 border border-input rounded-md bg-background
           focus:outline-none focus:ring-1 focus:ring-primary/40 focus:border-primary/60
           ${selected ? `font-medium ${ENTRY_TEXT}` : "text-muted-foreground"}`}
@@ -899,7 +903,18 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
     return withTaxes(prev.filter((_, idx) => idx !== i).map(l => gone.taxOf && l.key === gone.taxOf ? { ...l, taxId: "", gross: "" } : l));
   }); }, [withTaxes, linesLocked]);
 
-  const addLine = useCallback(() => { if (!linesLocked) setLines(prev => [...prev, emptyLine()]); }, [linesLocked]);
+  /** A new line after the last, only when the last is in use («السطور الخالية غير مقبولة»). */
+  const addLine = useCallback(() => {
+    if (linesLocked) return false;
+    const last = lines[lines.length - 1];
+    if (last && !last.accountId && !Number(last.debit) && !Number(last.credit) && !last.description.trim()) {
+      toast.error(EMPTY_LINE_REFUSED);
+      accountRefs.current.get(lines.length - 1)?.focus();
+      return false;
+    }
+    setLines(prev => [...prev, emptyLine()]);
+    return true;
+  }, [linesLocked, lines]);
 
   const handleNew = useCallback(() => {
     justLoadedRef.current = true;
@@ -1123,7 +1138,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         if (nextRow < lines.length) {
           setSelectedLineIdx(nextRow); accountRefs.current.get(nextRow)?.focus();
         } else {
-          addLine(); setTimeout(() => { setSelectedLineIdx(nextRow); accountRefs.current.get(nextRow)?.focus(); }, 50);
+          if (addLine()) setTimeout(() => { setSelectedLineIdx(nextRow); accountRefs.current.get(nextRow)?.focus(); }, 50);
         }
       }
       return;
@@ -1404,6 +1419,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       if (lockedTo) return <div title="حساب الضريبة من تعريفها" className={`flex h-7 items-center truncate rounded-md border border-amber-200 bg-amber-50/60 px-2 text-xs font-medium ${ENTRY_TEXT}`}>{lockedTo.code} — {lockedTo.name}</div>;
                       return (
                       <SmartAccountInput
+                        placeholder=""
                         accounts={(accountsQuery.data ?? []) as TJAcc[]}
                         selectedId={line.accountId}
                         recentIds={recentIds}

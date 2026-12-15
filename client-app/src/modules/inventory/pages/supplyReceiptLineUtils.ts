@@ -20,15 +20,18 @@ export function lineHasContent(line: SupplyReceiptLineShape) {
   );
 }
 
-export function ensureSingleTrailingBlank<T extends SupplyReceiptLineShape>(lines: T[], emptyLine: () => T) {
+/** The lines in use; with none, one empty line to start in. No empty line waits at the end (lib/lineGrid.ts). */
+export function withoutBlankLines<T extends SupplyReceiptLineShape>(lines: T[], emptyLine: () => T) {
+  const used = lines.filter(lineHasContent);
+  return used.length ? used : [emptyLine()];
+}
+
+/** A new line after the last one, which must be in use. */
+export function appendBlankLine<T extends SupplyReceiptLineShape>(lines: T[], emptyLine: () => T) {
   return [...lines.filter(lineHasContent), emptyLine()];
 }
 
-/**
- * Ctrl+Insert moves the existing trailing blank to the requested position.
- * The inserted blank is intentionally not appended again; selecting it later
- * runs ensureSingleTrailingBlank and creates the next single blank at the end.
- */
+/** Ctrl+Insert: an empty line at the requested position, the only empty one. */
 export function insertBlankLine<T extends SupplyReceiptLineShape>(
   lines: T[],
   index: number,

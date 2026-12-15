@@ -12,12 +12,14 @@ import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import ProductLookupCell, { type ProductLookupOption } from "@/shared/components/ProductLookupCell";
 import EditableGridCell, { resolveEditableGridRowShortcut } from "@/shared/components/EditableGridCell";
 import {
-  ensureSingleTrailingBlank,
+  appendBlankLine,
+  withoutBlankLines,
   insertBlankLine,
   lineHasContent,
   nextSupplyReceiptCell,
 } from "./supplyReceiptLineUtils";
 import "./SupplyReceiptDialog.css";
+import { EMPTY_LINE_REFUSED } from "@/shared/lib/lineGrid";
 import { GridColumnChooser, useGridColumns } from "@/shared/components/ColumnChooser";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../../server-app/src/routers/index";
@@ -92,10 +94,10 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const [notes, setNotes] = useState(edited?.notes ?? "");
   const [documentNumber, setDocumentNumber] = useState(edited?.voucherNumber ?? "");
   const [journalId, setJournalId] = useState<number | null>(edited?.sourceJournalId ?? null);
-  const [lines, setLines] = useState<Line[]>(() => [...(edited?.items ?? []).map(item => ({
+  const [lines, setLines] = useState<Line[]>(() => withoutBlankLines([...(edited?.items ?? []).map(item => ({
     productId: item.productId ?? undefined, productCode: item.productCode ?? "", productName: item.productName ?? "", unit: item.unit ?? "", quantity: String(Number(item.quantity)),
     unitCost: String(Number(item.unitCost)), batchNumber: item.batchNumber ?? "", expiryDate: item.expiryDate ? String(item.expiryDate).slice(0, 10) : "",
-  })), emptyLine()]);
+  }))], emptyLine));
   const [isDirty, setIsDirty] = useState(false);
   const [reserving, setReserving] = useState(false);
   const [selectedCell, setSelectedCell] = useState<GridCell | null>(null);
@@ -200,18 +202,18 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
         // A revaluation starts from the cost the item has in the warehouse now.
         unitCost: revaluing ? String(averageOf.get(product.id) ?? "") : product.purchasePrice ?? product.costPrice ?? "0",
       } : line);
-      return ensureSingleTrailingBlank(next, emptyLine);
+      return withoutBlankLines(next, emptyLine);
     });
     setIsDirty(true);
     const column = shownFrom(revaluing ? 3 : 2, 1);
     selectCell(index, column);
     requestAnimationFrame(() => cellRefs.current.get(cellMapKey(index, column))?.focus());
   }, [selectCell, revaluing, averageOf, gridCols.shows]);
+  /** A new line after the last, only when the last is in use («السطور الخالية غير مقبولة»). */
   const addBlankAfter = (index: number) => {
-    setLines(current => {
-      if (index !== current.length - 1 || !lineHasContent(current[index])) return current;
-      return ensureSingleTrailingBlank([...current, emptyLine()], emptyLine);
-    });
+    if (index !== lines.length - 1) return;
+    if (!lineHasContent(lines[index])) { toast.error(EMPTY_LINE_REFUSED); return; }
+    setLines(current => appendBlankLine(current, emptyLine));
     selectCell(index + 1, 0);
     requestAnimationFrame(() => cellRefs.current.get(cellMapKey(index + 1, 0))?.focus());
   };
@@ -227,7 +229,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     setIsDirty(true);
   };
   const deleteLine = (index: number) => {
-    setLines(current => ensureSingleTrailingBlank(current.filter((_, i) => i !== index), emptyLine));
+    setLines(current => withoutBlankLines(current.filter((_, i) => i !== index), emptyLine));
     setIsDirty(true);
     requestAnimationFrame(() => {
       const target = Math.min(Math.max(0, index), Math.max(0, lines.length - 2));
@@ -253,8 +255,11 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const handleCellKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, row: number, column: number) => {
     const lastRow = row === lines.length - 1;
     const lastColumn = column === columnCount - 1;
-    if ((event.key === "Enter" || event.key === "Tab") && lastRow && !lineHasContent(lines[row])) {
+    if ((event.key === "Enter" || event.key === "Tab") && lastRow && !lineHasContent(lines[row]) && !event.shiftKey) {
       event.preventDefault();
+      // Still empty: no line opens after it.
+      if (column === columnCount - 1 || shownFrom(column + 1, 1) < 0) toast.error(EMPTY_LINE_REFUSED);
+      else { const next = nextSupplyReceiptCell(row, column, lines.length, false, columnCount); if (next) moveToCell(next.row, next.column); }
       return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
@@ -272,6 +277,8 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
       event.preventDefault();
       const target = row + (event.key === "ArrowUp" ? -1 : 1);
       if (target >= 0 && target < lines.length) moveToCell(target, column);
+      // The arrow down from the last line opens a new one, when the last is in use.
+      else if (event.key === "ArrowDown" && target === lines.length) addBlankAfter(row);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       const target = shownFrom(column + (event.key === "ArrowLeft" ? 1 : -1), event.key === "ArrowLeft" ? 1 : -1);
       if (target >= 0) { event.preventDefault(); moveToCell(row, target); }
@@ -369,7 +376,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                            isEditing={isCell(editingCell, i, 0)}
                            onSelect={() => selectCell(i, 0)}
                            onEditingChange={editing => changeEditingCell(i, 0, editing)}>
-                          {cell => <ProductLookupCell value={line.productCode} placeholder="كود الصنف" products={products}
+                          {cell => <ProductLookupCell value={line.productCode} placeholder="" products={products}
                              inputRef={el => registerCellRef(i, 0, el)}
                             className="supply-product-lookup-input" isEditing={cell.isEditing}
                             openOnValueChange={cell.typingToReplace}
@@ -391,7 +398,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                            isEditing={isCell(editingCell, i, 1)}
                            onSelect={() => selectCell(i, 1)}
                            onEditingChange={editing => changeEditingCell(i, 1, editing)}>
-                          {cell => <ProductLookupCell value={line.productName} placeholder="ابحث باسم الصنف..." products={products}
+                          {cell => <ProductLookupCell value={line.productName} placeholder="" products={products}
                              inputRef={el => registerCellRef(i, 1, el)}
                             className="supply-product-lookup-input" isEditing={cell.isEditing}
                             openOnValueChange={cell.typingToReplace}
@@ -405,10 +412,10 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                         </EditableGridCell>
                       </td>
                       {(revaluing ? [
-                        ["unit", line.unit, "وحدة", false],
+                        ["unit", line.unit, "", false],
                         ["unitCost", line.unitCost, "", true],
                       ] : [
-                        ["unit", line.unit, "وحدة", false],
+                        ["unit", line.unit, "", false],
                         ["quantity", line.quantity, "", true],
                         ["unitCost", line.unitCost, "", true],
                         ["batchNumber", line.batchNumber, "", false],
@@ -444,7 +451,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                           isEditing={isCell(editingCell, i, 6)}
                           onSelect={() => selectCell(i, 6)}
                           onEditingChange={editing => changeEditingCell(i, 6, editing)}>
-                          {cell => <DateSegmentInput className="supply-receipt-line-date" standalone value={line.expiryDate}
+                          {cell => <DateSegmentInput className="supply-receipt-line-date" standalone hideHints value={line.expiryDate}
                             readOnly={!cell.isEditing} selectOnFocus={false}
                             inputRef={element => {
                               if (typeof cell.inputRef === "function") cell.inputRef(element);
