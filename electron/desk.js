@@ -29,12 +29,18 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   const fromMainWindow = (event) => { const win = getWindow(); return !!win && !win.isDestroyed() && event.sender === win.webContents; };
   // هوية الجهاز في مركز الطباعة: ملف ثابت، لأن توجيهات الطابعات مربوطة بها
   let printKey = '';
+  // One key for the computer, whichever copy of the program asks (installed, development,
+  // another version): each with its own key, the computer showed twice, and a printer chosen
+  // on the copy not running waited for it. The program's own older key is kept, so its
+  // printers and their rules stay.
+  const sharedKey = path.join(app.getPath('appData'), 'OneSoft', 'print-device.txt');
+  const readKey = (file) => { try { const key = fs.readFileSync(file, 'utf8').trim(); return /^[0-9a-f-]{36}$/.test(key) ? key : ''; } catch { return ''; } };
   ipcMain.on('print:key', (event) => {
-    const file = path.join(home, 'print-device.txt');
-    try { printKey = printKey || fs.readFileSync(file, 'utf8').trim(); } catch { /* أول مرة */ }
-    if (!/^[0-9a-f-]{36}$/.test(printKey)) {
-      printKey = require('crypto').randomUUID();
-      try { fs.writeFileSync(file, printKey, 'utf8'); } catch (err) { log('ERROR', `print key: ${err.message}`); }
+    if (!printKey) {
+      printKey = readKey(sharedKey) || readKey(path.join(home, 'print-device.txt')) || require('crypto').randomUUID();
+      if (readKey(sharedKey) !== printKey) {
+        try { fs.mkdirSync(path.dirname(sharedKey), { recursive: true }); fs.writeFileSync(sharedKey, printKey, 'utf8'); } catch (err) { log('ERROR', `print key: ${err.message}`); }
+      }
     }
     event.returnValue = printKey;
   });
