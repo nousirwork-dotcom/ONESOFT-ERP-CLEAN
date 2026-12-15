@@ -30,11 +30,13 @@ type Props = { id: number; warehouseName: (id: number | null) => string; warehou
 /** A count's window; with no id, a new count: its warehouse and date are chosen in it, then it is counted in the same window. */
 export default function CountWindow(props: Omit<Props, "id"> & { id: number | null }) {
   const [id, setId] = useState<number | null>(props.id);
+  // A count just started opens on its lines.
+  const [started, setStarted] = useState(false);
   const { data: count } = trpc.inventoryCount.get.useQuery({ id: id ?? 0 }, { enabled: id !== null });
   // Inside the window, so its toolbar is the window's.
   return (
     <DesktopWorkWindow title={id === null ? "جلسة جرد جديدة" : count ? `جرد المخزون ${count.countNumber}` : "جرد المخزون"} preset="wide" placement="top-right" onClose={props.onClose}>
-      {id === null ? <NewCount {...props} onStarted={setId} /> : <CountBody {...props} id={id} />}
+      {id === null ? <NewCount {...props} onStarted={(newId) => { setStarted(true); setId(newId); }} /> : <CountBody {...props} id={id} initialTab={started ? "count" : "main"} />}
     </DesktopWorkWindow>
   );
 }
@@ -99,10 +101,10 @@ function NewCount({ warehouses, onStarted, onClose }: { warehouses: Array<{ id: 
   );
 }
 
-function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
+function CountBody({ id, warehouseName, products, isManager, onClose, initialTab = "main" }: Props & { initialTab?: "main" | "count" }) {
   const utils = trpc.useUtils();
   const { data: count, error } = trpc.inventoryCount.get.useQuery({ id });
-  const [tab, setTab] = useState<"main" | "books" | "notes">("main");
+  const [tab, setTab] = useState<"main" | "count" | "books" | "notes">(initialTab);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [onlyDifferences, setOnlyDifferences] = useState(false);
@@ -166,7 +168,7 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
         {!count ? <p className="p-4 text-muted-foreground">{error ? error.message : "جاري التحميل..."}</p> : <>
         <div className="supply-receipt-subtitle count-topbar"><span>{count.countNumber}</span><span className={stateColor(count)}>{stateOf(count)}</span></div>
         <div className="count-tabs" role="tablist" dir="rtl">
-          {([["main", "الرئيسية"], ["books", "الدفاتر"], ["notes", "الملاحظات"]] as const).map(([key, label]) => (
+          {([["main", "الرئيسية"], ["count", "العد"], ["books", "الدفاتر"], ["notes", "الملاحظات"]] as const).map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
               className={`${sharedForm.tabButton} ${tab === key ? sharedForm.tabButtonActive : ""}`}>
               {label}{key === "notes" && <span className={`count-notes-badge${notesList.some((note) => note.warn) ? " warn" : ""}`}>{notesList.length}</span>}
@@ -204,26 +206,16 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
         )}
         {tab === "main" && (
         <div className="supply-receipt-scroll">
-          <div className="supply-receipt-main-layout">
-            <div className="supply-receipt-materials space-y-2">
-              <div className="supply-receipt-materials-title"><span>أصناف الجرد</span></div>
-              <div className="flex flex-wrap items-center gap-3">
-                <input className="count-note count-search" placeholder="بحث بالاسم أو الكود" aria-label="بحث في الجرد" value={filter} onChange={(e) => setFilter(e.target.value)} />
-                <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={onlyDifferences} onChange={() => setOnlyDifferences(!onlyDifferences)} /> الفروق فقط ({changed.length})</label>
-                {isDraft && (
-                  <div className="w-72 border border-input rounded-md bg-white px-2 py-1">
-                    <ProductLookupCell value={search} placeholder="أضف صنف مش موجود في الجرد..." products={products as any[]} onChange={setSearch}
-                      onSelect={(product) => { addItem.mutate({ countId: count.id, productId: product.id }); setSearch(""); }}
-                      onNavigate={() => {}} onInvalid={() => toast.error("الصنف غير موجود")} />
-                  </div>
-                )}
-              </div>
-              <CountLines count={count} items={items} isDraft={isDraft} warehouseName={warehouseName(count.warehouseId)}
-                onCounted={(item, value) => updateItem.mutate({ id: item.id, actualQuantity: value })}
-                onNote={(item, value) => updateItem.mutate({ id: item.id, note: value })} />
-            </div>
+          <div className="count-main-page">
 
-            <div className="supply-receipt-header-side">
+              <div className="supply-receipt-card count-summary">
+                <h4>ملخص العد</h4>
+                <p><span>عدد الأصناف</span><b>{count.items.length}</b></p>
+                <p><span>أصناف بفرق</span><b>{changed.length}</b></p>
+                <p><span>العجز</span><b className="text-red-700">{short.length} صنف — {amount(worth(short))}</b></p>
+                <p><span>الزيادة</span><b className="text-emerald-700">{over.length} صنف — {amount(worth(over))}</b></p>
+                <Button size="sm" onClick={() => setTab("count")}>{isDraft ? "ابدأ العد" : "عرض الأصناف"}</Button>
+              </div>
               <div className="supply-receipt-card">
                 <Field label="نوع السند"><input readOnly value="جرد" /></Field>
                 <Field label="المخزن"><input readOnly value={warehouseName(count.warehouseId)} /></Field>
@@ -256,6 +248,28 @@ function CountBody({ id, warehouseName, products, isManager, onClose }: Props) {
                 </>}
                 {count.isPosted && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("فك ترحيل الجرد؟")) unpost.mutate({ id: count.id }); }}>فك الترحيل</Button>}
               </div>}
+          </div>
+        </div>
+        )}
+        {tab === "count" && (
+        <div className="supply-receipt-scroll">
+          <div className="count-lines-page">
+            <div className="supply-receipt-materials space-y-2">
+              <div className="supply-receipt-materials-title"><span>أصناف الجرد</span></div>
+              <div className="flex flex-wrap items-center gap-3">
+                <input className="count-note count-search" placeholder="بحث بالاسم أو الكود" aria-label="بحث في الجرد" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={onlyDifferences} onChange={() => setOnlyDifferences(!onlyDifferences)} /> الفروق فقط ({changed.length})</label>
+                {isDraft && (
+                  <div className="w-72 border border-input rounded-md bg-white px-2 py-1">
+                    <ProductLookupCell value={search} placeholder="أضف صنف مش موجود في الجرد..." products={products as any[]} onChange={setSearch}
+                      onSelect={(product) => { addItem.mutate({ countId: count.id, productId: product.id }); setSearch(""); }}
+                      onNavigate={() => {}} onInvalid={() => toast.error("الصنف غير موجود")} />
+                  </div>
+                )}
+              </div>
+              <CountLines count={count} items={items} isDraft={isDraft} warehouseName={warehouseName(count.warehouseId)}
+                onCounted={(item, value) => updateItem.mutate({ id: item.id, actualQuantity: value })}
+                onNote={(item, value) => updateItem.mutate({ id: item.id, note: value })} />
             </div>
           </div>
         </div>

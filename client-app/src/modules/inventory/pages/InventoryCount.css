@@ -64,3 +64,12 @@
 .count-notes-badge.warn { background: #f59e0b; color: #fff; }
 .count-tab-page { max-width: 720px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .count-tab-page .supply-receipt-field { grid-template-columns: 110px minmax(0, 1fr); }
+/* «الرئيسية»: the particulars alone; «العد»: the lines across the whole window. */
+.count-main-page { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 340px)); gap: 12px; padding: 12px; align-items: start; direction: rtl; }
+.count-main-page .supply-receipt-field { grid-template-columns: 90px minmax(0, 1fr); }
+.count-lines-page { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.count-lines-page > * { flex-shrink: 0; }
+.count-summary h4 { margin: 0 0 6px; font-size: 12px; font-weight: 800; }
+.count-summary p { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 5px; font-size: 12px; }
+.count-summary button { width: 100%; margin-top: 4px; }
+.count-main-page .count-summary { order: 1; } .count-main-page .count-side-actions { order: 2; }
