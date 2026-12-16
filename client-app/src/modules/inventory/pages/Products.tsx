@@ -141,6 +141,7 @@ export type ProductForm = {
   includeInFoundation: boolean;
   posVisible: boolean;
   posCategoryId: string;
+  posMoreCategories: number[];
   negativeStock: "" | "yes" | "no";
   /** The address of the saved picture, or a new one as data. */
   image: string;
@@ -171,7 +172,7 @@ const emptyForm: ProductForm = {
   stdCost: "0", defaultSupplier: "", lastSupplier1: "", lastSupplier2: "",
   defaultOrderQty: "0",
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
-  posVisible: true, posCategoryId: "", negativeStock: "", image: "",
+  posVisible: true, posCategoryId: "", posMoreCategories: [], negativeStock: "", image: "",
 };
 
 /** Rows saved by the units and categories tables (only when there are several). */
@@ -263,6 +264,7 @@ export function productToForm(record: any): ProductForm {
     includeInFoundation: p?.includeInFoundation ?? false,
     posVisible: p?.posVisible ?? true,
     posCategoryId: p?.posCategoryId ? String(p.posCategoryId) : "",
+    posMoreCategories: Array.isArray(p?.posMoreCategories) ? p.posMoreCategories : [],
     image: p?.pictureAt ? `/api/pictures/product/${p.id}?v=${new Date(p.pictureAt).getTime()}` : "",
     negativeStock: p?.negativeStock === true ? "yes" : p?.negativeStock === false ? "no" : "",
   };
@@ -717,7 +719,7 @@ export function ProductCard({
       {/* محتوى التبويبات */}
         <div className="product-card-content flex-1 overflow-y-auto p-4">
 
-        {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} negative={form.negativeStock} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
+        {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} more={form.posMoreCategories} negative={form.negativeStock} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
         {activeTab === "attributes" && productId && <ProductCombo productId={productId} readOnly={readOnly} />}
         {activeTab === "attributes" && (productId ? <ProductAttributes productId={productId} readOnly={readOnly} /> : <fieldset className="mb-2 rounded border border-slate-200 p-3 text-xs dark:border-slate-700"><legend className="px-1 font-semibold">الخصائص والمتغيرات</legend><p className="text-muted-foreground">احفظ الصنف أولًا، ثم أضف خصائصه (مثل الإضافات أو المقاس واللون) من هنا.</p></fieldset>)}
         {/* ===== التبويب 1: النافذة الرئيسية ===== */}
@@ -1671,6 +1673,7 @@ export default function Products() {
       more:               Object.fromEntries(PRODUCT_EXTRAS.map(key => [key, form[key]])),
       negativeStock:      form.negativeStock ? form.negativeStock === "yes" : null,
       posCategoryId:      form.posCategoryId ? Number(form.posCategoryId) : null,
+      posMoreCategories:  form.posMoreCategories.filter(c => String(c) !== form.posCategoryId),
       foundationKey:      form.foundationKey || undefined,
     };
 

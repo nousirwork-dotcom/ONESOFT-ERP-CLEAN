@@ -23,6 +23,8 @@ export async function findRegister(orgId: number, id: number): Promise<Register>
 
 /** A product's category on the till: its own, or the one that stands for its group. Products are `p`. */
 export const posCategory = sql`COALESCE(p.pos_category_id, (SELECT c.id FROM pos_categories c WHERE c.org_id = p.org_id AND c.group_id = p.group_id))`;
+/** Whether a product (`p`) shows under one of these categories: its main one, or one it was added to. */
+export const inPosCategories = (ids: number[]) => sql`(${posCategory} IN (${sql.join(ids.map((g) => sql`${g}`), sql`, `)}) OR p.pos_more_categories && ARRAY[${sql.join(ids.map((g) => sql`${g}`), sql`, `)}]::int[])`;
 export type Scope = { registerId?: number; sessionId?: number; userId?: number; from?: string; to?: string; branches?: number[] };
 /** Paid orders with their invoices. A return counts against the session it was made in. */
 const paidOrders = (orgId: number, s: Scope): SQL => sql`pos_orders o JOIN pos_sessions s ON s.id = o.session_id JOIN pos_registers r ON r.id = s.register_id JOIN sales_invoices i ON i.id = o.invoice_id AND i.status <> 'cancelled'
@@ -108,7 +110,7 @@ export async function sendToKitchen(tx: Client, register: Register, uuid: string
   const { rows: [order] } = await tx.execute(sql`SELECT o.*, t.name AS table_name, t.area FROM pos_orders o LEFT JOIN pos_tables t ON t.id = o.table_id WHERE o.uuid = ${uuid} AND o.org_id = ${register.orgId} FOR UPDATE OF o`); if (!order) return null;
   // What has a preparation printer is made too, whatever the general list says.
   const main = register.settings.kitchenGroups as number[]; const stations = register.settings.kitchenStations as Array<{ groups: number[]; products: number[] }>; const groups = main.length ? [...new Set([...main, ...stations.flatMap((one) => one.groups)])] : []; const own = new Set(stations.flatMap((one) => one.products)); const asked = cancel ? [] : (((order.cart as any)?.lines ?? []) as Array<TicketLine>); const { rows: before } = await tx.execute(sql`SELECT lines FROM pos_tickets WHERE order_uuid = ${uuid}`);
-  const { rows: allowed } = asked.length && groups.length ? await tx.execute(sql`SELECT p.id FROM products p WHERE p.id IN (${sql.join(asked.map((l) => sql`${l.productId}`), sql`, `)}) AND ${posCategory} IN (${sql.join(groups.map((g) => sql`${g}`), sql`, `)})`) : { rows: [] }; const cooked = new Set(allowed.map((row) => n(row.id)));
+  const { rows: allowed } = asked.length && groups.length ? await tx.execute(sql`SELECT p.id FROM products p WHERE p.id IN (${sql.join(asked.map((l) => sql`${l.productId}`), sql`, `)}) AND ${inPosCategories(groups)}`) : { rows: [] }; const cooked = new Set(allowed.map((row) => n(row.id)));
   const left = new Map<string, TicketLine>(); const count = (line: TicketLine, sign: number) => { const note = line.note ?? ''; const key = `${line.productId}/${note}`; const was = left.get(key); left.set(key, { productId: line.productId, name: was?.name ?? line.name, note, quantity: Math.round(((was?.quantity ?? 0) + sign * line.quantity) * 1000) / 1000 }); };
   for (const line of asked) if (!groups.length || cooked.has(line.productId) || own.has(line.productId)) count(line, 1); for (const row of before) for (const line of row.lines as TicketLine[]) count(line, -1);
   const lines = [...left.values()].filter((line) => line.quantity !== 0); if (!lines.length) return null;

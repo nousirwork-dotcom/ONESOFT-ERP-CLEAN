@@ -66,6 +66,12 @@ async function assertTypeMayChange(id: number, orgId: number, type: string) {
   if (held) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن تغيير نوع الصنف وله رصيد أو حركات غير مرحّلة في المخزون' });
 }
 
+/** The till categories a product shows under besides its main one: each once, none of them the main one, all of this organization's. */
+export async function posMoreCategories(more: number[] | undefined, main: number | null | undefined, orgId: number): Promise<number[] | undefined> {
+  if (more === undefined) return undefined; const list = [...new Set(more)].filter((one) => one !== main); if (!list.length) return [];
+  const { rows } = await db.execute(sql`SELECT id FROM pos_categories WHERE org_id = ${orgId} AND id IN (${sql.join(list.map((one) => sql`${one}`), sql`, `)})`);
+  if (rows.length !== list.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'فئة نقطة البيع غير موجودة' }); return list;
+}
 export async function assertPosCategory(id: number | null | undefined, orgId: number) {
   if (!id) return; const { rows } = await db.execute(sql`SELECT id FROM pos_categories WHERE id = ${id} AND org_id = ${orgId}`);
   if (!rows.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'فئة نقطة البيع غير موجودة' });
@@ -208,6 +214,7 @@ export const productsRouter = router({
       includeInFoundation: z.boolean().optional(),
       posVisible: z.boolean().optional(),
       posCategoryId: z.number().int().positive().nullable().optional(),
+      posMoreCategories: z.array(z.number().int().positive()).max(50).optional(),
       negativeStock: z.boolean().nullable().optional(),
       image: pictureInput,
       more: z.record(z.string().max(40), z.union([z.string().max(1000), z.boolean()])).optional(),
@@ -224,13 +231,14 @@ export const productsRouter = router({
         minStock, maxStock, reorderPoint,
         itemType, brand, model,
         description, notes,
-        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId, negativeStock, image, more,
+        recordPolicy, foundationKey, includeInFoundation, posVisible, posCategoryId, posMoreCategories: moreCategories, negativeStock, image, more,
       } = input;
 
       validateProductRequired(name, sku);
       await assertProductCodeUnique(sku, ctx.user.orgId);
       await assertProductTaxSupported(taxId, ctx.user.orgId);
       await assertPosCategory(posCategoryId, ctx.user.orgId);
+      const posMore = await posMoreCategories(moreCategories, posCategoryId, ctx.user.orgId);
       await assertBarcodeUnique(barcode, ctx.user.orgId);
 
       const resolvedGroupId = groupId ?? categoryId ?? undefined;
@@ -279,7 +287,7 @@ export const productsRouter = router({
           recordPolicy:       recordPolicy ?? 'flexible',
           foundationKey:      foundationKey ?? null,
           includeInFoundation: includeInFoundation ?? false,
-          posVisible, posCategoryId, negativeStock, priceTaxIncluded: more?.price1Tax === true,
+          posVisible, posCategoryId, posMoreCategories: posMore ?? [], negativeStock, priceTaxIncluded: more?.price1Tax === true,
           itemType:           stockTypeOf(itemType) ?? 'stock',
         }).returning();
         await savePicture(db, 'product', ctx.user.orgId, p.id, image || undefined);
@@ -484,6 +492,7 @@ export const productsRouter = router({
       includeInFoundation: z.boolean().optional(),
       posVisible: z.boolean().optional(),
       posCategoryId: z.number().int().positive().nullable().optional(),
+      posMoreCategories: z.array(z.number().int().positive()).max(50).optional(),
       negativeStock: z.boolean().nullable().optional(),
       image: pictureInput,
       more: z.record(z.string().max(40), z.union([z.string().max(1000), z.boolean()])).optional(),
@@ -500,6 +509,7 @@ export const productsRouter = router({
       await assertProductCodeUnique(sku, ctx.user.orgId, id);
       await assertProductTaxSupported(taxId, ctx.user.orgId);
       await assertPosCategory(rest.posCategoryId, ctx.user.orgId);
+      const posMore = await posMoreCategories(rest.posMoreCategories, rest.posCategoryId, ctx.user.orgId);
       await assertBarcodeUnique(rest.barcode, ctx.user.orgId, id);
       const stockType = stockTypeOf(itemType);
       if (stockType) await assertTypeMayChange(id, ctx.user.orgId, stockType);
@@ -552,6 +562,7 @@ export const productsRouter = router({
       if (rest.posVisible !== undefined)                     updateData.posVisible    = rest.posVisible;
       if (rest.negativeStock !== undefined)                  updateData.negativeStock = rest.negativeStock;
       if (rest.posCategoryId !== undefined)                  updateData.posCategoryId = rest.posCategoryId;
+      if (posMore !== undefined)                             updateData.posMoreCategories = posMore;
       // The card's "includes tax" on the main price is what the till and the invoices read.
       if (rest.more && Object.hasOwn(rest.more, 'price1Tax')) updateData.priceTaxIncluded = rest.more.price1Tax === true;
 
