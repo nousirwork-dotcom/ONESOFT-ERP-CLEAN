@@ -71,8 +71,10 @@ async function sendRawFast(printer, bytes) {
   const one = startWorker();
   if (!(await Promise.race([one.started, new Promise((resolve) => setTimeout(() => resolve(false), 15000))]))) return 'تعذر تشغيل برنامج الطباعة المساعد';
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve('انتهت مهلة الطباعة'), 20000);
-    one.waiting.push((error) => { clearTimeout(timer); resolve(error); });
+    // Its late answer would be taken for the next page's: the helper starts afresh.
+    const answer = (error) => { clearTimeout(timer); resolve(error); };
+    const timer = setTimeout(() => { const at = one.waiting.indexOf(answer); if (at >= 0) one.waiting.splice(at, 1); if (worker === one) stopRaw(); resolve('انتهت مهلة الطباعة'); }, 20000);
+    one.waiting.push(answer);
     one.child.stdin.write(`${printer.replace(/[\t\r\n]/g, ' ')}\t${bytes.toString('base64')}\n`);
   });
 }

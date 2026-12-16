@@ -10,6 +10,7 @@ import { salesBook } from '../services/bookLinks.js';
 import { unlinkedPaymentMethods } from '../services/PostingEngine.js';
 import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
+import { seedPaymentMethods } from './paymentMethods.js';
 import { cashAccountOf, closeSession, closingOf, postponeClosing, dayHere, enterDifference, findRegister, mailByAmount, orderNumber, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
 import { protectedProcedure, router, type Context } from '../trpc.js';
 import { asLateSale } from '../lib/lateSale.js';
@@ -161,7 +162,7 @@ export const posRouter = router({
     const { rows: products } = await db.execute(sql`SELECT p.id, p.code, p.barcode, p.name, p.unit, p.picture_at, p.variant_of, p.variant_values, ${posCategory} AS group_id, p.pos_more_categories AS more_groups, p.item_type, COALESCE(NULLIF(p.branch_prices ->> ${String(register.warehouseId)}, '')::numeric, p.sale_price, 0) AS price, COALESCE(t.value, 0) AS tax, p.price_tax_included AS included, p.notes, (SELECT sum(v.quantity + v.unposted_quantity) FROM inventory v WHERE v.product_id = p.id AND v.warehouse_id = ${register.warehouseId}) AS stock FROM products p LEFT JOIN tax_definitions t ON t.id = p.tax_id AND t.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active AND p.pos_visible ORDER BY p.name`);
     // Kept from this cashier or this branch: hidden is not there, stopped is there and is not sold.
     const limited = await limitedProducts(db, orgId); const met = (productId: number) => limitFor(limited.get(productId)?.limits, { userId: ctx.user.id, warehouseId: register.warehouseId });
-    const { rows: groups } = await db.execute(sql`SELECT g.id, g.name, g.color, g.picture_at FROM pos_categories g WHERE g.org_id = ${orgId} ORDER BY g.sort, g.id`); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
+    const { rows: groups } = await db.execute(sql`SELECT g.id, g.name, g.color, g.picture_at FROM pos_categories g WHERE g.org_id = ${orgId} ORDER BY g.sort, g.id`); if (!(await db.execute(sql`SELECT 1 FROM payment_methods WHERE org_id = ${orgId} LIMIT 1`)).rows.length) await seedPaymentMethods(orgId); const { rows: methods } = await db.execute(sql`SELECT code, name_ar FROM payment_methods WHERE org_id = ${orgId} AND is_active AND is_visible ORDER BY sort_order, id`);
     // A method the register's book has no account for is shown closed. The customer may have an account of their own, so on account is left to saving.
     const [book] = await db.select().from(documentJournals).where(and(eq(documentJournals.id, register.journalId), eq(documentJournals.orgId, orgId)));
     const linkedBook = await salesBook(db, book ?? null, orgId); const unlinked = linkedBook ? unlinkedPaymentMethods(linkedBook, methods.map((m) => String(m.code)), true) : [];

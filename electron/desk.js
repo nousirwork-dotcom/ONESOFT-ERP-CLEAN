@@ -50,10 +50,19 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
     return { computer: os.hostname(), printers: printers.map((p) => p.name), standard: printers.find((p) => p.isDefault)?.name || '' };
   });
   let printing = Promise.resolve();
+  const PRINT_LIMIT = 75000;
   ipcMain.handle('print:html', (event, job) => {
     if (!fromMainWindow(event) || typeof job?.html !== 'string' || typeof job.printer !== 'string') return { error: 'طلب طباعة غير صحيح' };
     // واحدة واحدة، بترتيب الطلب
-    const result = printing.then(() => printHtml(job)).catch((err) => ({ error: err.message }));
+    // A page the printer or Windows never answers for must not keep every page after it waiting.
+    const result = printing.then(() => new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        log('WARN', `print to ${job.printer} gave no answer in ${PRINT_LIMIT / 1000}s`);
+        if (printWin && !printWin.isDestroyed()) printWin.destroy();
+        resolve({ error: 'الطابعة لم ترد، تأكد أنها متصلة وتعمل' });
+      }, PRINT_LIMIT);
+      printHtml(job).then((done) => { clearTimeout(timer); resolve(done); }, (err) => { clearTimeout(timer); resolve({ error: err.message }); });
+    }));
     printing = result;
     return result;
   });
@@ -72,6 +81,8 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
     const main = getWindow(); if (main && !main.isDestroyed()) main.once('closed', () => { if (printWin && !printWin.isDestroyed()) printWin.destroy(); });
     return printWin;
   };
+  /** The promise's answer, or `fallback` once `ms` passed without one. */
+  const within = (ms, fallback, promise) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
   async function printHtml({ html, printer, copies }) {
     const network = parseNetworkPrinter(printer);
     if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
@@ -91,7 +102,9 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
         broken = false; return { error: await sendToPrinter(network, Buffer.concat(Array.from({ length: times }, () => page))) };
       }
       // Its fonts and pictures first: a QR code not yet drawn has no height.
-      const height = await win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map((i) => (i.complete ? 0 : i.decode().catch(() => 0)))]).then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)');
+      log('INFO', `print to ${printer}: page loaded`);
+      // A font or picture that never settles must not hold the page: it is measured as it stands.
+      const height = await within(10000, 0, win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map((i) => (i.complete ? 0 : i.decode().catch(() => 0)))]).then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)'));
       const [, size = ''] = /@page\s*\{[^}]*?size:\s*([^;}]+)/.exec(html) || [];
       const landscape = /landscape/.test(size);
       const numbers = [...size.matchAll(/([\d.]+)mm/g)].map((m) => Number(m[1]));
@@ -102,10 +115,11 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
       // the driver prints it as before.
       if (roll) {
         try {
-          const page = await drawPage(win, nativeImage, numbers[0] <= 60 ? 58 : 80);
+          const page = await within(20000, null, drawPage(win, nativeImage, numbers[0] <= 60 ? 58 : 80));
+          if (!page) { try { win.webContents.debugger.detach(); } catch { /* not attached */ } throw new Error('drawing the page took too long'); }
           const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
           const error = await sendRawFast(printer, Buffer.concat(Array.from({ length: times }, () => page)));
-          if (!error) { broken = false; return { error: '' }; }
+          if (!error) { broken = false; log('INFO', `print to ${printer}: sent as ESC/POS`); return { error: '' }; }
           log('WARN', `fast print to ${printer}: ${error}`);
         } catch (err) { log('WARN', `fast print to ${printer}: ${err.message}`); }
       }
@@ -113,8 +127,9 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
       if (named) Object.assign(options, { pageSize: named, landscape: landscape || (numbers.length === 2 && numbers[0] > numbers[1]) });
       // ورق الرول بطول الإيصال نفسه
       else if (roll) options.pageSize = { width: Math.round(numbers[0] * 1000), height: Math.round(Math.max(50, height * 25.4 / 96 + 8) * 1000) };
+      log('INFO', `print to ${printer}: through the Windows driver`);
       const done = await new Promise((resolve) => win.webContents.print(options, (ok, reason) => resolve({ error: ok ? '' : `ويندوز رفض الطباعة: ${reason}` })));
-      broken = false; return done;
+      broken = false; log(done.error ? 'WARN' : 'INFO', `print to ${printer}: ${done.error || 'done'}`); return done;
     } finally {
       // Kept for the next page, unless it failed half way.
       if (broken && !win.isDestroyed()) win.destroy();

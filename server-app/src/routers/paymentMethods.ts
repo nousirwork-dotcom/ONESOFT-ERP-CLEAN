@@ -15,6 +15,23 @@ const DEFAULT_METHODS = [
   { code: 'OTHER',   nameAr: 'أخرى',                   nameEn: 'Other',           icon: 'other',   color: '#64748B', bgColor: '#F8FAFC', sortOrder: 7, isBuiltIn: false },
 ];
 
+/** The default payment methods this organization lacks; how many were added. */
+export async function seedPaymentMethods(orgId: number): Promise<number> {
+  const existing = await db.select({ code: paymentMethods.code }).from(paymentMethods).where(eq(paymentMethods.orgId, orgId));
+  const existingCodes = new Set(existing.map(r => r.code));
+  let count = 0;
+  for (const m of DEFAULT_METHODS) {
+    if (existingCodes.has(m.code)) continue;
+    await db.insert(paymentMethods).values({
+      orgId, code: m.code, nameAr: m.nameAr, nameEn: m.nameEn,
+      icon: m.icon, color: m.color, bgColor: m.bgColor,
+      isActive: true, isVisible: true, isBuiltIn: m.isBuiltIn, sortOrder: m.sortOrder,
+    });
+    count++;
+  }
+  return count;
+}
+
 export const paymentMethodsRouter = router({
 
   list: protectedProcedure
@@ -36,26 +53,7 @@ export const paymentMethodsRouter = router({
     }),
 
   seedDefaults: protectedProcedure
-    .mutation(async ({ ctx }) => {
-      const existing = await db.select({ code: paymentMethods.code })
-        .from(paymentMethods)
-        .where(eq(paymentMethods.orgId, ctx.user.orgId));
-      const existingCodes = new Set(existing.map(r => r.code));
-      let count = 0;
-      for (const m of DEFAULT_METHODS) {
-        if (!existingCodes.has(m.code)) {
-          await db.insert(paymentMethods).values({
-            orgId: ctx.user.orgId,
-            code: m.code, nameAr: m.nameAr, nameEn: m.nameEn,
-            icon: m.icon, color: m.color, bgColor: m.bgColor,
-            isActive: true, isVisible: true, isBuiltIn: m.isBuiltIn,
-            sortOrder: m.sortOrder,
-          });
-          count++;
-        }
-      }
-      return { seeded: count };
-    }),
+    .mutation(async ({ ctx }) => ({ seeded: await seedPaymentMethods(ctx.user.orgId) })),
 
   create: protectedProcedure
     .input(z.object({
