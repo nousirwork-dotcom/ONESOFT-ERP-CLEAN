@@ -1,7 +1,7 @@
 {
-  "version": "1.0.46",
-  "build": "20261216.002",
-  "releaseDate": "2026-12-16",
+  "version": "1.0.47",
+  "build": "20261217.001",
+  "releaseDate": "2026-12-17",
   "schemaVersion": "0181_pos_more_categories",
   "product": "OneSoft ERP",
   "channel": "stable"
