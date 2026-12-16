@@ -43,7 +43,7 @@ import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-too
 import BranchPrices from "./BranchPrices";
 import { ProductLimitsDialog } from "./ProductLimits";
 import { onAskedProduct } from "@/shared/lib/askProduct";
-import { PRODUCT_EXTRAS } from "@/shared/lib/productExtras";
+import { PRODUCT_EXTRAS, readProductNotes } from "@/shared/lib/productExtras";
 import { smallerPicture } from "@/shared/lib/smallerPicture";
 import PosFields from "./PosFields";
 import { ProductAttributes } from "@/shared/components/ProductAttributes";
@@ -173,24 +173,6 @@ const emptyForm: ProductForm = {
   recordPolicy: "flexible", foundationKey: "", includeInFoundation: false,
   posVisible: true, posCategoryId: "", negativeStock: "", image: "",
 };
-
-/**
- * The server keeps the fields that have no column of their own as JSON in
- * `notes`, below the description and a "---" line, and every save rewrites all
- * of it, so the form has to load it back first.
- */
-function readProductNotes(notes: unknown): Record<string, unknown> {
-  const text = typeof notes === "string" ? notes : "";
-  const divider = "\n---\n";
-  const mark = text.lastIndexOf(divider);
-  try {
-    const extra = JSON.parse(mark >= 0 ? text.slice(mark + divider.length) : text);
-    if (extra && typeof extra === "object" && !Array.isArray(extra)) {
-      return { ...extra, description: mark >= 0 ? text.slice(0, mark) : "" };
-    }
-  } catch { /* plain text */ }
-  return { description: text };
-}
 
 /** Rows saved by the units and categories tables (only when there are several). */
 function readSavedRows<T>(json: string): T[] | null {

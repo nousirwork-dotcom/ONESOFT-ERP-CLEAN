@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import { readProductNotes } from '../../../client-app/src/shared/lib/productExtras.js';
 import { db } from '../db.js';
 
 /**
@@ -533,9 +534,10 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
 
   const products = priced.filter((line) => line.productId && line.quantity > 0);
   const covered = excess && { ...excess, requestId };
-  if (!products.length || (rights.actions.includes('edit_price') && rights.actions.includes('below_cost'))) return covered;
+  if (!products.length) return covered;
   const { rows } = await db.execute(sql`
-    SELECT p.id, p.sale_price, p.branch_prices ->> ${String(sale.warehouseId ?? '')} AS branch_price,
+    SELECT p.id, p.sale_price, p.branch_prices ->> ${String(sale.warehouseId ?? '')} AS branch_price, p.price_tax_included AS included, p.notes,
+      (SELECT t.value FROM tax_definitions t WHERE t.id = p.tax_id AND t.org_id = p.org_id) AS tax,
       (SELECT i.avg_cost FROM inventory i WHERE i.product_id = p.id AND i.org_id = p.org_id AND i.warehouse_id IS NOT DISTINCT FROM ${sale.warehouseId ?? null}::int LIMIT 1) AS cost,
       (SELECT json_agg(s.unit_price) FROM sales_invoice_items s JOIN sales_invoices d ON d.id = s.invoice_id
         WHERE d.id = ${sale.sourceDocumentId ?? null}::int AND d.org_id = p.org_id AND s.product_id = p.id) AS agreed
@@ -545,12 +547,17 @@ export async function assertSaleLimits(user: PermissionUser, sale: Sale, lines: 
   for (const line of products) {
     const product = rows.find((row) => Number(row.id) === line.productId);
     if (!product) continue;
+    // A price that holds its tax goes on the document before tax.
+    const untaxed = (price: number) => (product.included === true ? price / (1 + (Number(product.tax) || 0) / 100) : price);
     if (!rights.actions.includes('edit_price')) {
       // The list price, the branch's, or what its quotation or order agreed; foreign prices are rounded.
-      const listed = [Number(product.sale_price) / rate, Number(product.branch_price), ...((product.agreed as string[] | null) ?? []).map(Number)].filter((price) => price > 0);
+      const listed = [untaxed(Number(product.sale_price)) / rate, untaxed(Number(product.branch_price)), ...((product.agreed as string[] | null) ?? []).map(Number)].filter((price) => price > 0);
       if (listed.length && !listed.some((price) => Math.abs(price - line.price) <= Math.max(EPS, price * 0.002))) throw forbid(`ليس لديك صلاحية تعديل السعر: «${line.productName ?? ''}» سعره ${listed[0].toFixed(2)}`);
     }
     const net = (line.price - line.discount / line.quantity - line.price * share) * rate;
+    // The card's lowest sale price holds for everyone but administrators.
+    const lowest = untaxed(Number(readProductNotes(product.notes).minSalePrice) || 0);
+    if (lowest > 0 && net < lowest - EPS) throw forbid(`سعر «${line.productName ?? ''}» أقل من أقل سعر بيع له (${(product.included === true ? lowest * (1 + (Number(product.tax) || 0) / 100) : lowest).toFixed(2)})`);
     if (!rights.actions.includes('below_cost') && Number(product.cost) > 0 && net < Number(product.cost) - EPS) throw forbid(`«${line.productName ?? ''}» أقل من التكلفة، وليس لديك صلاحية البيع تحت التكلفة`);
   }
   return covered;

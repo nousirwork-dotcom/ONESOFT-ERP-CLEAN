@@ -1,4 +1,5 @@
 import { todayISO } from "@/shared/utils/dateUtils";
+import { findByCode } from "@/shared/lib/productExtras";
 import { untaxedPrice } from "@/shared/lib/taxIncluded";
 /**
  * DocumentInvoicePage.tsx — صفحة مستندات متعددة الأغراض
@@ -884,11 +885,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const handleProductCodeChange = useCallback((idx: number, code: string) => {
     updateLine(idx, "productCode", code);
     if (!code) return;
-    const found = offered.find(p =>
-      p.code === code.trim() || (!!p.barcode && p.barcode === code.trim()));
+    const hit = findByCode(offered as any[], code); const found = hit?.p;
     if (found?.stopped) { toast.error(found.stopped, { id: "stopped-product" }); return; }
-    if (found) chooseItem(idx, found);
-  }, [offered, chooseItem]);
+    if (found) { chooseItem(idx, found); if (hit && hit.per !== 1) updateLine(idx, "quantity", String(hit.per)); }
+  }, [offered, chooseItem, updateLine]);
 
   const handleCellKeyDown = useCallback((
     e: KeyboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number

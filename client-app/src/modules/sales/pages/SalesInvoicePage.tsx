@@ -8,6 +8,7 @@
  * - بحث الأصناف بالاسم أو الكود
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
+import { findByCode } from "@/shared/lib/productExtras";
 import { untaxedPrice } from "@/shared/lib/taxIncluded";
 import { offeredIn } from "@/shared/lib/productLimits";
 import OwnershipBar from "@/shared/components/OwnershipBar";
@@ -1006,9 +1007,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     });
     typedStopped.current = false;
     if (!code.trim()) return;
-    const found = offered.find(
-      (p: any) => p.code === code || p.barcode === code || String(p.id) === code
-    );
+    const hit = findByCode(offered as any[], code); const found = hit?.p;
     if (found?.stopped) { typedStopped.current = true; toast.error(found.stopped, { id: "stopped-product" }); return; }
     if (found) {
       const isStock = (found as any).itemType !== "service";
@@ -1016,7 +1015,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
         const updated = [...prev];
         const l = { ...updated[idx] };
         l.productCode = found.code ?? found.barcode ?? code;
-        l.quantity = l.quantity || "1";
+        // Another unit's barcode is that many of the base unit.
+        l.quantity = hit && hit.per !== 1 ? String(hit.per) : l.quantity || "1";
         l.productName = found.name;
         l.productId = found.id;
         l.taxId = found.taxId ?? undefined;
@@ -1182,9 +1182,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
     // Enter/Tab: اختيار تلقائي إذا كان الكود مطابقًا لصنف مسجل
     if ((e.key === "Enter" || e.key === "Tab") && code) {
-      const found = offered.find(
-        (p: any) => p.code === code || p.barcode === code || String(p.id) === code
-      );
+      const found = findByCode(offered as any[], code)?.p;
       if (found && !found.stopped) {
         e.preventDefault();
         handleProductCodeChange(idx, code);
