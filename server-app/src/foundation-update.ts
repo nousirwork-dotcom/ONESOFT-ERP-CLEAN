@@ -320,6 +320,7 @@ function resolveNestedAccountReferences(
   record: Record<string, unknown>,
   acctMap: Map<string, number>,
   unresolvedFks: string[],
+  blanks: string[] = [],
 ): void {
   const config = record.paymentTypesConfig;
   if (!config || typeof config !== 'object' || Array.isArray(config)) return;
@@ -342,9 +343,11 @@ function resolveNestedAccountReferences(
 
     const accountId = acctMap.get(String(reference));
     if (accountId === undefined) {
-      unresolvedFks.push(
-        `${path}[${index}]: الحساب ذو المرجع "${reference}" غير موجود في الوجهة`,
-      );
+      // A chart without this account (a branch the customer has not) keeps the line, its account left for them to choose:
+      // a line with no account posts nothing, and the book's screen shows it empty.
+      link.accountId = null;
+      delete link.accountSystemKey;
+      blanks.push(`${path}[${index}]: "${reference}"`);
       return link;
     }
 
@@ -388,9 +391,10 @@ function resolveRecordFks(
   fkMap:  Map<string, number>,
   acctMap: Map<string, number>,
   userMap: Map<string, number>,
-): { data: Record<string, unknown>; unresolvedFks: string[] } {
+): { data: Record<string, unknown>; unresolvedFks: string[]; blanks: string[] } {
   const out: Record<string, unknown> = {};
   const unresolvedFks: string[] = [];
+  const blanks: string[] = [];
 
   for (const [key, value] of Object.entries(record)) {
     if (key.startsWith('_') && key.endsWith('_fk')) continue; // نحذف حقول التوثيق
@@ -425,17 +429,17 @@ function resolveRecordFks(
       // account — refValue = systemKey
       const id = acctMap.get(String(refValue));
       if (id === undefined) {
-        unresolvedFks.push(
-          `${fkField}: الحساب ذو systemKey="${refValue}" غير موجود في الوجهة — أضف الحساب قبل تطبيق القالب`,
-        );
+        // As a link line: the book comes, this account is the customer's to choose.
+        out[fkField] = null;
+        blanks.push(`${fkField}: "${refValue}"`);
       } else {
         out[fkField] = id;
       }
     }
   }
 
-  resolveNestedAccountReferences(out, acctMap, unresolvedFks);
-  return { data: out, unresolvedFks };
+  resolveNestedAccountReferences(out, acctMap, unresolvedFks, blanks);
+  return { data: out, unresolvedFks, blanks };
 }
 
 // ─── محرك التطبيق المركزي ───────────────────────────────────────────────────
@@ -726,7 +730,8 @@ export async function applyFoundationRecords(
       }
 
       try {
-        const { data: resolved, unresolvedFks } = resolveRecordFks(record, fkMap, acctMap, userMap);
+        const { data: resolved, unresolvedFks, blanks } = resolveRecordFks(record, fkMap, acctMap, userMap);
+        if (blanks.length) logger.warn('foundation-apply', `${tableName}[${fKey}]: حسابات غير موجودة في دليل هذه المؤسسة، تُركت فارغة ليختارها العميل — ${blanks.join('; ')}`);
 
         // سياسة صارمة: لا null صامت — إذا كانت هناك FKs غير محلولة نتخطى السجل
         if (unresolvedFks.length > 0) {
