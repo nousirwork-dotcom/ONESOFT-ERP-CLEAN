@@ -76,7 +76,7 @@ function DevicesTab() {
   const refresh = { onSuccess: () => { void utils.printCenter.invalidate(); }, onError: failed };
   const add = trpc.printCenter.addPrinter.useMutation(refresh); const remove = trpc.printCenter.removePrinter.useMutation(refresh); const removeDevice = trpc.printCenter.removeDevice.useMutation(refresh);
   const pair = trpc.printCenter.pairingCode.useMutation({ onError: failed });
-  const test = async (deviceId: number, windowsName: string, online: boolean) => { try { const { printerId } = await add.mutateAsync({ deviceId, windowsName }); await sendTo({ printerId, copies: 1, online }, { html: printerTestPage(windowsName), name: "تجربة طباعة" }); void utils.printCenter.jobs.invalidate(); } catch { /* already told */ } };
+  const test = async (deviceId: number, windowsName: string, online: boolean, arabic = false) => { try { const { printerId } = await add.mutateAsync({ deviceId, windowsName }); await sendTo({ printerId, copies: 1, online }, arabic ? { html: `<!--onesoft:codepages-->${printerTestPage(windowsName)}`, name: "صفحة الحروف العربية" } : { html: printerTestPage(windowsName), name: "تجربة طباعة" }); void utils.printCenter.jobs.invalidate(); } catch { /* already told */ } };
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <section className="rounded-2xl border bg-card p-4 text-sm leading-7">
@@ -93,7 +93,7 @@ function DevicesTab() {
             {!desktop && <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={mine === d.id} onChange={e => { const id = e.target.checked ? d.id : null; browserDevice.set(id); setMine(id ?? undefined); }} />هذا هو جهازي الحالي</label>}
             <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={() => { if (window.confirm(`هل تريد إزالة ${d.name} مع طابعاته وتوجيهاته؟${d.kind === "hub" ? " سيلزم ربطه من جديد." : ""}`)) removeDevice.mutate({ id: d.id }); }}>إزالة الجهاز</Button></div>
           <div className="mb-3 flex flex-wrap gap-2">
-            {d.printers.map(name => <span key={name} className="flex items-center gap-2 rounded-lg border bg-background py-1 pl-1 pr-3 text-xs">{name}<Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={add.isPending} onClick={() => void test(d.id, name, d.online)}>تجربة</Button>
+            {d.printers.map(name => <span key={name} className="flex items-center gap-2 rounded-lg border bg-background py-1 pl-1 pr-3 text-xs">{name}<Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={add.isPending} onClick={() => void test(d.id, name, d.online)}>تجربة</Button><Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={add.isPending} title="لطابعة الإيصالات: تطبع سطرًا عربيًا بكل صفحة حروف، لاختيار رقمها في الطباعة النصية السريعة" onClick={() => void test(d.id, name, d.online, true)}>حروف عربية</Button>
               {(d.kind === "hub" || isNetworkPrinter(name)) && <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={`إزالة ${name}`} onClick={() => { if (window.confirm(`هل تريد إزالة ${name} مع توجيهاتها؟`)) remove.mutate({ deviceId: d.id, windowsName: name }); }}><X className="h-3 w-3" /></Button>}</span>)}
             {!d.printers.length && <span className="text-xs text-muted-foreground">لا توجد طابعات على هذا الجهاز.</span>}
           </div>

@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
 const { sendRaw, sendRawFast, warmRaw, stopRaw } = require('./rawPrint');
+const { textReceipt, codePageSample } = require('./textReceipt');
 
 /** The cashier's own program: this one started from its desktop icon, in a window and a sign-in of its own. */
 const isPos = process.argv.includes('--pos');
@@ -98,6 +99,14 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
     if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
     if (!network && !(await hasPrinter(printer))) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
     if (html.includes('<!--onesoft:drawer-->')) return { error: network ? await sendToPrinter(network, DRAWER) : await sendRaw(printer, DRAWER) };
+    // A receipt in the printer's own letters: no page to draw, a few hundred bytes to send.
+    const asText = /<!--onesoft:text (\d{1,3}) ([A-Za-z0-9+/=]+)-->/.exec(html);
+    if (asText || html.includes('<!--onesoft:codepages-->')) {
+      const one = asText ? textReceipt(JSON.parse(Buffer.from(asText[2], 'base64').toString('utf8')), { codePage: Number(asText[1]) }) : codePageSample();
+      const times = Math.min(Math.max(Number(copies) || 1, 1), 20); const bytes = Buffer.concat(Array.from({ length: times }, () => one));
+      const error = network ? await sendToPrinter(network, bytes) : await sendRawFast(printer, bytes);
+      log(error ? 'WARN' : 'INFO', `print to ${printer}: ${error || 'sent as text'} (${Date.now() - started} ms)`); return { error };
+    }
     const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
     const win = printWindow(); let broken = true;
     try {

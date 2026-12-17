@@ -103,14 +103,14 @@ function itemValues(item: Row, no: number): Values {
 }
 
 /** The invoice's code for the tax authority. A phase two invoice carries its signed one; another is never made up for it. */
-export async function saleQr(orgId: number, d: Row): Promise<{ image: string | false; missing: boolean }> {
+export async function saleQr(orgId: number, d: Row): Promise<{ image: string | false; missing: boolean; text?: string }> {
   const [[settings], base] = await Promise.all([read(sql`SELECT country_system, custom_format FROM qr_settings WHERE org_id = ${orgId} AND is_enabled AND show_on_sales_invoice LIMIT 1`), baseCurrencyCode(db, orgId)]);
   if (!settings || d.status === 'draft' || !s(d.seller_legal_name) || !s(d.seller_tax_number)) return { image: false, missing: false };
   const zatca = settings.country_system === 'zatca'; const rate = base === 'SAR' && d.currency !== base ? n(d.base_rate) : 1;
   const content = zatca && s(d.zatca_qr_code) ? s(d.zatca_qr_code) : zatca && d.phase2 ? '' : generateQrContent(settings.country_system as QrSystem, {
     sellerName: s(d.seller_legal_name), taxNumber: s(d.seller_tax_number), invoiceDateTime: `${d.day}T${d.time}`, totalAmount: n(d.total) * rate, vatAmount: n(d.tax_amount) * rate, invoiceNumber: s(d.invoice_number), buyerName: s(d.customer_name), buyerTaxNumber: s(d.customer_tax_number),
   }, s(settings.custom_format) || undefined);
-  return { image: content ? await QRCode.toDataURL(content, { scale: 8, margin: 4, errorCorrectionLevel: 'M' }) : false, missing: !content };
+  return { image: content ? await QRCode.toDataURL(content, { scale: 8, margin: 4, errorCorrectionLevel: 'M' }) : false, missing: !content, text: content };
 }
 
 async function trade(orgId: number, company: Company, id: number, purchase: boolean): Promise<Values | null> {
@@ -138,7 +138,7 @@ async function trade(orgId: number, company: Company, id: number, purchase: bool
     invoice_no: s(d.invoice_number), date: d.day, date_ymd: slashes(d.day), delivery_date: d.day, due_date: s(d.due), invoice_dt: `${d.day} ${d.time}`, invoice_dt_ymd: `${slashes(d.day)} ${d.time}`, payment_type: payment, payment_type_f: payment, payment_term: payment, is_paid: settled,
     warehouse: s(d.warehouse), salesman: s(d.seller_name), remark: join([back && d.origin && `الفاتورة الأصلية: ${d.origin}`, d.notes]), is_refund: back, origin_invoice: s(d.origin), lines: items.map((item, i) => ({ type: 'product', values: itemValues(item, i + 1) })), items_count: items.length, qty_total: unitTotals(items.map((item) => ({ unit: s(item.unit), quantity: n(item.quantity) }))),
     before_discount: money(n(d.subtotal)), discount: money(n(d.discount_amount)), untaxed: money(total - n(d.tax_amount)), tax: money(n(d.tax_amount)), total: money(total), words: words.ar, words_en: words.en, currency_symbol: SYMBOLS[s(d.currency) || company.currency] ?? s(d.currency), amount_residual: money(Math.max(0, total - received)), amount_paid: money(Math.min(total, received)),
-    qr: qr.image, needs_qr_warning: qr.missing, is_posted: d.status !== 'draft', order_ref: order, customer_ref: order, delivery_refs: '', journal_code: s(d.book), shipping_address: otherContact.address, barcode: false, payments: paid.map((p) => ({ name: p.name, amount: money(p.value) })), payment_codes: d.payment_breakdown ? Object.fromEntries(Object.entries(d.payment_breakdown as Row).filter(([, value]) => n(value) > 0).map(([code, value]) => [code, money(n(value))])) : { [credit ? 'ACCOUNT' : d.payment_method === 'bank' ? 'BANK' : d.payment_method === 'cash' ? 'CASH' : 'OTHER']: money(total) }, job: {},
+    qr: qr.image, qr_text: ('text' in qr && qr.text) || '', needs_qr_warning: qr.missing, is_posted: d.status !== 'draft', order_ref: order, customer_ref: order, delivery_refs: '', journal_code: s(d.book), shipping_address: otherContact.address, barcode: false, payments: paid.map((p) => ({ name: p.name, amount: money(p.value) })), payment_codes: d.payment_breakdown ? Object.fromEntries(Object.entries(d.payment_breakdown as Row).filter(([, value]) => n(value) > 0).map(([code, value]) => [code, money(n(value))])) : { [credit ? 'ACCOUNT' : d.payment_method === 'bank' ? 'BANK' : d.payment_method === 'cash' ? 'CASH' : 'OTHER']: money(total) }, job: {},
   };
   return purchase ? asPurchase(values, company) : { ...values, party: values.customer, party_x: values.cu_x, party_label_ar: 'العميل', party_label_en: 'Customer', party_name: other.name };
 }

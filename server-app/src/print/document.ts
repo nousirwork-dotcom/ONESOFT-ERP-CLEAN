@@ -107,3 +107,21 @@ export async function printDocument(orgId: number, user: { name?: string | null 
   const printed = printPage(code, { ...values, ...printedBy(user) }, options, { title: found.number, draft: found.draft, stamp: company.stamp, signs: signaturesFor(company.signatures, type) });
   return { ...printed, html: withOrderNumber(fillCodes(printed.html, data.fields), order), design: code, type, number: found.number, branch: found.branch, second };
 }
+
+/** A receipt as plain words and numbers, for a printer that prints text itself: no design, no pictures. */
+export type ReceiptText = {
+  name: string; vat: string; cr: string; address: string[]; titleAr: string; titleEn: string; number: string; date: string; order: string; customer: string; servedBy: string;
+  lines: Array<{ name: string; quantity: string; unit: string; price: string; total: string }>; untaxed: string; tax: string; total: string; currency: string; payments: Array<{ name: string; amount: string }>; qr: string; footer: string;
+};
+export async function receiptText(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found): Promise<ReceiptText | null> {
+  const { options } = await printSettings(orgId); const company = await companyOf(orgId, options);
+  const read = await documentValues(orgId, company, found.type, ref.id, { supplier: ref.kind === 'supplier' }); if (!read) return null;
+  const facts = found.type === 'pos_receipt' ? await receiptFacts(orgId, ref.id) : { number: '', customer: true };
+  const v = read as Record<string, any>; const co = (v.co ?? {}) as Record<string, any>; const text = (one: unknown) => (one === false || one == null ? '' : String(one));
+  const lines = ((v.lines ?? []) as Array<{ type: string; values: Record<string, unknown> }>).filter((line) => line.type === 'product').map(({ values: l }) => ({ name: text(l.name), quantity: text(l.quantity), unit: text(l.uom), price: text(options.receiptPricesWithTax ? l.unit_price_tax : l.unit_price), total: text(l.total) }));
+  return {
+    name: text(v.company_name_ar), vat: text(co.vat), cr: text(co.cr), address: [co.addr_street, co.addr_national, co.addr_postal].map(text).filter(Boolean), titleAr: text(v.title_ar), titleEn: text(v.title_en),
+    number: text(v.invoice_no), date: text(v.invoice_dt), order: facts.number, customer: facts.customer ? text(v.customer?.name) : '', servedBy: text(v.salesman) || text(printedBy(user).printed_by),
+    lines, untaxed: text(v.untaxed), tax: text(v.tax), total: text(v.total), currency: text(v.currency_symbol), payments: ((v.payments ?? []) as Array<{ name: string; amount: string }>).map((one) => ({ name: text(one.name), amount: text(one.amount) })), qr: text(v.qr_text), footer: text(co.footer),
+  };
+}
