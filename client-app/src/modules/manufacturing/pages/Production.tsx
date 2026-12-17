@@ -55,7 +55,7 @@ export function BomEditor({ productId, itemType }: { productId: number; itemType
       <label className="flex items-center gap-2">الدفعة تُنتج
         <Input aria-label="كمية الدفعة" type="number" min={0.0001} step="any" dir="ltr" className="h-8 w-24" value={shown.output} onChange={e => edit({ output: Number(e.target.value) })} />وحدة</label>
     </div>
-    <ListTable heads={["المكوّن", "الكمية", "الوحدة", "الهالك %", "تكلفة الوحدة", ""]} empty={!shown.lines.length && "لا مكونات بعد: ابحث عن صنف وأضفه."}>
+    <ListTable heads={["المكوّن", "الكمية", "الوحدة", "الهالك %", "متوسط تكلفته في المخزون", ""]} empty={!shown.lines.length && "لا مكونات بعد: ابحث عن صنف وأضفه."}>
       {shown.lines.map((l, i) => <tr key={l.componentId}>
         <td className="p-2">{l.name}</td>
         <td className="p-1"><Input aria-label={`كمية ${l.name}`} type="number" min={0.0001} step="any" dir="ltr" className="h-7 w-24" value={l.quantity} onChange={e => patch(i, { quantity: Number(e.target.value) })} /></td>
@@ -68,7 +68,7 @@ export function BomEditor({ productId, itemType }: { productId: number; itemType
     <ProductSearch label="إضافة مكوّن" products={(products as Product[]).filter(p => p.itemType !== "service")} exclude={[productId, ...shown.lines.map(l => l.componentId)]}
       onPick={p => edit({ lines: [...shown.lines, { componentId: p.id, name: p.name, unit: p.unit, quantity: 1, wastePercent: 0, cost: null }] })} />
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="font-semibold">تكلفة الوحدة المتوقعة: <span dir="ltr">{unitCost == null ? "تظهر بعد الحفظ" : num(unitCost, 4)}</span></span>
+      <span className="font-semibold">تكلفة الوحدة المتوقعة بأسعار المخزون الآن: <span dir="ltr">{unitCost == null ? "تظهر بعد الحفظ" : num(unitCost, 4)}</span> <span className="font-normal text-muted-foreground">(التكلفة الفعلية تُحسب عند الصرف في أمر التصنيع)</span></span>
       <div className="flex gap-2">
         {draft && <Button type="button" variant="outline" onClick={() => setDraft(null)}>تراجع</Button>}
         <Button type="button" disabled={!draft || save.isPending || !(shown.output > 0) || shown.lines.some(l => !(l.quantity > 0))}
