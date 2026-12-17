@@ -675,10 +675,11 @@ export function ProductCard({
                   className="h-6 w-full text-sm border border-slate-300 dark:border-slate-600 rounded px-1 bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-500">
                   {/* A kit is its components when sold; a made product comes in by a production order. A product saved with an older type keeps showing it. */}
                   <option value="مخزون">مخزون</option>
+                  <option value="مواد خام">مواد خام</option>
                   <option value="خدمة">خدمة</option>
                   <option value="تجميع">تجميع (تُخصم مكوناته مع البيع)</option>
                   <option value="صنف مصنوع">صنف مصنوع (يُصنَّع بأمر تصنيع)</option>
-                  {form.itemType && !["مخزون", "خدمة", "تجميع", "صنف مصنوع"].includes(form.itemType) && <option value={form.itemType}>{form.itemType}</option>}
+                  {form.itemType && !["مخزون", "مواد خام", "خدمة", "تجميع", "صنف مصنوع"].includes(form.itemType) && <option value={form.itemType}>{form.itemType}</option>}
                 </select>
               </div>
             </div>
