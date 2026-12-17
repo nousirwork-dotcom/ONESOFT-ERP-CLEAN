@@ -1,18 +1,18 @@
 {
-  "latestVersion": "1.0.43",
+  "latestVersion": "1.0.51",
   "minSupportedVersion": "1.0.0",
   "mandatory": false,
-  "messageAr": "يوجد تحديث جديد (v1.0.43): دفاتر وأنواع سندات مركزية، وربط المستندات، وإصلاح ترقية قواعد 1.0.42.",
-  "messageEn": "New update (v1.0.43): central voucher types, linked documents, and a fixed upgrade path from 1.0.42.",
+  "messageAr": "يوجد تحديث جديد (v1.0.51): تأسيس كامل للدفاتر وطرق الدفع وتعريف الحقول، وإيصال كاشير أوضح وأسرع، وفئات متعددة للصنف في نقطة البيع.",
+  "messageEn": "New update (v1.0.51): complete foundation (books, payment methods, field dictionary), a clearer faster till receipt, and several POS categories per product.",
   "releaseNotes": [
-    "أنواع سندات مركزية على مستوى المؤسسة مع روابط محاسبية لكل دفتر",
-    "دورة حفظ وترحيل وإلغاء ترحيل للمبيعات مع ربط المستندات الناتجة",
-    "تحديث مكتبة الفوترة الإلكترونية (ZATCA) وإصلاح ترقية قواعد بيانات 1.0.42"
+    "تأسيس كامل: كل الدفاتر وطرق الدفع والعملات وتعريف الحقول تنزل لكل مؤسسة، مع خصائص السندات المصدرة",
+    "إيصال الكاشير النصي بخط أكبر وترتيب أوضح، وطباعة فورية",
+    "الصنف يظهر في أكثر من فئة في نقطة البيع، وطرق الدفع تظهر مصادرًا في روابط دفتر المبيعات"
   ],
-  "downloadUrl": "https://github.com/nousirwork-dotcom/ONESOFT-ERP-CLEAN/releases/download/v1.0.43/OneSoftSetup-1.0.43-x64.exe",
-  "fileSizeBytes": 82058311,
-  "sha512": "ltRfGlPPwbDqqG/46EzkirxYRhExaR8Y0eOoDR1epozoMY4knNliLGEiWvp30hel7wW3qTv6o0r0G0YAI+lTVA==",
-  "publishedAt": "2026-12-06T01:25:38Z",
+  "downloadUrl": "https://github.com/nousirwork-dotcom/ONESOFT-ERP-CLEAN/releases/download/v1.0.51/OneSoftSetup-1.0.51-x64.exe",
+  "fileSizeBytes": 90430538,
+  "sha512": "UX8HQZ0VQ8+3S+UiZ2kSzNjL9vToLbTgP3hKWfQB1np85xYCCklGuc2PfkorBPS09RBfEpzZygtRJK50xv9uyQ==",
+  "publishedAt": "2026-12-17T16:56:54Z",
   "_notes": {
     "MANIFEST_URL": "استضِف هذا الملف على CDN عام أو GitHub Pages بدون توثيق (Public URL).",
     "ONESOFT_UPDATE_URL": "يمكن تجاوز الرابط الافتراضي عبر متغير البيئة ONESOFT_UPDATE_URL.",
@@ -26,6 +26,6 @@
     "generate_sha512": "لحساب sha512 للملف على Windows: certutil -hashfile OneSoftSetup-1.0.43-x64.exe SHA512",
     "generate_sha512_linux": "sha512sum OneSoftSetup-1.0.43-x64.exe | awk '{print $1}'"
   },
-  "version": "1.0.43",
-  "notes": "v1.0.43 — أنواع سندات مركزية، ربط المستندات، وإصلاح ترقية 1.0.42"
+  "version": "1.0.51",
+  "notes": "v1.0.51 — تأسيس كامل، إيصال أوضح، فئات متعددة"
 }
