@@ -84,10 +84,19 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   };
   /** The promise's answer, or `fallback` once `ms` passed without one. */
   const within = (ms, fallback, promise) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
+  // Windows is slow to list its printers: the list is kept a minute.
+  let known = { at: 0, names: new Set() };
+  const hasPrinter = async (name) => {
+    if (Date.now() - known.at > 60000 || !known.names.has(name)) known = { at: Date.now(), names: new Set((await getWindow().webContents.getPrintersAsync()).map((p) => p.name)) };
+    return known.names.has(name);
+  };
+  // Made while the cashier works, so the first receipt finds it ready.
+  setTimeout(() => { try { printWindow(); } catch { /* the first page makes it */ } }, 5000);
   async function printHtml({ html, printer, copies }) {
+    const started = Date.now();
     const network = parseNetworkPrinter(printer);
     if (!network && printer.startsWith('IP ')) return { error: 'عنوان الطابعة غير صحيح' };
-    if (!network && !(await getWindow().webContents.getPrintersAsync()).some((p) => p.name === printer)) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
+    if (!network && !(await hasPrinter(printer))) return { error: 'الطابعة غير موجودة في ويندوز على هذا الجهاز' };
     if (html.includes('<!--onesoft:drawer-->')) return { error: network ? await sendToPrinter(network, DRAWER) : await sendRaw(printer, DRAWER) };
     const file = path.join(app.getPath('temp'), `onesoft-print-${require('crypto').randomUUID()}.html`);
     const win = printWindow(); let broken = true;
@@ -103,7 +112,7 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
         broken = false; return { error: await sendToPrinter(network, Buffer.concat(Array.from({ length: times }, () => page))) };
       }
       // Its fonts and pictures first: a QR code not yet drawn has no height.
-      log('INFO', `print to ${printer}: page loaded`);
+      log('INFO', `print to ${printer}: page loaded (${Date.now() - started} ms)`);
       // A font or picture that never settles must not hold the page: it is measured as it stands.
       const height = await within(10000, 0, win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map((i) => (i.complete ? 0 : i.decode().catch(() => 0)))]).then(() => Math.max(...[...document.body.children].map((e) => e.getBoundingClientRect().bottom), 0) + scrollY)'));
       const [, size = ''] = /@page\s*\{[^}]*?size:\s*([^;}]+)/.exec(html) || [];
@@ -120,8 +129,7 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
           if (!page) { try { win.webContents.debugger.detach(); } catch { /* not attached */ } throw new Error('drawing the page took too long'); }
           const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
           const error = await sendRawFast(printer, Buffer.concat(Array.from({ length: times }, () => page)));
-          // Drawn as a picture, the window keeps its print emulation: the next receipt gets a fresh one.
-          if (!error) { log('INFO', `print to ${printer}: sent as ESC/POS`); return { error: '' }; }
+          if (!error) { broken = false; log('INFO', `print to ${printer}: sent as ESC/POS (${Date.now() - started} ms)`); return { error: '' }; }
           log('WARN', `fast print to ${printer}: ${error}`);
         } catch (err) { log('WARN', `fast print to ${printer}: ${err.message}`); }
       }
@@ -131,7 +139,7 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
       else if (roll) options.pageSize = { width: Math.round(numbers[0] * 1000), height: Math.round(Math.max(50, height * 25.4 / 96 + 8) * 1000) };
       log('INFO', `print to ${printer}: through the Windows driver`);
       const done = await new Promise((resolve) => win.webContents.print(options, (ok, reason) => resolve({ error: ok ? '' : `ويندوز رفض الطباعة: ${reason}` })));
-      broken = false; log(done.error ? 'WARN' : 'INFO', `print to ${printer}: ${done.error || 'done'}`); return done;
+      broken = false; log(done.error ? 'WARN' : 'INFO', `print to ${printer}: ${done.error || 'done'} (${Date.now() - started} ms)`); return done;
     } finally {
       // Kept for the next page, unless it failed half way.
       if (broken && !win.isDestroyed()) win.destroy();
