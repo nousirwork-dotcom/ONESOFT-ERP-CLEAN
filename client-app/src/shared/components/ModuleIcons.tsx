@@ -8,12 +8,12 @@ const NAMES = ["dashboard", "sales", "purchases", "inventory", "manufacturing", 
  * never an empty square while it loads.
  */
 const kept: HTMLImageElement[] = [];
-if (typeof window !== "undefined") for (const name of [...NAMES, "pos"]) { const img = new Image(); img.decoding = "sync"; img.src = name === "pos" ? "/icons/pos.svg" : `/icons/${name}.svg?v=3d2`; kept.push(img); void img.decode?.().catch(() => undefined); }
+if (typeof window !== "undefined") for (const name of [...NAMES, "pos"]) { const img = new Image(); img.decoding = "sync"; img.src = name === "pos" ? "/icons/pos.svg?v=odoo1" : `/icons/${name}.svg?v=odoo1`; kept.push(img); void img.decode?.().catch(() => undefined); }
 
 /** A module's own drawn icon, in colour, from public/icons. */
 function imageIcon(name: string): ImageIcon {
   const Icon = ({ className = "", style }: { className?: string; style?: CSSProperties }) =>
-    <img src={`/icons/${name}.svg?v=3d2`} alt="" draggable={false} decoding="sync" className={`object-contain ${className}`} style={style} />;
+    <img src={`/icons/${name}.svg?v=odoo1`} alt="" draggable={false} decoding="sync" className={`object-contain ${className}`} style={style} />;
   return Object.assign(Icon, { isImage: true as const });
 }
 
