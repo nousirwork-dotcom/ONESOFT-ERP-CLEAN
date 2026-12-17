@@ -57,9 +57,9 @@ env:
   # The candidate version is read from version.json. BASELINE_VERSION is the
   # previous published release that every candidate must upgrade from with
   # test data and a working login. Bump it after each release.
-  BASELINE_VERSION: '1.0.44'
+  BASELINE_VERSION: '1.0.51'
   # Schema the published baseline installer ships (server-app/src/schema-version.ts at that tag).
-  BASELINE_SCHEMA_VERSION: '0169_backup_weekly_monthly'
+  BASELINE_SCHEMA_VERSION: '0181_pos_more_categories'
 
 permissions:
   contents: write
