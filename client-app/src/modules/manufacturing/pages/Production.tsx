@@ -3,6 +3,7 @@ import { ClipboardList, Factory, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
+import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { trpc } from "@/shared/lib/trpc";
@@ -154,7 +155,7 @@ function NewOrderWindow({ onClose, onCreated }: { onClose: () => void; onCreated
           : <ProductSearch label="الصنف المُصنَّع" products={(products as Product[]).filter(p => !p.itemType || p.itemType === "stock")} onPick={p => setForm({ ...form, productId: p.id, productName: p.name })} />}</div>
         <label className="space-y-1 text-sm"><span>الكمية المطلوبة</span><Input required aria-label="الكمية المطلوبة" type="number" min={0.0001} step="any" dir="ltr" value={form.quantity} onChange={e => setForm({ ...form, quantity: Number(e.target.value) })} /></label>
         {store("materialWarehouseId", "مخزن الخامات")}{store("outputWarehouseId", "مخزن استلام الإنتاج")}
-        <label className="space-y-1 text-sm"><span>التاريخ</span><Input required aria-label="تاريخ الأمر" type="date" dir="ltr" value={form.orderDate} onChange={e => setForm({ ...form, orderDate: e.target.value })} /></label>
+        <label className="space-y-1 text-sm"><span>التاريخ</span><DateSegmentInput value={form.orderDate} onChange={orderDate => setForm({ ...form, orderDate })} standalone className="!h-9 w-full" /></label>
         <label className="space-y-1 text-sm"><span>العميل (لأمر شغل لعميل)</span><select aria-label="العميل" className="h-9 w-full rounded border px-2" value={form.customerId || ""} onChange={e => setForm({ ...form, customerId: Number(e.target.value) })}>
           <option value="">— بدون —</option>{(customers as any[]).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label className="space-y-1 text-sm sm:col-span-2"><span>ملاحظات</span><Input aria-label="ملاحظات" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></label>
@@ -198,7 +199,7 @@ function OrderWindow({ id, records, onClose }: { id: number; records: { ids: num
         <div>المطلوب: <b dir="ltr">{num(order.quantity, 4)}</b></div><div>المستلم: <b dir="ltr">{num(order.receivedQuantity, 4)}</b></div>
         <div>تكلفة المصروف: <b dir="ltr">{num(order.issuedCost)}</b></div><div>تحت التشغيل: <b dir="ltr">{order.issuedCost == null ? "—" : num((order.issuedCost ?? 0) - (order.receivedCost ?? 0))}</b></div>
       </div>
-      {open && <label className="mt-3 flex max-w-xs items-center gap-2 text-sm">تاريخ الحركة<Input aria-label="تاريخ الحركة" type="date" dir="ltr" value={date} onChange={e => setDate(e.target.value)} /></label>}
+      {open && <label className="mt-3 flex max-w-xs items-center gap-2 text-sm">تاريخ الحركة<DateSegmentInput value={date} onChange={setDate} standalone className="!h-9 w-40" /></label>}
     </FormSection>
     <FormSection title="صرف الخامات" hint={open ? "اكتب ما يُصرف الآن من كل مكوّن؛ «الباقي» يملأ ما لم يُصرف من المخطط." : undefined}>
       <ListTable heads={["المكوّن", "المخطط", "المصروف", "تكلفة المصروف", ...(open ? ["يُصرف الآن"] : [])]} empty={!order.lines.length && "لا مكونات على الأمر."}>
