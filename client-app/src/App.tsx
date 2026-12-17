@@ -32,11 +32,7 @@ import SalesModule, {
   SalesTotalsReportsTab, SalesInvoicesReportTab, SalesItemsReportsTab,
 } from "@/modules/sales/pages/SalesModule";
 import Users from "@/modules/settings/pages/Users";
-import ManufacturingModule, {
-  MfgNewOrderTab, MfgOrdersTab, MfgTrackingTab, MfgNewBomTab, MfgBomTab,
-  MfgCostTab, MfgCostReportsTab, MfgStagesTab, MfgWorkcentersTab,
-  MfgProductionReportTab, MfgEfficiencyTab, MfgWasteTab,
-} from "@/modules/manufacturing/pages/ManufacturingModule";
+import ManufacturingModule, { MfgNewOrderTab, MfgOrdersTab, MfgBomTab } from "@/modules/manufacturing/pages/ManufacturingModule";
 import AccountingModule, {
   AccJournalTab, AccReceiptTab, AccPaymentTab, AccNewJournalTab, AccOpeningTab, AccClosingTab,
   AccAccountsTab, AccLedgerTab, AccCostCentersTab, AccAnalyticCodesTab, AccProductionCostTab, AccCostAllocationTab,
@@ -192,16 +188,17 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   // Manufacturing
   "/mfg/new-order":           MfgNewOrderTab,
   "/mfg/orders":              MfgOrdersTab,
-  "/mfg/tracking":            MfgTrackingTab,
-  "/mfg/new-bom":             MfgNewBomTab,
   "/mfg/bom":                 MfgBomTab,
-  "/mfg/cost":                MfgCostTab,
-  "/mfg/cost-reports":        MfgCostReportsTab,
-  "/mfg/stages":              MfgStagesTab,
-  "/mfg/workcenters":         MfgWorkcentersTab,
-  "/mfg/production-report":   MfgProductionReportTab,
-  "/mfg/efficiency":          MfgEfficiencyTab,
-  "/mfg/waste":               MfgWasteTab,
+  // Screens that were only promised: a tab left open on one opens the orders, or the cards.
+  "/mfg/new-bom":             MfgBomTab,
+  "/mfg/tracking":            MfgOrdersTab,
+  "/mfg/cost":                AccProductionCostTab,
+  "/mfg/cost-reports":        AccProductionCostTab,
+  "/mfg/stages":              MfgOrdersTab,
+  "/mfg/workcenters":         MfgOrdersTab,
+  "/mfg/production-report":   MfgOrdersTab,
+  "/mfg/efficiency":          MfgOrdersTab,
+  "/mfg/waste":               MfgOrdersTab,
   // Accounting
   "/accounting/journal":          AccJournalTab,
   "/accounting/receipt":          AccReceiptTab,
