@@ -1,6 +1,6 @@
 {
   "name": "onesoft-installer",
-  "version": "1.0.48",
+  "version": "1.0.49",
   "description": "OneSoft ERP — Professional Installer",
   "main": "dist-electron/electron/main.js",
   "scripts": {
