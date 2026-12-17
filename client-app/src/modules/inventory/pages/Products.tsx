@@ -603,8 +603,8 @@ export function ProductCard({
         </div>
       )}
 
-      {/* ── الصف الثابت: مواصفات + نوع (يظهر في كل التبويبات) ── */}
-      <div className="flex-shrink-0 border-b border-[#BEBEBE] dark:border-slate-600 text-sm">
+      {/* ── الصف الثابت: مواصفات + نوع — في النافذة الرئيسية فقط؛ باقي التبويبات تبدأ بمحتواها مباشرة ── */}
+      {activeTab === "main" && <div className="flex-shrink-0 border-b border-[#BEBEBE] dark:border-slate-600 text-sm">
         <div className="flex">
 
           {/* يمين: مواصفات — الكود، اسم 1، اسم 2 */}
@@ -715,7 +715,7 @@ export function ProductCard({
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* محتوى التبويبات */}
         <div className="product-card-content flex-1 overflow-y-auto p-4">
