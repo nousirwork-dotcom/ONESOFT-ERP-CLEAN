@@ -56,6 +56,9 @@ async function drawPage(win, nativeImage, paper) {
     // Start afresh, the page, then feed and cut.
     return Buffer.concat([Buffer.from([0x1b, 0x40]), ...strips, Buffer.from([0x1b, 0x64, 3, 0x1d, 0x56, 66, 0])]);
   } finally {
+    // The window is left as it was found, for whatever draws in it next.
+    await tool.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
+    await tool.sendCommand('Emulation.setEmulatedMedia', { media: '' }).catch(() => undefined);
     tool.detach();
   }
 }

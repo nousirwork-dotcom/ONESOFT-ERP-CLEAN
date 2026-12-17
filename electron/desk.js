@@ -76,7 +76,8 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   let printWin = null;
   const printWindow = () => {
     if (printWin && !printWin.isDestroyed()) return printWin;
-    printWin = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    // A hidden window is not drawn again by Chromium unless told not to throttle it: the second receipt waited for a frame that never came.
+    printWin = new BrowserWindow({ show: false, paintWhenInitiallyHidden: true, width: 900, height: 1200, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
     printWin.on('closed', () => { printWin = null; });
     const main = getWindow(); if (main && !main.isDestroyed()) main.once('closed', () => { if (printWin && !printWin.isDestroyed()) printWin.destroy(); });
     return printWin;
@@ -119,7 +120,8 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
           if (!page) { try { win.webContents.debugger.detach(); } catch { /* not attached */ } throw new Error('drawing the page took too long'); }
           const times = Math.min(Math.max(Number(copies) || 1, 1), 20);
           const error = await sendRawFast(printer, Buffer.concat(Array.from({ length: times }, () => page)));
-          if (!error) { broken = false; log('INFO', `print to ${printer}: sent as ESC/POS`); return { error: '' }; }
+          // Drawn as a picture, the window keeps its print emulation: the next receipt gets a fresh one.
+          if (!error) { log('INFO', `print to ${printer}: sent as ESC/POS`); return { error: '' }; }
           log('WARN', `fast print to ${printer}: ${error}`);
         } catch (err) { log('WARN', `fast print to ${printer}: ${err.message}`); }
       }
