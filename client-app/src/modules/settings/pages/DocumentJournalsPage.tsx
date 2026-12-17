@@ -23,7 +23,7 @@ import { useAuth } from "@/core/hooks/useAuth";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/core/ui/alert-dialog";
-import { bookTable, linkFields, sameSource, usualLinks } from "@/shared/lib/bookLinks";
+import { bookTable, linkFields, methodFields, sameSource, usualLinks } from "@/shared/lib/bookLinks";
 import { FoundationPolicyPanel } from "@/shared/components/FoundationPolicyPanel";
 import styles from "@/components/responsive-layout/ResponsiveLayout.module.css";
 
@@ -1551,7 +1551,8 @@ export default function DocumentJournalsPage() {
               const bookType = form.docType || selectedType;
               /** The sources this kind of book posts by; one already on a line stays listed. */
               const sourcesFor = (current: string) => {
-                const own = (linkFields(bookType, activeMethods) ?? fieldDictList) as any[];
+                const methods = methodFields(bookType, activeMethods);
+                const own = (linkFields(bookType, activeMethods) ?? [...methods, ...(fieldDictList as any[]).filter(f => !methods.some(m => sameSource(m.code, f.code)))]) as any[];
                 if (!current || own.some(f => f.code === current)) return own;
                 const known = (fieldDictList as any[]).filter(f => f.code === current);
                 return [...own, ...(known.length ? known : [{ code: current, nameAr: "مصدر غير معروف", nameEn: "Unknown", fieldType: "Amount" }])];

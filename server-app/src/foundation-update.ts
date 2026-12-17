@@ -623,6 +623,49 @@ async function findActiveOrganizations(schema: OrganizationsSchema): Promise<Fou
  *  - false (تحديث — القيمة الافتراضية): سجلات flexible المحذوفة لا تُعاد —
  *    يُحترَم قرار المستخدم بالحذف. يُعاد إدراج سجلات protected/editable فقط.
  */
+/**
+ * The columns a record goes by in an organization before it has a Foundation key: a customer's own
+ * copy of a standard record (a payment method added by the till, a book made by hand) is taken as the
+ * template's, not inserted a second time against its unique code.
+ */
+const NATURAL_KEYS: Record<string, string[]> = {
+  document_journals: ['docType', 'code'], document_types: ['typeId'], payment_methods: ['code'], currencies: ['code'],
+  cost_centers: ['code'], document_templates: ['code'], warehouses: ['code'],
+};
+async function adoptExisting(tableName: string, table: any, orgId: number, record: Record<string, unknown>, fKey: string): Promise<number | null> {
+  const fields = NATURAL_KEYS[tableName]; if (!fields || fields.some((field) => record[field] == null || !(field in table))) return null;
+  const [found] = await (db.select({ id: table.id, foundationKey: table.foundationKey }) as any).from(table)
+    .where(and(eq(table.orgId, orgId), ...fields.map((field) => eq(table[field], record[field] as any)))).limit(1);
+  if (!found || found.foundationKey) return null;
+  await (db.update(table) as any).set({ foundationKey: fKey }).where(eq(table.id, found.id));
+  return Number(found.id);
+}
+
+/**
+ * A book names the books its entries and stock vouchers are written in (issuanceConfig). The snapshot
+ * carries them as Foundation keys (`_issuanceBooks_fk`); here they become this organization's ids, written
+ * only into a book that has none yet, so a customer's own choice stays.
+ */
+async function fillIssuanceBooks(orgId: number, records: Record<string, unknown>[], fkMap: Map<string, number>, errors: string[]): Promise<number> {
+  let filled = 0;
+  for (const record of records) {
+    const refs = record['_issuanceBooks_fk'] as Record<string, string> | undefined; const fKey = record['foundationKey'] as string | undefined;
+    if (!refs || !fKey || !Object.keys(refs).length) continue;
+    const targetId = fkMap.get(fKey); if (!targetId) continue;
+    const [target] = await db.select({ issuanceConfig: documentJournals.issuanceConfig }).from(documentJournals).where(and(eq(documentJournals.id, targetId), eq(documentJournals.orgId, orgId))).limit(1);
+    if (!target) continue;
+    // Only what the book lacks: a book the customer already pointed somewhere keeps it.
+    const now = (target.issuanceConfig as Record<string, unknown> | null) ?? {};
+    const open = Object.entries(refs).filter(([field]) => now[field] == null || now[field] === '');
+    if (!open.length) continue;
+    const config: Record<string, unknown> = { ...((record['issuanceConfig'] as Record<string, unknown> | null) ?? {}), ...now }; const missing: string[] = [];
+    for (const [field, key] of open) { const id = fkMap.get(key); if (id) config[field] = id; else missing.push(`${field}=${key}`); }
+    if (missing.length) { errors.push(`document_journals[${fKey}]: دفاتر السندات المصدرة غير موجودة — ${missing.join(', ')}`); continue; }
+    await db.update(documentJournals).set({ issuanceConfig: config }).where(eq(documentJournals.id, targetId)); filled++;
+  }
+  return filled;
+}
+
 export async function applyFoundationRecords(
   orgId: number,
   data:  Record<string, unknown[]>,
@@ -668,6 +711,12 @@ export async function applyFoundationRecords(
 
       // تحقق من Tombstone: إذا حذف المستخدم هذا السجل عمداً، لا نعيده
       if (tombstoneSet.has(`${tableName}:${fKey}`)) { skipped++; continue; }
+
+      // The customer's own record of the same code is this one: it is kept, and keyed.
+      try {
+        const adopted = await adoptExisting(tableName, table, orgId, record, fKey);
+        if (adopted) { fkMap.set(fKey, adopted); existingKeys.add(fKey); skipped++; continue; }
+      } catch (err: any) { logger.warn('foundation-apply', `adopt ${tableName}[${fKey}]: ${err?.message ?? err}`); }
 
       // سياسة التحديث: سجلات flexible المحذوفة لا تُعاد أثناء الترقية.
       // تُعاد السجلات editable/protected فقط، ما لم يكن هذا أول تثبيت.
@@ -720,6 +769,10 @@ export async function applyFoundationRecords(
       }
     }
   }
+
+  // Books keep the books they issue into, once every book is there.
+  try { await fillIssuanceBooks(orgId, (data['documentJournals'] as Record<string, unknown>[]) ?? [], fkMap, errors); }
+  catch (err: any) { errors.push(`document_journals: ${err?.message ?? err}`); }
 
   return { inserted, skipped, errors };
 }
@@ -1067,6 +1120,15 @@ export async function runFoundationUpdateForAllOrgs(dbUrl?: string): Promise<Fou
   const organizationResults: FoundationOrganizationResult[] = [];
 
   for (const org of orgs) {
+    // What every organization works with, whether or not its Foundation snapshot changed: the system's
+    // field names (the sources of a book's accounting links) and the payment methods. Never in the way of starting.
+    try {
+      const { syncSystemFields } = await import('./routers/fieldDictionary.js'); const { seedPaymentMethods } = await import('./routers/paymentMethods.js');
+      const fields = await syncSystemFields(org.id);
+      const { rows: [hasMethods] } = await db.execute(sql`SELECT 1 AS one FROM payment_methods WHERE org_id = ${org.id} LIMIT 1`) as any;
+      const methods = hasMethods ? 0 : await seedPaymentMethods(org.id);
+      if (fields || methods) logger.info('foundation-update', 'ORG_BASICS_ADDED', { organizationId: org.id, fields, methods });
+    } catch (err: any) { logger.warn('foundation-update', `org ${org.id} basics: ${err?.message ?? err}`); }
     let recordsExisting = 0;
     try {
       // Existing Legacy installations already have users, so bootstrap.ts is

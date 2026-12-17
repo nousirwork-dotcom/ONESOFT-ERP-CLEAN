@@ -39,6 +39,12 @@ export function linkFields(docType: string, methods: BookPaymentMethod[] = []): 
   return IS_PURCHASE.includes(docType) ? [...PURCHASE_FIELDS, ...supplierMethods(methods).map(m => amount(methodSource(m.code), m.nameAr, m.code))] : null;
 }
 
+const IS_SALE = ["sales_invoice", "sales_return", "credit_note", "debit_note"];
+/** A sales book's own sources, beside the field dictionary: one for each payment method, so a method added in the settings can be linked at once. */
+export function methodFields(docType: string, methods: BookPaymentMethod[] = []): LinkField[] {
+  return IS_SALE.includes(docType) ? methods.filter(m => m.code !== "GIFT").map(m => amount(methodSource(m.code), m.nameAr, m.code)) : [];
+}
+
 const ON_ACCOUNT = ["CUSTOMER_RECEIVABLE", "CUSTOMER_CODE"];
 const WHOLE = ["TOTAL", "PAID", "PAYMENT_TOTAL"];
 /** One amount has more than one name: CASH is CASH_AMOUNT. */

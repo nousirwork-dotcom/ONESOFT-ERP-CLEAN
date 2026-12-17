@@ -719,6 +719,23 @@ export const foundationAdminRouter = router({
         totalRecords += rows.length;
       }
 
+      // A book names the books its entries and stock vouchers go to by their ids here: they travel as Foundation keys.
+      const journalKeys = new Map((await db.select({ id: documentJournals.id, foundationKey: documentJournals.foundationKey }).from(documentJournals).where(eq(documentJournals.orgId, sourceOrgId))).map((r) => [r.id, r.foundationKey] as const));
+      const issuanceErrors: string[] = [];
+      result['document_journals'] = (result['document_journals'] ?? []).map((row) => {
+        const r = row as Record<string, unknown>; const config = r['issuanceConfig'];
+        if (!config || typeof config !== 'object') return r;
+        const refs: Record<string, string> = {}; const rest: Record<string, unknown> = {};
+        for (const [field, value] of Object.entries(config as Record<string, unknown>)) {
+          if (!/BookId$/.test(field)) { rest[field] = value; continue; }
+          if (value == null || value === '') continue;
+          const key = journalKeys.get(Number(value));
+          if (key) refs[field] = key; else issuanceErrors.push(`${String(r['foundationKey'])}: ${field}=${String(value)} دفتر غير مُضمَّن في التأسيس`);
+        }
+        return { ...r, issuanceConfig: rest, _issuanceBooks_fk: refs };
+      });
+      if (issuanceErrors.length) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: `التصدير متوقف: دفاتر السندات المصدرة غير مُضمَّنة:\n${issuanceErrors.join('\n')}` });
+
       const exportedAt = new Date().toISOString();
       const payload = {
         documentJournals:   result['document_journals']   ?? [],

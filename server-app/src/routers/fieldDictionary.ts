@@ -77,6 +77,19 @@ const SEED_FIELDS = [
   ...PRINT_FIELDS.map(([code, nameAr, nameEn]) => ({ code, nameAr, nameEn, fieldType: 'Text', category: PRINT_CATEGORY, isSystem: true })),
 ];
 
+/** The system's field names an organization lacks, added beside its own; how many were added. */
+export async function syncSystemFields(orgId: number): Promise<number> {
+  const existing = await db.select({ code: fieldDictionary.code })
+    .from(fieldDictionary).where(eq(fieldDictionary.orgId, orgId));
+  const existingCodes = new Set(existing.map(r => r.code));
+  const missing = SEED_FIELDS.filter(f => !existingCodes.has(f.code));
+  if (!missing.length) return 0;
+  await db.insert(fieldDictionary).values(
+    missing.map((f, i) => ({ orgId, ...f, sortOrder: existing.length + i, isActive: true }))
+  );
+  return missing.length;
+}
+
 export const fieldDictionaryRouter = router({
 
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -143,16 +156,5 @@ export const fieldDictionaryRouter = router({
   }),
 
   // ── يضيف الحقول النظامية الجديدة للمنظمات الموجودة دون حذف المخصصة ───
-  syncSystemFields: protectedProcedure.mutation(async ({ ctx }) => {
-    const orgId = ctx.user.orgId;
-    const existing = await db.select({ code: fieldDictionary.code })
-      .from(fieldDictionary).where(eq(fieldDictionary.orgId, orgId));
-    const existingCodes = new Set(existing.map(r => r.code));
-    const missing = SEED_FIELDS.filter(f => !existingCodes.has(f.code));
-    if (!missing.length) return { added: 0 };
-    await db.insert(fieldDictionary).values(
-      missing.map((f, i) => ({ orgId, ...f, sortOrder: existing.length + i, isActive: true }))
-    );
-    return { added: missing.length };
-  }),
+  syncSystemFields: protectedProcedure.mutation(async ({ ctx }) => ({ added: await syncSystemFields(ctx.user.orgId) })),
 });
