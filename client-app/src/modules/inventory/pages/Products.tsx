@@ -673,13 +673,12 @@ export function ProductCard({
               <div className="flex-1 px-1 py-0.5">
                 <select value={form.itemType} onChange={(e) => set("itemType", e.target.value)}
                   className="h-6 w-full text-sm border border-slate-300 dark:border-slate-600 rounded px-1 bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-500">
+                  {/* A kit is its components when sold; a made product comes in by a production order. A product saved with an older type keeps showing it. */}
                   <option value="مخزون">مخزون</option>
                   <option value="خدمة">خدمة</option>
-                  <option value="تجميع">تجميع</option>
-                  <option value="صنف مصنوع">صنف مصنوع</option>
-                  <option value="تصنيع المخزون">تصنيع المخزون</option>
-                  <option value="تصنيع للعميل">تصنيع للعميل</option>
-                  <option value="صنف مصنع">صنف مصنع</option>
+                  <option value="تجميع">تجميع (تُخصم مكوناته مع البيع)</option>
+                  <option value="صنف مصنوع">صنف مصنوع (يُصنَّع بأمر تصنيع)</option>
+                  {form.itemType && !["مخزون", "خدمة", "تجميع", "صنف مصنوع"].includes(form.itemType) && <option value={form.itemType}>{form.itemType}</option>}
                 </select>
               </div>
             </div>
