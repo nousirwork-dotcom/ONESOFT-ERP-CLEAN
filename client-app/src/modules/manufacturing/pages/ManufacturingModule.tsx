@@ -1,4 +1,5 @@
 import { menuSections } from "./ManufacturingMenu";
+import { BomList, ProductionOrders } from "./Production";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState } from "react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
@@ -118,127 +119,6 @@ function ManufacturingOverview({ onSelect }: { onSelect: (id: MenuId) => void })
   );
 }
 
-// ─── Production Orders List ────────────────────────────────────────────────────
-
-function ProductionOrdersList() {
-  const orders = [
-    { id: "MO-001", product: "منتج أ", qty: 100, produced: 75, startDate: "2026-05-01", endDate: "2026-05-10", status: "قيد التنفيذ" },
-    { id: "MO-002", product: "منتج ب", qty: 50,  produced: 50, startDate: "2026-04-25", endDate: "2026-05-05", status: "مكتملة" },
-    { id: "MO-003", product: "منتج ج", qty: 200, produced: 0,  startDate: "2026-05-08", endDate: "2026-05-20", status: "معلقة" },
-  ];
-  const statusColor: Record<string, string> = {
-    "قيد التنفيذ": "bg-blue-500/10 text-blue-500",
-    "مكتملة":      "bg-emerald-500/10 text-emerald-500",
-    "معلقة":       "bg-amber-500/10 text-amber-500",
-    "ملغاة":       "bg-destructive/10 text-destructive",
-  };
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">أوامر الإنتاج</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إنشاء أمر إنتاج جديد")}>
-          <Plus className="w-4 h-4 ml-1" /> أمر إنتاج جديد
-        </Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">رقم الأمر</TableHead>
-              <TableHead className="text-xs">المنتج</TableHead>
-              <TableHead className="text-xs text-center">الكمية</TableHead>
-              <TableHead className="text-xs text-center">المنتَج</TableHead>
-              <TableHead className="text-xs">تاريخ البداية</TableHead>
-              <TableHead className="text-xs">تاريخ النهاية</TableHead>
-              <TableHead className="text-xs text-center">الحالة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {orders.map(o => (
-              <TableRow key={o.id}>
-                <TableCell className="text-sm font-mono text-primary">{o.id}</TableCell>
-                <TableCell className="text-sm font-medium">{o.product}</TableCell>
-                <TableCell className="text-center text-sm">{o.qty}</TableCell>
-                <TableCell className="text-center text-sm">
-                  <div className="flex items-center gap-1 justify-center">
-                    <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden">
-                      <div className="h-full bg-primary rounded-full" style={{ width: `${(o.produced / o.qty) * 100}%` }} />
-                    </div>
-                    <span className="text-xs text-muted-foreground">{o.produced}</span>
-                  </div>
-                </TableCell>
-                <TableCell className="text-sm text-muted-foreground">{o.startDate}</TableCell>
-                <TableCell className="text-sm text-muted-foreground">{o.endDate}</TableCell>
-                <TableCell className="text-center">
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[o.status]}`}>{o.status}</span>
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-2">
-                    <button className="text-primary text-xs">عرض</button>
-                    {o.status === "معلقة" && <button className="text-emerald-500 text-xs" onClick={() => toast.success("تم بدء الإنتاج")}>بدء</button>}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
-// ─── BOM List ─────────────────────────────────────────────────────────────────
-
-function BOMList() {
-  const boms = [
-    { id: 1, product: "منتج أ", components: 5, version: "1.0", status: "نشط" },
-    { id: 2, product: "منتج ب", components: 3, version: "2.1", status: "نشط" },
-    { id: 3, product: "منتج ج", components: 8, version: "1.2", status: "معطل" },
-  ];
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-sm">قوائم المكونات (BOM)</h3>
-        <Button className="h-8 text-sm" onClick={() => toast.info("إنشاء قائمة مكونات جديدة")}>
-          <Plus className="w-4 h-4 ml-1" /> قائمة مكونات جديدة
-        </Button>
-      </div>
-      <Card className="border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-xs">المنتج</TableHead>
-              <TableHead className="text-xs text-center">عدد المكونات</TableHead>
-              <TableHead className="text-xs text-center">الإصدار</TableHead>
-              <TableHead className="text-xs text-center">الحالة</TableHead>
-              <TableHead className="text-xs">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {boms.map(b => (
-              <TableRow key={b.id}>
-                <TableCell className="text-sm font-medium">{b.product}</TableCell>
-                <TableCell className="text-center text-sm">{b.components}</TableCell>
-                <TableCell className="text-center text-sm">v{b.version}</TableCell>
-                <TableCell className="text-center">
-                  <Badge variant={b.status === "نشط" ? "default" : "secondary"}>{b.status}</Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-2">
-                    <button className="text-primary text-xs">عرض</button>
-                    <button className="text-muted-foreground text-xs">تعديل</button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
 // ─── Coming Soon ───────────────────────────────────────────────────────────────
 
 function ComingSoon({ title }: { title: string }) {
@@ -257,11 +137,11 @@ function ComingSoon({ title }: { title: string }) {
 function ManufacturingContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (id: MenuId) => void }) {
   switch (activeId) {
     case "overview":             return <ManufacturingOverview onSelect={onSelect} />;
-    case "new-production-order": return <ComingSoon title="أمر إنتاج جديد" />;
-    case "production-orders-list":return <ProductionOrdersList />;
+    case "new-production-order": return <ProductionOrders startNew />;
+    case "production-orders-list":return <ProductionOrders />;
     case "production-tracking":  return <ComingSoon title="متابعة الإنتاج" />;
-    case "new-bom":              return <ComingSoon title="إنشاء قائمة مكونات" />;
-    case "bom-list":             return <BOMList />;
+    case "new-bom":              return <BomList />;
+    case "bom-list":             return <BomList />;
     case "cost-calculation":     return <ComingSoon title="حساب التكلفة" />;
     case "cost-reports":         return <ComingSoon title="تقارير التكلفة" />;
     case "production-stages":    return <ComingSoon title="إدارة المراحل" />;

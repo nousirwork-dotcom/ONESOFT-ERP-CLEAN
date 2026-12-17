@@ -77,6 +77,17 @@ export const manufacturingRouter = router({
     return { success: true };
   }),
 
+  /** Every product with a components card: what it makes, of what. */
+  boms: protectedProcedure.query(async ({ ctx }) => {
+    const { rows } = await db.execute(sql`
+      SELECT b.product_id AS "productId", p.code, p.name, p.item_type AS "itemType", b.output_quantity AS "outputQuantity",
+             string_agg(c.name || ' ' || trim(to_char(l.quantity, 'FM999999990.####')), '، ' ORDER BY l.sort_order, l.id) AS parts
+      FROM product_boms b JOIN products p ON p.id = b.product_id
+      LEFT JOIN product_bom_lines l ON l.bom_id = b.id LEFT JOIN products c ON c.id = l.component_id
+      WHERE b.org_id = ${ctx.user.orgId} GROUP BY b.id, p.id ORDER BY p.name`);
+    return rows as Array<{ productId: number; code: string; name: string; itemType: string; outputQuantity: string; parts: string | null }>;
+  }),
+
   /** Books production orders are numbered and posted by. */
   books: protectedProcedure.query(async ({ ctx }) => db.select({ id: documentJournals.id, name: documentJournals.name, warehouseId: documentJournals.warehouseId })
     .from(documentJournals).where(and(eq(documentJournals.orgId, ctx.user.orgId), eq(documentJournals.docType, 'production_order'), eq(documentJournals.isActive, true)))
@@ -133,16 +144,18 @@ export const manufacturingRouter = router({
           lines = parts.map((part) => ({ componentId: part.componentId, quantity: Number((part.quantity * input.quantity).toFixed(4)) }));
         }
         let orderNumber: string;
-        if (input.journalId) {
-          const [book] = await tx.select().from(documentJournals).where(and(eq(documentJournals.id, input.journalId), eq(documentJournals.orgId, orgId), eq(documentJournals.docType, 'production_order')));
-          if (!book) throw bad('دفتر أوامر التصنيع غير موجود');
+        // The book is the materials warehouse's production book (else the only one there is): it numbers the order and names its accounts.
+        const books = await tx.select().from(documentJournals).where(and(eq(documentJournals.orgId, orgId), eq(documentJournals.docType, 'production_order'), eq(documentJournals.isActive, true))).orderBy(asc(documentJournals.id));
+        const book = input.journalId ? books.find((one) => one.id === input.journalId) : books.find((one) => one.warehouseId === input.materialWarehouseId) ?? (books.length === 1 ? books[0] : undefined);
+        if (input.journalId && !book) throw bad('دفتر أوامر التصنيع غير موجود');
+        if (book) {
           orderNumber = (await reserveDocumentNumber(book.id, orgId, tx)).number;
         } else {
           const { rows: [row] } = await tx.execute(sql`SELECT count(*)::int + 1 AS n FROM production_orders WHERE org_id = ${orgId}`) as any;
           orderNumber = `MO${String(row.n).padStart(5, '0')}`;
         }
         const [order] = await tx.insert(productionOrders).values({
-          orgId, orderNumber, journalId: input.journalId ?? null, orderDate: input.orderDate, productId: input.productId, quantity: input.quantity.toFixed(4),
+          orgId, orderNumber, journalId: book?.id ?? null, orderDate: input.orderDate, productId: input.productId, quantity: input.quantity.toFixed(4),
           materialWarehouseId: input.materialWarehouseId, outputWarehouseId: input.outputWarehouseId, customerId: input.customerId ?? null, notes: input.notes ?? null, userId: ctx.user.id,
         }).returning();
         const merged = new Map<number, number>();

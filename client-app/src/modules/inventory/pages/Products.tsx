@@ -46,6 +46,7 @@ import { onAskedProduct } from "@/shared/lib/askProduct";
 import { PRODUCT_EXTRAS, readProductNotes } from "@/shared/lib/productExtras";
 import { smallerPicture } from "@/shared/lib/smallerPicture";
 import PosFields from "./PosFields";
+import { BomEditor } from "@/modules/manufacturing/pages/Production";
 import { ProductAttributes } from "@/shared/components/ProductAttributes";
 import ProductDiscount from "./ProductDiscount";
 import { TASKBAR_H } from "@/shared/components/WindowTaskbar";
@@ -720,6 +721,7 @@ export function ProductCard({
         <div className="product-card-content flex-1 overflow-y-auto p-4">
 
         {activeTab === "main" && <PosFields visible={form.posVisible} category={form.posCategoryId} more={form.posMoreCategories} negative={form.negativeStock} readOnly={readOnly} onChange={values => setForm(f => ({ ...f, ...values }))} />}
+        {activeTab === "attributes" && productId && form.itemType !== "خدمة" && <div className="mb-2"><BomEditor productId={productId} itemType={form.itemType} /></div>}
         {activeTab === "attributes" && productId && <ProductCombo productId={productId} readOnly={readOnly} />}
         {activeTab === "attributes" && (productId ? <ProductAttributes productId={productId} readOnly={readOnly} /> : <fieldset className="mb-2 rounded border border-slate-200 p-3 text-xs dark:border-slate-700"><legend className="px-1 font-semibold">الخصائص والمتغيرات</legend><p className="text-muted-foreground">احفظ الصنف أولًا، ثم أضف خصائصه (مثل الإضافات أو المقاس واللون) من هنا.</p></fieldset>)}
         {/* ===== التبويب 1: النافذة الرئيسية ===== */}

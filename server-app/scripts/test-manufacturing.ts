@@ -188,8 +188,8 @@ async function main() {
     // A manual order with the quantities actually used, and no card.
     const manual = await caller.manufacturing.createOrder({ orderDate: '2026-12-17', productId: sand, quantity: 1, materialWarehouseId: warehouseId, outputWarehouseId: warehouseId, lines: [{ componentId: cement, quantity: 7 }] });
     seen = await caller.manufacturing.order({ id: manual.id });
-    assert(seen.lines.length === 1 && near(seen.lines[0].plannedQuantity, 7) && manual.orderNumber === 'MO00002', `a manual order keeps its own lines and a number without a book, got ${manual.orderNumber}`);
-    pass('an order may list the quantities used by hand, and is numbered without a book');
+    assert(seen.lines.length === 1 && near(seen.lines[0].plannedQuantity, 7) && manual.orderNumber === 'MO0002', `a manual order keeps its own lines and takes its warehouse's book, got ${manual.orderNumber}`);
+    pass('an order may list the quantities used by hand, and takes the book of its materials warehouse');
     console.log('[manufacturing] ALL PASS');
   } finally {
     await activePool?.end().catch(() => undefined);
