@@ -194,10 +194,10 @@ export default function UpgradeWizard() {
         </div>
       )}
       <div style={{ display: 'flex', gap: 10 }}>
-        <button onClick={() => window.installer?.openUrl?.('http://localhost:3000')} style={btnPrimary}>
-          🚀 فتح البرنامج
+        {/* The installer's last page starts the program once this window closes; opening a browser here showed an empty page. */}
+        <button onClick={() => window.installer?.close?.()} style={btnPrimary}>
+          متابعة وتشغيل البرنامج
         </button>
-        <button onClick={() => window.installer?.close?.()} style={btnSecondary}>إغلاق</button>
       </div>
     </div>
   );

@@ -256,12 +256,28 @@ let upgradeWizardExitCode = 1;
 
 // عدد محاولات إعادة الاتصال بالسيرفر بعد التثبيت
 let serverLoadRetries = 0;
+/** Whether the server service was started from here since the last page that loaded: once, before the error page. */
+let startedServer = false;
+/** A page of our own as a data: URL. Encoded whole: a raw "#" (a colour) ended the URL there, and the page showed white. */
+const dataPage = (html: string) => `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+/** The server is a Windows service; this program runs as administrator, so it may start it. */
+function startServerService(): boolean {
+  if (process.platform !== 'win32') return false;
+  try {
+    const result = spawnSync('sc.exe', ['start', 'OneSoft-Server'], { windowsHide: true, encoding: 'utf8', timeout: 30_000 });
+    writeLog('INFO', `server service start requested — exit=${result.status} ${String(result.stdout ?? '').replace(/\s+/g, ' ').slice(0, 200)}`);
+    return result.status === 0;
+  } catch (error) {
+    writeLog('ERROR', `server service start failed — ${(error as Error).message}`);
+    return false;
+  }
+}
 const MAX_SERVER_RETRIES = 15;  // 15 × 4s = 60 ثانية — وقت كافٍ لبدء Windows Service
 
 // صفحة "جارٍ الاتصال..." تُعرض أثناء انتظار بدء الـ Windows Service
 function connectingPageHtml(attempt: number, max: number): string {
   const dots = '.'.repeat((attempt % 3) + 1);
-  return `data:text/html;charset=utf-8,<!DOCTYPE html>
+  return dataPage(`<!DOCTYPE html>
 <html dir="rtl" lang="ar">
 <head><meta charset="utf-8">
 <style>
@@ -280,7 +296,7 @@ function connectingPageHtml(attempt: number, max: number): string {
   <p>جارٍ تشغيل الخادم${dots}</p>
   <p style="font-size:12px;color:#9CA3AF">المحاولة ${attempt} من ${max}</p>
   <div class="dots">●●●</div>
-</div></body></html>`;
+</div></body></html>`);
 }
 
 // ─── createWindow ─────────────────────────────────────────────────────────────
@@ -379,14 +395,23 @@ function createWindow() {
             mainWindow?.loadURL(retryUrl).catch(() => { /* ignore */ });
           });
         }, delay);
+      } else if (!startedServer) {
+        // The server is not answering: start its service once (an update stopped half way left it stopped), and wait again.
+        startedServer = true;
+        serverLoadRetries = 0;
+        writeLog('WARN', 'Server did not answer — starting the OneSoft-Server service and waiting again');
+        startServerService();
+        mainWindow?.loadURL(connectingPageHtml(1, MAX_SERVER_RETRIES)).catch(() => { /* ignore */ });
+        setTimeout(() => mainWindow?.loadURL(`http://localhost:${readServerPort()}${START}`).catch(() => { /* ignore */ }), 6000);
       } else {
         serverLoadRetries = 0;
+        startedServer = false;
         writeLog('ERROR',
           `Server URL failed after all retries (code=${code}, url=${url}) — showing error page`);
         // لا نحذف version.json ولا نعرض المعالج — البرنامج مثبَّت لكن الخادم لا يستجيب
         // نعرض صفحة خطأ واضحة مع زر "إعادة المحاولة"
         const port = readServerPort();
-        const errPage = `data:text/html;charset=utf-8,<!DOCTYPE html>
+        const errPage = dataPage(`<!DOCTYPE html>
 <html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <style>
 body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;
@@ -402,15 +427,15 @@ button:hover{background:#2563EB;}
 <div style="font-size:52px">⚙️</div>
 <h2>الخادم لا يستجيب</h2>
 <p>جارٍ تشغيل خدمة OneSoft Server...</p>
-<p style="font-size:12px;margin-top:8px">إذا استمرت المشكلة، افتح services.msc وتحقق من خدمة <b>OneSoftServer</b></p>
+<p style="font-size:12px;margin-top:8px">إذا استمرت المشكلة، افتح services.msc وتحقق من خدمة <b>OneSoft-Server</b></p>
 <button onclick="window.location.href='http://localhost:${port}'">إعادة المحاولة</button>
-</div></body></html>`;
+</div></body></html>`);
         mainWindow?.loadURL(errPage).catch(() => { /* ignore */ });
       }
     } else if (isMainFrame && url && url.startsWith('file://') && code !== 0) {
       // فشل تحميل ملف file:// (مثل index.html) — اعرض صفحة تشخيص بدلاً من الصفحة البيضاء
       writeLog('ERROR', `file:// load failed  code=${code}  url=${url}`);
-      const errPage = `data:text/html;charset=utf-8,<!DOCTYPE html>
+      const errPage = dataPage(`<!DOCTYPE html>
 <html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;
 background:#FEF2F2;font-family:system-ui,sans-serif;direction:rtl;}
@@ -422,7 +447,7 @@ h2{margin:0 0 12px;font-size:20px;}p{font-size:13px;color:#6B7280;margin:4px 0;w
 <p>المسار: ${indexPath.replace(/</g, '&lt;')}</p>
 <p>رمز الخطأ: ${code}</p>
 <p style="margin-top:16px;font-size:12px">أغلق التطبيق وأعد تشغيله. إذا تكررت المشكلة راجع الدعم الفني.</p>
-</div></body></html>`;
+</div></body></html>`);
       mainWindow?.loadURL(errPage).catch(() => { /* ignore */ });
     }
   });

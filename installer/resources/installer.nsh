@@ -71,13 +71,19 @@ FunctionEnd
 
 Function .onInstFailed
   !insertmacro oneSoftDeletePendingTrialMarker
+  ; An update that stops half way must not leave the customer without a server: start it again,
+  ; on the files and database that are there (Upgrade Core restores its backup before it fails).
+  nsExec::Exec 'sc start OneSoft-Server'
 FunctionEnd
 
 ; يُنفَّذ عند بدء المثبت الجديد، قبل أن يستدعي electron-builder مزيل
 ; التثبيت القديم في ترقية --updated. هذا المسار ضروري للترقية من إصدارات
 ; legacy التي كان customUnInit فيها يتخطى الإيقاف عند وجود --updated.
 !macro customInit
-  nsExec::Exec 'taskkill /F /T /IM "OneSoft ERP.exe"'
+  ; Without /T: an update started from the program's own updates screen runs this installer as a child of
+  ; "OneSoft ERP.exe", and /T killed the installer with it (1.0.51 at a customer: services stopped, nothing installed).
+  ; The program's own windows close with it; the server and updater run as services and are stopped below.
+  nsExec::Exec 'taskkill /F /IM "OneSoft ERP.exe"'
   nsExec::Exec 'taskkill /F /T /IM "OneSoft-Server.exe"'
   nsExec::Exec 'taskkill /F /T /IM "OneSoft-Updater.exe"'
   nsExec::Exec 'sc stop OneSoft-Client'

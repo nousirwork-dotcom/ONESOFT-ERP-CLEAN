@@ -1,5 +1,15 @@
-OneSoft ERP — Software License Agreement
-Copyright © 2026 OneSoft. All rights reserved.
+﻿OneSoft ERP - اتفاقية ترخيص البرنامج
+حقوق النشر (c) 2026 OneSoft. جميع الحقوق محفوظة.
+
+هذا البرنامج مملوك لشركة OneSoft وسري.
+يُمنع نسخه أو توزيعه أو تعديله دون إذن كتابي.
+
+للاستفسار عن الترخيص: license@onesoft.app
+
+------------------------------------------------------------
+
+OneSoft ERP - Software License Agreement
+Copyright (c) 2026 OneSoft. All rights reserved.
 
 This software is proprietary and confidential.
 Unauthorized copying, distribution, or modification is strictly prohibited.

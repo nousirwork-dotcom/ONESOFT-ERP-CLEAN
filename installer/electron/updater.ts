@@ -29,7 +29,7 @@ import * as https          from 'https';
 import * as fs             from 'fs';
 import * as path           from 'path';
 import * as crypto         from 'crypto';
-import { spawn, spawnSync } from 'child_process';
+import { spawn } from 'child_process';
 import type { BrowserWindow } from 'electron';
 import { ConfigManager } from '../core/config/ConfigManager.js';
 import { MigrationCredentialStore } from '../core/security/MigrationCredentialStore.js';
@@ -510,24 +510,21 @@ export function setupUpdater(mainWindow: BrowserWindow): void {
     });
     log('INFO', `update-installing  path=${downloadedFilePath}`);
     send('update:log', { event: 'update-installing', path: downloadedFilePath });
-    if (process.platform === 'win32') {
-      // NSIS may invoke the previous uninstaller during an update. That
-      // uninstaller belongs to the old installation, so stopping services
-      // here is the only version-independent way to release Node handles
-      // before replacement. The target installer runs the shared Upgrade Core
-      // after its files are copied and starts services only after that gate.
-      for (const service of ['OneSoft-Client', 'OneSoft-Updater', 'OneSoft-Server']) {
-        try {
-          spawnSync('sc.exe', ['stop', service], {
-            windowsHide: true,
-            stdio: 'ignore',
-            timeout: 30_000,
-          });
-        } catch {}
-      }
+    // The services are not stopped here: the installer stops them itself (customInit) once it is running, so an
+    // installer that never starts leaves the program working. Started through "cmd /c start" it is not in this
+    // program's process tree, and closing the program cannot take it down.
+    let launched = false;
+    try {
+      const child = process.platform === 'win32'
+        ? spawn('cmd.exe', ['/d', '/c', 'start', '""', `"${downloadedFilePath}"`, ...installerArgs], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
+        : spawn(downloadedFilePath, installerArgs, { detached: true, stdio: 'ignore', shell: false });
+      child.on('error', (error) => log('ERROR', `update-installer-spawn-failed — ${error.message}`));
+      child.unref();
+      launched = true;
+    } catch (error) {
+      log('ERROR', `update-installer-spawn-failed — ${(error as Error).message}`);
     }
-    const child = spawn(downloadedFilePath, installerArgs, { detached: true, stdio: 'ignore', shell: false });
-    child.unref();
+    if (!launched) return { ok: false, error: 'تعذّر تشغيل ملف التحديث — شغّله يدويًا من مجلد التنزيلات المؤقت' };
     setTimeout(() => app.quit(), 500);
     return { ok: true };
   }
