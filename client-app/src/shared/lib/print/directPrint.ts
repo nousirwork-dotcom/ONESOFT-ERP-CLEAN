@@ -103,6 +103,34 @@ export async function printPaperHere(job: Job): Promise<boolean> {
   return printWithoutServer(job, routes()[`${job.kind}/${job.branchId ?? ""}`] ? undefined : (await desktop.printers()).standard);
 }
 
+/** Windows' printers on this computer, asked once in a while: Windows is slow to list them. */
+let mine: { at: number; list: Awaited<ReturnType<Desktop["printers"]>> } | null = null;
+const myPrinters = async () => { if (!desktop) return null; if (!mine || Date.now() - mine.at > FRESH) mine = { at: Date.now(), list: await desktop.printers() }; return mine.list; };
+/** The print center's number for a printer of this computer, once found. */
+const known = new Map<string, number>();
+/**
+ * A receipt to this computer's own printer at once, the print center told after: no question to the
+ * server stands between the sale and the paper. Paper meant for another computer goes the usual way.
+ */
+export async function printReceiptNow(job: Job): Promise<boolean> {
+  if (!desktop || printScreen.get()) return printOut(job);
+  const route = await routeFor(job); if (route?.preview) return printOut(job);
+  const list = await myPrinters().catch(() => null); const printer = route ? route.printer : list?.standard ?? "";
+  if (!printer || !(printer.startsWith("IP ") || list?.printers.includes(printer))) return printOut(job);
+  const uuid = newId(); const copies = route?.copies ?? 1;
+  const html = job.html.startsWith("<!--onesoft:text") ? job.html : await fitRollPaper(await withPictures(job.html));
+  const { error } = await desktop.printHtml({ html, printer, copies, name: job.name }).catch((e: Error) => ({ error: e.message || "تعذرت الطباعة" }));
+  if (error) toast.error(`تعذرت الطباعة على ${printer}`, { description: error }); else toast.success(`تم الإرسال إلى الطابعة ${printer}`);
+  void (async () => {
+    try {
+      let printerId = route?.printerId ?? known.get(printer);
+      if (!printerId && list) { const { deviceId } = await client!.printCenter.hello.mutate({ key: desktopKey()!, name: list.computer, printers: list.printers }); printerId = (await client!.printCenter.addPrinter.mutate({ deviceId, windowsName: printer })).printerId; known.set(printer, printerId); }
+      if (printerId) await client!.printCenter.submit.mutate({ uuid, printerId, html: job.html, name: job.name, copies, key: desktopKey(), done: { error: error.slice(0, 500) } });
+    } catch { /* the paper is out; only its line in the print center is missing */ }
+  })();
+  return !error;
+}
+
 /** This computer's default printer, for paper that no rule sends anywhere. */
 async function standardPrinter() {
   if (!desktop) return null;

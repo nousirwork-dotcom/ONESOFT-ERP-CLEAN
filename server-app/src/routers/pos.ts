@@ -11,6 +11,7 @@ import { unlinkedPaymentMethods } from '../services/PostingEngine.js';
 import { pictureInput, pictureUrl, savePicture } from '../lib/pictures.js';
 import { can, rightsOf, worksIn, type PermissionUser } from '../lib/permissions.js';
 import { seedPaymentMethods } from './paymentMethods.js';
+import { findDocument, receiptText, type ReceiptText } from '../print/document.js';
 import { cashAccountOf, closeSession, closingOf, postponeClosing, dayHere, enterDifference, findRegister, mailByAmount, orderNumber, mailReport, posCategory, refuse, registerOf, reportOf, sendToKitchen, totalsOf, type Ticket, type TicketLine } from '../services/pos.js';
 import { protectedProcedure, router, type Context } from '../trpc.js';
 import { asLateSale } from '../lib/lateSale.js';
@@ -57,7 +58,7 @@ const sales = async (ctx: Context) => ((await import('./index.js')) as { appRout
 /** Wrong passwords on a locked till, by user. */
 const misses = new Map<number, { count: number; until: number }>();
 /** Two requests for the same order share one saving. */
-type Saved = { id: number; number: string; ticket?: Ticket | null };
+type Saved = { id: number; number: string; ticket?: Ticket | null; /** The receipt as words, for a register that prints it in the printer's own letters. */ receipt?: ReceiptText | null };
 const saving = new Map<string, Promise<Saved>>();
 function once(uuid: string, work: () => Promise<Saved>) { const now = saving.get(uuid); if (now) return now; const next = work().finally(() => saving.delete(uuid)); saving.set(uuid, next); return next; }
 const CHANGED = 'تم تعديل هذا الطلب أو إنهاؤه من جهاز آخر. افتحه من جديد.';
@@ -259,7 +260,10 @@ export const posRouter = router({
     }); const saved = await saveOrder(ctx.user, { ...input, tableId, lateDay: late && day, total: totals.total, cart: cartOf(input) }, () => (late ? asLateSale(create) : create()));
     void mailByAmount(register, input.sessionId).catch((error) => console.error('[pos] report:', error));
     // The sale stands even when the kitchen could not be told.
-    const ticket = late ? null : await db.transaction(async (tx) => { await orderNumber(tx as unknown as Db, register, input.uuid); return input.kitchen ? sendToKitchen(tx as unknown as Db, register, input.uuid) : null; }).catch((error) => { console.error('[pos] kitchen:', error); return null; }); return { ...saved, ticket };
+    const ticket = late ? null : await db.transaction(async (tx) => { await orderNumber(tx as unknown as Db, register, input.uuid); return input.kitchen ? sendToKitchen(tx as unknown as Db, register, input.uuid) : null; }).catch((error) => { console.error('[pos] kitchen:', error); return null; });
+    // A receipt the printer prints in its own letters comes back with the sale: the till prints it at once, with no second question.
+    const receipt = register.settings.receiptMode === 'text' ? await (async () => { const ref = { kind: 'sale' as const, id: saved.id, receipt: true }; const found = await findDocument(ctx.user.orgId, ref); return found ? receiptText(ctx.user.orgId, ctx.user, ref, found) : null; })().catch((error) => { console.error('[pos] receipt:', error); return null; }) : null;
+    return { ...saved, ticket, receipt };
   })),
 
   returnable: protectedProcedure.input(z.object({ invoiceId: id })).query(({ ctx, input }) => returnable(ctx.user, input.invoiceId)),

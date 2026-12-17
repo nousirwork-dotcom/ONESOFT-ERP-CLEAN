@@ -127,7 +127,7 @@ export const printCenterRouter = router({
     return r ? { printerId: Number(r.id), printer: String(r.windows_name), device: String(r.device), copies: Number(r.copies), preview: Boolean(r.preview), online: Boolean(r.online) } : null;
   }),
   /** With `html` back, the printer is on the desktop that asks: it prints now and reports. */
-  submit: protectedProcedure.input(z.object({ uuid: z.string().uuid(), printerId: id, html: z.string().min(1).max(9_000_000, 'حجم المستند أكبر من الحد المسموح للطباعة'), name: z.string().trim().max(200).default(''), copies: z.number().int().min(1).max(20).default(1), key: key.optional() })).mutation(async ({ ctx, input }) => {
+  submit: protectedProcedure.input(z.object({ uuid: z.string().uuid(), printerId: id, html: z.string().min(1).max(9_000_000, 'حجم المستند أكبر من الحد المسموح للطباعة'), name: z.string().trim().max(200).default(''), copies: z.number().int().min(1).max(20).default(1), key: key.optional(), /** Printed already by the desktop that tells it: only its record. */ done: z.object({ error: z.string().max(500).default('') }).optional() })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
     const { rows: [p] } = await db.execute(sql`SELECT p.id, p.windows_name, d.id AS device_id, d.kind, d.key_hash FROM print_printers p JOIN print_devices d ON d.id = p.device_id WHERE p.org_id = ${orgId} AND p.id = ${input.printerId}`);
     if (!p) throw missing('الطابعة غير مضافة في مركز الطباعة');
@@ -137,7 +137,8 @@ export const printCenterRouter = router({
     const pdf = p.kind === 'hub' ? await pdfOf(withFonts(input.html)) : null;
     // The same request again, after a lost answer, is the same job.
     const { rows } = await db.execute(sql`INSERT INTO print_jobs (org_id, uuid, printer_id, device_id, printer_name, name, html, pdf, copies, status, authorized, created_by)
-      VALUES (${orgId}, ${input.uuid}, ${p.id}, ${p.device_id}, ${p.windows_name}, ${input.name || 'مستند'}, ${pdf ? null : input.html}, ${pdf}, ${input.copies}, ${here ? 'sending' : 'queued'}, ${here}, ${ctx.user.id}) ON CONFLICT (uuid) DO NOTHING RETURNING id`);
+      VALUES (${orgId}, ${input.uuid}, ${p.id}, ${p.device_id}, ${p.windows_name}, ${input.name || 'مستند'}, ${pdf ? null : input.html}, ${pdf}, ${input.copies}, ${input.done && here ? (input.done.error ? 'failed' : 'sent') : here ? 'sending' : 'queued'}, ${here}, ${ctx.user.id}) ON CONFLICT (uuid) DO NOTHING RETURNING id`);
+    if (input.done && here) { if (input.done.error) await db.execute(sql`UPDATE print_jobs SET error = ${input.done.error} WHERE uuid = ${input.uuid} AND org_id = ${orgId}`); return { html: null, printer: String(p.windows_name) }; }
     return { html: here && rows.length ? withFonts(input.html) : null, printer: String(p.windows_name) };
   }),
 
