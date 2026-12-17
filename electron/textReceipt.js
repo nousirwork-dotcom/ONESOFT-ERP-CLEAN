@@ -102,12 +102,15 @@ const cmd = (...bytes) => Buffer.from(bytes);
 const CENTER = cmd(ESC, 0x61, 1); const LEFT = cmd(ESC, 0x61, 0);
 const BOLD = (on) => cmd(ESC, 0x45, on ? 1 : 0);
 const SIZE = (big) => cmd(GS, 0x21, big ? 0x11 : 0x00);
+/** Character size: 0 as is, TALL twice as tall, WIDE_TALL twice as wide and tall. */
+const TALL = 0x01; const WIDE_TALL = 0x11;
+const SIZE_OF = (size) => cmd(GS, 0x21, size);
 
 /** The receipt's QR code by the printer's own command: drawn by the printer, sent as a few bytes. */
 function qr(data) {
   const text = Buffer.from(String(data), 'utf8'); const length = text.length + 3;
   return Buffer.concat([
-    cmd(GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0), cmd(GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, 6), cmd(GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31),
+    cmd(GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0), cmd(GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, 7), cmd(GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31),
     cmd(GS, 0x28, 0x6b, length & 255, length >> 8, 0x31, 0x50, 0x30), text, cmd(GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30),
   ]);
 }
@@ -117,33 +120,42 @@ function qr(data) {
  * `codePage` is the number the printer gives code page 864; `width` the letters on a line of Font A.
  */
 function textReceipt(r, { codePage = 22, width = 48 } = {}) {
+  // Laid out as a till receipt usually is: who sold, what, the total in large, how it was paid, the tax, then the invoice's facts and its QR.
+  // The body is printed twice as tall, so it reads at arm's length; the columns stay 48.
   const parts = [cmd(ESC, 0x40), cmd(ESC, 0x74, codePage & 255), cmd(ESC, 0x52, 0)];
   const line = (text = '') => parts.push(encode(text), cmd(0x0a));
-  const rule = () => line('-'.repeat(width));
-  const centered = (text, { bold = false, big = false } = {}) => { parts.push(CENTER, BOLD(bold), SIZE(big)); for (const one of String(text ?? '').split('\n')) if (one.trim()) line(visual(one)); parts.push(SIZE(false), BOLD(false), LEFT); };
-  centered(r.name, { bold: true, big: true });
+  const rule = (mark = '-') => { parts.push(SIZE_OF(0)); line(mark.repeat(width)); };
+  const say = (size, bold, write) => { parts.push(SIZE_OF(size), BOLD(bold)); write(); parts.push(SIZE_OF(0), BOLD(false)); };
+  const centered = (text, size = 0, bold = false) => { parts.push(CENTER); say(size, bold, () => { for (const one of String(text ?? '').split('\n')) if (one.trim()) line(visual(one)); }); parts.push(LEFT); };
+  const row = (label, value, size = TALL, bold = false) => say(size, bold, () => line(both(label, value, size & 0x10 ? width / 2 : width)));
+  const money = (value) => `${value} ${r.currency ?? ''}`.trim();
+
+  centered(r.name, WIDE_TALL, true);
   if (r.vat) centered(`الرقم الضريبي: ${r.vat}`);
   if (r.cr) centered(`السجل التجاري: ${r.cr}`);
   for (const one of r.address ?? []) centered(one);
-  if (r.order) centered(r.order, { bold: true, big: true });
-  rule();
-  centered(r.titleAr, { bold: true }); if (r.titleEn) centered(r.titleEn);
-  line(both('رقم الفاتورة', r.number, width));
-  line(both('التاريخ', r.date, width));
-  if (r.customer) line(both('العميل', r.customer, width));
-  if (r.servedBy) line(both('الكاشير', r.servedBy, width));
+  rule('=');
+  centered(r.titleAr, TALL, true); if (r.titleEn) centered(r.titleEn);
+  if (r.order) { centered('رقم الطلب'); centered(r.order, WIDE_TALL, true); }
   rule();
   for (const one of r.lines ?? []) {
-    parts.push(BOLD(true)); for (const piece of right(one.name, width).split('\n')) line(piece); parts.push(BOLD(false));
-    line(both(`${one.quantity}${one.unit ? ` ${one.unit}` : ''} × ${one.price}`, `${one.total} ${r.currency ?? ''}`.trim(), width));
+    say(TALL, true, () => { for (const piece of right(one.name, width).split('\n')) line(piece); });
+    row(`  ${one.quantity}${one.unit ? ` ${one.unit}` : ''} × ${one.price}`, one.total);
   }
   rule();
-  line(both('المبلغ دون الضريبة', r.untaxed, width));
-  line(both('ضريبة القيمة المضافة', r.tax, width));
-  parts.push(BOLD(true), SIZE(true)); line(both('الإجمالي', r.total, width / 2)); parts.push(SIZE(false), BOLD(false));
-  for (const one of r.payments ?? []) line(both(one.name, one.amount, width));
+  row('الإجمالي', money(r.total), WIDE_TALL, true);
+  rule();
+  for (const one of r.payments ?? []) row(one.name, one.amount);
+  rule();
+  row('المبلغ دون الضريبة', r.untaxed, 0);
+  row('ضريبة القيمة المضافة', r.tax, 0);
+  rule();
+  row('رقم الفاتورة', r.number, 0);
+  row('التاريخ', r.date, 0);
+  if (r.customer) row('العميل', r.customer, 0);
+  if (r.servedBy) row('الكاشير', r.servedBy, 0);
   if (r.qr) { parts.push(CENTER); line(); parts.push(qr(r.qr)); line(); parts.push(LEFT); }
-  if (r.footer) for (const one of String(r.footer).split('\n')) centered(one);
+  if (r.footer) for (const one of String(r.footer).split('\n')) centered(one, TALL);
   // Feed past the cutter, and cut.
   parts.push(cmd(ESC, 0x64, 4), cmd(GS, 0x56, 66, 0));
   return Buffer.concat(parts);
