@@ -412,6 +412,7 @@ const DOC_TYPES = [
   { id: "inventory_revaluation", label: "سند تقييم المخزون", icon: <ArrowLeftRight className="w-3.5 h-3.5" /> },
   { id: "stock_transfer",      label: "سند تحويل مخزني",    icon: <ArrowLeftRight className="w-3.5 h-3.5" /> },
   { id: "inventory_count",     label: "جرد المخزون",         icon: <ArrowLeftRight className="w-3.5 h-3.5" /> },
+  { id: "production_order",    label: "أمر تصنيع",           icon: <ClipboardList className="w-3.5 h-3.5" /> },
   { id: "journal_entry",       label: "سند قيد",             icon: <BookText className="w-3.5 h-3.5" /> },
   { id: "opening_entry",       label: "سند قيد افتتاحي",     icon: <BookText className="w-3.5 h-3.5" /> },
   { id: "receipt_voucher",     label: "سند قبض",             icon: <ArrowDownCircle className="w-3.5 h-3.5" /> },

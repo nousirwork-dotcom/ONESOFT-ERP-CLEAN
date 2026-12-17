@@ -17,6 +17,7 @@
     "test:sync-capture": "tsx scripts/test-sync-capture.ts",
     "test:journal-ownership": "tsx scripts/test-journal-ownership.ts",
     "test:cost-at-posting": "tsx scripts/test-cost-at-posting.ts",
+    "test:manufacturing": "tsx scripts/test-manufacturing.ts",
     "test:daily-posting": "tsx scripts/test-daily-posting.ts",
     "test:cost-documents": "tsx scripts/test-cost-documents.ts",
     "test:posting-engine": "tsx scripts/test-posting-engine.ts",

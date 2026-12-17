@@ -20,6 +20,7 @@ import {
 } from './PostingEngine.js';
 import { requiredStockAccounts, salesPendingSourceType, writeSalesAccountRows } from './bookLinks.js';
 import { lacksStock } from '../lib/stockGuard.js';
+import { stockTaken } from './billOfMaterials.js';
 import {
   averageCostForPosting, costOfOversold, applyReceiptsOnPost, reverseReceiptsOnUnpost, postedReceiptLine,
   type PurchaseCostEffect,
@@ -54,30 +55,15 @@ export async function syncUnpostedSalesEffects(
 
   if (!affectsStock(invoice.invoiceType) || !invoice.warehouseId) return;
 
-  const stockItemMap = new Map<number, { item: typeof items[number]; quantity: number }>();
-  for (const item of items) {
-    if (!item.productId || Number(item.quantity) === 0) continue;
-    const previous = stockItemMap.get(item.productId);
-    stockItemMap.set(item.productId, {
-      item: previous?.item ?? item,
-      quantity: (previous?.quantity ?? 0) + Number(item.quantity),
-    });
-  }
-  const stockItems = [...stockItemMap.values()];
+  // Stock items as they are, a kit as its components, services not at all; one movement per item.
+  const stockItems = (await stockTaken(tx, orgId, items
+    .filter((item) => item.productId && Number(item.quantity) !== 0)
+    .map((item) => ({ productId: item.productId!, productName: item.productName, quantity: Number(item.quantity) }))))
+    .map((line) => ({ item: { productId: line.productId, productName: line.productName }, quantity: line.quantity }));
   if (!stockItems.length) return;
-
-  const productRows = await tx.query.products.findMany({
-    where: and(
-      eq(products.orgId, orgId),
-      inArray(products.id, stockItems.map(({ item }) => item.productId!)),
-    ),
-  });
-  const productMap = new Map(productRows.map((product: any) => [product.id, product]));
   const direction = isReturnDocument(invoice.invoiceType) ? 1 : -1;
 
   for (const item of stockItems) {
-    const product = productMap.get(item.item.productId!) as { itemType?: string } | undefined;
-    if (!product || product.itemType !== 'stock') continue;
 
     const quantity = item.quantity;
     const signedQuantity = direction * quantity;

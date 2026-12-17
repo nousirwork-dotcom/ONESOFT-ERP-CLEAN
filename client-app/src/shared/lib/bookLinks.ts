@@ -20,6 +20,12 @@ const STOCK_FIELDS = [
 ];
 
 const IS_PURCHASE = ["purchase_invoice", "purchase_return"];
+/** A production order's book: components leave the materials stock for work in progress, the made product comes in from it. */
+const PRODUCTION_FIELDS = [
+  amount("COST", "مخزون الخامات", "Materials stock"),
+  amount("WIP", "إنتاج تحت التشغيل", "Work in progress"),
+  amount("FINISHED", "مخزون الإنتاج التام (إن اختلف عن الخامات)", "Finished goods stock"),
+];
 const IS_STOCK = ["stock_receipt_items", "stock_issue_items", "inventory_count"];
 
 /** A payment method, as the settings list them. */
@@ -36,6 +42,7 @@ export function supplierMethods<T extends BookPaymentMethod>(methods: T[]): Arra
 /** The sources a book's links choose from; null leaves the whole field dictionary. */
 export function linkFields(docType: string, methods: BookPaymentMethod[] = []): LinkField[] | null {
   if (IS_STOCK.includes(docType)) return STOCK_FIELDS;
+  if (docType === "production_order") return PRODUCTION_FIELDS;
   return IS_PURCHASE.includes(docType) ? [...PURCHASE_FIELDS, ...supplierMethods(methods).map(m => amount(methodSource(m.code), m.nameAr, m.code))] : null;
 }
 
@@ -77,6 +84,7 @@ export function usualLinks(docType: string, methods: BookPaymentMethod[] = []): 
       line("تكلفة المبيعات", "SALES_COST", "debit"), line("المشتريات (المردود)", "PURCHASE_COST", "debit"), line("المخزون", "COST", "credit"),
     ];
     case "inventory_count": return [line("المخزون", "COST", "debit"), line("فروق الجرد", "COST", "credit")];
+    case "production_order": return [line("إنتاج تحت التشغيل", "WIP", "debit"), line("مخزون الخامات", "COST", "credit"), line("مخزون الإنتاج التام", "FINISHED", "debit")];
     default: return null;
   }
 }

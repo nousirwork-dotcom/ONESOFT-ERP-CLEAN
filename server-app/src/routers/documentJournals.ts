@@ -41,6 +41,7 @@ export const DOC_TYPES = [
   { id: 'stock_transfer',       label: 'سند تحويل مخزني' },
   { id: 'inventory_revaluation', label: 'سند تقييم المخزون' },
   { id: 'inventory_count',      label: 'جرد مخزني' },
+  { id: 'production_order',     label: 'أمر تصنيع' },
   { id: 'journal_entry',        label: 'سند قيد' },
   { id: 'opening_entry',        label: 'سند قيد افتتاحي' },
   { id: 'stock_issue_items',    label: 'سند صرف أصناف' },

@@ -190,7 +190,7 @@ export function productToForm(record: any): ProductForm {
     name: p?.name ?? "",
     name2: p?.name2 ?? "",
     sku: p?.code ?? p?.sku ?? "",
-    itemType: !p?.itemType || p.itemType === "stock" ? "مخزون" : p.itemType === "service" ? "خدمة" : p.itemType,
+    itemType: !p?.itemType || p.itemType === "stock" ? (readProductNotes(p?.notes).itemType as string) || "مخزون" : p.itemType === "service" ? "خدمة" : p.itemType === "kit" ? "تجميع" : p.itemType,
     groupId: p?.groupId ? String(p.groupId) : "",
     categoryId: p?.categoryId ? String(p.categoryId) : "",
     parentItem: p?.parentItem ? String(p.parentItem) : "",

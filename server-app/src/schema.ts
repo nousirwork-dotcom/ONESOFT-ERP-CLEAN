@@ -864,6 +864,60 @@ export const stockVoucherItems = pgTable('stock_voucher_items', {
   postedQtyBefore: decimal('posted_qty_before', { precision: 18, scale: 4 }),
 });
 
+// ─── Manufacturing (0182) ─────────────────────────────────────────────────
+/** A product's components: what one batch of `outputQuantity` takes. Selling a 'kit' takes them; a production order issues them. */
+export const productBoms = pgTable('product_boms', {
+  id: serial('id').primaryKey(),
+  orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  productId: integer('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  outputQuantity: decimal('output_quantity', { precision: 18, scale: 4 }).notNull().default('1'),
+  notes: text('notes'),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const productBomLines = pgTable('product_bom_lines', {
+  id: serial('id').primaryKey(),
+  bomId: integer('bom_id').notNull().references(() => productBoms.id, { onDelete: 'cascade' }),
+  componentId: integer('component_id').notNull().references(() => products.id),
+  quantity: decimal('quantity', { precision: 18, scale: 4 }).notNull(),
+  wastePercent: decimal('waste_percent', { precision: 7, scale: 3 }).notNull().default('0'),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+/** Made in batches: components issued to work in progress, the product received at their cost. */
+export const productionOrders = pgTable('production_orders', {
+  id: serial('id').primaryKey(),
+  orgId: integer('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  orderNumber: varchar('order_number', { length: 50 }).notNull(),
+  journalId: integer('journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
+  orderDate: date('order_date', { mode: 'string' }).notNull(),
+  productId: integer('product_id').notNull().references(() => products.id),
+  quantity: decimal('quantity', { precision: 18, scale: 4 }).notNull(),
+  materialWarehouseId: integer('material_warehouse_id').notNull().references(() => warehouses.id),
+  outputWarehouseId: integer('output_warehouse_id').notNull().references(() => warehouses.id),
+  /** A job made for one customer (a kitchen, a door). */
+  customerId: integer('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+  /** open, done or cancelled. */
+  status: varchar('status', { length: 20 }).notNull().default('open'),
+  issuedCost: decimal('issued_cost', { precision: 18, scale: 4 }).notNull().default('0'),
+  receivedQuantity: decimal('received_quantity', { precision: 18, scale: 4 }).notNull().default('0'),
+  receivedCost: decimal('received_cost', { precision: 18, scale: 4 }).notNull().default('0'),
+  notes: text('notes'),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const productionOrderLines = pgTable('production_order_lines', {
+  id: serial('id').primaryKey(),
+  orderId: integer('order_id').notNull().references(() => productionOrders.id, { onDelete: 'cascade' }),
+  componentId: integer('component_id').notNull().references(() => products.id),
+  plannedQuantity: decimal('planned_quantity', { precision: 18, scale: 4 }).notNull(),
+  issuedQuantity: decimal('issued_quantity', { precision: 18, scale: 4 }).notNull().default('0'),
+  issuedCost: decimal('issued_cost', { precision: 18, scale: 4 }).notNull().default('0'),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
 // ─── Inventory Counts (جرد) ───────────────────────────────────────────────────
 export const inventoryCountStatusEnum = pgEnum('inventory_count_status', ['draft', 'confirmed', 'cancelled']);
 
