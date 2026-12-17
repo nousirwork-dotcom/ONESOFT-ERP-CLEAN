@@ -1,6 +1,6 @@
 import { Children, isValidElement, useEffect, useRef, useState, type ElementType, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { UnifiedBottomToolbar } from "@/components/unified-toolbar/UnifiedBottomToolbar";
-import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
+import type { ToolbarActionMap, ToolbarToolItem } from "@/components/unified-toolbar/toolbar.types";
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
 import { ChevronDown, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
@@ -27,10 +27,11 @@ export type FormRecords = { ids: number[]; current?: number | null; onOpen: (id:
  * The form window: a title with its icon, sections that scroll, and the program's
  * command bar at the bottom: save, new, delete, the record arrows, print and exit.
  */
-export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, onNew, onDelete, onPrint, onDuplicate, onClose, onSubmit, children }: {
+export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLabel = "حفظ", wide, footer, records, tools, onNew, onDelete, onPrint, onDuplicate, onClose, onSubmit, children }: {
   icon: ElementType; title: string; hint?: string; saving: boolean; disabled?: boolean; submitLabel?: string; /** For tabs and tables, at one height whatever is in them. */ wide?: boolean;
   /** Above the command bar. */ footer?: ReactNode; records?: FormRecords; onNew?: () => void; onDelete?: () => void; onPrint?: () => void; /** «نسخة»: the record shown, as a new one to change and save. */ onDuplicate?: () => void;
   onClose: () => void; onSubmit: () => void; children: ReactNode;
+  /** «أدوات»: the window's own; without them the menu shows the program's usual list. */ tools?: ToolbarToolItem[];
 }) {
   const form = useRef<HTMLFormElement>(null); const body = useRef<HTMLDivElement>(null);
   const tabs = Children.toArray(children).filter((c): c is ReactElement<FormTabProps> => isValidElement(c) && c.type === FormTab);
@@ -87,7 +88,7 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
             )) : children}</div>
             {footer && <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-2">{footer}</div>}
             <div className="shrink-0 overflow-x-auto border-t bg-muted/30 px-2 py-1.5" title={submitLabel === "حفظ" ? undefined : `حفظ: ${submitLabel}`}>
-              <UnifiedBottomToolbar compact actions={actions} activeAction={saving ? "save" : undefined} />
+              <UnifiedBottomToolbar compact actions={actions} tools={tools} activeAction={saving ? "save" : undefined} />
             </div>
           </form>
         </div>

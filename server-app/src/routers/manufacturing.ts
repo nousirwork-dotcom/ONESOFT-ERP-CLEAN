@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
-import { documentJournals, productBomLines, productBoms, productionOrderLines, productionOrders, products, stockVouchers, warehouses } from '../schema.js';
+import { documentJournals, journalEntries, productBomLines, productBoms, productionOrderLines, productionOrders, products, stockVouchers, warehouses } from '../schema.js';
 import { reserveDocumentNumber } from '../services/PostingEngine.js';
 import { hidesCost } from '../lib/permissions.js';
 import { componentsPerUnit } from '../services/billOfMaterials.js';
@@ -113,8 +113,8 @@ export const manufacturingRouter = router({
     const lines = await db.select({ id: productionOrderLines.id, componentId: productionOrderLines.componentId, plannedQuantity: productionOrderLines.plannedQuantity, issuedQuantity: productionOrderLines.issuedQuantity, issuedCost: productionOrderLines.issuedCost, code: products.code, name: products.name, unit: products.unit })
       .from(productionOrderLines).innerJoin(products, eq(products.id, productionOrderLines.componentId))
       .where(eq(productionOrderLines.orderId, order.id)).orderBy(asc(productionOrderLines.sortOrder), asc(productionOrderLines.id));
-    const steps = await db.select({ id: stockVouchers.id, number: stockVouchers.voucherNumber, type: stockVouchers.type, date: stockVouchers.voucherDate, total: stockVouchers.totalCost })
-      .from(stockVouchers).where(and(eq(stockVouchers.orgId, orgId), eq(stockVouchers.sourceDocType, PRODUCTION_SOURCE), eq(stockVouchers.sourceDocId, order.id))).orderBy(asc(stockVouchers.id));
+    const steps = await db.select({ id: stockVouchers.id, number: stockVouchers.voucherNumber, type: stockVouchers.type, date: stockVouchers.voucherDate, total: stockVouchers.totalCost, entryNumber: journalEntries.entryNumber })
+      .from(stockVouchers).leftJoin(journalEntries, eq(journalEntries.id, stockVouchers.generatedJournalEntryId)).where(and(eq(stockVouchers.orgId, orgId), eq(stockVouchers.sourceDocType, PRODUCTION_SOURCE), eq(stockVouchers.sourceDocId, order.id))).orderBy(asc(stockVouchers.id));
     const [product] = await db.select({ name: products.name, code: products.code, unit: products.unit }).from(products).where(eq(products.id, order.productId));
     const money = (value: unknown) => (hide ? null : Number(value));
     return {

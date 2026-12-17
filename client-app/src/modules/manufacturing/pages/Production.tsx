@@ -5,6 +5,7 @@ import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWindow";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { trpc } from "@/shared/lib/trpc";
 
@@ -188,12 +189,35 @@ function OrderWindow({ id, records, onClose }: { id: number; records: { ids: num
   const undo = trpc.manufacturing.undoLast.useMutation(after("تم إلغاء آخر حركة"));
   const status = trpc.manufacturing.setStatus.useMutation(after("تم تحديث حالة الأمر"));
   const busy = doIssue.isPending || doReceive.isPending || undo.isPending || status.isPending;
+  const [related, setRelated] = useState(false);
   if (!order) return null;
+  const posted = "حركات الأمر تُرحَّل عند تنفيذها";
+  const tools = [
+    { id: "reverse", label: "إلغاء آخر حركة", enabled: order.status === "open" && order.steps.length > 0, disabledReason: order.steps.length ? "الأمر ليس مفتوحًا" : "لا حركات على الأمر",
+      onClick: () => { if (window.confirm("إلغاء آخر حركة على الأمر مع قيدها؟")) undo.mutate({ orderId: id }); } },
+    { id: "post", label: "ترحيل المستند", enabled: false, disabledReason: posted },
+    { id: "unpost", label: "إلغاء ترحيل المستند", enabled: false, disabledReason: "استخدم «إلغاء آخر حركة»" },
+    { id: "related", label: "مستندات مرتبطة", separatorBefore: true, enabled: order.steps.length > 0, disabledReason: "لا حركات على الأمر بعد",
+      badge: order.steps.length ? <span className="rounded bg-muted px-1.5 text-xs">{order.steps.length}</span> : undefined, onClick: () => setRelated(true) },
+    { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "المرفقات لم تُفعَّل بعد في البرنامج" },
+  ];
   const open = order.status === "open";
   const left = (l: { plannedQuantity: number; issuedQuantity: number }) => Math.max(l.plannedQuantity - l.issuedQuantity, 0);
   const toMake = Math.max(order.quantity - order.receivedQuantity, 0);
   return <FormWindow wide icon={Factory} title={`أمر التصنيع ${order.orderNumber}`} hint={`${order.product?.name ?? ""} — ${num(order.quantity, 4)} ${order.product?.unit ?? ""} — ${STATUS[order.status] ?? order.status}`}
-    saving={busy} submitLabel="إغلاق" records={records} onClose={onClose} onSubmit={onClose}>
+    saving={busy} submitLabel="إغلاق" records={records} tools={tools} onClose={onClose} onSubmit={onClose}>
+    {related && <Dialog open onOpenChange={open => { if (!open) setRelated(false); }}>
+      <DialogContent dir="rtl" className="max-w-3xl rounded-2xl p-0 sm:max-w-3xl">
+        <DialogHeader className="border-b px-4 py-2 text-right"><DialogTitle className="text-base">مستندات مرتبطة — {order.orderNumber}</DialogTitle></DialogHeader>
+        <div className="max-h-[60vh] overflow-y-auto p-4">
+          <ListTable heads={["المستند", "الرقم", "التاريخ", "القيمة", "القيد"]} empty={!order.steps.length && "لا مستندات بعد."}>
+            {order.steps.map(s => <tr key={s.id}><td className="p-2">{s.type === "issue" ? "سند صرف خامات" : "سند استلام إنتاج تام"}</td>
+              <td className="p-2 font-mono" dir="ltr">{s.number}</td><td className="p-2" dir="ltr">{String(s.date).slice(0, 10)}</td>
+              <td className="p-2" dir="ltr">{num(s.total)}</td><td className="p-2 font-mono" dir="ltr">{s.entryNumber ?? "بلا قيد"}</td></tr>)}
+          </ListTable>
+        </div>
+      </DialogContent>
+    </Dialog>}
     <FormSection title="الحالة">
       <div className="grid gap-2 text-sm sm:grid-cols-4">
         <div>المطلوب: <b dir="ltr">{num(order.quantity, 4)}</b></div><div>المستلم: <b dir="ltr">{num(order.receivedQuantity, 4)}</b></div>
@@ -225,9 +249,9 @@ function OrderWindow({ id, records, onClose }: { id: number; records: { ids: num
       </div>
     </FormSection>}
     <FormSection title="الحركات">
-      <ListTable heads={["رقم الحركة", "النوع", "التاريخ", "التكلفة"]} empty={!order.steps.length && "لا حركات بعد."}>
+      <ListTable heads={["رقم الحركة", "النوع", "التاريخ", "التكلفة", "القيد"]} empty={!order.steps.length && "لا حركات بعد."}>
         {order.steps.map(s => <tr key={s.id}><td className="p-2" dir="ltr">{s.number}</td><td className="p-2">{s.type === "issue" ? "صرف خامات" : "استلام إنتاج"}</td>
-          <td className="p-2" dir="ltr">{String(s.date).slice(0, 10)}</td><td className="p-2" dir="ltr">{num(s.total)}</td></tr>)}
+          <td className="p-2" dir="ltr">{String(s.date).slice(0, 10)}</td><td className="p-2" dir="ltr">{num(s.total)}</td><td className="p-2 font-mono" dir="ltr">{s.entryNumber ?? "—"}</td></tr>)}
       </ListTable>
       <div className="mt-2 flex flex-wrap gap-2">
         {open && order.steps.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => { if (window.confirm("إلغاء آخر حركة على الأمر مع قيدها؟")) undo.mutate({ orderId: id }); }}><Undo2 className="h-4 w-4" />إلغاء آخر حركة</Button>}
