@@ -2181,10 +2181,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 )}
                 {gridCols.shows("tax-pct") && (
                 <td className="inv-td p-0">
-                  <input ref={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }} disabled={!line.productId} type="number"
+                  {/* 15, not 15.0000: the stored figure, centred in a narrow cell, showed only its tail. */}
+                  <FmtNumberInput inputRef={el => { if (el) cellRefs.current.set(`${rowIdx}-7`, el); else cellRefs.current.delete(`${rowIdx}-7`); }} disabled={!line.productId} min={0} max={2}
                     value={line.taxPct} onChange={e => updateLine(rowIdx, "taxPct", e.target.value)}
                     onFocus={e => { setSelectedLineIdx(rowIdx); e.target.select(); }} onKeyDown={e => handleCellKeyDown(e, rowIdx, 7)}
-                    className="inv-cell text-center" min="0" max="100" />
+                    className="inv-cell text-center" />
                 </td>
                 )}
                 <td className="inv-td text-center font-bold" style={{ color: "#003399", fontSize: "12px" }}>

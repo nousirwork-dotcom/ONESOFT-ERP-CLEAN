@@ -397,3 +397,6 @@
 .purchase-add-line:hover, .purchase-add-line:focus-visible { background: #8a5a2b; color: #fff; outline: none; }
 .purchase-add-row .inv-td { border-color: transparent; background: transparent; }
 .purchase-add-line { width: 26px; height: 26px; }
+/* «＋» barely there until the pointer or a finger reaches it. */
+.purchase-add-line { border-color: transparent; background: transparent; color: #c9b8a6; opacity: .55; transition: opacity .15s, background .15s, color .15s; }
+.purchase-add-line:hover, .purchase-add-line:focus-visible, .purchase-add-line:active { opacity: 1; border-color: #c8ad93; background: #8a5a2b; color: #fff; }
