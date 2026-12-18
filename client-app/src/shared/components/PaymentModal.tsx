@@ -256,12 +256,11 @@ export default function PaymentModal({
     setAmounts((prev) => ({ ...prev, [code]: value }));
   }, []);
 
+  // «كامل»: the whole invoice on this method, the others cleared — a change of mind is one press on another.
+  // Split payments are typed in the amounts themselves.
   const fillFull = useCallback((code: string) => {
-    const otherTotal = Object.entries(amounts)
-      .filter(([k]) => k !== code)
-      .reduce((s, [, v]) => s + (parseFloat(v) || 0), 0);
-    setAmounts((prev) => ({ ...prev, [code]: Math.max(0, invoiceTotal - otherTotal).toFixed(2) }));
-  }, [amounts, invoiceTotal]);
+    setAmounts({ [code]: invoiceTotal.toFixed(2) });
+  }, [invoiceTotal]);
 
   // ─── prevent outside-click close: show shake instead ─────────────────────
   const handleAttemptClose = useCallback(() => {
@@ -279,7 +278,7 @@ export default function PaymentModal({
   }, [onClose, isBusy]);
 
   const fmt = (n: number) =>
-    n.toLocaleString("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const paidPct = Math.min(100, (totalPaid / Math.max(invoiceTotal, 0.001)) * 100);
   // A card pays while the invoice is being saved, not after.
@@ -292,10 +291,10 @@ export default function PaymentModal({
   const confirmLabel = (() => {
     if (isSavingFirst)             return "جاري حفظ الفاتورة...";
     if (updatePaymentMut.isPending) return "جاري تسجيل الدفع...";
-    if (needsSave && isFullyPaid)  return "💾 حفظ وتأكيد الدفع الكامل";
-    if (needsSave)                 return "💾 التحقق من التوزيع";
-    if (isFullyPaid)               return "✓ تأكيد الدفع الكامل";
-    return "متابعة ←";
+    if (needsSave && isFullyPaid)  return "حفظ وتأكيد الدفع";
+    if (needsSave)                 return "متابعة";
+    if (isFullyPaid)               return "تأكيد الدفع";
+    return "متابعة";
   })();
 
   const hasAccountMethod = (methodsQ.data ?? []).some(m => m.code === "ACCOUNT");
@@ -337,7 +336,7 @@ export default function PaymentModal({
         `}</style>
 
         {/* ── Header ── */}
-        <DialogHeader className="px-5 pt-4 pb-3 border-b border-slate-100" style={{ background: "#406B93" }}>
+        <DialogHeader className="px-5 pt-3.5 pb-3" style={{ background: "linear-gradient(180deg,#2f557a,#284a6b)" }}>
           <DialogTitle className="text-white text-[15px] font-bold text-right flex items-center gap-2">
             <svg className="w-5 h-5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="2" y="5" width="20" height="14" rx="2"/>
@@ -351,9 +350,8 @@ export default function PaymentModal({
           <div className="flex items-center gap-2 mt-0.5">
             <p className="text-white/70 text-[11px]">فاتورة رقم: {invoiceNumber || "—"}</p>
             {needsSave && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
-                style={{ background: "rgba(255,193,7,0.25)", color: "#FFC107" }}>
-                ● لم تُحفظ بعد
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold border border-white/25 text-white/85">
+                لم تُحفظ بعد
               </span>
             )}
           </div>
@@ -374,29 +372,21 @@ export default function PaymentModal({
         )}
 
         {/* ── Summary ── */}
-        <div className="px-5 py-3 bg-slate-50 border-b border-slate-100">
-          <div className="grid grid-cols-3 gap-3 mb-2">
-            <div className="text-center">
-              <div className="text-[10px] text-slate-500 mb-0.5">إجمالي الفاتورة</div>
-              <div className="font-bold text-[#406B93] text-[13px]">{fmt(invoiceTotal)}</div>
-              <div className="text-[9px] text-slate-400">{currency}</div>
-            </div>
-            <div className="text-center">
-              <div className="text-[10px] text-slate-500 mb-0.5">المدفوع</div>
-              <div className={`font-bold text-[13px] ${hasAnyPayment ? "text-green-600" : "text-slate-400"}`}>
-                {fmt(totalPaid)}
+        <div className="px-4 pt-3 pb-2.5 bg-white border-b border-slate-200">
+          <div className="grid grid-cols-3 gap-2 mb-2.5">
+            {[
+              { label: "إجمالي الفاتورة", value: invoiceTotal, color: "#1f3b57", tint: "#f1f5f9" },
+              { label: "المدفوع", value: totalPaid, color: hasAnyPayment ? "#15803d" : "#94a3b8", tint: hasAnyPayment ? "#f0fdf4" : "#f8fafc" },
+              { label: "المتبقي", value: remaining, color: remaining > 0.004 ? "#c2410c" : "#15803d", tint: remaining > 0.004 ? "#fff7ed" : "#f0fdf4" },
+            ].map(card => (
+              <div key={card.label} className="rounded-lg border border-slate-200 px-2.5 py-2 text-center" style={{ background: card.tint }}>
+                <div className="text-[10.5px] text-slate-500">{card.label}</div>
+                <div className="font-bold text-[16px] tabular-nums leading-tight mt-0.5" style={{ color: card.color }} dir="ltr">{fmt(card.value)}</div>
+                <div className="text-[9.5px] text-slate-400">{currency}</div>
               </div>
-              <div className="text-[9px] text-slate-400">{currency}</div>
-            </div>
-            <div className="text-center">
-              <div className="text-[10px] text-slate-500 mb-0.5">المتبقي</div>
-              <div className={`font-bold text-[13px] ${remaining > 0 ? "text-orange-500" : "text-green-600"}`}>
-                {fmt(remaining)}
-              </div>
-              <div className="text-[9px] text-slate-400">{currency}</div>
-            </div>
+            ))}
           </div>
-          <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+          <div className="h-1 rounded-full bg-slate-200 overflow-hidden">
             <div
               className="h-full rounded-full transition-all duration-300"
               style={{ width: `${paidPct}%`, background: isOverPaid ? "#EF4444" : isFullyPaid ? "#16A34A" : "#406B93" }}
@@ -405,7 +395,10 @@ export default function PaymentModal({
         </div>
 
         {/* ── Payment methods ── */}
-        <div className="px-4 py-3 space-y-2 max-h-72 overflow-y-auto">
+        <div className="max-h-72 overflow-y-auto bg-white divide-y divide-slate-100">
+          <div className="sticky top-0 z-10 flex items-center justify-between bg-slate-50 px-4 py-1.5 text-[10.5px] font-semibold text-slate-500 border-b border-slate-200">
+            <span>وسيلة الدفع</span><span className="ml-14">المبلغ</span>
+          </div>
           {isLoading && (
             <div className="text-center text-xs text-slate-400 py-6">جاري تحميل وسائل الدفع...</div>
           )}
@@ -425,17 +418,17 @@ export default function PaymentModal({
             return (
               <div
                 key={method.code}
-                className="flex items-center gap-3 p-2.5 rounded-lg border transition-all"
-                style={{ background: hasVal ? bgColor : "#FAFAFA", borderColor: hasVal ? borderColor : "#E2E8F0" }}
+                className="flex items-center gap-3 px-4 py-2 transition-colors hover:bg-slate-50"
+                style={{ background: hasVal ? bgColor : undefined, boxShadow: hasVal ? `inset -3px 0 0 ${borderColor}` : undefined }}
               >
                 <div
-                  className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
-                  style={{ background: hasVal ? borderColor + "20" : "#F1F5F9" }}
+                  className="w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0 border border-slate-200"
+                  style={{ background: hasVal ? borderColor + "18" : "#fff" }}
                 >
                   <MethodIcon icon={method.icon} color={method.color} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-[12px]" style={{ color: hasVal ? textColor : "#374151" }}>
+                  <div className="font-semibold text-[12.5px]" style={{ color: hasVal ? textColor : "#1f2937" }}>
                     {method.nameAr}
                   </div>
                   {closed && <p id={`unlinked-${method.code}`} className="text-[10px] font-semibold text-red-700">غير مربوطة بحساب في دفتر الفاتورة</p>}
@@ -450,7 +443,7 @@ export default function PaymentModal({
                   type="number" min="0" step="0.01" placeholder="0.00"
                   value={val}
                   onChange={(e) => setAmount(method.code, e.target.value)}
-                  className="w-28 h-8 text-left text-[12px] font-mono border-slate-200 focus:border-[#406B93]"
+                  className="w-28 h-8 text-left text-[13px] tabular-nums font-semibold border-slate-300 bg-white focus:border-[#2f557a]"
                   dir="ltr"
                   aria-label={`المبلغ: ${method.nameAr}`}
                   aria-describedby={closed ? `unlinked-${method.code}` : undefined}
@@ -458,9 +451,9 @@ export default function PaymentModal({
                 />
                 <Button
                   size="sm" variant="ghost"
-                  className="h-8 px-2 text-[11px] text-slate-500 hover:text-[#406B93] flex-shrink-0"
+                  className="h-7 px-2.5 text-[11px] font-semibold rounded-md border border-slate-200 text-slate-600 hover:border-[#2f557a] hover:text-[#2f557a] hover:bg-white flex-shrink-0"
                   onClick={() => fillFull(method.code)}
-                  title="ملء المتبقي"
+                  title="المبلغ كله على هذه الوسيلة"
                   disabled={isBusy || isZeroTotal || closed}
                 >
                   كامل
@@ -555,7 +548,7 @@ export default function PaymentModal({
         )}
 
         {/* ── Actions ── */}
-        <div className="px-5 py-3 border-t border-slate-100 flex gap-2 bg-white">
+        <div className="px-4 py-3 border-t border-slate-200 flex flex-row-reverse gap-2 bg-slate-50">
           <Button
             variant="outline"
             className="flex-1 h-9 text-[12px]"
@@ -567,7 +560,7 @@ export default function PaymentModal({
           {!showRemainingPanel && (
             <Button
               className="flex-1 h-9 text-[12px] font-bold"
-              style={{ background: isOverPaid ? "#EF4444" : isFullyPaid ? "#16A34A" : "#406B93" }}
+              style={{ background: isOverPaid ? "#dc2626" : isFullyPaid ? "#15803d" : "#2f557a" }}
               disabled={!hasAnyPayment || isBusy || isOverPaid || isZeroTotal}
               onClick={handleConfirm}
             >
