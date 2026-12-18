@@ -312,6 +312,7 @@ export default function PaymentModal({
       modal={true}
     >
       <DialogContent
+        showCloseButton={false} /* it only shook the screen: «إلغاء» closes it */
         className={`p-0 gap-0 overflow-hidden rounded-2xl border-border bg-card shadow-2xl transition-transform ${shake ? "animate-shake" : ""}`}
         style={{ maxWidth: 480 }}
         dir="rtl"
