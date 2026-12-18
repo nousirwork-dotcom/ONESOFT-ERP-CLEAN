@@ -11,7 +11,7 @@ const CONFIG: DocPageConfig = {
   partyLabel: "المورد",
   numberPrefix: "PQ",
   journalDropdownTitle: "دفاتر عروض أسعار المشتريات",
-  canPost: false,
+  canPost: true, // posts as every document does, and moves nothing
   themeColor: "#4A5568",
 };
 

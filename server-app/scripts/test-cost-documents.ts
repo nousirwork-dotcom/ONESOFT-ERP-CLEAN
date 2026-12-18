@@ -237,14 +237,24 @@ async function main() {
     assert(near((await stock()).avg, 150), `unposting SR1 should restore 150, got ${(await stock()).avg}`);
     pass(`sales return at original cost 110: avg 150 -> ${expectedAfterReturn.toFixed(4)}; unpost restores 150`);
 
-    // 5. A purchase order moves nothing and does not post.
+    // 5. A purchase order moves nothing; it posts as every document does, still moving nothing,
+    //    and an invoice made from it waits for it.
     const before = await stock();
     const o1 = await savePurchase('O1', [{ quantity: 10, unitPrice: 1 }], 'order');
     s = await stock();
     assert(s.qty === before.qty && s.unposted === before.unposted, `a purchase order must not move stock, got ${JSON.stringify(s)}`);
-    const orderPost = await refusal(() => caller.posting.postPurchaseInvoice({ invoiceId: o1 }));
-    assert(orderPost.includes('فاتورة المشتريات ومردود المشتريات'), `posting an order should be refused, got: ${orderPost || 'allowed'}`);
-    pass('purchase order: no stock effect, cannot be posted');
+    const fromOrder = await savePurchase('I-O1', [{ quantity: 1, unitPrice: 1 }]);
+    await q(client, "UPDATE purchase_invoices SET based_on_type = 'purchase_order', based_on_number = 'O1' WHERE id = $1", [fromOrder]);
+    const early = await refusal(() => caller.posting.postPurchaseInvoice({ invoiceId: fromOrder }));
+    assert(early.includes('رحّل أمر الشراء O1'), `an invoice from an unposted order should wait for it, got: ${early || 'posted'}`);
+    await caller.purchases.delete({ id: fromOrder });
+    await caller.posting.postPurchaseInvoice({ invoiceId: o1 });
+    const [orderRow] = (await q(client, 'SELECT is_posted, posted_journal_entry_id FROM purchase_invoices WHERE id = $1', [o1])).rows;
+    s = await stock();
+    assert(orderRow.is_posted === true && orderRow.posted_journal_entry_id === null && s.qty === before.qty && s.unposted === before.unposted,
+      `a posted order should move nothing, got ${JSON.stringify({ orderRow, s })}`);
+    await caller.posting.unpostPurchaseInvoice({ invoiceId: o1, reason: 'cost test' });
+    pass('purchase order: no stock effect; posts and unposts with no entry; an invoice from it waits for it');
 
     // 6. A manual stock receipt moves the average with the same formula.
     s = await stock();

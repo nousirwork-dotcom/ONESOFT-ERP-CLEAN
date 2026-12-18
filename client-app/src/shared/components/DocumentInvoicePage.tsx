@@ -1,5 +1,6 @@
 import { todayISO } from "@/shared/utils/dateUtils";
 import { createPortal } from "react-dom";
+import { exportLinesToExcel, findSheetItem, ITEM_COLUMNS, pickLinesFile, readLinesFile, sheetNumber } from "@/shared/lib/documentLinesIO";
 import { findByCode } from "@/shared/lib/productExtras";
 import { untaxedPrice } from "@/shared/lib/taxIncluded";
 /**
@@ -1353,11 +1354,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
   // ── التحقق من أن المستند الجديد لا يحتوي على بيانات مُدخلة ───────────────────
   const isDocumentEmpty = useCallback(() => {
+    // An empty line has no quantity (""), which counted as typed; and a branch chosen alone is no content.
     const hasLine = lines.some(
-      l => l.productId || l.productName.trim() || l.productCode.trim() || l.quantity !== "1" || l.unitPrice.trim()
+      l => l.productId || l.productName.trim() || l.productCode.trim() || (l.quantity.trim() && l.quantity !== "1") || l.unitPrice.trim()
     );
-    return !hasLine && !partyName.trim() && !partyId && !warehouseId && !notes.trim() && !basedOnType && !basedOnNum;
-  }, [lines, partyName, partyId, warehouseId, notes, basedOnType, basedOnNum]);
+    return !hasLine && !partyName.trim() && !partyId && !notes.trim() && !basedOnType && !basedOnNum;
+  }, [lines, partyName, partyId, notes, basedOnType, basedOnNum]);
+  // «Unsaved changes» are what was typed: a new document left as it opened leaves without asking, as in the programs before us.
+  const hasEdits = erpMode === "edit" || (erpMode === "new" && !isDocumentEmpty());
 
   // ── حفظ المسودة — يُستخدم من حوار التنقل عند وجود تعديلات غير محفوظة ───────
   const handleSaveDraft = useCallback(async () => {
@@ -1421,7 +1425,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     getRecordId: record => record.id,
     loadRecord: loadInvoiceRecord,
     onRecordLoaded: applyLoadedInvoice,
-    isDirty,
+    isDirty: hasEdits,
     isEmpty: isDocumentEmpty,
     saveCurrentRecord: handleSaveDraft,
     discardCurrentRecord: () => setErpMode("view" as ERPMode),
@@ -1462,9 +1466,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const _tbRef = useRef<any>({});
   /** «خروج»: asks first when there are unsaved changes. */
   const requestExitRef = useRef(() => {});
-  requestExitRef.current = () => { const s = _tbRef.current; const dirty = s.erpMode === "new" || s.erpMode === "edit"; const doExit = () => (onExitRef.current ? onExitRef.current() : toast.info("أغلق التبويب لإغلاق الشاشة")); if (dirty) { s.setPendingNav(() => doExit); s.setShowUnsaved(true); } else doExit(); };
+  requestExitRef.current = () => { const s = _tbRef.current; const dirty = s.hasEdits; const doExit = () => (onExitRef.current ? onExitRef.current() : toast.info("أغلق التبويب لإغلاق الشاشة")); if (dirty) { s.setPendingNav(() => doExit); s.setShowUnsaved(true); } else doExit(); };
   useEffect(() => { registerExit?.(() => requestExitRef.current()); }, [registerExit]);
   _tbRef.current = {
+    hasEdits,
     erpMode, isSaving, savedInvoiceId, isPosted, isPrintEnabled, config, handleSave,
     handleNew, handleDuplicate, setErpMode, setPendingNav, setShowUnsaved,
     setShowPrintModal, setShowPostingPreview,
@@ -1476,7 +1481,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     const isDirtyMode = erpMode === "new" || erpMode === "edit";
     return ({
       save: { supported: true as const, allowed: true, loading: isSaving, stateEnabled: !isSaving, onClick: () => { if (isDirtyMode) _tbRef.current.handleSave(); else notifyNoChanges(); } },
-      new: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => { const s = _tbRef.current; const dirty = s.erpMode === "new" || s.erpMode === "edit"; const doNew = () => { s.handleNew(); s.setErpMode("new"); }; if (dirty) { s.setPendingNav(() => doNew); s.setShowUnsaved(true); } else doNew(); } },
+      new: { supported: true as const, allowed: true, stateEnabled: true, onClick: () => { const s = _tbRef.current; const dirty = s.hasEdits; const doNew = () => { s.handleNew(); s.setErpMode("new"); }; if (dirty) { s.setPendingNav(() => doNew); s.setShowUnsaved(true); } else doNew(); } },
       duplicate: { supported: true as const, allowed: true, stateEnabled: hasSaved, disabledReason: "احفظ المستند أولًا لنسخه", onClick: () => _tbRef.current.handleDuplicate() },
       edit: { supported: true as const, allowed: true, stateEnabled: erpMode === "view", disabledReason: erpMode !== "view" ? "المستند في وضع التعديل بالفعل" : undefined, onClick: () => { _tbRef.current.setErpMode("edit"); toast.info("وضع التعديل"); } },
       delete: { supported: false as const, disabledReason: "حذف المستند غير متاح في هذه الشاشة" },
@@ -1505,6 +1510,37 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     }) as unknown as ToolbarActionMap;
   }, [erpMode, isSaving, savedInvoiceId, isPosted, isPrintEnabled, config, navHasRecord, navHasPrevious, navHasNext, navHandlers]);
   const { label: holdLabel, ask: askHold, dialog: holdDialog } = usePostingHold(config.canPost !== false && savedInvoiceId !== null && documentStatus !== "draft" ? { table: config.docCategory === "purchase" ? "purchase" : "sale", id: savedInvoiceId, number: invoiceNumber } : null, isPosted);
+  // ── «أدوات»: the lines to an Excel file, and a new document's lines from one ──
+  const exportLines = useCallback(() => {
+    const used = lines.filter(line => line.productId || line.productName.trim());
+    if (!used.length) { toast.warning("لا توجد سطور لتصديرها"); return; }
+    exportLinesToExcel(`${config.pageTitle} ${invoiceNumber || "جديد"}`, ITEM_COLUMNS, used.map(line => ({
+      code: line.productCode, name: line.productName, unit: line.unit, quantity: line.quantity, price: line.unitPrice, discount: line.discountPct,
+    })));
+  }, [lines, config.pageTitle, invoiceNumber]);
+  const importLines = useCallback(async () => {
+    if (savedInvoiceId !== null) { toast.warning("الاستيراد يملأ مستندًا جديدًا: اضغط «جديد» أولًا"); return; }
+    const file = await pickLinesFile();
+    if (!file) return;
+    let rows: Array<Record<string, string>>;
+    try { rows = await readLinesFile(file, ITEM_COLUMNS); } catch { toast.error("تعذّر قراءة الملف", { description: "استخدم ملف Excel أو CSV" }); return; }
+    const found: Array<{ row: Record<string, string>; item: any }> = []; const missing: string[] = [];
+    for (const row of rows) {
+      const item = findSheetItem(offered as any[], row);
+      if (item && !item.stopped) found.push({ row, item }); else missing.push(row.code || row.name || "؟");
+    }
+    if (!found.length) { toast.error("لم يُعثر في الملف على صنف معروف", { description: "يُعرف الصنف بعمود «كود الصنف» أو «اسم الصنف»" }); return; }
+    // Each line as if its item were chosen by hand (unit, tax, price), then the file's quantity, price and discount.
+    setLines(found.map(() => EMPTY_LINE()));
+    found.forEach(({ row, item }, index) => {
+      chooseItem(index, item);
+      const quantity = sheetNumber(row.quantity); if (quantity !== null) updateLine(index, "quantity", String(quantity));
+      const price = sheetNumber(row.price); if (price !== null) updateLine(index, "unitPrice", String(price));
+      const discount = sheetNumber(row.discount); if (discount !== null) updateLine(index, "discountPct", String(discount));
+    });
+    toast.success(`تم استيراد ${found.length} سطر`, { description: missing.length ? `أصناف غير موجودة: ${missing.slice(0, 8).join("، ")}${missing.length > 8 ? "…" : ""}` : undefined });
+  }, [savedInvoiceId, offered, chooseItem, updateLine]);
+
   const toolbarTools = useMemo(() => {
     const canPost = config.canPost !== false;
     const hasSaved = savedInvoiceId !== null;
@@ -1512,10 +1548,12 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       { id: "post", label: "ترحيل المستند", enabled: canPost && hasSaved && !isPosted, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : undefined, onClick: () => { if (!_tbRef.current.savedInvoiceId) { toast.warning("يجب حفظ المستند أولاً"); return; } _tbRef.current.setShowPostingPreview(true); } },
       { id: "suspend", label: holdLabel, enabled: canPost && hasSaved && !isPosted && documentStatus !== "draft", disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : "المسودة لا تُرحَّل", onClick: askHold },
       { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", badge: savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: config.docCategory, id: savedInvoiceId }} />, onClick: () => setShowRelated(true) },
-      { id: "activity", label: "نشاط المستخدمين", enabled: false, disabledReason: "قريباً" },
+      { id: "import-lines", label: "استيراد السطور من ملف Excel", separatorBefore: true as const, enabled: savedInvoiceId === null, disabledReason: "الاستيراد يملأ مستندًا جديدًا", onClick: () => { void importLines(); } },
+      { id: "export-lines", label: "تصدير السطور إلى ملف Excel", enabled: true, onClick: exportLines },
+      { id: "activity", label: "نشاط المستخدمين", separatorBefore: true as const, enabled: false, disabledReason: "قريباً" },
       { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "قريباً" },
     ];
-  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel]);
+  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel, importLines, exportLines]);
   useToolbarActions(toolbarActions, toolbarTools);
 
   // ─── Render ────────────────────────────────────────────────────────────────

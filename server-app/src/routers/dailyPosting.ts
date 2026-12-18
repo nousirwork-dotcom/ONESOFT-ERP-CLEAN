@@ -152,7 +152,7 @@ async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget
       UNION ALL
       SELECT 'purchase', d.id, d.invoice_number, d.invoice_date, d.warehouse_id, d.supplier_name, d.total * d.base_rate,
              NULL::integer, d.posting_seq, j.allow_unpost,
-             CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END
+             CASE d.invoice_type WHEN 'return' THEN 'purchase_return' WHEN 'order' THEN 'purchase_order' WHEN 'quote' THEN 'purchase_quote' ELSE 'purchase' END
       FROM purchase_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
       UNION ALL
@@ -224,13 +224,13 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     SELECT d.id, d.invoice_number AS number, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.created_at, d.owner_site_id AS owner_site,
            d.status::text AS status, d.supplier_name AS party, d.total * d.base_rate AS total, j.posting_rule_mode,
            EXISTS (SELECT 1 FROM purchase_invoice_items i WHERE i.invoice_id = d.id) AS has_lines,
-           CASE WHEN d.invoice_type = 'return' THEN 'purchase_return' ELSE 'purchase' END AS type
+           CASE d.invoice_type WHEN 'return' THEN 'purchase_return' WHEN 'order' THEN 'purchase_order' WHEN 'quote' THEN 'purchase_quote' ELSE 'purchase' END AS type
     FROM purchase_invoices d
     LEFT JOIN document_journals j ON j.id = d.journal_id
     WHERE d.org_id = ${orgId}
       AND d.is_posted = false
       AND d.status::text <> 'cancelled'
-      AND COALESCE(d.invoice_type, 'invoice') IN ('invoice', 'return')
+      AND COALESCE(d.invoice_type, 'invoice') IN ('invoice', 'return', 'order', 'quote')
       AND d.invoice_date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date
       ${warehouseFilter}
   `));

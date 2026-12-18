@@ -562,7 +562,18 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
     : null;
 
 
-  // Only purchase invoices (stock in) and purchase returns (stock out) post.
+  // A quotation or an order posts as every document does, and moves nothing: no entry, no stock.
+  if (invoice.invoiceType === 'order' || invoice.invoiceType === 'quote') {
+    return db.transaction(async (tx) => {
+      await enterPostingMode(tx);
+      await hooks.check?.(tx);
+      await tx.update(purchaseInvoices).set({ isPosted: true, postedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(purchaseInvoices.id, input.invoiceId), eq(purchaseInvoices.orgId, orgId)));
+      await hooks.done?.(tx, null);
+      return { success: true, journalEntryId: null, entryNumber: null, stockVoucherId: null, stockVoucherNumber: null, stockJournalEntryId: null, postingBatchId: null };
+    });
+  }
+  // Only purchase invoices (stock in) and purchase returns (stock out) post entries.
   const stockDirection = purchaseStockDirection(invoice.invoiceType);
   if (stockDirection === 0 && invoice.invoiceType !== 'debit_note')
     throw new Error('لا يُرحَّل من المشتريات إلا فاتورة المشتريات ومردود المشتريات');
