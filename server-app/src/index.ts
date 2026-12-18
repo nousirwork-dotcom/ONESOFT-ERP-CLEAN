@@ -63,8 +63,10 @@ app.use(databaseScope);
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
 app.post('/api/auth/login', loginHandler);
 // Branch servers' exchange with the head office (services/syncTransport.ts): by site key, not by user.
-app.post('/api/sync/push', express.json({ limit: '50mb' }), async (req, res) => (await import('./services/syncTransport.js')).pushHandler(req, res));
-app.post('/api/sync/pull', async (req, res) => (await import('./services/syncTransport.js')).pullHandler(req, res));
+// A branch reaches the database whose site it is (each database its own «مرسال»).
+const siteDatabase = async (req: express.Request, res: express.Response, next: express.NextFunction) => (await import('./services/syncTransport.js')).siteDatabase(req, res, next);
+app.post('/api/sync/push', express.json({ limit: '50mb' }), siteDatabase, async (req, res) => (await import('./services/syncTransport.js')).pushHandler(req, res));
+app.post('/api/sync/pull', siteDatabase, async (req, res) => (await import('./services/syncTransport.js')).pullHandler(req, res));
 app.post('/api/auth/logout', logoutHandler);
 app.get('/api/auth/logout', logoutHandler);
 app.get('/api/auth/me', meHandler);

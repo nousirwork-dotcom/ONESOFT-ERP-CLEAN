@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { sql } from 'drizzle-orm';
-import { db } from '../db.js';
+import type { NextFunction } from 'express';
+import { db, poolOf, runInDatabase, forEachDatabase } from '../db.js';
+import { databases, databaseState } from '../lib/databases.js';
 import { ENV } from '../env.js';
 import { REQUIRED_SCHEMA_VERSION } from '../schema-version.js';
 
@@ -75,6 +77,27 @@ export async function applyChanges(changes: Change[], sourceNode: string, relayF
 }
 
 // ── Head office: the two endpoints a branch calls ──────────────────────────
+
+/**
+ * Each database has its own «مرسال»: its own head office role, branches and keys. A branch's call reaches the
+ * database whose site it is, found by its site and key (a key is a random code, so it belongs to one site only);
+ * a call no database knows goes to the chosen one, which refuses it as before.
+ */
+export async function siteDatabase(req: Request, res: Response, next: NextFunction) {
+  const siteId = Number(req.header('x-onesoft-site'));
+  const key = String(req.header('x-onesoft-key') ?? '');
+  if (Number.isInteger(siteId) && siteId > 0 && key) {
+    for (const { key: database } of databases()) {
+      if (!databaseState(database).ready) continue;
+      try {
+        const { rows } = await poolOf(database).query(
+          `SELECT 1 FROM sync_sites s, sync_node n WHERE n.id = 1 AND n.role = 'center' AND s.id = $1 AND s.key_hash = $2`, [siteId, hash(key)]);
+        if (rows.length) return runInDatabase(database, () => next());
+      } catch { /* this database cannot answer now: the others still can */ }
+    }
+  }
+  next();
+}
 
 type Caller = { siteId: number; nodeId: string; status: string };
 
@@ -277,8 +300,9 @@ export function startSyncClient() {
       running = false;
     }
   };
-  setInterval(() => void tick(), every).unref();
-  void tick();
+  // A branch exchange for each database that is a branch, one after another.
+  setInterval(() => void forEachDatabase('sync', tick), every).unref();
+  void forEachDatabase('sync', tick);
 }
 
 // ── The branch key: issued at the head office, used once on the branch server ──

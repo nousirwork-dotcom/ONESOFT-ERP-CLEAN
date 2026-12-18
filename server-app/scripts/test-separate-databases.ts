@@ -78,6 +78,23 @@ async function main() {
     assert(skipped.join() === 'main', `a closed database ran: ${skipped}`);
     pass('kept memory is named per database; background work visits each ready database and skips a closed one');
 
+    // Each database its own «مرسال»: a branch's call reaches the database whose site it is.
+    markDatabase('contracting', true);
+    const siteKey = '11111111-2222-3333-4444-555555555555';
+    const keyHash = (await import('node:crypto')).createHash('sha256').update(siteKey).digest('hex');
+    await runInDatabase('contracting', async () => {
+      await dbModule.pool.query(`UPDATE sync_node SET role = 'center' WHERE id = 1`);
+      await dbModule.pool.query(`INSERT INTO sync_sites (id, code, name, key_hash, status) VALUES (7, 'B7', 'Branch', $1, 'active')`, [keyHash]);
+    });
+    const { siteDatabase } = await import('../src/services/syncTransport.js');
+    const reach = (key: string) => new Promise<string>((done) => {
+      const headers: Record<string, string> = { 'x-onesoft-site': '7', 'x-onesoft-key': key };
+      void siteDatabase({ header: (name: string) => headers[name.toLowerCase()] } as any, {} as any, () => done(currentDatabase()));
+    });
+    assert((await reach(siteKey)) === 'contracting', 'the branch call did not reach its database');
+    assert((await reach('99999999-2222-3333-4444-555555555555')) === 'main', 'an unknown key reached a database');
+    pass('a branch reaches the database whose site it is; an unknown key reaches none of the others');
+
     let refused = '';
     try { runInDatabase('missing', () => 1); } catch (e: any) { refused = e.message; }
     assert(refused.includes('غير مسجلة'), `an unknown database: ${refused}`);

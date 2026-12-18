@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { db } from '../db.js';
+import { db, forEachDatabase } from '../db.js';
 
 /**
  * On a branch server, hands its documents over to the head office when their
@@ -22,6 +22,7 @@ export function startHandover() {
       running = false;
     }
   };
-  setInterval(() => void tick(), 60_000).unref();
-  void tick();
+  // Each database that is a branch hands over its own documents.
+  setInterval(() => void forEachDatabase('handover', tick), 60_000).unref();
+  void forEachDatabase('handover', tick);
 }
