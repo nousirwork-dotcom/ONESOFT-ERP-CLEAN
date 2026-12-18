@@ -72,6 +72,9 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   // A heading's menu, as Odoo's: sort up or down, or group the list by a column (with each group's count and total).
   const [menuFor, setMenuFor] = useState<keyof BrowserRow | null>(null);
   const [groupBy, setGroupBy] = useState<"" | "branch" | "status" | "party" | "date">("");
+  // Grouped: each group's documents with its total under them, or the totals alone (a group opens on a press).
+  const [groupView, setGroupView] = useState<"details" | "totals">("details");
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
   const hiddenKey = `documents-list.hidden.${title}`;
   const [hidden, setHidden] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(hiddenKey) ?? "[]"); } catch { return []; } });
   const [colsOpen, setColsOpen] = useState(false);
@@ -151,7 +154,8 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
     if (!groupBy) return [];
     const map = new Map<string, BrowserRow[]>();
     for (const row of shown) { const key = groupOf(row); map.set(key, [...(map.get(key) ?? []), row]); }
-    return [...map.entries()].map(([name, list]) => ({ name, list, total: list.reduce((sum, row) => sum + (row.total ?? 0), 0) }));
+    return [...map.entries()].map(([name, list]) => ({ name, list,
+      total: list.reduce((sum, row) => sum + (row.total ?? 0), 0), paid: list.reduce((sum, row) => sum + (row.paid ?? 0), 0), remaining: list.reduce((sum, row) => sum + (row.remaining ?? 0), 0) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- groupOf reads groupBy
   }, [shown, groupBy]);
 
@@ -234,7 +238,17 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
       )}
 
       {/* A tab for each type of document */}
-      <div role="tablist" aria-label="نوع المستند" className="flex shrink-0 flex-wrap gap-1.5 border-b bg-white px-4 py-2">
+      <div role="tablist" aria-label="نوع المستند" className="flex shrink-0 flex-wrap items-center gap-1.5 border-b bg-white px-4 py-2">
+        {groupBy && <div className="order-last mr-auto flex items-center gap-2 text-xs">
+          <span className="text-slate-500">مجمّعة حسب {GROUPS.find(g => g[0] === groupBy)?.[1]}</span>
+          <div className="flex overflow-hidden rounded-md border border-slate-300 bg-white">
+            {([["details", "التفاصيل"], ["totals", "الإجماليات فقط"]] as const).map(([id, name]) => (
+              <button key={id} type="button" aria-pressed={groupView === id} onClick={() => { setGroupView(id); setOpenGroups([]); }}
+                className="border-l border-slate-200 px-2.5 py-1 last:border-l-0" style={{ background: groupView === id ? "var(--primary)" : undefined, color: groupView === id ? "#fff" : undefined }}>{name}</button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setGroupBy("")} className="text-slate-500 underline hover:text-slate-800">بدون تجميع</button>
+        </div>}
         {tabs.map(t => {
           const active = t.id === current.id;
           return (
@@ -283,16 +297,34 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
             </tr>
           </thead>
           <tbody>
-            {(groupBy ? groups.flatMap(group => [{ group }, ...group.list.map(row => ({ row }))]) : shown.map(row => ({ row }))).map((item) => {
-              if ("group" in item) {
-                const group = item.group!;
-                return <tr key={`g-${group.name}`} className="bg-slate-100/80">
-                  <td colSpan={columnCount} className="px-3 py-1.5 text-[12px] font-bold text-slate-700">
-                    {group.name} <span className="font-normal text-slate-500">({group.list.length})</span>
-                    {(showMoney || amountLabel) && <span className="mr-3 font-semibold tabular-nums text-slate-600" dir="ltr">{money(group.total)}</span>}
-                  </td></tr>;
+            {(groupBy ? groups.flatMap(group => {
+                const open = groupView === "details" || openGroups.includes(group.name);
+                return [{ group, head: true }, ...(open ? group.list.map(row => ({ row })) : []), ...(groupView === "details" || open ? [{ group, sums: true }] : [])];
+              }) : shown.map(row => ({ row }))).map((item: any) => {
+              if (item.group) {
+                const group = item.group as typeof groups[number];
+                const open = groupView === "details" || openGroups.includes(group.name);
+                const moneyKeys = showMoney ? moneyShown : (amountLabel && vis("total") ? ["total" as const] : []);
+                const toggle = () => setOpenGroups(list => list.includes(group.name) ? list.filter(n => n !== group.name) : [...list, group.name]);
+                if (item.head && groupView === "totals") {
+                  // The totals alone: the group's name and count, its amounts under their columns; a press shows its documents.
+                  return <tr key={`g-${group.name}`} className="cursor-pointer border-b bg-white font-semibold hover:bg-primary/5" onClick={toggle} aria-expanded={open}>
+                    <td className="px-3 py-2 text-slate-800" colSpan={before}><span aria-hidden className="ml-1 text-slate-400">{open ? "▾" : "◂"}</span>{group.name} <span className="font-normal text-slate-500">({group.list.length})</span></td>
+                    {moneyKeys.map(key => <td key={key} className="px-3 py-2 text-left tabular-nums" dir="ltr">{money(group[key])}</td>)}
+                    {columnCount - before - moneyKeys.length > 0 && <td colSpan={columnCount - before - moneyKeys.length} />}
+                  </tr>;
+                }
+                if (item.head) return <tr key={`g-${group.name}`} className="bg-slate-100/80">
+                  <td colSpan={columnCount} className="px-3 py-1.5 text-[12px] font-bold text-slate-700">{group.name} <span className="font-normal text-slate-500">({group.list.length})</span></td></tr>;
+                if (groupView === "totals") return null;
+                // Under the group's documents: its totals.
+                return <tr key={`s-${group.name}`} className="border-b-2 border-slate-300 bg-slate-50 text-[12px] font-bold text-slate-700">
+                  <td className="px-3 py-1.5" colSpan={before}>إجمالي {group.name} ({group.list.length})</td>
+                  {moneyKeys.map(key => <td key={key} className="px-3 py-1.5 text-left tabular-nums" dir="ltr">{money(group[key])}</td>)}
+                  {columnCount - before - moneyKeys.length > 0 && <td colSpan={columnCount - before - moneyKeys.length} />}
+                </tr>;
               }
-              const row = item.row!;
+              const row = item.row as BrowserRow;
               const status = STATUS[row.status];
               const statusText = row.statusText ?? status.label;
               return (
