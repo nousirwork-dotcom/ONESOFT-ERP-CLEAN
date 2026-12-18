@@ -195,6 +195,13 @@ export const orgsRouter = router({
         isActive: true,
       });
 
+      // A new organization starts as the first one did: its chart of accounts and the setup template, now —
+      // not at the next restart, so its admin finds a working program on first sign-in.
+      const { seedFoundationAccounts } = await import('../seed-foundation.js');
+      await seedFoundationAccounts(org.id);
+      const { seedFromFoundationTemplate } = await import('../foundation-update.js');
+      await seedFromFoundationTemplate(org.id);
+
       return org;
     }),
 
