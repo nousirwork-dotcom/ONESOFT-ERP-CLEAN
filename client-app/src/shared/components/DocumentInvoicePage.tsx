@@ -812,6 +812,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const paidText = !savedInvoiceId ? "يُحدَّد عند الحفظ"
     : Object.entries(payments).filter(([, value]) => value > 0).map(([code, value]) => `${code === "ACCOUNT" ? "آجل" : (config.docCategory === "purchase" ? supplierMethods(paymentMethodsQuery.data ?? []) : paymentMethodsQuery.data ?? []).find(m => m.code === code)?.nameAr ?? code} ${fmt(value)}`).join(" + ")
       || (paymentType === "credit" ? "آجل" : "نقدي");
+  /** The invoice's payment, method by method (what the payment screen chose, else cash or on account), for the totals' row. */
+  const paymentRows: Array<{ name: string; amount: number }> = (() => {
+    const methods = config.docCategory === "purchase" ? supplierMethods(paymentMethodsQuery.data ?? []) : paymentMethodsQuery.data ?? [];
+    const chosen = Object.entries(payments).filter(([, value]) => value > 0)
+      .map(([code, value]) => ({ name: code === "ACCOUNT" ? "آجل (على حساب المورد)" : methods.find(m => m.code === code)?.nameAr ?? code, amount: value }));
+    if (chosen.length) return chosen;
+    return netTotal > 0 ? [{ name: paymentType === "credit" ? "آجل (على حساب المورد)" : "نقدي", amount: netTotal }] : [];
+  })();
   const paidHow = <input readOnly tabIndex={-1} value={paidText} title={paidText} aria-label="السداد" className="classic-input w-full text-right" style={{ background: "var(--muted)" }} />;
 
   // Quotations and orders show the customer the discounts the invoice will have.
@@ -2241,6 +2249,18 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       {/* ── Totals / payment summary ─────────────────────────────────────── */}
       {config.docCategory === "purchase" ? (
         <div className="purchase-sales-like-totals" dir="rtl">
+          <div className="purchase-payment-box" aria-label="تفاصيل السداد">
+            <div className="purchase-payment-title">تفاصيل السداد</div>
+            {!savedInvoiceId ? <p className="purchase-payment-hint">تُختار طريقة السداد عند الحفظ: نقدًا أو آجلًا أو بنكيًا، أو مقسّمة بينها.</p>
+              : !paymentRows.length ? <p className="purchase-payment-hint">لا مبلغ على الفاتورة.</p>
+              : <>
+                {paymentRows.map(row => <div key={row.name} className="purchase-payment-row"><span>{row.name}</span><b dir="ltr">{row.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>)}
+                <div className="purchase-payment-sum">
+                  <span>المدفوع: <b dir="ltr">{paidAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
+                  <span>المتبقي: <b dir="ltr" className={remainingAmount > 0 ? "purchase-negative" : undefined}>{remainingAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
+                </div>
+              </>}
+          </div>
           <div className="purchase-total-group">
             {(() => {
               const used = lines.filter(line => line.productId || line.productName.trim());

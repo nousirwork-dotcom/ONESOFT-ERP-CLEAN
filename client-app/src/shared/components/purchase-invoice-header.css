@@ -386,3 +386,9 @@
 .purchase-supplier-facts { display: flex; justify-content: space-between; gap: 6px; margin: -1px 0 5px; padding: 2px 6px; border-radius: 6px; background: var(--tone-F8F1E8, #F8F1E8); color: #5b4636; font-size: 11px; }
 /* In the window's blue title bar: a small pill. */
 [data-window-title-slot] .purchase-status { margin: 0; padding: 2px 10px; border-radius: 999px; font-size: 11px; line-height: 18px; white-space: nowrap; }
+/* How the invoice was paid, in the totals' row beside the net. */
+.purchase-sales-like-totals > .purchase-payment-box { grid-column: 1; grid-row: 1; min-height: 72px; padding: 6px 10px; background: rgba(255,255,255,.68); border: 1px solid var(--purchase-border); border-radius: 3px; font-size: 12px; color: #4b382b; }
+.purchase-payment-title { font-weight: 800; margin-bottom: 4px; }
+.purchase-payment-hint { margin: 0; color: #766558; font-size: 11px; }
+.purchase-payment-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed #E1D8CC; }
+.purchase-payment-sum { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; }
