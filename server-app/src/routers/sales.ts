@@ -192,7 +192,7 @@ async function resolveInvoiceWarehouseId(
     if (journal?.warehouseId) return journal.warehouseId;
   }
 
-  throw new Error('لم يتم تحديد المخزن/الفرع — يجب اختيار دفتر مرتبط بمخزن');
+  throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن الحفظ بدون اختيار الفرع' });
 }
 
 /** The invoice a return, credit note or debit note corrects. */

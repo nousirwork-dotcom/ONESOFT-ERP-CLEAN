@@ -206,7 +206,7 @@ async function resolvePurchaseWarehouseId(
 
   if (inputWarehouseId) return inputWarehouseId;
 
-  throw new Error('لم يتم تحديد المخزن/الفرع — يجب اختيار دفتر مرتبط بمخزن');
+  throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن الحفظ بدون اختيار الفرع' });
 }
 
 const paymentsInput = z.record(z.string().max(50), z.number().min(0));
