@@ -270,4 +270,39 @@ function codePageSample() {
   return Buffer.concat(parts);
 }
 
-module.exports = { textReceipt, codePageSample, visual, shapeWord, encode };
+/**
+ * The receipt as it will come out of the printer, drawn as a page: the very bytes textReceipt sends, read back —
+ * the printer's letters, its sizes, bold, reversed and underlined words, the lines and the QR's place. The preview
+ * shows what prints, not a summary of it.
+ */
+function textReceiptPreview(r, options = {}) {
+  const bytes = textReceipt(r, options);
+  const back = new Map();
+  for (const [code, byte] of CP864) if (!back.has(byte)) back.set(byte, String.fromCharCode(code));
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const lines = []; let line = ''; let run = '';
+  let size = 0, bold = 0, inv = 0, ul = 0, center = 0;
+  const close = () => { if (run) { const cls = [size & 0x10 ? 'w' : '', size & 0x01 ? 't' : '', bold ? 'b' : '', inv ? 'i' : '', ul ? 'u' : ''].join(' ').trim(); line += cls ? `<span class="${cls}">${esc(run)}</span>` : esc(run); run = ''; } };
+  const newLine = () => { close(); lines.push(`<div class="l${center ? ' c' : ''}">${line || '&nbsp;'}</div>`); line = ''; };
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b === 0x1b) { close(); const c = bytes[i + 1];
+      if (c === 0x40) { i += 1; continue; } if (c === 0x74 || c === 0x52 || c === 0x64) { i += 2; continue; }
+      if (c === 0x61) { center = bytes[i + 2]; i += 2; continue; } if (c === 0x45) { bold = bytes[i + 2]; i += 2; continue; } if (c === 0x2d) { ul = bytes[i + 2]; i += 2; continue; }
+      i += 1; continue; }
+    if (b === 0x1d) { close(); const c = bytes[i + 1];
+      if (c === 0x21) { size = bytes[i + 2]; i += 2; continue; } if (c === 0x42) { inv = bytes[i + 2]; i += 2; continue; } if (c === 0x56) { i += 3; continue; }
+      if (c === 0x28) { const len = bytes[i + 3] | (bytes[i + 4] << 8); if (bytes[i + 6] === 0x50) line += '<span class="qr">QR</span>'; i += 4 + len; continue; }
+      i += 1; continue; }
+    if (b === 0x0a) { newLine(); continue; }
+    run += b < 0x80 ? String.fromCharCode(b) : (back.get(b) ?? '?');
+  }
+  close(); if (line) newLine();
+  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><style>@page{size:72mm auto;margin:2mm}
+body{margin:0;background:#fff}.paper{width:48ch;margin:0 auto;padding:6px;font:12px/1.3 "Courier New",monospace;color:#000;direction:ltr;unicode-bidi:bidi-override}
+.paper *{direction:ltr;unicode-bidi:bidi-override}.l{white-space:pre;overflow:hidden}.c{text-align:center}.t{display:inline-block;transform:scaleY(1.8);transform-origin:bottom;margin-top:.45em}
+.w{font-size:1.9em}.b{font-weight:bold}.i{background:#000;color:#fff}.u{text-decoration:underline}.qr{display:inline-block;border:2px solid #000;padding:16px 24px;margin:6px;font:bold 11px Tahoma}</style></head>
+<body><div class="paper">${lines.join('')}</div></body></html>`;
+}
+
+module.exports = { textReceipt, textReceiptPreview, codePageSample, visual, shapeWord, encode };

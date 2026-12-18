@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { parseNetworkPrinter, drawPage, sendToPrinter } = require('./networkPrint');
 const { sendRaw, sendRawFast, warmRaw, stopRaw } = require('./rawPrint');
-const { textReceipt, codePageSample } = require('./textReceipt');
+const { textReceipt, textReceiptPreview, codePageSample } = require('./textReceipt');
 
 /** The cashier's own program: this one started from its desktop icon, in a window and a sign-in of its own. */
 const isPos = process.argv.includes('--pos');
@@ -55,6 +55,11 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
   // queue for them — a kitchen printer that stopped no longer holds the cashier's receipts.
   const queues = new Map();
   const PRINT_LIMIT = 75000;
+  // The text receipt drawn from the bytes it prints, for the screen's preview.
+  ipcMain.handle('print:textPreview', (event, receipt, codePage) => {
+    if (!fromMainWindow(event) || typeof receipt !== 'object' || !receipt) return '';
+    try { return textReceiptPreview(receipt, { codePage: Number(codePage) || 22 }); } catch (err) { log('WARN', `text preview: ${err.message}`); return ''; }
+  });
   ipcMain.handle('print:html', (event, job) => {
     if (!fromMainWindow(event) || typeof job?.html !== 'string' || typeof job.printer !== 'string') return { error: 'طلب طباعة غير صحيح' };
     const key = /<!--onesoft:(text |codepages|drawer)/.test(job.html) ? `printer:${job.printer}` : 'window';
