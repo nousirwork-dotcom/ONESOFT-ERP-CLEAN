@@ -367,6 +367,11 @@ export const purchasesRouter = router({
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       assertTaxMatchesLines(invoiceData, rawItems, items);
       Object.assign(invoiceData, paidHow(invoiceData.paymentBreakdown, invoiceData.supplierId));
+      // An order or a quotation is not paid: whatever the screen sent (its «نقدي» by default), nothing is paid on it.
+      if (purchaseStockDirection(invoiceData.invoiceType) === 0 && invoiceData.invoiceType !== 'debit_note') {
+        Object.assign(invoiceData, { paymentBreakdown: null, paidAmount: '0', remainingAmount: '0',
+          ...(invoiceData.status === 'paid' ? { status: 'confirmed' as const } : {}) });
+      }
       if (invoiceData.invoiceType === 'debit_note') {
         throw new TRPCError({
           code: 'BAD_REQUEST',

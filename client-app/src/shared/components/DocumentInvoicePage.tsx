@@ -1545,6 +1545,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           : documentStatus === "cancelled" ? ["ملغاة", "cancelled"]
           : isPosted ? ["مرحّلة", "posted"]
           : documentStatus === "draft" ? ["مسودة", "draft"]
+          // A document that is never posted (an order, a quotation) is saved, not «not posted».
+          : config.canPost === false ? ["محفوظ", "saved"]
           : ["غير مرحّلة", "saved"];
         return <span className={`purchase-status purchase-status-${tone}`} role="status" aria-label={`حالة الفاتورة: ${text}`}>{text}</span>;
       })(), titleSlot)}
@@ -2324,7 +2326,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               <span>تفاصيل السداد</span>
               {canChangePayment && <button type="button" className="purchase-payment-change" onClick={() => { setChangingPayment(true); setShowPayment(true); }}>تعديل السداد</button>}
             </div>
-            {!savedInvoiceId ? <p className="purchase-payment-hint">تُختار طريقة السداد عند الحفظ: نقدًا أو آجلًا أو بنكيًا، أو مقسّمة بينها.</p>
+            {/* An order or a quotation is not paid: no method is shown for it (it showed «نقدي», the screen's default). */}
+            {!isPaid ? <p className="purchase-payment-hint">{config.invoiceType === "quote" ? "عرض السعر" : "أمر الشراء"} لا يُسدَّد ولا يؤثر في المخزون أو الحسابات.</p>
+              : !savedInvoiceId ? <p className="purchase-payment-hint">تُختار طريقة السداد عند الحفظ: نقدًا أو آجلًا أو بنكيًا، أو مقسّمة بينها.</p>
               : !paymentRows.length ? <p className="purchase-payment-hint">لا مبلغ على الفاتورة.</p>
               : <>
                 {paymentRows.map(row => <div key={row.name} className="purchase-payment-row"><span>{row.name}</span><b dir="ltr">{row.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>)}
