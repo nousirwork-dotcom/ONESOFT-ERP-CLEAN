@@ -13,7 +13,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import PurchaseInvoicePage from "./PurchaseInvoicePage";
 import DocumentWindow from "@/shared/components/DocumentWindow";
-import DocumentsBrowser, { type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
+import DocumentsBrowser, { isoDay, type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import { documentColumns, groupByDocument, importedLines, ITEM_COLUMNS, onAccount, readLinesFile, sheetDate } from "@/shared/lib/documentLinesIO";
 import PurchaseReturnPage from "./PurchaseReturnPage";
 import PurchaseQuotePage from "./PurchaseQuotePage";
@@ -1092,7 +1092,7 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
     void list.refetch();
   };
   const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
-    id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.supplierName, branch: storeName(r.warehouseId),
+    id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: isoDay(r.invoiceDate), party: r.supplierName, branch: storeName(r.warehouseId),
     payment: ["order", "quote"].includes(r.invoiceType) ? "—" : (Number(r.remainingAmount) > 0.004 && Number(r.paidAmount) > 0.004 ? "مقسّم" : PAY_NAMES[r.paymentMethod] ?? r.paymentMethod),
     total: Number(r.total ?? 0), paid: Number(r.paidAmount ?? 0), remaining: Number(r.remainingAmount ?? 0),
     status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",

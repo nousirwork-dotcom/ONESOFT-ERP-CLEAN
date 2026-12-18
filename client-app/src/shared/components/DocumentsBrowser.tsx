@@ -1,6 +1,6 @@
 import { useMemo, useState, type ElementType, type ReactNode } from "react";
-import { Columns3, Download, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
-import { documentColumns, exportLinesToExcel, ITEM_COLUMNS, pickLinesFile } from "@/shared/lib/documentLinesIO";
+import { Columns3, Download, SlidersHorizontal, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
+import { documentColumns, exportLinesToExcel, ITEM_COLUMNS, pickLinesFile, type LinesColumn } from "@/shared/lib/documentLinesIO";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { FileText } from "lucide-react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
@@ -31,10 +31,18 @@ const STATUS: Record<BrowserRow["status"], { label: string; color: string; bg: s
 
 const money = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d: Date) => d.toLocaleDateString("en-CA");
+/** A date the server sent, in whatever form («2026-12-09», «2026-12-09T…», «Wed Dec 09 2026 …», a Date), as the day it names on this computer. */
+export const isoDay = (value: unknown): string => {
+  if (value == null || value === "") return "";
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const date = value instanceof Date ? value : new Date(text);
+  return Number.isNaN(date.getTime()) ? text.slice(0, 10) : date.toLocaleDateString("en-CA");
+};
 /** A date as the program writes it, in numbers: day-month-year (18-12-2026). */
 const dayText = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return y && m && d ? `${d}-${m}-${y}` : iso; };
 
-export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, range, onRange, showMoney = true, amountLabel, rowActions }: {
+export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, template, range, onRange, showMoney = true, amountLabel, rowActions }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
   onAdd: (type: string) => void; onOpen: (row: BrowserRow) => void;
@@ -42,6 +50,8 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   onImport?: (type: string, file: File) => void;
   /** ⚙ «استيراد» into several documents at once: the sheet's rows grouped by «رقم المستند», each saved unposted. */
   onImportMany?: (type: string, file: File) => Promise<void> | void;
+  /** The import template's columns and sample rows, where a list's documents are not of items (journal entries). */
+  template?: { columns: LinesColumn[]; sample: Array<Record<string, unknown>> };
   range: { from: string; to: string }; onRange: (range: { from: string; to: string }) => void;
   /** Payment columns: off for documents with no amounts paid (stock vouchers, production orders). */
   showMoney?: boolean;
@@ -134,7 +144,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
   );
   const before = 2 + (vis("party") ? 1 : 0) + (branches.length && vis("branch") ? 1 : 0) + (showMoney && vis("payment") ? 1 : 0);
   const moneyShown = showMoney ? (["total", "paid", "remaining"] as const).filter(vis) : [];
-  const columnCount = before + moneyShown.length + (!showMoney && amountLabel && vis("total") ? 1 : 0) + (vis("status") ? 1 : 0) + (rowActions ? 1 : 0);
+  const columnCount = before + moneyShown.length + (!showMoney && amountLabel && vis("total") ? 1 : 0) + (vis("status") ? 1 : 0) + (rowActions ? 1 : 0) + 1;
   const groupOf = (row: BrowserRow) => groupBy === "branch" ? row.branch || "بدون فرع" : groupBy === "status" ? row.statusText ?? STATUS[row.status].label
     : groupBy === "party" ? row.party || "—" : groupBy === "date" ? dayText(row.date) : "";
   const groups = useMemo(() => {
@@ -170,7 +180,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                   onClick={async () => { setGearOpen(false); const file = await pickLinesFile(); if (!file) return; if (onImportMany) setImporting({ type: current.id, file }); else onImport(current.id, file); }}>
                   <Upload className="h-4 w-4 text-slate-500" />استيراد {current.label} من Excel</button>}
                 {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 border-t px-3 py-2 text-right hover:bg-slate-50"
-                  onClick={() => { setGearOpen(false); exportLinesToExcel("نموذج استيراد المستندات", [...(onImportMany ? documentColumns(partyLabel) : []), ...ITEM_COLUMNS],
+                  onClick={() => { setGearOpen(false); if (template) { exportLinesToExcel("نموذج الاستيراد", template.columns, template.sample); return; } exportLinesToExcel("نموذج استيراد المستندات", [...(onImportMany ? documentColumns(partyLabel) : []), ...ITEM_COLUMNS],
                     [{ doc: "1", date: localDay(new Date()), party: "", branch: "", payment: "نقدي", code: "1001", name: "اسم الصنف", unit: "قطعة", quantity: 1, price: 10, discount: 0 },
                      ...(onImportMany ? [{ doc: "1", code: "1002", name: "صنف آخر في نفس المستند", unit: "قطعة", quantity: 2, price: 5, discount: 0 }, { doc: "2", date: localDay(new Date()), party: "", branch: "", payment: "آجل", code: "1001", name: "مستند ثانٍ", unit: "قطعة", quantity: 3, price: 10, discount: 0 }] : [])]); }}>
                   <FileSpreadsheet className="h-4 w-4 text-slate-500" />تنزيل نموذج الاستيراد</button>}
@@ -200,20 +210,6 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
           <Search className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder={`بحث برقم أو ${partyLabel}`} className="h-8 w-44 rounded-md border border-slate-300 bg-white pr-7 pl-2 text-xs" />
         </label>
-        <div className="relative">
-          <button type="button" onClick={() => setColsOpen(o => !o)} aria-haspopup="menu" aria-expanded={colsOpen} title="الأعمدة المعروضة"
-            className="flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-600 hover:bg-slate-50"><Columns3 className="h-3.5 w-3.5" />الأعمدة</button>
-          {colsOpen && <>
-            <div className="fixed inset-0 z-40" onClick={() => setColsOpen(false)} />
-            <div role="menu" className="absolute left-0 top-9 z-50 w-52 rounded-lg border bg-white py-1 text-[12.5px] shadow-xl">
-              {([["party", partyLabel], ...(branches.length ? [["branch", "الفرع"]] : []), ...(showMoney ? [["payment", "السداد"], ["total", "الإجمالي"], ["paid", "المدفوع"], ["remaining", "المتبقي"]] : amountLabel ? [["total", amountLabel]] : []), ["status", "الحالة"]] as Array<[string, string]>).map(([key, name]) => (
-                <label key={key} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50">
-                  <input type="checkbox" checked={vis(key)} onChange={() => toggleColumn(key)} />{name}
-                </label>
-              ))}
-            </div>
-          </>}
-        </div>
         <button type="button" onClick={onRefresh} title="تحديث" aria-label="تحديث" className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-slate-50"><RefreshCw className="h-3.5 w-3.5" /></button>
         <button type="button" onClick={() => onAdd(current.id)} className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-90">
           <Plus className="h-4 w-4" />{current.addLabel}
@@ -268,6 +264,22 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
               {!showMoney && amountLabel && vis("total") && head("total", amountLabel, "left")}
               {vis("status") && head("status", "الحالة", "center")}
               {rowActions && <th scope="col" className="px-3 py-2 text-center font-semibold text-slate-600">إجراءات</th>}
+              <th scope="col" className="w-8 px-1 py-2 text-left">
+                <div className="relative">
+                  <button type="button" onClick={() => setColsOpen(o => !o)} aria-haspopup="menu" aria-expanded={colsOpen} title="الأعمدة المعروضة"
+                    aria-label="الأعمدة المعروضة" className="flex h-6 w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-200 hover:text-slate-800"><SlidersHorizontal className="h-3.5 w-3.5" /></button>
+                  {colsOpen && <>
+                    <div className="fixed inset-0 z-40" onClick={() => setColsOpen(false)} />
+                    <div role="menu" className="absolute left-0 top-7 z-50 w-52 rounded-lg border bg-white py-1 text-[12.5px] shadow-xl">
+                      {([["party", partyLabel], ...(branches.length ? [["branch", "الفرع"]] : []), ...(showMoney ? [["payment", "السداد"], ["total", "الإجمالي"], ["paid", "المدفوع"], ["remaining", "المتبقي"]] : amountLabel ? [["total", amountLabel]] : []), ["status", "الحالة"]] as Array<[string, string]>).map(([key, name]) => (
+                        <label key={key} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50">
+                          <input type="checkbox" checked={vis(key)} onChange={() => toggleColumn(key)} />{name}
+                        </label>
+                      ))}
+                    </div>
+                  </>}
+                </div>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -297,6 +309,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                   {!showMoney && amountLabel && vis("total") && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
                   {vis("status") && <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>}
                   {rowActions && <td className="whitespace-nowrap px-2 py-1 text-center" onDoubleClick={e => e.stopPropagation()}>{rowActions(row)}</td>}
+                  <td />
                 </tr>
               );
             })}

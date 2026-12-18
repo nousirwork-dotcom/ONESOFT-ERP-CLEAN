@@ -8,7 +8,7 @@ import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWind
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { trpc } from "@/shared/lib/trpc";
-import DocumentsBrowser, { type BrowserRow } from "@/shared/components/DocumentsBrowser";
+import DocumentsBrowser, { isoDay, type BrowserRow } from "@/shared/components/DocumentsBrowser";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (value: number | null | undefined, digits = 2) => (value == null ? "—" : Number(value).toLocaleString("en-US", { maximumFractionDigits: digits }));
@@ -114,9 +114,9 @@ export function ProductionOrders({ startNew = false }: { startNew?: boolean }) {
   const ids = useMemo(() => data.map(o => Number(o.id)), [data]);
   const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
   const rows: BrowserRow[] = ((all.data ?? []) as any[])
-    .filter(o => { const day = String(o.order_date).slice(0, 10); return day >= range.from && day <= range.to; })
+    .filter(o => { const day = isoDay(o.order_date); return day >= range.from && day <= range.to; })
     .map(o => ({
-      id: Number(o.id), type: o.status, number: o.order_number, date: String(o.order_date).slice(0, 10),
+      id: Number(o.id), type: o.status, number: o.order_number, date: isoDay(o.order_date),
       party: `${o.product} — ${num(Number(o.quantity), 4)} (مستلم ${num(Number(o.received_quantity), 4)})${o.customer ? ` — ${o.customer}` : ""}`,
       status: o.status === "done" ? "posted" : o.status === "cancelled" ? "cancelled" : "saved", statusText: STATUS[o.status] ?? o.status,
     }));

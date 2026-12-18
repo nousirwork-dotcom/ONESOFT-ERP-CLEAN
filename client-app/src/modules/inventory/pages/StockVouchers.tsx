@@ -11,7 +11,7 @@ import { Plus } from "lucide-react";
 import SupplyReceiptDialog, { type EditedVoucher, type ListTools } from "./SupplyReceiptDialog";
 import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
-import DocumentsBrowser, { type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
+import DocumentsBrowser, { isoDay, type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import { Warehouse } from "lucide-react";
 
 type VoucherType = "receipt" | "issue" | "transfer" | "revaluation";
@@ -79,9 +79,9 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     { id: "revaluation", label: "سندات التقييم", addLabel: "سند تقييم جديد", color: "#7C3AED" },
   ];
   const rows: BrowserRow[] = allVouchers
-    .filter((v) => { const day = String(v.voucherDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
+    .filter((v) => { const day = isoDay(v.voucherDate); return day >= range.from && day <= range.to; })
     .map((v) => ({
-      id: v.id, type: v.type, number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10),
+      id: v.id, type: v.type, number: v.voucherNumber, date: isoDay(v.voucherDate),
       party: `${warehouseName(v.warehouseId)}${v.type === "transfer" ? ` ← ${warehouseName(v.toWarehouseId)}` : ""}${v.reason || v.sourceDocNumber ? ` — ${v.reason ?? v.sourceDocNumber}` : ""}`,
       total: Number(v.totalCost ?? 0), status: v.isPosted ? "posted" : "saved", branch: warehouseName(v.warehouseId),
     }));

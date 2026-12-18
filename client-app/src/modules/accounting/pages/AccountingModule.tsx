@@ -41,7 +41,7 @@ import {
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
   Eye, Copy, PlusCircle, MoreVertical, AlertTriangle, Save,
   ExternalLink, Zap, Settings } from "lucide-react";
-import { exportLinesToExcel, pickLinesFile, readLinesFile, sheetNumber, type LinesColumn } from "@/shared/lib/documentLinesIO";
+import { exportLinesToExcel, groupByDocument, pickLinesFile, readLinesFile, sheetDate, sheetNumber, type LinesColumn } from "@/shared/lib/documentLinesIO";
 
 /** An entry's lines in a sheet: the account by its code (or name), the description, debit and credit. */
 const ENTRY_COLUMNS: LinesColumn[] = [
@@ -51,7 +51,7 @@ const ENTRY_COLUMNS: LinesColumn[] = [
   { key: "debit", label: "مدين", aliases: ["debit", "dr"] },
   { key: "credit", label: "دائن", aliases: ["credit", "cr"] },
 ];
-import DocumentsBrowser, { type BrowserRow } from "@/shared/components/DocumentsBrowser";
+import DocumentsBrowser, { isoDay, type BrowserRow } from "@/shared/components/DocumentsBrowser";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -1932,8 +1932,8 @@ function ReceiptVoucherPage() {
   // In the documents list of every module, its posting and printing kept on each row.
   const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
   const receiptRows: BrowserRow[] = (listQuery.data ?? [])
-    .filter(v => { const day = String(v.voucherDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
-    .map(v => ({ id: v.id, type: "receipt", number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10), party: [v.receivedFrom, v.description].filter(Boolean).join(" — "),
+    .filter(v => { const day = isoDay(v.voucherDate); return day >= range.from && day <= range.to; })
+    .map(v => ({ id: v.id, type: "receipt", number: v.voucherNumber, date: isoDay(v.voucherDate), party: [v.receivedFrom, v.description].filter(Boolean).join(" — "),
       payment: PAYMENT_LABELS[v.paymentMethod ?? "cash"], total: Number(v.amount ?? 0), status: v.isPosted ? "posted" : "saved" }));
   return (
     <div className="h-full">
@@ -2104,8 +2104,8 @@ function PaymentVoucherPage() {
     setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
   };
   const paymentRows: BrowserRow[] = (listQuery.data ?? [])
-    .filter(v => { const day = String(v.voucherDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
-    .map(v => ({ id: v.id, type: "payment", number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10), party: [v.paidTo, v.description].filter(Boolean).join(" — "),
+    .filter(v => { const day = isoDay(v.voucherDate); return day >= range.from && day <= range.to; })
+    .map(v => ({ id: v.id, type: "payment", number: v.voucherNumber, date: isoDay(v.voucherDate), party: [v.paidTo, v.description].filter(Boolean).join(" — "),
       payment: PAYMENT_LABELS[v.paymentMethod ?? "cash"], total: Number(v.amount ?? 0), status: v.isPosted ? "posted" : "saved" }));
   return (
     <div className="h-full">
@@ -2208,11 +2208,94 @@ function JournalListGear({ rows }: { rows: Array<{ entryNumber?: string | null; 
         <span role="menu" className="absolute right-0 top-8 z-50 w-60 overflow-hidden rounded-lg border bg-white py-1 text-[13px] font-normal shadow-xl">
           <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50" onClick={() => { setOpen(false); exportLinesToExcel("القيود اليومية", [
             { key: "number", label: "رقم القيد" }, { key: "date", label: "التاريخ" }, { key: "type", label: "نوع السند" }, { key: "description", label: "البيان" }, { key: "debit", label: "إجمالي مدين" }, { key: "credit", label: "إجمالي دائن" }],
-            rows.map(e => ({ number: e.entryNumber, date: String(e.entryDate ?? "").slice(0, 10), type: TYPES[e.entryType ?? ""] ?? e.entryType, description: e.description, debit: Number(e.totalDebit ?? 0), credit: Number(e.totalCredit ?? 0) }))); }}>
+            rows.map(e => ({ number: e.entryNumber, date: isoDay(e.entryDate), type: TYPES[e.entryType ?? ""] ?? e.entryType, description: e.description, debit: Number(e.totalDebit ?? 0), credit: Number(e.totalCredit ?? 0) }))); }}>
             <Download className="h-4 w-4 text-slate-500" />تصدير القائمة إلى Excel ({rows.length})</button>
         </span>
       </>}
     </span>
+  );
+}
+
+/**
+ * Several entries from one sheet: rows grouped by «رقم المستند», or by day where the sheet has none — a bank statement
+ * comes in as one entry a day. A row's account is its «كود الحساب» (or name), else the contra account chosen; each entry
+ * is balanced on the balancing account chosen (the bank). Debit and credit in the sheet are the row account's.
+ */
+function EntriesImportWindow({ file, onClose, onDone }: { file: File; onClose: () => void; onDone: () => void }) {
+  const accountsQuery = trpc.accounts.list.useQuery();
+  const booksQuery = trpc.documentJournals.list.useQuery({ docTypes: ["journal_entry"] });
+  const create = trpc.journal.create.useMutation();
+  const accounts = ((accountsQuery.data ?? []) as Array<{ id: number; code?: string | null; name?: string | null; isParent?: boolean | null; allowPosting?: boolean | null }>);
+  const postable = accounts.filter(a => !a.isParent && a.allowPosting !== false);
+  const books = ((booksQuery.data ?? []) as Array<{ id: number; code?: string | null; name: string; docType?: string | null }>).filter(b => b.docType === "journal_entry");
+  const [bookId, setBookId] = useState(""); const [balancingId, setBalancingId] = useState(""); const [contraId, setContraId] = useState(""); const [busy, setBusy] = useState(false);
+  const label = (a: { code?: string | null; name?: string | null }) => `${a.code ?? ""} — ${a.name ?? ""}`;
+  const run = async () => {
+    setBusy(true);
+    try {
+      const rows = await readLinesFile(file, [{ key: "doc", label: "رقم المستند", aliases: ["رقم القيد", "المستند", "document", "doc"] }, { key: "date", label: "التاريخ", aliases: ["تاريخ", "date", "تاريخ العملية", "value date"] }, ...ENTRY_COLUMNS]);
+      const byDoc = rows.some(r => (r.doc ?? "").trim());
+      const groups = byDoc ? groupByDocument(rows) : [...rows.reduce((map, r) => { const day = sheetDate(r.date) ?? "بدون تاريخ"; map.set(day, [...(map.get(day) ?? []), r]); return map; }, new Map<string, Array<Record<string, string>>>()).entries()].map(([doc, list]) => ({ doc, rows: list }));
+      const balancing = accounts.find(a => String(a.id) === balancingId); const contra = accounts.find(a => String(a.id) === contraId);
+      const made: string[] = []; const failed: string[] = [];
+      for (const group of groups) {
+        const day = sheetDate(group.rows.find(r => r.date)?.date) ?? (byDoc ? null : sheetDate(group.doc));
+        if (!day) { failed.push(`${group.doc}: لا تاريخ`); continue; }
+        const lines: Array<{ accountId: number; accountCode: string; accountName: string; description: string; debit: number; credit: number }> = [];
+        let bad = "";
+        for (const row of group.rows) {
+          const debit = sheetNumber(row.debit) ?? 0, credit = sheetNumber(row.credit) ?? 0;
+          if (!debit && !credit) continue;
+          const code = (row.code ?? "").trim(), name = (row.name ?? "").trim();
+          const acc = (code && accounts.find(a => String(a.code ?? "").trim() === code)) || (name && accounts.find(a => String(a.name ?? "").trim() === name)) || contra;
+          if (!acc) { bad = `حساب غير معروف «${code || name || "—"}» ولم يُختر حساب مقابل افتراضي`; break; }
+          lines.push({ accountId: acc.id, accountCode: acc.code ?? "", accountName: acc.name ?? "", description: row.description ?? "", debit, credit });
+        }
+        if (bad) { failed.push(`${group.doc}: ${bad}`); continue; }
+        if (!lines.length) { failed.push(`${group.doc}: لا مبالغ`); continue; }
+        const diff = lines.reduce((s, l) => s + l.debit - l.credit, 0);
+        if (Math.abs(diff) > 0.005) {
+          if (!balancing) { failed.push(`${group.doc}: القيد غير متزن (${diff.toFixed(2)}) ولم يُختر حساب الموازنة`); continue; }
+          lines.push({ accountId: balancing.id, accountCode: balancing.code ?? "", accountName: balancing.name ?? "", description: `حركة ${balancing.name ?? ""} — ${day}`, debit: diff < 0 ? -diff : 0, credit: diff > 0 ? diff : 0 });
+        }
+        const total = lines.reduce((s, l) => s + l.debit, 0);
+        try {
+          const saved: any = await create.mutateAsync({ journalId: bookId ? Number(bookId) : undefined, entryDate: day, description: `مستورد من ${file.name} — ${byDoc ? group.doc : day}`,
+            totalDebit: total.toFixed(2), totalCredit: total.toFixed(2), status: "posted",
+            lines: lines.map((l, i) => ({ accountId: l.accountId, accountCode: l.accountCode, accountName: l.accountName, description: l.description, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2), sortOrder: i })) } as any);
+          made.push(saved?.entryNumber ?? day);
+        } catch (e) { failed.push(`${group.doc}: ${e instanceof Error ? e.message : "تعذّر الحفظ"}`); }
+      }
+      if (made.length) toast.success(`تم إنشاء ${made.length} قيد`, { description: made.slice(0, 10).join("، "), duration: 8000 });
+      if (failed.length) toast.error(`لم يُنشأ ${failed.length} قيد`, { description: failed.slice(0, 6).join(" | "), duration: 15000 });
+      onDone();
+    } catch { toast.error("تعذّر قراءة الملف"); setBusy(false); }
+  };
+  const pick = (value: string, set: (v: string) => void, list: typeof postable, none: string) => (
+    <select value={value} onChange={e => set(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm">
+      <option value="">{none}</option>{list.map(a => <option key={a.id} value={a.id}>{label(a)}</option>)}
+    </select>
+  );
+  return (
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40" onClick={() => !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="استيراد عدة قيود" className="w-[560px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border bg-[#FBF9FB] shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="border-b bg-slate-100 px-5 py-3"><div className="text-[15px] font-bold text-slate-900">استيراد عدة قيود</div><div className="text-xs text-slate-500">{file.name}</div></div>
+        <div className="space-y-3 p-5 text-sm">
+          <p className="text-xs text-slate-600">تُجمع السطور بعمود «رقم المستند»، وإن لم يوجد فبالتاريخ: <b>كل يوم قيد</b> — مناسب لكشف البنك. مدين ودائن في الملف هما لحساب السطر.</p>
+          <label className="block space-y-1"><span className="font-semibold">دفتر القيود</span>
+            <select value={bookId} onChange={e => setBookId(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm">
+              <option value="">الدفتر الافتراضي</option>{books.map(b => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
+          <label className="block space-y-1"><span className="font-semibold">حساب الموازنة (البنك)</span>{pick(balancingId, setBalancingId, postable, "بدون — يجب أن يكون كل قيد متزنًا")}
+            <span className="block text-xs text-slate-500">يأخذ الطرف المقابل لمجموع اليوم، فيتزن القيد.</span></label>
+          <label className="block space-y-1"><span className="font-semibold">الحساب المقابل الافتراضي</span>{pick(contraId, setContraId, postable, "بدون — يجب أن يكون لكل سطر حساب")}
+            <span className="block text-xs text-slate-500">لسطر بلا حساب في الملف، مثل «حساب وسيط تحت التسوية».</span></label>
+        </div>
+        <div className="flex flex-row-reverse gap-2 border-t bg-muted/30 px-5 py-3">
+          <button type="button" disabled={busy} onClick={() => void run()} className="rounded-md bg-primary px-4 py-1.5 text-sm font-bold text-primary-foreground disabled:opacity-60">{busy ? "جاري إنشاء القيود..." : "إنشاء القيود"}</button>
+          <button type="button" disabled={busy} onClick={onClose} className="rounded-md border bg-white px-4 py-1.5 text-sm">إلغاء</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -2227,16 +2310,24 @@ function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) =>
   const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
   const kindOf = (type?: string | null) => (type === "auto" ? "auto" : type === "opening" ? "opening" : "manual");
   const rows: BrowserRow[] = (listQuery.data ?? [])
-    .filter(e => { const day = String(e.entryDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
-    .map(e => ({ id: e.id, type: kindOf(e.entryType), number: e.entryNumber ?? "", date: String(e.entryDate ?? "").slice(0, 10), party: e.description ?? "",
+    .filter(e => { const day = isoDay(e.entryDate); return day >= range.from && day <= range.to; })
+    .map(e => ({ id: e.id, type: kindOf(e.entryType), number: e.entryNumber ?? "", date: isoDay(e.entryDate), party: e.description ?? "",
       total: Number(e.totalDebit ?? 0), status: e.status === "posted" ? "posted" : e.status === "draft" ? "draft" : "saved" }));
   void ownership;
+  // ⚙ «استيراد» into several entries (a bank statement: one entry a day, the bank on the balancing side).
+  const [importFile, setImportFile] = useState<File | null>(null);
   return (
     <div className="h-full">
+      {importFile && <EntriesImportWindow file={importFile} onClose={() => setImportFile(null)} onDone={() => { setImportFile(null); void listQuery.refetch(); }} />}
       <DocumentsBrowser title="القيود اليومية" icon={ClipboardList} partyLabel="البيان" showMoney={false} amountLabel="المبلغ"
         tabs={[{ id: "manual", label: "القيود اليدوية", addLabel: "إضافة قيد", color: "#1D4ED8" }, { id: "auto", label: "القيود الآلية", addLabel: "إضافة قيد", color: "#64748B" }, { id: "opening", label: "القيود الافتتاحية", addLabel: "إضافة قيد", color: "#0F766E" }]}
         initialTab="manual" rows={rows} loading={listQuery.isLoading} onRefresh={() => void listQuery.refetch()}
-        onAdd={() => onNew?.()} onOpen={row => onOpenEntry?.(row.id)} range={range} onRange={setRange} />
+        onAdd={() => onNew?.()} onOpen={row => onOpenEntry?.(row.id)} range={range} onRange={setRange}
+        onImport={() => { toast.info("في القيد الجديد: «أدوات» ← استيراد السطور من ملف Excel"); onNew?.(); }}
+        onImportMany={(_type, file) => setImportFile(file)}
+        template={{ columns: [{ key: "doc", label: "رقم المستند" }, { key: "date", label: "التاريخ" }, ...ENTRY_COLUMNS], sample: [
+          { doc: "", date: new Date().toLocaleDateString("en-CA"), code: "", name: "", description: "إيداع نقدي", debit: "", credit: 1000 },
+          { doc: "", date: new Date().toLocaleDateString("en-CA"), code: "", name: "", description: "رسوم بنكية", debit: 15, credit: "" }] }} />
     </div>
   );
 }
