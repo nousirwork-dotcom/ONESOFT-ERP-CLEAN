@@ -40,8 +40,8 @@ import {
   Folder, FolderOpen, LayoutList, Network,
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
   Eye, Copy, PlusCircle, MoreVertical, AlertTriangle, Save,
-  ExternalLink, Zap,  
-} from "lucide-react";
+  ExternalLink, Zap, Settings } from "lucide-react";
+import { exportLinesToExcel } from "@/shared/lib/documentLinesIO";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -2224,6 +2224,26 @@ function PaymentVoucherPage() {
 }
 
 // ─── Journal List (دفتر اليومية) ──────────────────────────────────────────────
+/** ⚙ beside «القيود اليومية»: the entries shown, to an Excel file. */
+function JournalListGear({ rows }: { rows: Array<{ entryNumber?: string | null; entryDate?: unknown; entryType?: string | null; description?: string | null; totalDebit?: string | null; totalCredit?: string | null }> }) {
+  const [open, setOpen] = useState(false);
+  const TYPES: Record<string, string> = { journal: "قيد يومي", receipt: "سند قبض", payment: "سند صرف", opening: "قيد افتتاحي" };
+  return (
+    <span className="relative">
+      <button type="button" aria-label="استيراد وتصدير" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="h-4 w-4" /></button>
+      {open && <>
+        <span className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+        <span role="menu" className="absolute right-0 top-8 z-50 w-60 overflow-hidden rounded-lg border bg-white py-1 text-[13px] font-normal shadow-xl">
+          <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50" onClick={() => { setOpen(false); exportLinesToExcel("القيود اليومية", [
+            { key: "number", label: "رقم القيد" }, { key: "date", label: "التاريخ" }, { key: "type", label: "نوع السند" }, { key: "description", label: "البيان" }, { key: "debit", label: "إجمالي مدين" }, { key: "credit", label: "إجمالي دائن" }],
+            rows.map(e => ({ number: e.entryNumber, date: String(e.entryDate ?? "").slice(0, 10), type: TYPES[e.entryType ?? ""] ?? e.entryType, description: e.description, debit: Number(e.totalDebit ?? 0), credit: Number(e.totalCredit ?? 0) }))); }}>
+            <Download className="h-4 w-4 text-slate-500" />تصدير القائمة إلى Excel ({rows.length})</button>
+        </span>
+      </>}
+    </span>
+  );
+}
+
 function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) => void; /** «إضافة قيد»: the entry window, empty. */ onNew?: () => void }) {
   const listQuery = trpc.journal.list.useQuery(undefined);
   const [search, setSearch] = useState("");
@@ -2237,6 +2257,8 @@ function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) =>
       <div className="flex items-center justify-between">
         <h3 className="font-bold text-sm flex items-center gap-2">
           <ClipboardList className="w-4 h-4 text-primary" /> القيود اليومية
+          {/* ⚙ as Odoo's: the list to Excel */}
+          <JournalListGear rows={filtered} />
         </h3>
         <div className="flex gap-2">
           <div className="relative">
