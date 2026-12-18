@@ -12,6 +12,8 @@ export type BrowserRow = {
   id: number; type: string; number: string; date: string; party?: string | null;
   payment?: string | null; total?: number | null; paid?: number | null; remaining?: number | null;
   status: "draft" | "saved" | "posted" | "cancelled"; currency?: string | null;
+  /** A state of its own (a production order's «مفتوح»…): shown in place of the posting state, in its colour. */
+  statusText?: string;
 };
 export type BrowserTab = { id: string; label: string; addLabel: string; color: string };
 
@@ -85,7 +87,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
                   onClick={() => { setGearOpen(false); exportLinesToExcel(`${current.label}`, [
                     { key: "number", label: "رقم المستند" }, { key: "date", label: "التاريخ" }, { key: "party", label: partyLabel },
                     ...(showMoney ? [{ key: "payment", label: "السداد" }, { key: "total", label: "الإجمالي" }, { key: "paid", label: "المدفوع" }, { key: "remaining", label: "المتبقي" }] : []),
-                    { key: "statusText", label: "الحالة" }], shown.map(row => ({ ...row, statusText: STATUS[row.status].label }))); }}>
+                    { key: "statusText", label: "الحالة" }], shown.map(row => ({ ...row, statusText: row.statusText ?? STATUS[row.status].label }))); }}>
                   <Download className="h-4 w-4 text-slate-500" />تصدير القائمة إلى Excel ({shown.length})</button>
                 {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50"
                   onClick={async () => { setGearOpen(false); const file = await pickLinesFile(); if (file) onImport(current.id, file); }}>
@@ -154,6 +156,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
           <tbody>
             {shown.map(row => {
               const status = STATUS[row.status];
+              const statusText = row.statusText ?? status.label;
               return (
                 <tr key={row.id} tabIndex={0} onDoubleClick={() => onOpen(row)} onKeyDown={e => { if (e.key === "Enter") onOpen(row); }}
                   className="cursor-pointer border-b border-slate-100 bg-white hover:bg-primary/5 focus:bg-primary/10 focus:outline-none" title="نقرتان لفتح المستند">
@@ -164,7 +167,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
                   {showMoney && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
                   {showMoney && <td className="px-3 py-2 text-left tabular-nums text-emerald-700" dir="ltr">{money(row.paid)}</td>}
                   {showMoney && <td className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: (row.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(row.remaining)}</td>}
-                  <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{status.label}</span></td>
+                  <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>
                 </tr>
               );
             })}

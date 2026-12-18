@@ -8,6 +8,7 @@ import { FormSection, FormWindow, ListTable } from "@/shared/components/FormWind
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { trpc } from "@/shared/lib/trpc";
+import DocumentsBrowser, { type BrowserRow } from "@/shared/components/DocumentsBrowser";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (value: number | null | undefined, digits = 2) => (value == null ? "—" : Number(value).toLocaleString("en-US", { maximumFractionDigits: digits }));
@@ -104,28 +105,28 @@ const STATUS: Record<string, string> = { open: "مفتوح", done: "منتهي",
 
 /** «أوامر التصنيع»: the list, a new order, and each order's window. */
 export function ProductionOrders({ startNew = false }: { startNew?: boolean }) {
-  const [status, setStatus] = useState<"open" | "done" | "cancelled" | "all">("open");
-  const { data = [] } = trpc.manufacturing.orders.useQuery({ status });
+  // In the documents list of every module: a tab for each state, «إضافة», a double click to open one.
+  const [status, setStatus] = useState<"open" | "done" | "cancelled">("open");
+  const all = trpc.manufacturing.orders.useQuery({ status: "all" });
+  const data = ((all.data ?? []) as any[]).filter(o => o.status === status);
   const [opened, setOpened] = useState<number | null>(null);
   const [creating, setCreating] = useState(startNew);
-  const ids = useMemo(() => (data as any[]).map(o => Number(o.id)), [data]);
-  return <div className="mx-auto max-w-6xl space-y-4" dir="rtl">
-    <div className="flex flex-wrap items-end justify-between gap-2">
-      <div><h2 className="text-lg font-semibold">أوامر التصنيع</h2><p className="text-sm text-muted-foreground">صرف الخامات للأمر ثم استلام الإنتاج التام بتكلفته، على دفعات.</p></div>
-      <div className="flex gap-2">
-        <select aria-label="حالة الأوامر" className="h-9 rounded border px-2 text-sm" value={status} onChange={e => setStatus(e.target.value as typeof status)}>
-          <option value="open">المفتوحة</option><option value="done">المنتهية</option><option value="cancelled">الملغاة</option><option value="all">الكل</option></select>
-        <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />أمر تصنيع جديد</Button>
-      </div>
-    </div>
-    <ListTable heads={["رقم الأمر", "التاريخ", "الصنف", "العميل", "الكمية", "المستلم", "تكلفة المصروف", "الحالة"]} empty={!data.length && "لا توجد أوامر."}>
-      {(data as any[]).map(o => <tr key={o.id} className="cursor-pointer hover:bg-muted/50" tabIndex={0} onClick={() => setOpened(Number(o.id))} onKeyDown={e => { if (e.key === "Enter") setOpened(Number(o.id)); }}>
-        <td className="p-2 font-semibold" dir="ltr">{o.order_number}</td><td className="p-2" dir="ltr">{String(o.order_date).slice(0, 10)}</td><td className="p-2">{o.product}</td><td className="p-2">{o.customer ?? "—"}</td>
-        <td className="p-2" dir="ltr">{num(Number(o.quantity), 4)}</td><td className="p-2" dir="ltr">{num(Number(o.received_quantity), 4)}</td><td className="p-2" dir="ltr">{num(o.issued_cost)}</td><td className="p-2">{STATUS[o.status] ?? o.status}</td>
-      </tr>)}
-    </ListTable>
-    {creating && <NewOrderWindow onClose={() => setCreating(false)} onCreated={id => { setCreating(false); setOpened(id); }} />}
-    {opened != null && <OrderWindow id={opened} records={{ ids, current: opened, onOpen: setOpened }} onClose={() => setOpened(null)} />}
+  const ids = useMemo(() => data.map(o => Number(o.id)), [data]);
+  const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
+  const rows: BrowserRow[] = ((all.data ?? []) as any[])
+    .filter(o => { const day = String(o.order_date).slice(0, 10); return day >= range.from && day <= range.to; })
+    .map(o => ({
+      id: Number(o.id), type: o.status, number: o.order_number, date: String(o.order_date).slice(0, 10),
+      party: `${o.product} — ${num(Number(o.quantity), 4)} (مستلم ${num(Number(o.received_quantity), 4)})${o.customer ? ` — ${o.customer}` : ""}`,
+      status: o.status === "done" ? "posted" : o.status === "cancelled" ? "cancelled" : "saved", statusText: STATUS[o.status] ?? o.status,
+    }));
+  return <div className="h-full" dir="rtl">
+    <DocumentsBrowser title="أوامر التصنيع" icon={Factory} partyLabel="الصنف والكمية" initialTab={status} onTabChange={t => setStatus(t as typeof status)}
+      tabs={[{ id: "open", label: "الأوامر المفتوحة", addLabel: "أمر تصنيع جديد", color: "#0369A1" }, { id: "done", label: "الأوامر المنتهية", addLabel: "أمر تصنيع جديد", color: "#047857" }, { id: "cancelled", label: "الأوامر الملغاة", addLabel: "أمر تصنيع جديد", color: "#B91C1C" }]}
+      rows={rows} loading={all.isLoading} onRefresh={() => void all.refetch()} showMoney={false}
+      onAdd={() => setCreating(true)} onOpen={row => setOpened(row.id)} range={range} onRange={setRange} />
+    {creating && <NewOrderWindow onClose={() => setCreating(false)} onCreated={id => { setCreating(false); setOpened(id); void all.refetch(); }} />}
+    {opened != null && <OrderWindow id={opened} records={{ ids, current: opened, onOpen: setOpened }} onClose={() => { setOpened(null); void all.refetch(); }} />}
   </div>;
 }
 

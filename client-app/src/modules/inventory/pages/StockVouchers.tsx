@@ -11,6 +11,8 @@ import { Plus } from "lucide-react";
 import SupplyReceiptDialog, { type EditedVoucher, type ListTools } from "./SupplyReceiptDialog";
 import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
+import DocumentsBrowser, { type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
+import { Warehouse } from "lucide-react";
 
 type VoucherType = "receipt" | "issue" | "transfer" | "revaluation";
 const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل", revaluation: "سند تقييم" };
@@ -19,7 +21,10 @@ const TITLES: Record<VoucherType, string> = { receipt: "سند توريد مخز
 export default function StockVouchers({ initialTab = "receipt" }: { initialTab?: VoucherType }) {
   const utils = trpc.useUtils();
   const [type, setType] = useState<VoucherType>(initialTab);
-  const { data: vouchers = [], isLoading, error } = trpc.stockVouchers.list.useQuery({ type });
+  // Every type at once: each tab shows its count, as in sales and purchases.
+  const { data: allVouchers = [], isLoading, error, refetch } = trpc.stockVouchers.list.useQuery({});
+  const vouchers = allVouchers.filter((v) => v.type === type);
+  const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
   const { data: products = [] } = trpc.products.list.useQuery(undefined, { select: forDocuments });
@@ -67,65 +72,28 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     void printOnSave(voucher, () => setPrintId(voucher.id));
   };
 
+  const TABS: BrowserTab[] = [
+    { id: "receipt", label: "سندات التوريد", addLabel: "سند توريد جديد", color: "#0F766E" },
+    { id: "issue", label: "سندات الصرف", addLabel: "سند صرف جديد", color: "#BE123C" },
+    { id: "transfer", label: "سندات التحويل", addLabel: "سند تحويل جديد", color: "#4D7C0F" },
+    { id: "revaluation", label: "سندات التقييم", addLabel: "سند تقييم جديد", color: "#7C3AED" },
+  ];
+  const rows: BrowserRow[] = allVouchers
+    .filter((v) => { const day = String(v.voucherDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
+    .map((v) => ({
+      id: v.id, type: v.type, number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10),
+      party: `${warehouseName(v.warehouseId)}${v.type === "transfer" ? ` ← ${warehouseName(v.toWarehouseId)}` : ""}${v.reason || v.sourceDocNumber ? ` — ${v.reason ?? v.sourceDocNumber}` : ""}`,
+      total: Number(v.totalCost ?? 0), status: v.isPosted ? "posted" : "saved",
+    }));
+
   return (
-    <div className="erp-standard-ui space-y-4" dir="rtl">
-      <div className="flex items-center justify-between">
-        <div role="tablist" className="flex gap-1">
-          {(Object.keys(TYPES) as VoucherType[]).map((t) => (
-            <Button key={t} role="tab" aria-selected={type === t} size="sm" variant={type === t ? "default" : "outline"} onClick={() => setType(t)}>{TYPES[t]}</Button>
-          ))}
-        </div>
-        <Button onClick={() => setCreating(true)} size="sm" className="gap-2"><Plus className="w-4 h-4" />{TYPES[type]} جديد</Button>
-      </div>
-      {error && <p className="text-sm text-destructive">{error.message}</p>}
-      <div className="border border-border rounded-xl overflow-x-auto bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/30">
-              <TableHead className="text-right">رقم السند</TableHead>
-              <TableHead className="text-right">التاريخ</TableHead>
-              <TableHead className="text-right">{type === "transfer" ? "من ← إلى" : "المخزن"}</TableHead>
-              <TableHead className="text-right">السبب / المصدر</TableHead>
-              <TableHead className="text-right">إجمالي التكلفة</TableHead>
-              <TableHead className="text-right">الحالة</TableHead>
-              <TableHead className="text-right">الإجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {!vouchers.length && (
-              <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground">{isLoading ? "جاري التحميل..." : "لا توجد سندات بعد"}</TableCell></TableRow>
-            )}
-            {vouchers.map((v) => {
-              // Made by posting an invoice: it is posted and unposted with that invoice.
-              const generated = v.sourceDocId !== null;
-              return (
-                <TableRow key={v.id}>
-                  <TableCell className="font-mono text-sm">{v.voucherNumber}</TableCell>
-                  <TableCell className="text-sm">{fmtDate(v.voucherDate)}</TableCell>
-                  <TableCell className="text-sm">{warehouseName(v.warehouseId)}{v.type === "transfer" && ` ← ${warehouseName(v.toWarehouseId)}`}</TableCell>
-                  <TableCell className="text-sm">{v.reason ?? v.sourceDocNumber}</TableCell>
-                  <TableCell className="font-mono">{Number(v.totalCost).toFixed(3)}</TableCell>
-                  <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /></TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button size="sm" variant="outline" className="h-7" onClick={() => void edit(v.id, true)}>عرض</Button>
-                      <Button size="sm" variant="outline" className="h-7" onClick={() => setPrintId(v.id)}>طباعة</Button>
-                      {!generated && !v.isPosted && (
-                        <>
-                          {!v.approval && <Button size="sm" className="h-7" disabled={busy} onClick={() => post.mutate({ id: v.id })}>ترحيل</Button>}
-                          <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void edit(v.id)}>تعديل</Button>
-                          <Button size="sm" variant="outline" className="h-7 text-destructive" disabled={busy}
-                            onClick={() => { if (window.confirm(`حذف السند ${v.voucherNumber}؟ ستعود كمياته كما كانت.`)) remove.mutate({ id: v.id }); }}>حذف</Button>
-                        </>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+    <div className="erp-standard-ui h-full" dir="rtl">
+      {error && <p className="px-4 py-2 text-sm text-destructive">{error.message}</p>}
+      <DocumentsBrowser title="سندات المخزون" icon={Warehouse} partyLabel="المخزن / البيان" tabs={TABS} initialTab={type} onTabChange={(t) => setType(t as VoucherType)}
+        rows={rows} loading={isLoading} onRefresh={() => void refetch()} showMoney={false}
+        onAdd={(t) => { setType(t as VoucherType); setCreating(true); }}
+        onOpen={(row) => { setType(row.type as VoucherType); void edit(row.id, true); }}
+        range={range} onRange={setRange} />
 
       {creating && (
         <DesktopWorkWindow title={TITLES[type]} preset="wide" placement="top-right" onClose={() => closeReceiptRef.current()}>
