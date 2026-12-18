@@ -199,13 +199,13 @@ export default function SupplierFormDialog({ open, editData, onClose, onSaved }:
         onMouseDown={event => event.stopPropagation()}
         className={`erp-standard-ui customer-form${isShaking ? " customer-modal-window-shake" : ""}`}
         dir="rtl"
-        style={{ width: 940, maxWidth: "98vw", height: 620, maxHeight: "calc(100vh - 24px)", minHeight: 620, background: "var(--card)", border: "1px solid var(--border)", boxShadow: "0 8px 28px rgba(20,35,50,.42)", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 5 }}
+        style={{ width: 940, maxWidth: "98vw", height: 620, maxHeight: "calc(100vh - 24px)", minHeight: 620, background: "#FBF9FB", border: "1px solid var(--border)", boxShadow: "0 8px 28px rgba(20,35,50,.42)", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 5 }}
       >
-        <div style={{ background: "var(--card)", borderBottom: "1px solid var(--border)", minHeight: 31, padding: "4px 8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+        <div style={{ background: "#F1F5F9", borderBottom: "1px solid #E2E8F0", minHeight: 31, padding: "4px 8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
           <span style={{ color: "var(--foreground)", fontWeight: 700, fontSize: 12 }}><Users size={15} style={{ verticalAlign: "middle", marginLeft: 6 }} />{title}</span>
           <button type="button" onClick={handleClose} aria-label="إغلاق" style={{ width: 20, height: 18, background: "transparent", border: "1px solid var(--border)", color: "var(--muted-foreground)", fontSize: 11, fontWeight: 700, cursor: "pointer", borderRadius: 2 }}>×</button>
         </div>
-        <div style={{ minHeight: 29, padding: "3px 10px", color: "var(--muted-foreground)", fontSize: 10, background: "var(--card)", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between" }}>
+        <div style={{ minHeight: 29, padding: "3px 10px", color: "var(--muted-foreground)", fontSize: 10, background: "#FBF9FB", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between" }}>
           <b>{recordId ? "تعديل بيانات المورد" : "إضافة مورد جديد"}</b><span>{recordId ? `رقم السجل: ${recordId}` : "سجل جديد"} • {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
         </div>
         <div style={{ background: "color-mix(in srgb, var(--muted) 45%, var(--card))", borderBottom: "1px solid var(--border)", display: "flex", flexShrink: 0, overflowX: "auto", paddingRight: 7 }}>

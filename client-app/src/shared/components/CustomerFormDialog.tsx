@@ -399,7 +399,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         width: 940, maxWidth: "98vw",
         height: 620, maxHeight: "calc(100vh - 24px)",
         minHeight: 620,
-        background: "var(--card)",
+        background: "#FBF9FB",
         border: "1px solid var(--border)",
         boxShadow: "0 8px 28px rgba(20,35,50,0.42)",
         display: "flex", flexDirection: "column",
@@ -409,7 +409,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
 
         {/* ── Title Bar ── */}
         <div style={{
-          background: "var(--card)", borderBottom: "1px solid var(--border)",
+          background: "#F1F5F9", borderBottom: "1px solid #E2E8F0",
           minHeight: 31, padding: "4px 8px", display: "flex", alignItems: "center",
           justifyContent: "space-between", flexShrink: 0,
         }}>
@@ -433,7 +433,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         <div style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
           minHeight: 29, padding: "3px 10px", color: "var(--muted-foreground)", fontSize: 10,
-          background: "var(--card)", borderBottom: "1px solid var(--border)",
+          background: "#FBF9FB", borderBottom: "1px solid var(--border)",
         }}>
           <span style={{ fontWeight: 700 }}>{recordId ? "تعديل بيانات العميل" : "إضافة عميل جديد"}</span>
           <span>{recordId ? `رقم السجل: ${recordId}` : "سجل جديد"} <b style={{ margin: "0 5px" }}>•</b> {isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span>
@@ -463,7 +463,7 @@ export default function CustomerFormDialog({ open, editData, onClose, onSaved }:
         {/* ── Body ── */}
         <div style={{
           overflowY: "auto", flex: "1 1 auto", minHeight: 0,
-          padding: "10px 12px", background: "var(--card)",
+          padding: "10px 12px", background: "#FBF9FB",
         }}>
 
           {/* ══ نافذة رئيسية ══ */}
