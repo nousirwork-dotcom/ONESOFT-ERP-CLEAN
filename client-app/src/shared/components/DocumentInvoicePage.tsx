@@ -823,6 +823,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   const activePostMutation = config.docCategory === "purchase"
     ? purchasePostMutation
     : postMutation;
+  // «فك الترحيل» from the document itself, as from the posting centre (its rules and the strict order still hold).
+  const unpostDone = {
+    onSuccess: () => { setIsPosted(false); void listQuery.refetch(); toast.success("تم فك ترحيل المستند"); },
+    onError: (e: { message: string }) => toast.error("تعذّر فك الترحيل", { description: e.message }),
+  };
+  const purchaseUnpost = trpc.posting.unpostPurchaseInvoice.useMutation(unpostDone);
+  const salesUnpost = trpc.posting.unpostSalesInvoice.useMutation(unpostDone);
+  const activeUnpost = config.docCategory === "purchase" ? purchaseUnpost : salesUnpost;
 
   // ── Calculations ───────────────────────────────────────────────────────────
   const subtotal = lines.reduce((s, l) =>
@@ -1561,12 +1569,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       { id: "post", label: "ترحيل المستند", enabled: canPost && hasSaved && !isPosted, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : undefined, onClick: () => { if (!_tbRef.current.savedInvoiceId) { toast.warning("يجب حفظ المستند أولاً"); return; } _tbRef.current.setShowPostingPreview(true); } },
       { id: "suspend", label: holdLabel, enabled: canPost && hasSaved && !isPosted && documentStatus !== "draft", disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : "المسودة لا تُرحَّل", onClick: askHold },
       { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", badge: savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: config.docCategory, id: savedInvoiceId }} />, onClick: () => setShowRelated(true) },
+      { id: "unpost", label: "فك الترحيل", enabled: canPost && hasSaved && isPosted && !activeUnpost.isPending, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !isPosted ? "المستند ليس مرحّلًا" : undefined,
+        onClick: () => { if (savedInvoiceId !== null && window.confirm("فك ترحيل المستند؟ تُحذف قيوده وحركة مخزونه المرحّلة، ويعود غير مرحّل.")) activeUnpost.mutate({ invoiceId: savedInvoiceId, reason: "من شاشة المستند" }); } },
       { id: "import-lines", label: "استيراد السطور من ملف Excel", separatorBefore: true as const, enabled: savedInvoiceId === null, disabledReason: "الاستيراد يملأ مستندًا جديدًا", onClick: () => { void importLines(); } },
       { id: "export-lines", label: "تصدير السطور إلى ملف Excel", enabled: true, onClick: exportLines },
       { id: "activity", label: "نشاط المستخدمين", separatorBefore: true as const, enabled: false, disabledReason: "قريباً" },
       { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "قريباً" },
     ];
-  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel, importLines, exportLines]);
+  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel, importLines, exportLines, activeUnpost]);
   useToolbarActions(toolbarActions, toolbarTools);
 
   // ─── Render ────────────────────────────────────────────────────────────────

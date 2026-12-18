@@ -119,3 +119,30 @@ export function getToolIcon(id: string): LucideIcon {
 
 /** Why an invoice has no unposting of its own. */
 export const UNPOST_ELSEWHERE = "إلغاء الترحيل من الحسابات ← مركز الترحيل ← إلغاء الترحيل";
+
+/**
+ * Every document's «أدوات» in one order and one wording, whichever screen sends them: the document's own tools first
+ * (as «عكس القيد»), then posting, then its lines to and from Excel, then what is around it. A standard tool the screen
+ * does not offer stays in its place, greyed, with why. Screens that are not documents keep their own list.
+ */
+const STANDARD_TOOLS = ["post", "unpost", "suspend", "import-lines", "export-lines", "related", "activity", "attachments"] as const;
+const STANDARD_LABELS: Record<(typeof STANDARD_TOOLS)[number], string> = {
+  post: "ترحيل المستند", unpost: "فك الترحيل", suspend: "تعليق الترحيل",
+  "import-lines": "استيراد السطور من ملف Excel", "export-lines": "تصدير السطور إلى ملف Excel",
+  related: "مستندات مرتبطة", activity: "نشاط المستخدمين", attachments: "إرفاق المستندات",
+};
+const GROUP_STARTS = new Set(["import-lines", "related"]);
+export function unifiedDocumentTools(tools: ToolbarToolItem[]): ToolbarToolItem[] {
+  if (!tools.some(tool => tool.id === "post" || tool.id === "related")) return tools;
+  const byId = new Map(tools.map(tool => [tool.id, tool]));
+  const own = tools.filter(tool => !(STANDARD_TOOLS as readonly string[]).includes(tool.id)).map((tool, i) => ({ ...tool, separatorBefore: i > 0 && tool.separatorBefore }));
+  const standard = STANDARD_TOOLS.map(id => {
+    const given = byId.get(id);
+    const separatorBefore = GROUP_STARTS.has(id) || (id === "post" && own.length > 0);
+    if (!given) return { id, label: STANDARD_LABELS[id], enabled: false, disabledReason: "غير متاح في هذا المستند", separatorBefore };
+    // «استئناف الترحيل» says the posting is held: that word stays.
+    const label = id === "suspend" && /استئناف|إيقاف|معلّق|معلق/.test(given.label) ? given.label : STANDARD_LABELS[id];
+    return { ...given, label, separatorBefore };
+  });
+  return [...own, ...standard];
+}

@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -11,6 +12,7 @@ import {
   getToolIcon,
   TOOLBAR_GROUPS,
   TOOLBAR_ITEMS,
+  unifiedDocumentTools,
 } from "./toolbar.constants";
 import type {
   ToolbarActionId,
@@ -69,11 +71,13 @@ function canExecuteAction(
 
 export function UnifiedBottomToolbar({
   actions,
-  tools = DEFAULT_DOCUMENT_TOOLS,
+  tools: givenTools = DEFAULT_DOCUMENT_TOOLS,
   activeAction,
   className = "",
   compact = false,
 }: UnifiedBottomToolbarProps) {
+  // One «أدوات» for every document, in one order and wording.
+  const tools = useMemo(() => unifiedDocumentTools(givenTools), [givenTools]);
   const registry = useFocusedEntityRegistrySafe();
   const { focusedEntity, previewFocusedEntity } = useFocusedEntityRegistrySafe();
   const [toolsOpen, setToolsOpen] = useState(false);
