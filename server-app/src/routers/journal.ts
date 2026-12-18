@@ -67,7 +67,8 @@ export const journalRouter = router({
     return withApproval(ctx.user.orgId, 'entry', await db.query.journalEntries.findMany({
       where: eq(journalEntries.orgId, ctx.user.orgId),
       orderBy: [desc(journalEntries.createdAt)],
-      limit: 100,
+      // The list picks a period on the screen: the last 100 left older entries out of it.
+      limit: 5000,
     }));
   }),
 

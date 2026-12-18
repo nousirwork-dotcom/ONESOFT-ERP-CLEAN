@@ -42,6 +42,7 @@ import {
   Eye, Copy, PlusCircle, MoreVertical, AlertTriangle, Save,
   ExternalLink, Zap, Settings } from "lucide-react";
 import { exportLinesToExcel } from "@/shared/lib/documentLinesIO";
+import DocumentsBrowser, { type BrowserRow } from "@/shared/components/DocumentsBrowser";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
 import { Button } from "@/core/ui/button";
 import { Input } from "@/core/ui/input";
@@ -2251,67 +2252,24 @@ function JournalListPage({ onOpenEntry, onNew }: { onOpenEntry?: (id: number) =>
     !search || e.entryNumber?.includes(search) || e.description?.includes(search)
   ) ?? [];
   const ownership = useOwnershipOf("entry", filtered.map(e => e.id));
-
+  // In the documents list of every module: a tab for each kind of entry, «إضافة قيد», a double click to open one.
+  const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
+  const kindOf = (type?: string | null) => (type === "auto" ? "auto" : type === "opening" ? "opening" : "manual");
+  const rows: BrowserRow[] = (listQuery.data ?? [])
+    .filter(e => { const day = String(e.entryDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
+    .map(e => ({ id: e.id, type: kindOf(e.entryType), number: e.entryNumber ?? "", date: String(e.entryDate ?? "").slice(0, 10), party: e.description ?? "",
+      total: Number(e.totalDebit ?? 0), status: e.status === "posted" ? "posted" : e.status === "draft" ? "draft" : "saved" }));
+  void ownership;
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-bold text-sm flex items-center gap-2">
-          <ClipboardList className="w-4 h-4 text-primary" /> القيود اليومية
-          {/* ⚙ as Odoo's: the list to Excel */}
-          <JournalListGear rows={filtered} />
-        </h3>
-        <div className="flex gap-2">
-          <div className="relative">
-            <Search className="absolute right-2 top-1.5 w-3 h-3 text-muted-foreground" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} className="h-7 text-xs pr-7 w-48" placeholder="بحث..." />
-          </div>
-          <Button variant="outline" size="sm" className="h-7 text-xs" aria-label="تحديث" onClick={() => listQuery.refetch()}>
-            <RefreshCw className="w-3 h-3" />
-          </Button>
-          {onNew && <Button size="sm" className="h-7 gap-1 text-xs" onClick={onNew}><Plus className="h-3 w-3" /> إضافة قيد</Button>}
-        </div>
-      </div>
-      <Card className="border-border/60">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/30">
-              <TableHead className="text-xs">رقم القيد</TableHead>
-              <TableHead className="text-xs">التاريخ</TableHead>
-              <TableHead className="text-xs">نوع السند</TableHead>
-              <TableHead className="text-xs">البيان</TableHead>
-              <TableHead className="text-xs text-center">إجمالي مدين</TableHead>
-              <TableHead className="text-xs text-center">إجمالي دائن</TableHead>
-              <TableHead className="text-xs">إجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">لا توجد قيود</TableCell></TableRow>
-            )}
-            {filtered.map(e => (
-              <TableRow key={e.id} className="hover:bg-muted/10 cursor-pointer" onClick={() => onOpenEntry?.(e.id)}>
-                <TableCell className="text-xs font-mono text-primary">{e.entryNumber}</TableCell>
-                <TableCell className="text-xs">{fmtDate(e.entryDate)}</TableCell>
-                <TableCell className="text-xs">
-                  <Badge variant="outline" className="text-xs">
-                    {e.entryType === "journal" ? "قيد يومي" : e.entryType === "receipt" ? "سند قبض" : e.entryType === "payment" ? "سند صرف" : e.entryType === "opening" ? "قيد افتتاحي" : e.entryType}
-                  </Badge>
-                  <OwnershipBadge role={ownership.role} row={ownership.byId.get(e.id)} />
-                </TableCell>
-                <TableCell className="text-xs">{e.description ?? "-"}</TableCell>
-                <TableCell className="text-center text-xs font-semibold">{parseFloat(e.totalDebit ?? "0").toLocaleString()}</TableCell>
-                <TableCell className="text-center text-xs font-semibold">{parseFloat(e.totalCredit ?? "0").toLocaleString()}</TableCell>
-                <TableCell>
-                  <Button variant="ghost" size="sm" className="h-6 text-xs gap-1"><Printer className="w-3 h-3" /></Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
+    <div className="h-full">
+      <DocumentsBrowser title="القيود اليومية" icon={ClipboardList} partyLabel="البيان" showMoney={false} amountLabel="المبلغ"
+        tabs={[{ id: "manual", label: "القيود اليدوية", addLabel: "إضافة قيد", color: "#1D4ED8" }, { id: "auto", label: "القيود الآلية", addLabel: "إضافة قيد", color: "#64748B" }, { id: "opening", label: "القيود الافتتاحية", addLabel: "إضافة قيد", color: "#0F766E" }]}
+        initialTab="manual" rows={rows} loading={listQuery.isLoading} onRefresh={() => void listQuery.refetch()}
+        onAdd={() => onNew?.()} onOpen={row => onOpenEntry?.(row.id)} range={range} onRange={setRange} />
     </div>
   );
 }
+
 
 // ─── Tree View Types & Components ────────────────────────────────────────────
 type TAccount = {

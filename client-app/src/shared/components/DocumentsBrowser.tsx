@@ -27,7 +27,7 @@ const STATUS: Record<BrowserRow["status"], { label: string; color: string; bg: s
 const money = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d: Date) => d.toLocaleDateString("en-CA");
 
-export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true }: {
+export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true, amountLabel }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
   onAdd: (type: string) => void; onOpen: (row: BrowserRow) => void;
@@ -36,6 +36,8 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   range: { from: string; to: string }; onRange: (range: { from: string; to: string }) => void;
   /** Payment columns: off for documents with no amounts paid (stock vouchers, production orders). */
   showMoney?: boolean;
+  /** One amount column instead of the payment ones (an entry's debit total). */
+  amountLabel?: string;
 }) {
   const [tab, setTab] = useState(initialTab);
   const [gearOpen, setGearOpen] = useState(false);
@@ -150,6 +152,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
               {showMoney && head("total", "الإجمالي", "left")}
               {showMoney && head("paid", "المدفوع", "left")}
               {showMoney && head("remaining", "المتبقي", "left")}
+              {!showMoney && amountLabel && head("total", amountLabel, "left")}
               {head("status", "الحالة", "center")}
             </tr>
           </thead>
@@ -167,6 +170,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
                   {showMoney && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
                   {showMoney && <td className="px-3 py-2 text-left tabular-nums text-emerald-700" dir="ltr">{money(row.paid)}</td>}
                   {showMoney && <td className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: (row.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(row.remaining)}</td>}
+                  {!showMoney && amountLabel && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
                   <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>
                 </tr>
               );
