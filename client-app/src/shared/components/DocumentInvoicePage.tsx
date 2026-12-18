@@ -2226,6 +2226,13 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 </td>
               </tr>
             ))}
+            {/* Purchases: «＋» under the last line's number adds a line, by touch or mouse (Enter on the last line too). */}
+            {config.docCategory === "purchase" && (
+              <tr className="purchase-add-row">
+                <td className="inv-td text-center"><button type="button" onClick={addLine} title="إضافة سطر (أو Enter في آخر سطر)" aria-label="إضافة سطر" className="purchase-add-line"><Plus className="h-4 w-4" /></button></td>
+                <td className="inv-td" colSpan={30} />
+              </tr>
+            )}
             {Array.from({ length: Math.max(0, (config.docCategory === "purchase" ? 0 : 5) - lines.length) }, (_, i) => (
               <tr key={`empty-${i}`} className="inv-empty-row" aria-hidden="true">
                 <td className="inv-td" />
