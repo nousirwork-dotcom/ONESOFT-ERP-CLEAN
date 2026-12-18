@@ -13,6 +13,7 @@ import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import PurchaseInvoicePage from "./PurchaseInvoicePage";
 import DocumentWindow from "@/shared/components/DocumentWindow";
+import DocumentsBrowser, { type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import PurchaseReturnPage from "./PurchaseReturnPage";
 import PurchaseQuotePage from "./PurchaseQuotePage";
 import PurchaseOrderPage from "./PurchaseOrderPage";
@@ -1001,10 +1002,10 @@ function PurchasesContent({ activeId, onSelect }: { activeId: MenuId; onSelect: 
   switch (activeId) {
     case "overview":           return <PurchasesOverview onSelect={onSelect} />;
     // The same windows as from the main menu: the page alone had no command bar (no save) and no window.
-    case "purchase-invoices":  return <PurchaseInvoicesPage onLeave={() => onSelect("overview")} />;
-    case "purchase-returns":   return <PurchaseReturnsPage onLeave={() => onSelect("overview")} />;
-    case "purchase-orders":    return <PurchaseOrdersPage onLeave={() => onSelect("overview")} />;
-    case "purchase-quotes":    return <PurchaseQuotesPage onLeave={() => onSelect("overview")} />;
+    case "purchase-invoices":  return <PurchasesBrowser key="invoice" initialType="invoice" />;
+    case "purchase-returns":   return <PurchasesBrowser key="return" initialType="return" />;
+    case "purchase-orders":    return <PurchasesBrowser key="order" initialType="order" />;
+    case "purchase-quotes":    return <PurchasesBrowser key="quote" initialType="quote" />;
     case "suppliers-list":     return <SupplierDirectoryPage />;
     case "supplier-groups":    return <SupplierGroupsPage />;
     case "supplier-balances":  return <SupplierBalancesPage />;
@@ -1023,18 +1024,53 @@ export function PurchaseSuppliersPage() {
 export function PurchaseSupplierGroupsPage() {
   return <div className="h-full overflow-auto p-5" dir="rtl"><SupplierGroupsPage /></div>;
 }
+// ─── The purchase documents: one list, a tab for each type, opened on the one chosen in the menu ───
+const PURCHASE_TABS: BrowserTab[] = [
+  { id: "invoice", label: "فواتير المشتريات", addLabel: "فاتورة مشتريات جديدة", color: "#1D4ED8" },
+  { id: "return", label: "مردود المشتريات", addLabel: "مردود مشتريات جديد", color: "#7C3AED" },
+  { id: "order", label: "أوامر الشراء", addLabel: "أمر شراء جديد", color: "#0369A1" },
+  { id: "quote", label: "عروض أسعار المشتريات", addLabel: "عرض سعر جديد", color: "#64748B" },
+];
+const PURCHASE_PAGES: Record<string, { title: string; Page: typeof PurchaseInvoicePage }> = {
+  invoice: { title: "فاتورة مشتريات", Page: PurchaseInvoicePage }, return: { title: "مردود مشتريات", Page: PurchaseReturnPage },
+  order: { title: "أمر شراء", Page: PurchaseOrderPage }, quote: { title: "عرض سعر مشتريات", Page: PurchaseQuotePage },
+};
+const PAY_NAMES: Record<string, string> = { cash: "نقدًا", credit: "آجل", bank: "بنكي", check: "شيك", other: "أخرى" };
+const thisMonth = () => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; };
+
+function PurchasesBrowser({ initialType }: { initialType: string }) {
+  const [range, setRange] = useState(thisMonth);
+  const [tab, setTab] = useState(initialType);
+  // The document opened from the list, or a new one; leaving it comes back to the list.
+  const [open, setOpen] = useState<{ type: string; id: number | null } | null>(null);
+  const list = trpc.purchases.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 } as any);
+  const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
+    id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.supplierName,
+    payment: ["order", "quote"].includes(r.invoiceType) ? "—" : (Number(r.remainingAmount) > 0.004 && Number(r.paidAmount) > 0.004 ? "مقسّم" : PAY_NAMES[r.paymentMethod] ?? r.paymentMethod),
+    total: Number(r.total ?? 0), paid: Number(r.paidAmount ?? 0), remaining: Number(r.remainingAmount ?? 0),
+    status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",
+  }));
+  if (open) {
+    const { title, Page } = PURCHASE_PAGES[open.type] ?? PURCHASE_PAGES.invoice;
+    return <DocumentWindow key={`${open.type}-${open.id ?? "new"}`} title={title} onLeave={() => { setOpen(null); void list.refetch(); }}>{(props) => <Page {...props} openId={open.id} />}</DocumentWindow>;
+  }
+  return <DocumentsBrowser title="مستندات المشتريات" icon={ShoppingCart} partyLabel="المورد" tabs={PURCHASE_TABS} initialTab={tab} onTabChange={setTab}
+    rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
+    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} range={range} onRange={setRange} />;
+}
+
 // Opened as a window over the screen, the size of the purchase invoice's, as every document of purchases.
-export function PurchaseOrdersPage({ onLeave }: { onLeave?: () => void } = {}) {
-  return <DocumentWindow title="أمر شراء" onLeave={onLeave}>{(props) => <PurchaseOrderPage {...props} />}</DocumentWindow>;
+export function PurchaseOrdersPage() {
+  return <div className="h-full" dir="rtl"><PurchasesBrowser initialType="order" /></div>;
 }
-export function PurchaseQuotesPage({ onLeave }: { onLeave?: () => void } = {}) {
-  return <DocumentWindow title="عرض سعر مشتريات" onLeave={onLeave}>{(props) => <PurchaseQuotePage {...props} />}</DocumentWindow>;
+export function PurchaseQuotesPage() {
+  return <div className="h-full" dir="rtl"><PurchasesBrowser initialType="quote" /></div>;
 }
-export function PurchaseInvoicesPage({ onLeave }: { onLeave?: () => void } = {}) {
-  return <DocumentWindow title="فاتورة مشتريات" onLeave={onLeave}>{(props) => <PurchaseInvoicePage {...props} />}</DocumentWindow>;
+export function PurchaseInvoicesPage() {
+  return <div className="h-full" dir="rtl"><PurchasesBrowser initialType="invoice" /></div>;
 }
-export function PurchaseReturnsPage({ onLeave }: { onLeave?: () => void } = {}) {
-  return <DocumentWindow title="مردود مشتريات" onLeave={onLeave}>{(props) => <PurchaseReturnPage {...props} />}</DocumentWindow>;
+export function PurchaseReturnsPage() {
+  return <div className="h-full" dir="rtl"><PurchasesBrowser initialType="return" /></div>;
 }
 export function PurchaseRptSupplierPage() {
   return <div className="h-full overflow-auto p-5" dir="rtl"><ReportBySupplier /></div>;

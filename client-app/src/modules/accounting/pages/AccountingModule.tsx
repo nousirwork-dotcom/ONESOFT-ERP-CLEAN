@@ -1289,11 +1289,11 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                 <div className="flex items-center gap-2">
                   <Label className="w-14 shrink-0 text-xs text-muted-foreground">قيد #</Label>
                   <Select value={jeJournalId ? jeJournalId.toString() : "none"} onValueChange={v => setJeJournalId(v === "none" ? null : parseInt(v))} disabled={entryType === "auto" || (entryStatus !== "new" && entryStatus !== "draft")}>
-                    <SelectTrigger className="h-7 w-48 text-xs font-mono" title={jeJournalId && selBook ? `${nextSerial} — ${selBook.code} ${selBook.name}` : undefined}
+                    <SelectTrigger className="h-7 w-80 max-w-full text-xs font-mono" title={jeJournalId && selBook ? `${nextSerial} — ${selBook.code} ${selBook.name}` : undefined}
                       data-focused-entity-type={jeJournalId ? "documentBook" : undefined} data-focused-entity-id={jeJournalId ? String(jeJournalId) : undefined}>
                       {jeJournalId && selBook
                         ? <span className="truncate font-mono text-xs">{nextSerial} — {selBook.code} {selBook.name}</span>
-                        : <span className="text-muted-foreground text-xs">اختر الدفتر...</span>
+                        : <span className="quiet-hint text-muted-foreground text-xs">اختر الدفتر...</span>
                       }
                     </SelectTrigger>
                     <SelectContent>
@@ -1326,7 +1326,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                       <SelectValue placeholder="نوع المستند..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">— بدون —</SelectItem>
+                      <SelectItem value="none"><span className="quiet-hint">— بدون —</span></SelectItem>
                       <SelectItem value="sales_invoice">فاتورة مبيعات</SelectItem>
                       <SelectItem value="purchase_invoice">فاتورة مشتريات</SelectItem>
                       <SelectItem value="receipt_voucher">سند قبض</SelectItem>

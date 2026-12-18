@@ -259,8 +259,10 @@ function ProductNameCell({
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
-export default function DocumentInvoicePage({ config, onExit, registerExit }: {
+export default function DocumentInvoicePage({ config, onExit, registerExit, openId }: {
   config: DocPageConfig;
+  /** A saved document to open on (picked in the transactions list); none: a new one. */
+  openId?: number | null;
   /** Leaving the document (after the unsaved-changes check), e.g. closing the window it opens in. */
   onExit?: () => void;
   /** Hands over «خروج» with its unsaved-changes check, for the window's own close button. */
@@ -622,6 +624,17 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     }
     return await utils.purchases.get.fetch({ id }) as any;
   }, [config.docCategory, utils]);
+  // Opened on a document picked in the transactions list.
+  const openedRef = useRef<number | null>(null);
+  useEffect(() => {
+    // After the books and warehouses are in: its branch, number and warehouse are read from them.
+    if (!openId || openedRef.current === openId || !journalsQuery.data || !warehousesQuery.data) return;
+    openedRef.current = openId;
+    // Not dropped when the lists refresh meanwhile: the ref keeps it from loading twice.
+    void loadInvoiceRecord(openId).then(record => { if (record) { setNavInvoiceId(openId); applyLoadedInvoice(record); } })
+      .catch(() => toast.error("تعذّر فتح المستند"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the document it opened on
+  }, [openId, journalsQuery.data, warehousesQuery.data]);
 
   const stockQuery = trpc.reports.stockByWarehouse.useQuery(
     { warehouseId: warehouseId! },
