@@ -8,6 +8,7 @@
  * - بحث الأصناف بالاسم أو الكود
  */
 import { forDocuments } from "@/shared/lib/documentProducts";
+import { exportLinesToExcel, findSheetItem, ITEM_COLUMNS, pickLinesFile, readLinesFile, sheetNumber } from "@/shared/lib/documentLinesIO";
 import { findByCode } from "@/shared/lib/productExtras";
 import { untaxedPrice } from "@/shared/lib/taxIncluded";
 import { offeredIn } from "@/shared/lib/productLimits";
@@ -1860,7 +1861,38 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     // The receipt of what was paid on the invoice, numbered as the invoice.
     related: savedInvoiceId === null ? undefined : <InvoiceRelatedDocs invoiceId={savedInvoiceId} receipt={hasReceipt ? { number: invoiceNumber, date: invoiceDate, customer: customerName || "عميل نقدي", amount: paidAmount, breakdown: paymentBreakdown } : null} />,
   });
-  const toolbarTools = documentTools.tools;
+  // «أدوات»: the lines to an Excel file, and a new invoice's lines from one — each as if its code were typed (price, tax), then the file's quantity, price and discount.
+  const importSalesLines = useCallback(async () => {
+    if (erpMode !== "new") { toast.warning("الاستيراد يملأ فاتورة جديدة: اضغط «جديد» أولًا"); return; }
+    const file = await pickLinesFile(); if (!file) return;
+    let rows: Array<Record<string, string>>;
+    try { rows = await readLinesFile(file, ITEM_COLUMNS); } catch { toast.error("تعذّر قراءة الملف", { description: "استخدم ملف Excel أو CSV" }); return; }
+    const found: Array<{ row: Record<string, string>; code: string }> = []; const missing: string[] = [];
+    for (const row of rows) {
+      const item = findSheetItem(offered as any[], row) as any;
+      const code = item && !item.stopped ? String(item.code ?? item.barcode ?? item.sku ?? "") : "";
+      if (code) found.push({ row, code }); else missing.push(row.code || row.name || "؟");
+    }
+    if (!found.length) { toast.error("لم يُعثر في الملف على صنف معروف", { description: "يُعرف الصنف بعمود «كود الصنف» أو «اسم الصنف»" }); return; }
+    setLines(found.map(() => EMPTY_LINE()));
+    found.forEach(({ row, code }, index) => {
+      handleProductCodeChange(index, code);
+      const quantity = sheetNumber(row.quantity); if (quantity !== null) updateLine(index, "quantity", String(quantity));
+      const price = sheetNumber(row.price); if (price !== null) updateLine(index, "unitPrice", String(price));
+      const discount = sheetNumber(row.discount); if (discount !== null) updateLine(index, "discountPct", String(discount));
+    });
+    toast.success(`تم استيراد ${found.length} سطر`, { description: missing.length ? `أصناف غير موجودة: ${missing.slice(0, 8).join("، ")}` : undefined });
+  }, [erpMode, offered, handleProductCodeChange, updateLine]);
+  const exportSalesLines = useCallback(() => {
+    const used = lines.filter(line => line.productId || line.productName.trim());
+    if (!used.length) { toast.warning("لا توجد سطور لتصديرها"); return; }
+    exportLinesToExcel(`فاتورة مبيعات ${invoiceNumber || "جديدة"}`, ITEM_COLUMNS, used.map(line => ({ code: line.productCode, name: line.productName, unit: line.unit, quantity: line.quantity, price: line.unitPrice, discount: line.discountPct })));
+  }, [lines, invoiceNumber]);
+  const toolbarTools = useMemo(() => [
+    ...documentTools.tools,
+    { id: "import-lines", label: "استيراد السطور من ملف Excel", enabled: erpMode === "new", disabledReason: "الاستيراد يملأ فاتورة جديدة", onClick: () => { void importSalesLines(); } },
+    { id: "export-lines", label: "تصدير السطور إلى ملف Excel", enabled: true, onClick: exportSalesLines },
+  ], [documentTools.tools, erpMode, importSalesLines, exportSalesLines]);
 
   useRegisterCommands(sipHandlers, sipState, toolbarTools);
 
