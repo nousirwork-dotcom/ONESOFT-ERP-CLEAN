@@ -1159,7 +1159,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
   const handleSave = useCallback(async (paidBy?: Record<string, number>): Promise<number | null> => {
     if (isStoredDocument()) return null;
-    if (config.docCategory === "purchase" && !branchId) {
+    // A branch chosen is its book and warehouse: an invoice copied, or opened, has them even where its warehouse names no branch record.
+    if (config.docCategory === "purchase" && !branchId && !(journalId && warehouseId)) {
       toast.error("يجب اختيار الفرع أولًا لتحديد المخزن ودفتر المستند");
       return null;
     }
