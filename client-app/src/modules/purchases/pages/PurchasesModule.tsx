@@ -1000,9 +1000,9 @@ function PurchasesContent({ activeId, onSelect }: { activeId: MenuId; onSelect: 
   switch (activeId) {
     case "overview":           return <PurchasesOverview onSelect={onSelect} />;
     // The same windows as from the main menu: the page alone had no command bar (no save) and no window.
-    case "purchase-invoices":  return <PurchaseInvoicesPage />;
-    case "purchase-returns":   return <PurchaseReturnsPage />;
-    case "purchase-orders":    return <PurchaseOrdersPage />;
+    case "purchase-invoices":  return <PurchaseInvoicesPage onLeave={() => onSelect("overview")} />;
+    case "purchase-returns":   return <PurchaseReturnsPage onLeave={() => onSelect("overview")} />;
+    case "purchase-orders":    return <PurchaseOrdersPage onLeave={() => onSelect("overview")} />;
     case "suppliers-list":     return <SupplierDirectoryPage />;
     case "supplier-groups":    return <SupplierGroupsPage />;
     case "supplier-balances":  return <SupplierBalancesPage />;
@@ -1022,14 +1022,14 @@ export function PurchaseSupplierGroupsPage() {
   return <div className="h-full overflow-auto p-5" dir="rtl"><SupplierGroupsPage /></div>;
 }
 // Opened as a window over the screen, the size of the purchase invoice's, as every document of purchases.
-export function PurchaseOrdersPage() {
-  return <DocumentWindow title="أمر شراء">{(props) => <PurchaseOrderPage {...props} />}</DocumentWindow>;
+export function PurchaseOrdersPage({ onLeave }: { onLeave?: () => void } = {}) {
+  return <DocumentWindow title="أمر شراء" onLeave={onLeave}>{(props) => <PurchaseOrderPage {...props} />}</DocumentWindow>;
 }
-export function PurchaseInvoicesPage() {
-  return <DocumentWindow title="فاتورة مشتريات">{(props) => <PurchaseInvoicePage {...props} />}</DocumentWindow>;
+export function PurchaseInvoicesPage({ onLeave }: { onLeave?: () => void } = {}) {
+  return <DocumentWindow title="فاتورة مشتريات" onLeave={onLeave}>{(props) => <PurchaseInvoicePage {...props} />}</DocumentWindow>;
 }
-export function PurchaseReturnsPage() {
-  return <DocumentWindow title="مردود مشتريات">{(props) => <PurchaseReturnPage {...props} />}</DocumentWindow>;
+export function PurchaseReturnsPage({ onLeave }: { onLeave?: () => void } = {}) {
+  return <DocumentWindow title="مردود مشتريات" onLeave={onLeave}>{(props) => <PurchaseReturnPage {...props} />}</DocumentWindow>;
 }
 export function PurchaseRptSupplierPage() {
   return <div className="h-full overflow-auto p-5" dir="rtl"><ReportBySupplier /></div>;

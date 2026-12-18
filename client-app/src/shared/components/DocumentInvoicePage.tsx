@@ -1108,7 +1108,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   }, []);
 
   const openPurchaseBranchMenu = useCallback(() => {
-    if (!purchaseBranchEditMode) setPurchaseBranchMenuOpen(true);
+    // A second press closes it.
+    if (!purchaseBranchEditMode) setPurchaseBranchMenuOpen(open => !open);
   }, [purchaseBranchEditMode]);
 
   const startPurchaseBranchEdit = useCallback(() => {
@@ -1141,14 +1142,15 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
   useEffect(() => {
     if (!purchaseBranchMenuOpen) return;
-    const closeMenu = (event: MouseEvent) => {
-      if (!purchaseBranchMenuRef.current?.contains(event.target as Node)) {
-        setPurchaseBranchMenuOpen(false);
-        setPurchaseBranchEditMode(false);
-      }
+    const close = () => { setPurchaseBranchMenuOpen(false); setPurchaseBranchEditMode(false); };
+    const closeMenu = (event: PointerEvent) => {
+      if (!purchaseBranchMenuRef.current?.contains(event.target as Node)) close();
     };
-    document.addEventListener("mousedown", closeMenu);
-    return () => document.removeEventListener("mousedown", closeMenu);
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); close(); } };
+    // Caught on the way down: the window stops a press inside it before it reaches the page, so the list stayed open.
+    document.addEventListener("pointerdown", closeMenu, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("pointerdown", closeMenu, true); document.removeEventListener("keydown", onKey, true); };
   }, [purchaseBranchMenuOpen]);
 
   useEffect(() => {
@@ -1168,6 +1170,36 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     }
     setDocTypeWarehouseId(null);
   }, [docTypesQuery.data, journalWarehouseId]);
+
+  // ── «بناءً على» a purchase document: its number typed, pasted or picked, and its branch, supplier and lines come with it ──
+  const BASED_ON_PURCHASE: Record<string, string> = { purchase_invoice: "invoice", purchase_order: "order", purchase_return: "return" };
+  const basedOnKind = config.docCategory === "purchase" ? BASED_ON_PURCHASE[basedOnType] : undefined;
+  const basedOnListQuery = trpc.purchases.list.useQuery({ invoiceType: basedOnKind } as any, { enabled: !!basedOnKind && savedInvoiceId === null });
+  const basedOnDocs = ((basedOnListQuery.data ?? []) as any[]).filter(d => d.status !== "draft" && d.status !== "cancelled");
+  const basedOnFilled = useRef("");
+  const fillFromBasedOn = useCallback(async (number: string, typed = false) => {
+    const doc = basedOnDocs.find(d => String(d.invoiceNumber).trim().toLowerCase() === number.trim().toLowerCase());
+    if (!doc) { if (typed && number.trim()) toast.error(`لا يوجد مستند بالرقم ${number.trim()}`); return; }
+    if (basedOnFilled.current === doc.invoiceNumber) return;
+    basedOnFilled.current = doc.invoiceNumber;
+    try {
+      const src = await utils.purchases.get.fetch({ id: doc.id }) as any;
+      if (!src) return;
+      setBasedOnNum(src.invoiceNumber);
+      // Its branch first: choosing a branch asks before it changes lines already typed.
+      const branch = purchaseBranchOptions.find(o => o.warehouseId === src.warehouseId);
+      if (branch && !journalId) await handlePurchaseBranchSelect(branch.value);
+      setPartyId(src.supplierId ?? null); setPartyName(src.supplierName ?? "");
+      if (src.currency) money.choose(src.currency, true);
+      if (src.items?.length) setLines(src.items.map((item: any) => ({
+        id: crypto.randomUUID(), productCode: item.productCode ?? "", productName: item.productName, unit: item.unit ?? "",
+        quantity: item.quantity, unitPrice: item.unitPrice, discountPct: item.discountPercent ?? "0", discountAmt: item.discountAmount ?? "0",
+        taxPct: item.taxPercent ?? "0", taxAmt: item.taxAmount ?? "0", total: item.total, batchNumber: item.batchNumber ?? "", expiryDate: item.expiryDate ?? "",
+        productId: item.productId ?? undefined, isFree: item.isFree ?? false, ownDiscount: true,
+      })));
+      toast.success(`تم جلب بيانات ${src.invoiceNumber}`, { description: config.invoiceType === "return" ? "عدّل الكميات المرتجعة واحذف ما لا يُرتجع" : undefined });
+    } catch { basedOnFilled.current = ""; toast.error("تعذّر جلب المستند"); }
+  }, [basedOnDocs, utils, purchaseBranchOptions, journalId, handlePurchaseBranchSelect, money, config.invoiceType]);
 
   // ── Save ───────────────────────────────────────────────────────────────────
   // There is no update for these documents: saving a stored one again would
@@ -1757,8 +1789,13 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 </select>
               </PurchaseField>
               <PurchaseField label="رقم المستند">
-                <input value={basedOnNum} onChange={e => setBasedOnNum(e.target.value)} disabled={!basedOnType} aria-label="رقم المستند المبني عليه"
-                  className="classic-input w-full" placeholder={basedOnType ? "اكتب رقم المستند" : "اختر «بناءً على» أولًا"} />
+                <input value={basedOnNum} list={basedOnKind ? "based-on-docs" : undefined} disabled={!basedOnType} aria-label="رقم المستند المبني عليه"
+                  onChange={e => { setBasedOnNum(e.target.value); void fillFromBasedOn(e.target.value); }}
+                  onKeyDown={e => { if (e.key === "Enter" && basedOnKind) { e.preventDefault(); basedOnFilled.current = ""; void fillFromBasedOn(basedOnNum, true); } }}
+                  className="classic-input w-full" placeholder={basedOnKind ? "اكتب الرقم أو الصقه أو اختر من القائمة" : basedOnType ? "اكتب رقم المستند" : "اختر «بناءً على» أولًا"} />
+                {basedOnKind && <datalist id="based-on-docs">
+                  {basedOnDocs.slice(0, 300).map(d => <option key={d.id} value={d.invoiceNumber}>{[d.supplierName, Number(d.total ?? 0).toFixed(2)].filter(Boolean).join(" — ")}</option>)}
+                </datalist>}
               </PurchaseField>
               <PurchaseField label="العملة">
                 <ContextSelectInput
@@ -2399,7 +2436,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       )}
 
       {/* ── نافذة إضافة مورد جديد: مثل نافذة العميل في فاتورة المبيعات ── */}
-      {config.docCategory === "purchase" && showAddSupplier && (
+      {/* Drawn over the whole screen, as the customer's: inside the invoice window it was cut by the window's edges
+          and took the invoice's own field style (taller, centred). */}
+      {config.docCategory === "purchase" && showAddSupplier && createPortal(
         <>
           <div className="fixed inset-0 z-[10000]" style={{ background: "rgba(0,0,0,0.45)" }} onClick={() => setShowAddSupplier(false)} />
           <div role="dialog" aria-modal="true" aria-label="إضافة مورد جديد" dir="rtl" className="fixed z-[10001] overflow-hidden rounded-lg bg-white"
@@ -2458,7 +2497,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 {createSupplierMutation.isPending ? "جاري الحفظ..." : "✓ حفظ المورد واختياره"}</button>
             </div>
           </div>
-        </>
+        </>,
+        document.body,
       )}
 
       {/* ── Print Modal (Purchase Invoice / Sales Return) ──────────────────── */}

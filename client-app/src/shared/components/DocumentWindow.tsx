@@ -9,11 +9,12 @@ type Exit = { onExit: () => void; registerExit: (requestExit: () => void) => voi
  * restored with the window's buttons, and closing it is the document's own «خروج» (which asks about unsaved
  * changes first), then the tab closes.
  */
-export default function DocumentWindow({ title, children }: { title: string; children: (exit: Exit) => ReactNode }) {
+/** `onLeave`: where closing goes instead of closing the tab, for a window opened inside a module (its menu stays). */
+export default function DocumentWindow({ title, children, onLeave }: { title: string; children: (exit: Exit) => ReactNode; onLeave?: () => void }) {
   const tabs = useTabManagerSafe();
   const tabId = useTabScopeSafe();
   const requestExit = useRef<() => void>(() => {});
-  const onExit = useCallback(() => { if (tabs && tabId) tabs.closeTab(tabId); }, [tabs, tabId]);
+  const onExit = useCallback(() => { if (onLeave) onLeave(); else if (tabs && tabId) tabs.closeTab(tabId); }, [tabs, tabId, onLeave]);
   const registerExit = useCallback((fn: () => void) => { requestExit.current = fn; }, []);
   return (
     <div className="relative h-full" dir="rtl">

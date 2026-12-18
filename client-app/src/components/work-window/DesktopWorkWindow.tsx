@@ -372,8 +372,8 @@ export function DesktopWorkWindow({
   }, [placement, isMaximized]);
 
   /* ─── النقر على الخلفية → اهتزاز بدون إغلاق ─── */
-  const handleBackdropMouseDown = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
+  // The press goes on to the page: an open list or menu closes on a press outside it, here too.
+  const handleBackdropMouseDown = useCallback((_e: React.MouseEvent) => {
     if (shaking) return;
     setShaking(true);
     setTimeout(() => setShaking(false), 400);
@@ -468,7 +468,8 @@ export function DesktopWorkWindow({
         data-placement={placement}
         data-density={density}
         style={winStyle}
-        onMouseDown={e => e.stopPropagation()}
+        // No stopPropagation here: it kept every press inside a window from the page, so lists and
+        // menus opened in a window (a branch, a right-click menu…) never heard a press outside them.
       >
         {/* ── شريط العنوان — يغطي العرض بالكامل (دون تأثر بـ padding) ── */}
         <div data-ui="window-title" className={styles.titleBarWrapper}>
