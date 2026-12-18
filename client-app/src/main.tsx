@@ -36,8 +36,10 @@ document.addEventListener("contextmenu", (event) => {
   try { list.showPicker(); } catch { rightClickOpensLists = false; }
 });
 import { initArabicKeyboardShortcuts } from "@/shared/lib/arabicKeyboardShortcuts";
+import { initContextOpensLists } from "@/shared/lib/contextOpensLists";
 
 initArabicKeyboardShortcuts();
+initContextOpensLists();
 startPosApp();
 // Only on https and localhost; tablets open the program by the server's address.
 if (!crypto.randomUUID) crypto.randomUUID = newUuid as typeof crypto.randomUUID;
