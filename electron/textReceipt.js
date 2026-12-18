@@ -17,6 +17,7 @@ const CP864 = new Map(Object.entries({
   FECF: 0xda, FED0: 0xf7, FED1: 0xba, FED3: 0xe1, FED5: 0xf8, FED7: 0xe2, FED9: 0xfc, FEDB: 0xe3, FEDD: 0xfb, FEDF: 0xe4, FEE1: 0xef, FEE3: 0xe5, FEE5: 0xf2, FEE7: 0xe6,
   FEE9: 0xf3, FEEB: 0xe7, FEEC: 0xf4, FEED: 0xe8, FEEF: 0xe9, FEF0: 0xf5, FEF1: 0xfd, FEF2: 0xf6, FEF3: 0xea, FEF5: 0xf9, FEF6: 0xfa, FEF7: 0x99, FEF8: 0x9a, FEFB: 0x9d,
   FEFC: 0x9e, '0640': 0xe0, '060C': 0xac, '061B': 0xbb, '061F': 0xbf, '00D7': 0xde, '00F7': 0xdd, '00AB': 0x97, '00BB': 0x98, '00B0': 0x80,
+  2500: 0x85, 2502: 0x86, '253C': 0x87, 2524: 0x88, '252C': 0x89, '251C': 0x8a, 2534: 0x8b, 2510: 0x8c, '250C': 0x8d, 2514: 0x8e, 2518: 0x8f,
 }).map(([code, byte]) => [parseInt(code, 16), byte]));
 
 /** Each letter's first presentation form, and whether it joins the letter after it. */
@@ -119,7 +120,14 @@ function qr(data) {
  * One copy of a receipt (`ReceiptText` of the server), as ESC/POS bytes.
  * `codePage` is the number the printer gives code page 864; `width` the letters on a line of Font A.
  */
-function textReceipt(r, { codePage = 22, width = 48 } = {}) {
+function textReceipt(r, options = {}) {
+  // The receipt chosen in the print centre: Odoo's standard one has a layout of its own, the others are a choice of parts.
+  const style = r.style ?? { layout: 'odoo' };
+  return style.layout === 'odoo' ? odooText(r, options) : styledText(r, style, options);
+}
+
+/** Odoo's standard till receipt («أودو القياسي», pos22), in the printer's letters. */
+function odooText(r, { codePage = 22, width = 48 } = {}) {
   // Laid out as a till receipt usually is: who sold, what, the total in large, how it was paid, the tax, then the invoice's facts and its QR.
   // The body is printed twice as tall, so it reads at arm's length; the columns stay 48.
   const parts = [cmd(ESC, 0x40), cmd(ESC, 0x74, codePage & 255), cmd(ESC, 0x52, 0)];
@@ -139,7 +147,7 @@ function textReceipt(r, { codePage = 22, width = 48 } = {}) {
   if (r.order) { centered('رقم الطلب'); centered(r.order, WIDE_TALL, true); }
   rule();
   for (const one of r.lines ?? []) {
-    say(TALL, true, () => { for (const piece of right(one.name, width).split('\n')) line(piece); });
+    say(TALL, true, () => { for (const piece of right(bare(one.name), width).split('\n')) line(piece); });
     row(`  ${one.quantity}${one.unit ? ` ${one.unit}` : ''} × ${one.price}`, one.total);
   }
   rule();
@@ -157,6 +165,94 @@ function textReceipt(r, { codePage = 22, width = 48 } = {}) {
   if (r.qr) { parts.push(CENTER); line(); parts.push(qr(r.qr)); line(); parts.push(LEFT); }
   if (r.footer) for (const one of String(r.footer).split('\n')) centered(one, TALL);
   // Feed past the cutter, and cut.
+  parts.push(cmd(ESC, 0x64, 4), cmd(GS, 0x56, 66, 0));
+  return Buffer.concat(parts);
+}
+
+const INVERSE = (on) => cmd(GS, 0x42, on ? 1 : 0);
+const UNDERLINE = (on) => cmd(ESC, 0x2d, on ? 2 : 0);
+/** What each separator of the print centre is drawn with in letters. */
+const MARKS_OF = { dashed: '-', solid: '─', double: '=', dotted: '.', stars: '* ' };
+/** An item's name without the code the screens put before it ("[1026] شوب"): the receipt names the item. */
+const bare = (name) => String(name ?? '').replace(/^\[[^\]]*\]\s*/, '');
+
+/**
+ * A receipt of the print centre (pos1…pos21) in the printer's letters: the same choice of parts as its
+ * picture — the header, the title, the separators, how items are listed, the totals, and the QR —
+ * drawn with the printer's own sizes, reversed and underlined letters, so it prints in a fraction of a second.
+ */
+function styledText(r, o, { codePage = 22, width = 48 } = {}) {
+  const parts = [cmd(ESC, 0x40), cmd(ESC, 0x74, codePage & 255), cmd(ESC, 0x52, 0)];
+  const line = (text = '') => parts.push(encode(text), cmd(0x0a));
+  const en = (ar, english) => (o.bilingual && english ? `${ar} ${english}` : ar);
+  const say = (size, bold, write, { inverse = false, underline = false } = {}) => {
+    parts.push(SIZE_OF(size), BOLD(bold), INVERSE(inverse), UNDERLINE(underline)); write(); parts.push(SIZE_OF(0), BOLD(false), INVERSE(false), UNDERLINE(false));
+  };
+  const cols = (size) => (size & 0x10 ? width / 2 : width);
+  const centered = (text, size = 0, bold = false, look = {}) => { parts.push(CENTER); say(size, bold, () => { for (const one of String(text ?? '').split('\n')) if (one.trim()) line(visual(one)); }, look); parts.push(LEFT); };
+  const rightText = (text, size = 0, bold = false) => say(size, bold, () => { for (const piece of right(text, cols(size)).split('\n')) line(piece); });
+  const row = (label, value, size = 0, bold = false, look = {}) => say(size, bold, () => line(both(label, value, cols(size))), look);
+  const mark = MARKS_OF[o.sep] ?? '-';
+  const rule = () => { parts.push(SIZE_OF(0)); line(mark.repeat(Math.ceil(width / mark.length)).slice(0, width)); };
+  const boxed = (write) => { parts.push(SIZE_OF(0)); line('┌' + '─'.repeat(width - 2) + '┐'); write(); parts.push(SIZE_OF(0)); line('└' + '─'.repeat(width - 2) + '┘'); };
+  const money = (value) => `${value} ${r.currency ?? ''}`.trim();
+  const qrHere = () => { if (r.qr) { parts.push(CENTER); line(); parts.push(qr(r.qr)); line(); parts.push(LEFT); } };
+  const order = () => { if (r.order) centered(r.order, WIDE_TALL, true); };
+
+  // The company: in the middle, on the side, as a banner, in a box, or plainly.
+  const names = () => { if (o.header === 'side') { rightText(r.name, WIDE_TALL, true); if (o.bilingual && r.nameEn) rightText(r.nameEn); } else { centered(r.name, o.header === 'minimal' ? TALL : WIDE_TALL, true, o.header === 'banner' ? { inverse: true } : {}); if (o.bilingual && r.nameEn) centered(r.nameEn); } };
+  if (o.header === 'box') boxed(names); else names();
+  const facts = [r.vat && en('الرقم الضريبي', 'VAT') + `: ${r.vat}`, r.cr && en('السجل التجاري', 'C.R.') + `: ${r.cr}`, ...(r.address ?? []), r.phone && `هاتف: ${r.phone}`].filter(Boolean);
+  for (const one of facts) (o.header === 'side' ? rightText(one) : centered(one));
+  if (o.order !== 'title') order();
+  rule();
+  // The title: plain, reversed, in a box, or underlined.
+  const title = () => { centered(r.titleAr, TALL, true, { inverse: o.title === 'inverse', underline: o.title === 'underline' }); if (o.bilingual && r.titleEn) centered(r.titleEn); };
+  if (o.title === 'boxed') boxed(title); else title();
+  if (o.order === 'title') order();
+  if (o.qr === 'top') qrHere();
+  row(en('رقم الفاتورة', 'No.'), r.number); row(en('التاريخ', 'Date'), r.date);
+  if (r.servedBy) row(en('البائع', 'Cashier'), r.servedBy);
+  if (r.customer) row(en('العميل', 'Customer'), r.customer);
+  rule();
+  // The items: a table, one line each, numbered, or two lines each.
+  const items = r.lines ?? [];
+  if (o.lines === 'table') {
+    // A table with its borders, read from the right: the item, the quantity, the price, the amount.
+    const q = 7; const a = 9; const n = width - q - a * 2 - 5;
+    const cell = (text, w) => { const v = visual(String(text ?? '')); return v.length > w ? v.slice(0, w) : ' '.repeat(Math.floor((w - v.length) / 2)) + v + ' '.repeat(Math.ceil((w - v.length) / 2)); };
+    const edge = (l, m, r) => l + '─'.repeat(a) + m + '─'.repeat(a) + m + '─'.repeat(q) + m + '─'.repeat(n) + r;
+    const cells = (amount, price, quantity, name) => '│' + cell(amount, a) + '│' + cell(price, a) + '│' + cell(quantity, q) + '│' + name + '│';
+    line(edge('┌', '┬', '┐'));
+    say(0, true, () => line(cells(en('الإجمالي', ''), 'السعر', 'الكمية', cell('الصنف', n))));
+    line(edge('├', '┼', '┤'));
+    for (const one of items) {
+      const name = right(bare(one.name), n).split('\n');
+      line(cells(one.total, one.price, one.quantity, name[0]));
+      for (const more of name.slice(1)) line(cells('', '', '', more));
+    }
+    line(edge('└', '┴', '┘'));
+  } else {
+    items.forEach((one, i) => {
+      if (o.lines === 'compact') return row(`${one.quantity} × ${bare(one.name)}`, one.total, TALL);
+      rightText(`${o.lines === 'numbered' ? `${i + 1}. ` : ''}${bare(one.name)}`, TALL, true);
+      row(`  ${one.quantity}${one.unit ? ` ${one.unit}` : ''} × ${one.price}`, one.total, TALL);
+    });
+  }
+  if (o.lines !== 'table') rule(); // a table closes itself
+  // The totals: plain, in a box, the total large, or the total reversed.
+  const totals = () => {
+    row(en('الإجمالي قبل الضريبة', 'Subtotal'), r.untaxed);
+    if (r.discount) row(en('منه خصومات', 'Discounts'), r.discount);
+    row(en('ضريبة القيمة المضافة', 'VAT'), r.tax);
+    const big = o.totals === 'big' || o.totals === 'inverse' ? WIDE_TALL : TALL;
+    row(en('الإجمالي', 'Total'), money(r.total), big, true, { inverse: o.totals === 'inverse' });
+  };
+  if (o.totals === 'boxed') boxed(totals); else totals();
+  if ((r.payments ?? []).length) { rule(); for (const one of r.payments) row(one.name, one.amount); }
+  if (o.qr !== 'top') qrHere();
+  if (r.footer) for (const one of String(r.footer).split('\n')) centered(one);
+  centered(en('شكرًا لزيارتكم', ''), TALL, true); if (o.bilingual) centered('Thank you for your visit');
   parts.push(cmd(ESC, 0x64, 4), cmd(GS, 0x56, 66, 0));
   return Buffer.concat(parts);
 }

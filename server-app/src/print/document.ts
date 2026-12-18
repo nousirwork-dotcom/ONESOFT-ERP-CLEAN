@@ -7,7 +7,8 @@ import { fillCodes, freeData, freeDesignOf, isFree } from './free.js';
 import { SHIPPED } from '../routers/documentTemplates.js';
 import { purchaseScreen, salesScreen, type ScreenKey } from '../lib/permissions.js';
 import { companyOf, documentValues, printedBy, PRINT_TYPES, type PrintType } from './data.js';
-import { designOf, printOptions, printPage, type Printed, type PrintOptions } from './library.js';
+import { designOf, printOptions, printPage, receiptStyleOf, type Printed, type PrintOptions } from './library.js';
+import type { ReceiptDesign } from './receipt.js';
 
 /** A stored document with its design: for the print window, messages and the customer's page. */
 
@@ -112,9 +113,17 @@ export async function printDocument(orgId: number, user: { name?: string | null 
 export type ReceiptText = {
   name: string; vat: string; cr: string; address: string[]; titleAr: string; titleEn: string; number: string; date: string; order: string; customer: string; servedBy: string;
   lines: Array<{ name: string; quantity: string; unit: string; price: string; total: string }>; untaxed: string; tax: string; total: string; currency: string; payments: Array<{ name: string; amount: string }>; qr: string; footer: string;
+  nameEn: string; phone: string; discount: string;
+  /** The receipt chosen in the print centre (pos1…pos22), whose layout the text copy follows; a drawn one: Odoo's. */
+  design: string; style: ReceiptDesign;
 };
+/** The till receipt a sale prints with: its book's, else the one chosen for till receipts; one drawn by hand has no text copy, Odoo's stands in. */
+function receiptDesignFor(found: Found, designs: Designs): { design: string; style: ReceiptDesign } {
+  const code = [found.bookDesign, designs.pos_receipt].find((one) => one && receiptStyleOf(one)) ?? 'pos22';
+  return { design: code, style: receiptStyleOf(code)! };
+}
 export async function receiptText(orgId: number, user: { name?: string | null }, ref: DocumentRef, found: Found): Promise<ReceiptText | null> {
-  const { options } = await printSettings(orgId); const company = await companyOf(orgId, options);
+  const { options, designs } = await printSettings(orgId); const company = await companyOf(orgId, options);
   const read = await documentValues(orgId, company, found.type, ref.id, { supplier: ref.kind === 'supplier' }); if (!read) return null;
   const facts = found.type === 'pos_receipt' ? await receiptFacts(orgId, ref.id) : { number: '', customer: true };
   const v = read as Record<string, any>; const co = (v.co ?? {}) as Record<string, any>; const text = (one: unknown) => (one === false || one == null ? '' : String(one));
@@ -123,5 +132,7 @@ export async function receiptText(orgId: number, user: { name?: string | null },
     name: text(v.company_name_ar), vat: text(co.vat), cr: text(co.cr), address: [co.addr_street, co.addr_national, co.addr_postal].map(text).filter(Boolean), titleAr: text(v.title_ar), titleEn: text(v.title_en),
     number: text(v.invoice_no), date: text(v.invoice_dt), order: facts.number, customer: facts.customer ? text(v.customer?.name) : '', servedBy: text(v.salesman) || text(printedBy(user).printed_by),
     lines, untaxed: text(v.untaxed), tax: text(v.tax), total: text(v.total), currency: text(v.currency_symbol), payments: ((v.payments ?? []) as Array<{ name: string; amount: string }>).map((one) => ({ name: text(one.name), amount: text(one.amount) })), qr: text(v.qr_text), footer: text(co.footer),
+    nameEn: text(v.company_name_en) === text(v.company_name_ar) ? '' : text(v.company_name_en), phone: text(co.phone), discount: /[1-9]/.test(text(v.discount)) ? text(v.discount) : '',
+    ...receiptDesignFor(found, designs),
   };
 }

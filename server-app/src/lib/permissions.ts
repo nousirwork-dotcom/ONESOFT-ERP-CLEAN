@@ -33,7 +33,7 @@ export const SCREENS = {
   payment_voucher: ['الحسابات', 'سندات الصرف', document], accounts: ['الحسابات', 'دليل الحسابات ومراكز التكلفة', plain],
   posting_center: ['الحسابات', 'مركز الترحيل', ['view', 'post', 'unpost']],
   reports: ['الحسابات', 'التقارير المالية وكشوف الحساب', ['view']], stock_reports: ['التقارير', 'تقارير المبيعات والمشتريات والمخزون', ['view']],
-  hr: ['الموارد البشرية', 'الموظفين وسنداتهم والرواتب', document], assets: ['الأصول الثابتة', 'ملفات الأصول ومستنداتها', document], manufacturing: ['التصنيع', 'التصنيع', ['view']],
+  hr: ['الموارد البشرية', 'الموظفين وسنداتهم والرواتب', document], assets: ['الأصول الثابتة', 'ملفات الأصول ومستنداتها', document], manufacturing: ['التصنيع', 'أوامر التصنيع وقوائم المكونات', document],
   settings: ['الإعدادات', 'الإعدادات', plain], warehouses: ['الإعدادات', 'المخازن والفروع', plain],
   discounts: ['الإعدادات', 'الخصومات والعروض والكوبونات', ['view', 'edit', 'delete']],
   loyalty: ['الإعدادات', 'نقاط الولاء وكروت الهدايا', ['view', 'add', 'edit']],
@@ -321,6 +321,8 @@ const CHANGES: Record<string, Rule> = {
   ownAccounts: 'accounts', 'ownAccounts.open': async (_user, input) => [{ screen: input.kind === 'customer' ? 'customers' : input.kind === 'supplier' ? 'suppliers' : input.kind === 'asset' ? 'assets' : 'hr' }],
   inventoryCount: async (_user, input) => [{ screen: 'inventory_count', warehouseId: number(input.warehouseId) }],
   journal: voucher('journal_entry'), receiptVouchers: voucher('receipt_voucher'), paymentVouchers: voucher('payment_voucher'), vouchers: voucher('receipt_voucher'),
+  // Production orders and bills of materials: add an order, edit (plan, issue, receive, close), undo the last step.
+  manufacturing: 'manufacturing',
   discounts: 'discounts', loyalty: 'loyalty', 'sales.requestDiscount': 'anyone', 'salesInvoices.requestDiscount': 'anyone', customerGroups: 'discounts', customers: 'customers', suppliers: 'suppliers', partyAccounts: 'accounts', accounts: 'accounts', costCenters: 'accounts', analyticCodes: 'accounts', costAllocation: 'accounts', productionCost: 'accounts',
   products: 'products', attributes: 'products', 'attributes.variant': 'anyone', combos: 'products', categories: 'products', productGroups: 'products', units: 'products', freeProducts: 'products',
   warehouses: 'warehouses', 'warehouses.accountLinks': 'warehouses', branches: 'warehouses',

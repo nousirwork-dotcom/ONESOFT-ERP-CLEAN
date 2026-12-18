@@ -118,6 +118,8 @@ async function main() {
 
     const branchId = Number((await q(client, `INSERT INTO branches (org_id, name) VALUES ($1, 'فرع 1') RETURNING id`, [orgId])).rows[0].id);
 
+    // A line's tax is its item's tax definition's: the taxed lines name a 15% one.
+    const vat15 = Number((await q(client, `INSERT INTO tax_definitions (org_id, name, code, value) VALUES ($1, 'VAT 15', 'VAT15', 15) RETURNING id`, [orgId])).rows[0].id);
     type Line = { quantity: number; unitPrice: number; discountPercent?: number; taxPercent?: number };
     const savePurchase = async (number: string, lines: Line[], invoiceType = 'invoice') => {
       const items = lines.map((line) => {
@@ -127,6 +129,7 @@ async function main() {
         return { productId, productName: 'Cost Item', unit: 'pcs', quantity: String(line.quantity),
           unitPrice: String(line.unitPrice), discountPercent: String(line.discountPercent ?? 0),
           discountAmount: discount.toFixed(4), taxPercent: String(line.taxPercent ?? 0), taxAmount: tax.toFixed(4),
+          ...(line.taxPercent ? { taxId: vat15 } : {}),
           total: (base - discount + tax).toFixed(4), base, discount, tax };
       });
       const subtotal = items.reduce((sum, item) => sum + item.base, 0);
@@ -139,7 +142,9 @@ async function main() {
         paidAmount: total, paymentMethod: 'cash', status: 'confirmed',
         items: items.map(({ base: _b, discount: _d, tax: _t, ...item }) => item),
       } as any);
-      return Number((saved as any).id ?? (saved as any).invoice?.id);
+      const id = Number((saved as any).id ?? (saved as any).invoice?.id);
+      await q(client, 'UPDATE purchase_invoices SET invoice_number = $2 WHERE id = $1', [id, number]);
+      return id;
     };
     const salePayload = (number: string, quantity: number, extra: Record<string, unknown> = {}) => {
       const net = quantity * 1000;

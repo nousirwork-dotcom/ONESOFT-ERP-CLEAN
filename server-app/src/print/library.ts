@@ -23,6 +23,8 @@ LIBRARY.receipts.pos22 = { layout: 'odoo', header: 'center', bilingual: true, ti
 LIBRARY.catalogue.push({ ...LIBRARY.catalogue.find((one) => one.code === 'pos1')!, code: 'pos22', number: 522, sequence: 499 });
 export const DESIGNS = LIBRARY.catalogue.map((one) => (one.category === 'confirmation' ? { ...one, types: ['confirmation'] } : one)).sort((a, b) => a.sequence - b.sequence);
 export const designOf = (code: string) => DESIGNS.find((one) => one.code === code);
+/** A till receipt's choice of parts (header, title, lines, totals…): what its text copy follows too. */
+export const receiptStyleOf = (code: string): ReceiptDesign | undefined => LIBRARY.receipts[code];
 
 // ── Options ───────────────────────────────────────────────────────────────────
 
