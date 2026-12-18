@@ -717,6 +717,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
   const salesCreateMutation = trpc.salesInvoices.create.useMutation({
     onSuccess: (data) => {
+      void listQuery.refetch();
       const autoPosted = (data as any).isPosted === true;
       if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       toast.success(`✓ تم حفظ المستند ${data.invoiceNumber} بنجاح`, {
@@ -750,6 +751,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
   const purchaseCreateMutation = trpc.purchases.create.useMutation({
     onSuccess: (data) => {
+      // The new invoice joins the list the arrows step through at once, not after the screen is opened again.
+      void listQuery.refetch();
       toast.success(`✓ تم حفظ المستند ${data.invoiceNumber} بنجاح`, {
         description: `الإجمالي: ${fmt(netTotal)} ${currency}${data.isPosted ? " — تم الترحيل تلقائياً ✓" : ""}`,
         duration: 5000,
@@ -1056,10 +1059,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     setPurchaseBranchMenuOpen(false);
     setPurchaseBranchEditMode(false);
     try {
-      // Reserve the exact number shown to the user. Saving must not reserve
-      // another number and silently replace the visible document number.
-      const reserved = await nextJournalNumberMutation.mutateAsync({ journalId: journal.id });
-      setInvoiceNumber(reserved);
+      // The book's next number, shown and not taken: choosing a branch, «جديد» or a copy left unsaved used one up
+      // each time, and the numbers jumped. Saving takes it (and shows another if someone took this one meanwhile).
+      const preview = await utils.documentJournals.previewNextNumber.fetch({ journalId: journal.id }, { staleTime: 0 });
+      setInvoiceNumber(preview ?? "");
     } catch {
       setInvoiceNumber("");
       toast.error("تعذّر جلب رقم المستند من دفتر الفرع");
@@ -1210,7 +1213,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     const owed = paidBy?.ACCOUNT ?? 0;
     if (owed > 0.005 && !partyId) { toast.error(`السداد على حساب ${config.partyLabel} (آجل) يتطلب اختيار ${config.partyLabel}`); return null; }
     let finalInvoiceNumber = invoiceNumber;
-    if (journalId && config.docCategory !== "purchase") {
+    if (journalId && (config.docCategory !== "purchase" || savedInvoiceId === null)) {
       try {
         finalInvoiceNumber = await nextJournalNumberMutation.mutateAsync({ journalId });
         setInvoiceNumber(finalInvoiceNumber);
