@@ -39,8 +39,8 @@ export const isoDay = (value: unknown): string => {
   const date = value instanceof Date ? value : new Date(text);
   return Number.isNaN(date.getTime()) ? text.slice(0, 10) : date.toLocaleDateString("en-CA");
 };
-/** A date as the program writes it, in numbers: day-month-year (18-12-2026). */
-const dayText = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return y && m && d ? `${d}-${m}-${y}` : iso; };
+/** A date in numbers, year first as asked (2026-12-19): it also sorts as it reads. */
+const dayText = (iso: string) => iso.slice(0, 10);
 
 export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, template, range, onRange, showMoney = true, amountLabel, rowActions }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
