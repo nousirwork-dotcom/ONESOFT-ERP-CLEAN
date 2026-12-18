@@ -354,6 +354,14 @@ const READS: Record<string, readonly ScreenKey[]> = {
   'reports.stockByWarehouse': ['stock_reports', 'products'], 'reports.voucherSummary': ['stock_reports', 'products'],
 };
 
+/**
+ * Where a procedure's name does not say its right: a production order's issue and receipt move stock, so they are posted
+ * by whoever holds «ترحيل» on manufacturing, apart from whoever edits its plan; undoing one is «فك الترحيل».
+ */
+const RIGHT_OF: Record<string, Right> = {
+  'manufacturing.issue': 'post', 'manufacturing.receive': 'post', 'manufacturing.undoLast': 'unpost',
+};
+
 function rightFor(procedure: string): Right {
   if (/^(unpost|undo|reopen)/.test(procedure)) return 'unpost';
   if (/^(post|run|stop|repost|confirm)/.test(procedure)) return 'post';
@@ -389,7 +397,7 @@ export async function assertAllowed(user: PermissionUser, path: string, type: st
   if (!rule) throw forbid('هذه العملية لمدير النظام فقط');
   const input = await rawInput();
   const targets = typeof rule === 'string' ? [{ screen: rule } as Target] : await rule(user, (input ?? {}) as Input);
-  const right = rightFor(path.slice(path.lastIndexOf('.') + 1));
+  const right = RIGHT_OF[path] ?? rightFor(path.slice(path.lastIndexOf('.') + 1));
   const rights = await rightsOf(user);
   for (const { screen, warehouseId, journalId, date } of targets) {
     if (!can(rights, screen, right)) throw forbid(`ليس لديك صلاحية «${RIGHT_LABELS[right]}» في «${SCREENS[screen][1]}»`);
