@@ -1655,7 +1655,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             {/* العمود الأوسط: المورد وبياناته */}
             <div className="purchase-header-column">
               <PurchaseField label="اسم المورد">
-                <div className="relative flex w-full gap-1" onFocusCapture={() => setStandingOn("supplier")} onMouseDownCapture={() => setStandingOn("supplier")}>
+                <div className="relative flex w-full gap-1" onFocusCapture={() => setStandingOn("supplier")} onMouseDownCapture={() => setStandingOn("supplier")} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setStandingOn(null); }}>
                   <div className="relative min-w-0 flex-1">
                     <button
                       type="button"
@@ -2135,7 +2135,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               <th className="inv-th text-center"><GridColumnChooser layout={gridCols.layout} /></th>
             </tr>
           </thead>
-          <tbody data-nav-internal="true" onFocusCapture={() => setStandingOn("line")} onMouseDownCapture={() => setStandingOn("line")}>
+          <tbody data-nav-internal="true" onFocusCapture={() => setStandingOn("line")} onMouseDownCapture={() => setStandingOn("line")} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setStandingOn(null); }}>
             {lines.map((line, rowIdx) => (
               <tr key={line.id}
                 className={`${line.isFree ? "free-line " : ""}border-b border-[var(--tone-E8E4DC)] ${selectedLineIdx === rowIdx ? "bg-[#EEF4FA]" : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"}`}
