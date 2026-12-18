@@ -6,6 +6,7 @@ import OwnershipBar from "@/shared/components/OwnershipBar";
 import { trpc } from "@/shared/lib/trpc";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
 import { useToolbarActions } from "@/components/unified-toolbar/ToolbarActionsContext";
+import { exportLinesToExcel, findSheetItem, ITEM_COLUMNS, pickLinesFile, readLinesFile, sheetNumber } from "@/shared/lib/documentLinesIO";
 import { useFocusedEntityRegistrySafe } from "@/components/unified-toolbar/FocusedEntityRegistry";
 import { useUnsavedChangesGuard } from "@/core/hooks/useUnsavedChangesGuard";
 import { UnsavedChangesDialog } from "@/shared/components/UnsavedChangesDialog";
@@ -404,7 +405,34 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     approve: { supported: false }, cancel: { supported: false }, preview: { supported: true, onClick: previewFocusedEntity }, send: { supported: false },
     print: { supported: !!edited && !!listTools, onClick: () => listRef.current?.onPrint() }, exit: { supported: true, onClick: () => closeRef.current() },
   }), [create.isPending, isDirty, previewFocusedEntity, reserving, edited, viewOnly, changeable, !!listTools, !!nav.first, !!nav.previous, !!nav.next, !!nav.last]);
-  useToolbarActions(actions, documentTools.tools, create.isPending ? "save" : undefined);
+  // «أدوات»: the lines to an Excel file, and a new voucher's lines from one (the price column is the cost).
+  const linesTools = useMemo(() => [
+    ...documentTools.tools,
+    { id: "import-lines", label: "استيراد السطور من ملف Excel", enabled: !edited && !viewOnly, disabledReason: "الاستيراد يملأ سندًا جديدًا", onClick: async () => {
+      const file = await pickLinesFile(); if (!file) return;
+      let rows: Array<Record<string, string>>;
+      try { rows = await readLinesFile(file, ITEM_COLUMNS); } catch { toast.error("تعذّر قراءة الملف", { description: "استخدم ملف Excel أو CSV" }); return; }
+      const missing: string[] = [];
+      const next: Line[] = [];
+      for (const row of rows) {
+        const product = findSheetItem(products as any[], row) as Product | undefined;
+        if (!product) { missing.push(row.code || row.name || "؟"); continue; }
+        const quantity = sheetNumber(row.quantity); const cost = sheetNumber(row.price);
+        next.push({ ...emptyLine(), productId: product.id, productCode: product.code ?? product.barcode ?? "", productName: product.name, unit: product.unit ?? "وحدة",
+          quantity: quantity !== null ? String(quantity) : "1",
+          unitCost: cost !== null ? String(cost) : revaluing ? String(averageOf.get(product.id) ?? "") : String(product.purchasePrice ?? product.costPrice ?? "0") });
+      }
+      if (!next.length) { toast.error("لم يُعثر في الملف على صنف معروف"); return; }
+      setLines(withoutBlankLines(next, emptyLine)); setIsDirty(true);
+      toast.success(`تم استيراد ${next.length} سطر`, { description: missing.length ? `أصناف غير موجودة: ${missing.slice(0, 8).join("، ")}` : undefined });
+    } },
+    { id: "export-lines", label: "تصدير السطور إلى ملف Excel", enabled: true, onClick: () => {
+      const used = lines.filter(line => line.productId);
+      if (!used.length) { toast.warning("لا توجد سطور لتصديرها"); return; }
+      exportLinesToExcel(`${kind.lines} ${documentNumber || "جديد"}`, ITEM_COLUMNS, used.map(line => ({ code: line.productCode, name: line.productName, unit: line.unit, quantity: line.quantity, price: line.unitCost })));
+    } },
+  ], [documentTools.tools, edited, viewOnly, products, revaluing, averageOf, lines, kind.lines, documentNumber]);
+  useToolbarActions(actions, linesTools, create.isPending ? "save" : undefined);
 
   if (!open) return null;
   return (
