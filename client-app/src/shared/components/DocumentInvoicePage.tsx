@@ -1108,7 +1108,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   }, []);
 
   const openPurchaseBranchMenu = useCallback(() => {
-    // A second press closes it.
+    // A right-click opens it (it is caught by the box and by its frame, so it must not toggle).
+    if (!purchaseBranchEditMode) setPurchaseBranchMenuOpen(true);
+  }, [purchaseBranchEditMode]);
+  // A press opens it, and a second press closes it.
+  const togglePurchaseBranchMenu = useCallback(() => {
     if (!purchaseBranchEditMode) setPurchaseBranchMenuOpen(open => !open);
   }, [purchaseBranchEditMode]);
 
@@ -1625,7 +1629,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                       type="button"
                       className="classic-input w-full cursor-pointer text-right font-bold"
                       style={{ borderColor: "#c8ad93", color: "#4b3424", background: "var(--tone-FFFDF8)" }}
-                      onClick={openPurchaseBranchMenu}
+                      onClick={togglePurchaseBranchMenu}
                       onDoubleClick={startPurchaseBranchEdit}
                       onContextMenu={event => {
                         event.preventDefault();
