@@ -14,6 +14,7 @@ import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import PurchaseInvoicePage from "./PurchaseInvoicePage";
 import DocumentWindow from "@/shared/components/DocumentWindow";
 import PurchaseReturnPage from "./PurchaseReturnPage";
+import PurchaseQuotePage from "./PurchaseQuotePage";
 import PurchaseOrderPage from "./PurchaseOrderPage";
 import {
   ChevronDown, ChevronRight, ShoppingCart, FileText, Users,
@@ -1003,6 +1004,7 @@ function PurchasesContent({ activeId, onSelect }: { activeId: MenuId; onSelect: 
     case "purchase-invoices":  return <PurchaseInvoicesPage onLeave={() => onSelect("overview")} />;
     case "purchase-returns":   return <PurchaseReturnsPage onLeave={() => onSelect("overview")} />;
     case "purchase-orders":    return <PurchaseOrdersPage onLeave={() => onSelect("overview")} />;
+    case "purchase-quotes":    return <PurchaseQuotesPage onLeave={() => onSelect("overview")} />;
     case "suppliers-list":     return <SupplierDirectoryPage />;
     case "supplier-groups":    return <SupplierGroupsPage />;
     case "supplier-balances":  return <SupplierBalancesPage />;
@@ -1024,6 +1026,9 @@ export function PurchaseSupplierGroupsPage() {
 // Opened as a window over the screen, the size of the purchase invoice's, as every document of purchases.
 export function PurchaseOrdersPage({ onLeave }: { onLeave?: () => void } = {}) {
   return <DocumentWindow title="أمر شراء" onLeave={onLeave}>{(props) => <PurchaseOrderPage {...props} />}</DocumentWindow>;
+}
+export function PurchaseQuotesPage({ onLeave }: { onLeave?: () => void } = {}) {
+  return <DocumentWindow title="عرض سعر مشتريات" onLeave={onLeave}>{(props) => <PurchaseQuotePage {...props} />}</DocumentWindow>;
 }
 export function PurchaseInvoicesPage({ onLeave }: { onLeave?: () => void } = {}) {
   return <DocumentWindow title="فاتورة مشتريات" onLeave={onLeave}>{(props) => <PurchaseInvoicePage {...props} />}</DocumentWindow>;

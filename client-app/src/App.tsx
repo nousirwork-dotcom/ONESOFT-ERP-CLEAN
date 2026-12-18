@@ -20,7 +20,7 @@ import AppsPage from "@/modules/settings/pages/AppsPage";
 import PosApp from "@/modules/pos/PosApp";
 import Invoices from "@/modules/sales/pages/Invoices";
 import PurchasesModule, {
-  PurchaseSuppliersPage, PurchaseSupplierGroupsPage, PurchaseOrdersPage,
+  PurchaseSuppliersPage, PurchaseSupplierGroupsPage, PurchaseOrdersPage, PurchaseQuotesPage,
   PurchaseInvoicesPage, PurchaseReturnsPage, PurchaseRptSupplierPage, PurchaseRptItemPage,
 } from "@/modules/purchases/pages/PurchasesModule";
 import SalesModule, {
@@ -164,6 +164,7 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/purchases/supplier-balances":  SupplierBalancesPage,
   "/purchases/supplier-statement": SupplierStatementPage,
   "/purchases/orders":           PurchaseOrdersPage,
+  "/purchases/quotes":           PurchaseQuotesPage,
   "/purchases/invoices":     PurchaseInvoicesPage,
   "/purchases/returns":      PurchaseReturnsPage,
   "/purchases/rpt-supplier": PurchaseRptSupplierPage,

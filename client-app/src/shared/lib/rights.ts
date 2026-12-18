@@ -27,7 +27,7 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],
   ["/sales/customer", ["customers"]], ["/sales/invoices-report", ["stock_reports"]], ["/sales/items-reports", ["stock_reports"]], ["/sales/totals-reports", ["stock_reports"]],
   ["/sales/", ["sales_invoice", "stock_reports"]],
-  ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],
+  ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/quotes", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],
   ["/purchases/supplier-statement", ["reports", "suppliers"]], ["/purchases/supplier-balances", ["reports", "suppliers"]], ["/purchases/supplier", ["suppliers"]],
   ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]], ["/inv/transfer", ["stock_transfer"]], ["/inv/revaluation", ["stock_revaluation"]], ["/inv/count", ["inventory_count"]],
   ["/inv/stock-reports", ["stock_reports"]], ["/inv/voucher-reports", ["stock_reports"]], ["/inv/", ["products"]],

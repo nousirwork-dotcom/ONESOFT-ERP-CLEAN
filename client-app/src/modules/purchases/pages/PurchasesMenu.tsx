@@ -10,7 +10,8 @@ export const menuSections = [
     children: [
       { id: "purchase-invoices", label: "فاتورة مشتريات",  icon: FileText,       path: "/purchases/invoices" },
       { id: "purchase-returns",  label: "مردود المشتريات", icon: RotateCcw,      path: "/purchases/returns" },
-      { id: "purchase-orders",   label: "امر شراء",        icon: ClipboardList,  path: "/purchases/orders" },
+      { id: "purchase-orders",   label: "أمر شراء",        icon: ClipboardList,  path: "/purchases/orders" },
+      { id: "purchase-quotes",   label: "عرض سعر مشتريات", icon: FileText,       path: "/purchases/quotes" },
     ],
   },
   {
