@@ -67,7 +67,7 @@ export function FormWindow({ icon: Icon, title, hint, saving, disabled, submitLa
   };
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) away(onClose); }}>
-      <DialogContent dir="rtl" showCloseButton={false} className={`${wide ? "w-[960px]" : "w-[820px]"} max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl`}>
+      <DialogContent dir="rtl" showCloseButton={false} className={`doc-quiet-hints ${wide ? "w-[960px]" : "w-[820px]"} max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl`}>
         <div className={`flex max-h-[min(var(--window-max-h),calc(100vh-120px))] flex-col ${wide ? "h-[620px]" : ""}`}>
           <DialogHeader className="shrink-0 border-b px-6 py-4 text-right">
             <div className="flex items-center justify-between gap-4">

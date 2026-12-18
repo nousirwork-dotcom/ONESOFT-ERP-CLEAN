@@ -1475,7 +1475,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   return (
     <div
       ref={pageRootRef}
-      className={`${styles.screenContainer} flex flex-col h-full text-[#2d241e] select-none ${config.docCategory === "purchase" ? "purchase-invoice-page" : ""}`}
+      className={`${styles.screenContainer} doc-quiet-hints flex flex-col h-full text-[#2d241e] select-none ${config.docCategory === "purchase" ? "purchase-invoice-page" : ""}`}
       style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "var(--tone-F7F2E9)" : "var(--background)" }}
       dir="rtl"
     >

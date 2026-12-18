@@ -1898,7 +1898,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       ref={workRootRef}
       onKeyDownCapture={handleWorkKeyDown}
        data-ui="screen"
-       className={`${styles.screenContainer} erp-standard-ui relative flex flex-col h-full text-[#1a1a1a] select-none`}
+       className={`${styles.screenContainer} erp-standard-ui doc-quiet-hints relative flex flex-col h-full text-[#1a1a1a] select-none`}
        style={{ fontFamily: "var(--app-font-family)", fontSize: "var(--app-font-size-field-value)", background: "var(--background)" }}
       dir="rtl"
     >

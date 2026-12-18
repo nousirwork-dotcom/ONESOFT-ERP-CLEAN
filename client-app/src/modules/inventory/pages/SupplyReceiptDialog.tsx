@@ -404,7 +404,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
 
   if (!open) return null;
   return (
-      <div className="supply-receipt-window" dir="rtl">
+      <div className="supply-receipt-window doc-quiet-hints" dir="rtl">
         <div className="supply-receipt-subtitle">{viewOnly && edited ? `عرض السند ${edited.voucherNumber}` : edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{viewOnly ? (edited?.isPosted ? "مرحّل" : "غير مرحّل") : isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
         <OwnershipBar table="stock" id={edited?.id} className="mx-2 mt-1" />
         <div className="supply-receipt-scroll">

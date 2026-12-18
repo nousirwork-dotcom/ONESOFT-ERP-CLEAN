@@ -1250,7 +1250,7 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
 
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent dir="rtl" showCloseButton={false} className="w-[75vw] min-w-[min(900px,calc(100vw-32px))] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[calc(100vw-32px)]">
+      <DialogContent dir="rtl" showCloseButton={false} className="doc-quiet-hints w-[75vw] min-w-[min(900px,calc(100vw-32px))] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl sm:max-w-[calc(100vw-32px)]">
         <div className="flex h-[75vh] min-h-[min(520px,calc(100vh-40px))] flex-col">
           <DialogHeader className="shrink-0 border-b px-4 py-1.5 text-right">
             <div className="flex items-center justify-between gap-4">
