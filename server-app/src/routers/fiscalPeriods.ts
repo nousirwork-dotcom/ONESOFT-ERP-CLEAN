@@ -103,8 +103,8 @@ export const fiscalPeriodsRouter = router({
     const { id: userId, orgId } = ctx.user;
     const { closed, opened, chosenCount } = await fiscalYears(tx, orgId);
     const index = opened.findIndex((row) => row.to === input.end);
-    if (index < 0) throw refuse('السنة مقفولة أو تواريخها اتغيّرت؛ افتح الشاشة من جديد');
-    if (input.from !== opened[index].from && (index || closed.length)) throw refuse(`السنة لازم تبدأ ${opened[index].from}، اليوم اللي بعد السنة اللي قبلها`);
+    if (index < 0) throw refuse('السنة مقفلة أو تغيّرت تواريخها؛ أعد فتح الشاشة');
+    if (input.from !== opened[index].from && (index || closed.length)) throw refuse(`يجب أن تبدأ السنة في ${opened[index].from}، أي اليوم التالي لنهاية السنة السابقة`);
     const from = index ? opened[0].from : input.from;
     const ends = opened.slice(0, index).map((row) => row.to);
     let start = input.from;
@@ -112,13 +112,13 @@ export const fiscalPeriodsRouter = router({
       const changed = row === opened[index];
       const to = changed ? input.to : row.to === moveDay(row.from, 1, -1) ? moveDay(start, 1, -1) : row.to;
       const name = changed ? '' : ` اللي بعدها (تنتهي ${to})`;
-      if (to <= start) throw refuse(`نهاية السنة${name} لازم تكون بعد بدايتها ${start}`);
-      if (to >= moveDay(start, 0, 550)) throw refuse(`السنة${name} ما تزيدش عن 18 شهر`);
+      if (to <= start) throw refuse(`يجب أن تكون نهاية السنة${name} بعد بدايتها ${start}`);
+      if (to >= moveDay(start, 0, 550)) throw refuse(`لا يجوز أن تزيد السنة${name} على 18 شهرًا`);
       ends.push(to);
       start = dayAfter(to);
     }
     const first = await firstMovement(tx, orgId);
-    if (!closed.length && first && first < from) throw refuse(`فيه مستند بتاريخ ${first}، قبل بداية السنة ${from}`);
+    if (!closed.length && first && first < from) throw refuse(`يوجد مستند بتاريخ ${first} قبل بداية السنة ${from}`);
     await setFiscalDates(tx, orgId, userId, from, ends);
     await assertMovementsCovered(tx, orgId);
     return { success: true };
@@ -127,7 +127,7 @@ export const fiscalPeriodsRouter = router({
   /** One more year of 12 months after the last; its dates can then be changed. */
   addYear: adminProcedure.mutation(({ ctx }) => locked(ctx.user.orgId, async (tx) => {
     const { opened } = await fiscalYears(tx, ctx.user.orgId);
-    if (opened.length >= 10) throw refuse('فيه 10 سنين مفتوحة؛ اقفل القديمة الأول');
+    if (opened.length >= 10) throw refuse('توجد 10 سنوات مفتوحة؛ أقفل السنوات القديمة أولًا');
     const ends = opened.map((row) => row.to);
     await setFiscalDates(tx, ctx.user.orgId, ctx.user.id, opened[0].from, [...ends, moveDay(dayAfter(ends[ends.length - 1]), 1, -1)]);
     return { success: true };
@@ -137,7 +137,7 @@ export const fiscalPeriodsRouter = router({
   removeYear: adminProcedure.input(z.object({ end: day })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
     const { opened } = await fiscalYears(tx, ctx.user.orgId);
     const last = opened[opened.length - 1];
-    if (last.to !== input.end || opened.length < 2 || last.from <= today()) throw refuse('تُحذف آخر سنة بس، وقبل ما تبدأ');
+    if (last.to !== input.end || opened.length < 2 || last.from <= today()) throw refuse('يمكن حذف آخر سنة فقط، وقبل بدايتها');
     await setFiscalDates(tx, ctx.user.orgId, ctx.user.id, opened[0].from, opened.slice(0, -1).map((row) => row.to));
     await assertMovementsCovered(tx, ctx.user.orgId);
     return { success: true };
@@ -165,11 +165,11 @@ export const fiscalPeriodsRouter = router({
   /** Locks every day up to the end of the month. */
   closeMonth: adminProcedure.input(z.object({ month })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
     const end = lastDay(input.month);
-    if (end >= today()) throw refuse('الشهر لسه ما انتهاش');
+    if (end >= today()) throw refuse('لم ينتهِ الشهر بعد');
     const { closedUntil } = await postingSettings(ctx.user.orgId, tx);
-    if (closedUntil && closedUntil >= end) throw refuse('الشهر مقفول بالفعل');
+    if (closedUntil && closedUntil >= end) throw refuse('الشهر مقفل بالفعل');
     const { documents } = await periodDocuments(ctx.user.orgId, { fromDate: '1900-01-01', toDate: end, typeOrder: [...POSTING_KINDS], grouping: 'by_type' });
-    if (documents.length) throw refuse(`فيه ${documents.length} مستند لم يُرحَّل حتى ${end}، أولها ${documents[0].number}. رحّلها الأول`);
+    if (documents.length) throw refuse(`يوجد ${documents.length} مستند غير مرحَّل حتى ${end}، أولها ${documents[0].number}. رحّلها أولًا`);
     await setClosedUntil(tx, ctx.user.orgId, ctx.user.id, end);
     return { success: true };
   })),
@@ -177,7 +177,7 @@ export const fiscalPeriodsRouter = router({
   /** Opens the month and every month after it. */
   openMonth: adminProcedure.input(z.object({ month })).mutation(({ ctx, input }) => locked(ctx.user.orgId, async (tx) => {
     const lastEnd = (await closedYears(tx, ctx.user.orgId)).at(-1)?.end ?? '';
-    if (lastEnd >= lastDay(input.month)) throw refuse('السنة مقفولة؛ افتح السنة أولًا');
+    if (lastEnd >= lastDay(input.month)) throw refuse('السنة مقفلة؛ افتح السنة أولًا');
     const { closedUntil } = await postingSettings(ctx.user.orgId, tx);
     // A year can end inside the month: its own days stay closed.
     const keep = [dayBefore(`${input.month}-01`), lastEnd].sort()[1];
@@ -208,11 +208,11 @@ export const fiscalPeriodsRouter = router({
       const { closedUntil } = await postingSettings(orgId, tx);
       const { closed, opened, open, all, chosenCount } = await fiscalYears(tx, orgId);
       const chosen = all.find((row) => row.to === end);
-      if (!chosen) throw refuse('تواريخ السنة اتغيّرت؛ افتح الشاشة من جديد');
+      if (!chosen) throw refuse('تغيّرت تواريخ السنة؛ أعد فتح الشاشة');
       const { label } = chosen;
-      if (today() <= end) throw refuse(`سنة ${label} لسه ما انتهتش؛ تُقفل من ${dayAfter(end)}`);
-      if (closed.some((row) => row.end === end)) throw refuse('السنة مقفولة بالفعل');
-      if (end !== open.to) throw refuse(`اقفل سنة ${open.label} أولًا`);
+      if (today() <= end) throw refuse(`لم تنتهِ سنة ${label} بعد؛ يمكن إقفالها ابتداءً من ${dayAfter(end)}`);
+      if (closed.some((row) => row.end === end)) throw refuse('السنة مقفلة بالفعل');
+      if (end !== open.to) throw refuse(`أقفل سنة ${open.label} أولًا`);
       if (input.journalId) {
         const book = await tx.query.documentJournals.findFirst({ where: and(eq(documentJournals.id, input.journalId), eq(documentJournals.orgId, orgId)) });
         if (book?.docType !== 'journal_entry') throw refuse('دفتر القيد غير صحيح');
@@ -222,7 +222,7 @@ export const fiscalPeriodsRouter = router({
       // Locked before counting, so nothing can be saved into the year meanwhile.
       await setClosedUntil(tx, orgId, userId, closedUntil && closedUntil > end ? closedUntil : end);
       const result = await yearResult(tx, orgId, end);
-      if (result.waiting.length) throw refuse(`فيه ${result.waiting.length} مستند لم يُرحَّل حتى ${end}؛ رحّلها أو احذفها أولًا`);
+      if (result.waiting.length) throw refuse(`يوجد ${result.waiting.length} مستند غير مرحَّل حتى ${end}؛ رحّلها أو احذفها أولًا`);
       if (result.unbalanced.length) throw refuse(`قيود غير متوازنة: ${result.unbalanced.join('، ')}`);
       await enterPostingMode(tx);
       const line = (account: { id: number; code: string; name: string }, credit: number) => ({

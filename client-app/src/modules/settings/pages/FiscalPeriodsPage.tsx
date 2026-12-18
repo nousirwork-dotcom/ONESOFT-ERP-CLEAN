@@ -75,8 +75,8 @@ function CloseYearWindow({ end, label, canEdit, onClose }: { end: string; label:
     },
     onError: e => { toast.error(e.message); },
   });
-  const blocked = !data ? "" : !data.hasEnded ? `سنة ${label} لسه ما انتهتش. دي معاينة، والإقفال من ${data.opensOn}.`
-    : data.waitingCount ? `فيه ${data.waitingCount} مستند لازم يترحّل أو يتحذف قبل الإقفال.`
+  const blocked = !data ? "" : !data.hasEnded ? `لم تنتهِ سنة ${label} بعد. هذه معاينة، ويمكن الإقفال ابتداءً من ${data.opensOn}.`
+    : data.waitingCount ? `يوجد ${data.waitingCount} مستند يجب ترحيله أو حذفه قبل الإقفال.`
     : data.unbalanced.length ? `قيود غير متوازنة: ${data.unbalanced.join("، ")}` : "";
 
   return (
@@ -176,14 +176,14 @@ export default function FiscalPeriodsPage() {
   const shown = expanded === undefined ? data.years.find(row => data.today >= row.from && data.today <= row.to)?.to : expanded;
   const isLocked = (day: string) => !!data.closedUntil && day <= data.closedUntil;
   const badge = (locked: boolean, isMonth = false) => (
-    <Badge variant="secondary" className={`text-xs ${locked ? "bg-red-50 text-red-700 border-red-200" : "bg-green-50 text-green-700 border-green-200"}`}>{locked ? "مقفول" : "مفتوح"}{isMonth ? "" : "ة"}</Badge>
+    <Badge variant="secondary" className={`text-xs ${locked ? "bg-red-50 text-red-700 border-red-200" : "bg-green-50 text-green-700 border-green-200"}`}>{locked ? "مقفل" : "مفتوح"}{isMonth ? "" : "ة"}</Badge>
   );
 
   return (
     <div className="space-y-4" dir="rtl">
       <div>
         <h3 className="font-semibold text-sm">الفترات المحاسبية وإقفال السنة المالية</h3>
-        <p className="mt-1 text-xs text-muted-foreground">الفترة المقفولة لا يُحفظ ولا يُعدَّل ولا يُرحَّل فيها أي مستند. قفل شهر يقفل كل اللي قبله، وفتحه يفتح كل اللي بعده.</p>
+        <p className="mt-1 text-xs text-muted-foreground">الفترة المقفلة لا يُحفظ ولا يُعدَّل ولا يُرحَّل فيها أي مستند. إقفال شهر يُقفل كل ما قبله، وفتحه يفتح كل ما بعده.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <label htmlFor="years-retained-account" className="font-semibold">حساب أرباح سنوات سابقة</label>
@@ -195,7 +195,7 @@ export default function FiscalPeriodsPage() {
         </select>
         <span className="text-muted-foreground">صافي ربح أو خسارة السنة ينتقل له عند الإقفال.</span>
       </div>
-      <p className="text-xs text-muted-foreground">كل سنة لها مدتها: غيّر تاريخ «إلى» في سطر السنة واضغط «حفظ». السنة اللي بعدها بتبدأ لوحدها في اليوم التالي.</p>
+      <p className="text-xs text-muted-foreground">كل سنة لها مدتها: غيّر تاريخ «إلى» في سطر السنة واضغط «حفظ». وتبدأ السنة التالية تلقائيًا في اليوم التالي.</p>
       {data.canEdit && <Button variant="outline" className="h-8 gap-1 text-xs" disabled={busy} onClick={() => addYear.mutate()}><Plus className="h-3.5 w-3.5" />إضافة سنة</Button>}
       <Card className="border-border/50">
         <Table>
@@ -229,7 +229,7 @@ export default function FiscalPeriodsPage() {
                     {row.canRemove && data.canEdit && <button className="text-destructive text-xs hover:underline" disabled={busy} onClick={() => removeYear.mutate({ end: row.to })}>حذف</button>}
                     {row.canReopen && data.canEdit && (
                       <button className="text-amber-700 text-xs hover:underline" disabled={busy}
-                        onClick={() => { if (window.confirm(`فتح سنة ${row.label}؟ قيد الإقفال هيتلغي، والشهور كلها هتتفتح.`)) reopenYear.mutate({ end: row.to }); }}>فتح السنة</button>
+                        onClick={() => { if (window.confirm(`فتح سنة ${row.label}؟ سيُلغى قيد الإقفال وتُفتح جميع الشهور.`)) reopenYear.mutate({ end: row.to }); }}>فتح السنة</button>
                     )}
                   </TableCell>
                 </TableRow>

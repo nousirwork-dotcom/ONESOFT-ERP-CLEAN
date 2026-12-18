@@ -830,10 +830,10 @@ async function main() {
     const yearOf = async (value: number) => Object.fromEntries((await fy.accounting.trialBalance({ fromDate: new Date(`${value}-01-01`), toDate: new Date(`${value}-12-31`) }))
       .map((r) => [r.code, `${(r.openingBalanceType === 'debit' ? 1 : -1) * r.openingBalance}/${(r.closingBalanceType === 'debit' ? 1 : -1) * r.closingBalance}`]));
     const retainedAccountId = fyAccounts.get('Q')!;
-    await refused(() => fy.fiscalPeriods.closeYear({ end: `${y2}-12-31`, retainedAccountId }), `اقفل سنة ${y1}`, 'closing years out of order');
-    await refused(() => fy.fiscalPeriods.closeYear({ end: `${thisYear}-12-31`, retainedAccountId }), 'ما انتهتش', 'closing the running year');
-    await refused(() => fy.fiscalPeriods.closeYear({ end: `${y1}-12-31`, retainedAccountId }), '1 مستند لم يُرحَّل', 'closing a year with unposted documents');
-    await refused(() => fy.fiscalPeriods.closeMonth({ month: `${y1}-06` }), 'لم يُرحَّل', 'closing a month with unposted documents');
+    await refused(() => fy.fiscalPeriods.closeYear({ end: `${y2}-12-31`, retainedAccountId }), `أقفل سنة ${y1}`, 'closing years out of order');
+    await refused(() => fy.fiscalPeriods.closeYear({ end: `${thisYear}-12-31`, retainedAccountId }), 'لم تنتهِ', 'closing the running year');
+    await refused(() => fy.fiscalPeriods.closeYear({ end: `${y1}-12-31`, retainedAccountId }), '1 مستند غير مرحَّل', 'closing a year with unposted documents');
+    await refused(() => fy.fiscalPeriods.closeMonth({ month: `${y1}-06` }), 'غير مرحَّل', 'closing a month with unposted documents');
     assert((await fy.postingEngine.rules()).settings.closedUntil === null, 'a refused closing locks nothing');
     await fy.journal.post({ id: late.id });
     assert((await fy.fiscalPeriods.preview({ end: `${y1}-12-31` })).retainedAccountId === null, 'no retained account chosen yet');
