@@ -346,9 +346,10 @@ export default function PaymentModal({
           </DialogDescription>
         </DialogHeader>
 
+        <div className="max-h-[min(62vh,500px)] overflow-y-auto px-4 py-3 space-y-3">
         {/* ── Zero-total warning ── */}
         {invoiceTotal <= 0 && (
-          <div className="mx-4 mt-3 mb-1 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
             <svg className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
               <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
@@ -361,7 +362,8 @@ export default function PaymentModal({
         )}
 
         {/* ── Summary ── */}
-        <div className="px-4 pt-3 pb-2.5 bg-card border-b">
+        <section data-ui="card" className="rounded-2xl border bg-muted/20 p-3">
+          <h3 className="mb-2 text-sm font-semibold">ملخص السداد</h3>
           <div className="grid grid-cols-3 gap-2 mb-2.5">
             {[
               { label: "إجمالي الفاتورة", value: invoiceTotal, color: "var(--primary)", tint: "color-mix(in srgb, var(--primary) 7%, transparent)" },
@@ -375,19 +377,21 @@ export default function PaymentModal({
               </div>
             ))}
           </div>
-          <div className="h-1 rounded-full bg-slate-200 overflow-hidden">
+          <div className="h-1 rounded-full bg-border overflow-hidden">
             <div
               className="h-full rounded-full transition-all duration-300"
               style={{ width: `${paidPct}%`, background: isOverPaid ? "#EF4444" : isFullyPaid ? "#16A34A" : "#406B93" }}
             />
           </div>
-        </div>
+        </section>
 
         {/* ── Payment methods ── */}
-        <div className="max-h-72 overflow-y-auto bg-card divide-y divide-border">
-          <div className="sticky top-0 z-10 flex items-center justify-between bg-muted/60 backdrop-blur px-4 py-1.5 text-[10.5px] font-semibold text-muted-foreground border-b">
-            <span>وسيلة الدفع</span><span className="ml-14">المبلغ</span>
+        <section data-ui="card" className="rounded-2xl border bg-muted/20 p-3">
+          <div className="mb-2">
+            <h3 className="text-sm font-semibold">وسائل الدفع</h3>
+            <p className="mt-1 text-xs text-muted-foreground">اكتب المبلغ لكل وسيلة، أو اضغط «كامل» لتسجيل المبلغ كله عليها.</p>
           </div>
+          <div className="overflow-hidden rounded-xl border bg-card divide-y divide-border">
           {isLoading && (
             <div className="text-center text-xs text-slate-400 py-6">جاري تحميل وسائل الدفع...</div>
           )}
@@ -407,7 +411,7 @@ export default function PaymentModal({
             return (
               <div
                 key={method.code}
-                className="flex items-center gap-3 px-4 py-2 transition-colors hover:bg-muted/40"
+                className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40"
                 style={{ background: hasVal ? bgColor : undefined, boxShadow: hasVal ? `inset -3px 0 0 ${borderColor}` : undefined }}
               >
                 <div
@@ -450,11 +454,12 @@ export default function PaymentModal({
               </div>
             );
           })}
-        </div>
+          </div>
+        </section>
 
         {/* ── لوحة معالجة الرصيد المتبقي ── */}
         {showRemainingPanel && (
-          <div className="mx-4 mb-0 rounded-xl border-2 border-orange-300 bg-orange-50 overflow-hidden">
+          <div className="rounded-2xl border-2 border-orange-300 bg-orange-50 overflow-hidden">
             {/* رأس اللوحة */}
             <div className="flex items-center gap-2 px-4 py-2.5 bg-orange-100 border-b border-orange-200">
               <svg className="w-4 h-4 text-orange-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -535,6 +540,7 @@ export default function PaymentModal({
             </div>
           </div>
         )}
+        </div>
 
         {/* ── Actions ── */}
         <div className="px-4 py-3 border-t flex flex-row-reverse gap-2 bg-muted/30">
