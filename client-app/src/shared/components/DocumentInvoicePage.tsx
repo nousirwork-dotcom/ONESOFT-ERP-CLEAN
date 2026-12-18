@@ -1597,7 +1597,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                           ? "جاري تحميل الفروع..."
                           : branchesQuery.error || warehousesQuery.error || journalsQuery.error
                             ? "تعذّر تحميل الفروع"
-                            : "بدون اختيار"
+                            : <span className="purchase-empty-hint">بدون اختيار</span>
                       )}
                     </button>
                   )}
@@ -1671,7 +1671,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                       onDoubleClick={() => { setSupplierSearch(selectedSupplier?.name ?? ""); setSupplierPickerOpen(true); }}
                       title="اضغط لعرض الموردين، كليك يمين لفتح القائمة، ودبل كليك للبحث"
                     >
-                      {selectedSupplier?.name || partyName || "بدون اختيار"}
+                      {selectedSupplier?.name || partyName || <span className="purchase-empty-hint">بدون اختيار</span>}
                     </button>
                     {supplierPickerOpen && (
                       <div className="absolute right-0 z-50 mt-0 w-full overflow-hidden rounded border border-[#c8ad93] bg-[var(--tone-FFFDF8)] shadow-lg">
@@ -1733,7 +1733,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             <div className="purchase-header-column">
               {/* «بناءً على»: what the invoice comes from (a purchase order, a quote), and below it that document's number. */}
               <PurchaseField label="بناءً على">
-                <select value={basedOnType} aria-label="بناءً على" onChange={e => { setBasedOnType(e.target.value); if (!e.target.value) setBasedOnNum(""); }} className="classic-input w-full text-right">
+                <select value={basedOnType} aria-label="بناءً على" onChange={e => { setBasedOnType(e.target.value); if (!e.target.value) setBasedOnNum(""); }} className={`classic-input w-full text-right ${basedOnType ? "" : "purchase-empty-select"}`}>
                   <option value="">بدون</option>
                   {(config.basedOnOptions?.length ? config.basedOnOptions : [
                     { value: "purchase_order", label: "أمر شراء" }, { value: "purchase_quote", label: "عرض سعر مشتريات" },

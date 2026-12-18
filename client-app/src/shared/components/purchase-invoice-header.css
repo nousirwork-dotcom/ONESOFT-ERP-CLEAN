@@ -392,3 +392,15 @@
 .purchase-payment-hint { margin: 0; color: #766558; font-size: 11px; }
 .purchase-payment-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed #E1D8CC; }
 .purchase-payment-sum { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; }
+/* Empty boxes look empty: their hint («يظهر بعد اختيار الفرع»…) shows only on the box the user stands on or points at. */
+.purchase-body .purchase-field-control input::placeholder,
+.purchase-body .purchase-field-control textarea::placeholder { color: transparent !important; transition: color .12s; }
+.purchase-body .purchase-field-control input:focus::placeholder,
+.purchase-body .purchase-field-control input:hover::placeholder,
+.purchase-body .purchase-field-control textarea:focus::placeholder,
+.purchase-body .purchase-field-control textarea:hover::placeholder { color: #9a8878 !important; }
+.purchase-body .purchase-empty-hint { color: transparent; transition: color .12s; }
+.purchase-body button:hover .purchase-empty-hint, .purchase-body button:focus .purchase-empty-hint { color: #9a8878; }
+.purchase-body .purchase-empty-select { color: transparent !important; }
+.purchase-body .purchase-empty-select:hover, .purchase-body .purchase-empty-select:focus { color: #9a8878 !important; }
+.purchase-body .purchase-empty-select option { color: #241b15; }
