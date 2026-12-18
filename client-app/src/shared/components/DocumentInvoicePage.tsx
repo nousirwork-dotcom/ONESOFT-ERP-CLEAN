@@ -718,6 +718,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const salesCreateMutation = trpc.salesInvoices.create.useMutation({
     onSuccess: (data) => {
       void listQuery.refetch();
+      if ((data as any).invoiceNumber) setInvoiceNumber((data as any).invoiceNumber);
       const autoPosted = (data as any).isPosted === true;
       if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       toast.success(`✓ تم حفظ المستند ${data.invoiceNumber} بنجاح`, {
@@ -753,6 +754,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     onSuccess: (data) => {
       // The new invoice joins the list the arrows step through at once, not after the screen is opened again.
       void listQuery.refetch();
+      if (data.invoiceNumber) setInvoiceNumber(data.invoiceNumber);
       toast.success(`✓ تم حفظ المستند ${data.invoiceNumber} بنجاح`, {
         description: `الإجمالي: ${fmt(netTotal)} ${currency}${data.isPosted ? " — تم الترحيل تلقائياً ✓" : ""}`,
         duration: 5000,
@@ -1212,13 +1214,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     if (isPaid && !paidBy) { setShowPayment(true); return null; }
     const owed = paidBy?.ACCOUNT ?? 0;
     if (owed > 0.005 && !partyId) { toast.error(`السداد على حساب ${config.partyLabel} (آجل) يتطلب اختيار ${config.partyLabel}`); return null; }
-    let finalInvoiceNumber = invoiceNumber;
-    if (journalId && (config.docCategory !== "purchase" || savedInvoiceId === null)) {
-      try {
-        finalInvoiceNumber = await nextJournalNumberMutation.mutateAsync({ journalId });
-        setInvoiceNumber(finalInvoiceNumber);
-      } catch { toast.error("تعذّر حجز رقم المستند من الدفتر"); return null; }
-    }
+    // The number shown is the book's next one; saving takes it on the server (and shows the one taken).
+    const finalInvoiceNumber = invoiceNumber;
     // On account is owed, not paid.
     const isCash = paidBy ? owed <= 0.005 : paymentType === "cash";
     const paid      = paidBy ? fmt(netTotal - owed) : isCash ? fmt(netTotal) : fmt(paidAmount);

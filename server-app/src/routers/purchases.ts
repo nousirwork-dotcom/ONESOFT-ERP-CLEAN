@@ -17,6 +17,7 @@ import {
 } from '../schema.js';
 import { assertPurchaseLinked, writePurchaseAccountRows } from '../services/bookLinks.js';
 import { resolveInvoiceTaxItems, assertTaxMatchesLines } from '../lib/invoiceTaxValidation.js';
+import { reserveDocumentNumber } from '../services/PostingEngine.js';
 
 import { documentCurrency } from '../services/baseCurrency.js';
 import { purchaseLineNetCost, purchaseStockDirection } from '../services/costing.js';
@@ -381,6 +382,9 @@ export const purchasesRouter = router({
       const saved = await db.transaction(async (tx) => {
         await assertOpenDays(tx, orgId, invoiceData.invoiceDate);
         await assertFiscalDay(tx, orgId, invoiceData.invoiceDate);
+        // Taken here, not when the screen opened or a branch was chosen: what is not saved uses no number,
+        // and a save refused (closed day, tax…) rolls the book back with everything else.
+        if (invoiceData.journalId) invoiceData.invoiceNumber = (await reserveDocumentNumber(invoiceData.journalId, orgId, tx)).number;
         const [invoice] = await tx.insert(purchaseInvoices).values({
           ...invoiceData,
           ...(await documentCurrency(tx, orgId, invoiceData)),

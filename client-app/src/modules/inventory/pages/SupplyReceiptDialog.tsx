@@ -121,7 +121,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const { confirmOpen, requestClose, confirmSave, confirmDiscard, confirmCancel } = useUnsavedChangesGuard({ isDirty });
   const utils = trpc.useUtils();
   const usersQ = trpc.users.listBasic.useQuery(undefined, { enabled: open });
-  const reserveNumber = trpc.stockVouchers.reserveNumber.useMutation();
+
   const create = trpc.stockVouchers.create.useMutation({
     onSuccess: saved => {
       setIsDirty(false);
@@ -207,9 +207,11 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     if (!book && categories.length) return;
     setReserving(true);
     try {
-      const reserved = await reserveNumber.mutateAsync({ warehouseId: Number(value), type, journalId: book });
-      setDocumentNumber(reserved.voucherNumber); setJournalId(reserved.journalId);
-    } catch (e) { if (isReceipt) toast.error(e instanceof Error ? e.message : "تعذر حجز رقم السند"); }
+      // Shown, not taken: saving takes the book's number, so a voucher left unsaved uses none.
+      const preview = await utils.stockVouchers.previewNumber.fetch({ warehouseId: Number(value), type, journalId: book }, { staleTime: 0 });
+      if (!preview) throw new Error("لا يوجد دفتر سندات يدوي مرتبط بالمخزن المحدد. أضفه من الإعدادات");
+      setDocumentNumber(preview.voucherNumber); setJournalId(preview.journalId);
+    } catch (e) { if (isReceipt) toast.error(e instanceof Error ? e.message : "تعذر جلب رقم السند"); }
     finally { setReserving(false); }
   };
   const selectProduct = useCallback((index: number, product: Product) => {
@@ -325,10 +327,10 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const save = async () => {
     if (!warehouse) throw new Error(`اختر ${kind.from}`);
     if (type === "transfer" && !toWarehouseId) throw new Error("اختر المخزن المحوَّل إليه");
-    if (reserving) throw new Error("انتظر توليد رقم السند");
+    if (reserving) throw new Error("انتظر ظهور رقم السند");
     if (missingBook) throw new Error(`لا يوجد دفتر «${category}» لـ${warehouse.name}. أضفه من الإعدادات ← دفاتر المستندات`);
     // A receipt is numbered from its warehouse's book; an issue or a transfer without one, by the program.
-    if (isReceipt && (!documentNumber || (!journalId && !edited))) throw new Error("انتظر توليد رقم السند");
+    if (isReceipt && (!documentNumber || (!journalId && !edited))) throw new Error("انتظر ظهور رقم السند");
     const partial = lines.findIndex(line => !line.productId && lineHasContent(line));
     if (partial >= 0) throw new Error(`أكمل أو امسح بيانات السطر ${partial + 1}`);
     const savedLines = lines.filter((line): line is Line & { productId: number } => typeof line.productId === "number");
@@ -517,7 +519,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
               </select></Field>
               <Field label={kind.from} required><select value={warehouseId} disabled={!!edited} data-focused-entity-type="warehouse" data-focused-entity-id={warehouseId || undefined} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>{missingBook && <small role="alert" className="supply-receipt-missing-book">لا يوجد دفتر «{category}» لهذا المخزن</small>}</Field>
               {type === "transfer" && <Field label="إلى مخزن" required><select value={toWarehouseId} onChange={e => { setToWarehouseId(e.target.value); setIsDirty(true); }}><option value="">اختر المخزن</option>{warehouses.filter(w => String(w.id) !== warehouseId).map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>}
-              <Field label="رقم السند"><input readOnly value={reserving ? "جارٍ حجز الرقم..." : documentNumber || (warehouseId && !isReceipt ? "يُرقَّم عند الحفظ" : "يظهر بعد اختيار المخزن")} /></Field>
+              <Field label="رقم السند"><input readOnly value={reserving ? "جارٍ جلب الرقم..." : documentNumber || (warehouseId && !isReceipt ? "يُرقَّم عند الحفظ" : "يظهر بعد اختيار المخزن")} /></Field>
               <Field label="تاريخ التحرير" required><DateSegmentInput className="supply-receipt-date-field" standalone value={issueDate} onChange={v => { setIssueDate(v); setIsDirty(true); }} /></Field>
               {kind.basedOn.length > 0 && <><Field label="بناءً على"><select value={basedOn} onChange={e => { setBasedOn(e.target.value); setIsDirty(true); }}><option value="">بدون</option>{kind.basedOn.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
                <Field label="رقم المستند"><input value={sourceNumber} disabled={!basedOn} onChange={e => { setSourceNumber(e.target.value); setIsDirty(true); }} placeholder={basedOn ? "رقم المستند" : "اختر النوع أولًا"} /></Field></>}

@@ -44,6 +44,16 @@ export const stockVouchersRouter = router({
     .query(async ({ ctx, input }) => (await manualVoucherBooks(db, ctx.user.orgId, null, input.type))
       .map((book) => ({ id: book.id, name: book.name, prefix: book.numberPrefix ?? '', warehouseId: book.warehouseId, category: categoryOf(book) }))),
 
+  /** The number a new voucher of this warehouse's book would get: shown, not taken (saving takes it). */
+  previewNumber: protectedProcedure
+    .input(z.object({ warehouseId: z.number(), type: voucherType.default('receipt'), journalId: z.number().int().optional() }))
+    .query(async ({ ctx, input }) => {
+      const journal = await manualVoucherBook(db, ctx.user.orgId, input.warehouseId, input.type, input.journalId);
+      if (!journal) return null;
+      const seq = journal.currentSeq === 0 ? journal.firstNumber : Math.max(journal.currentSeq + journal.increment, journal.firstNumber);
+      return { journalId: journal.id, voucherNumber: `${journal.numberPrefix ?? ''}${journal.includeYear ? new Date().getFullYear() + '-' : ''}${String(seq).padStart(journal.numDigits ?? 6, '0')}` };
+    }),
+
   reserveNumber: protectedProcedure
     .input(z.object({ warehouseId: z.number(), type: voucherType.default('receipt'), journalId: z.number().int().optional() }))
     .mutation(async ({ ctx, input }) => {
@@ -203,10 +213,14 @@ export const stockVouchersRouter = router({
           await removeStockVoucherEffects(tx, replaced);
           await tx.delete(stockVoucherItems).where(eq(stockVoucherItems.voucherId, replaced.id));
         }
-        let voucherNumber = replaced?.voucherNumber ?? rest.voucherNumber;
+        // A new voucher with its book takes the book's number here, so one not saved, or refused, uses none.
+        let voucherNumber = replaced?.voucherNumber ?? (rest.sourceJournalId ? undefined : rest.voucherNumber);
         let sourceJournalId = replaced ? replaced.sourceJournalId : rest.sourceJournalId ?? null;
         // A book sent with a new voucher is one of the warehouse's manual books of its type.
         if (!replaced && sourceJournalId) await manualVoucherBook(tx, ctx.user.orgId, rest.warehouseId, rest.type, sourceJournalId);
+        if (!voucherNumber && sourceJournalId) {
+          voucherNumber = (await reserveDocumentNumber(sourceJournalId, ctx.user.orgId, tx)).number;
+        }
         if (!voucherNumber) {
           const book = await manualVoucherBook(tx, ctx.user.orgId, rest.warehouseId, rest.type);
           if (book) {

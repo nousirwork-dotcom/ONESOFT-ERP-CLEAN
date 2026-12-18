@@ -270,8 +270,10 @@ export async function reserveDocumentNumber(
   orgId: number,
   tx: DbClient,
 ): Promise<{ number: string; journal: typeof documentJournals.$inferSelect }> {
+  // The same next number the screens preview (documentJournals.previewNextNumber): a book not used yet starts at its first number.
   const [journal] = await tx.update(documentJournals)
-    .set({ currentSeq: sql`${documentJournals.currentSeq} + ${documentJournals.increment}` })
+    .set({ currentSeq: sql`CASE WHEN ${documentJournals.currentSeq} = 0 THEN ${documentJournals.firstNumber}
+      ELSE GREATEST(${documentJournals.currentSeq} + ${documentJournals.increment}, ${documentJournals.firstNumber}) END` })
     .where(and(eq(documentJournals.id, journalId), eq(documentJournals.orgId, orgId), eq(documentJournals.isActive, true)))
     .returning();
   if (!journal) throw new Error('دفتر المستند الناتج غير موجود أو غير فعال');
