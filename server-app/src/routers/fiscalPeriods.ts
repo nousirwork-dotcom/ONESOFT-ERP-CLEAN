@@ -111,7 +111,7 @@ export const fiscalPeriodsRouter = router({
     for (const row of opened.slice(index, Math.max(chosenCount, index + 1))) {
       const changed = row === opened[index];
       const to = changed ? input.to : row.to === moveDay(row.from, 1, -1) ? moveDay(start, 1, -1) : row.to;
-      const name = changed ? '' : ` اللي بعدها (تنتهي ${to})`;
+      const name = changed ? '' : ` التالية (تنتهي في ${to})`;
       if (to <= start) throw refuse(`يجب أن تكون نهاية السنة${name} بعد بدايتها ${start}`);
       if (to >= moveDay(start, 0, 550)) throw refuse(`لا يجوز أن تزيد السنة${name} على 18 شهرًا`);
       ends.push(to);
