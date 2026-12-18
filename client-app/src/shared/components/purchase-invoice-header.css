@@ -342,3 +342,45 @@
 .purchase-body .purchase-header-column,
 .purchase-body .purchase-header-column:last-child { padding: 8px 10px 4px; }
 .purchase-body .purchase-field-row { margin-bottom: 4px; }
+/* All three cards whole at the window's size: tighter rows and a one-line note. */
+.purchase-body .purchase-header-columns { gap: 6px; }
+.purchase-body .purchase-header-column,
+.purchase-body .purchase-header-column:last-child { padding: 6px 8px 2px; }
+.purchase-body .purchase-field-row { margin-bottom: 3px; }
+.purchase-body .purchase-field-control input,
+.purchase-body .purchase-field-control select,
+.purchase-body .purchase-field-control button,
+.purchase-body .purchase-field-control textarea { min-height: 24px; height: 24px; padding-block: 1px; }
+/* The cards run the window's height; the lines and their totals share the rest. */
+.purchase-body { flex: 1; min-height: 0; padding-bottom: 6px; }
+.purchase-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.purchase-main > div:first-child { border: 1px solid var(--purchase-border); border-radius: 10px; }
+.purchase-main > .purchase-sales-like-totals { border: 0; padding: 0; background: transparent; }
+/* The lines' header in the cards' shade: dark text, a thin rule under it. */
+.purchase-grid-head .inv-th {
+  border-color: var(--tone-E1D8CC, #E1D8CC);
+  border-bottom: 2px solid #c8ad93;
+  color: #4b3424;
+}
+/* The cards' values: a readable size, in the middle of their boxes; the date's three parts too. */
+.purchase-body .purchase-field-control input,
+.purchase-body .purchase-field-control select,
+.purchase-body .purchase-field-control button,
+.purchase-body .purchase-field-control textarea {
+  height: 26px;
+  min-height: 26px;
+  font-size: 13px !important;
+  text-align: center !important;
+  text-align-last: center;
+}
+.purchase-body [data-ui="date-field"] { justify-content: center; height: 26px; }
+.purchase-body [data-ui="date-field"] input { font-size: 13px !important; text-align: center !important; }
+.purchase-body [data-ui="date-field"] span { font-size: 12px !important; }
+/* Where the invoice stands, and the chosen supplier's facts. */
+.purchase-status { margin-bottom: 6px; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; text-align: center; border: 1px solid; }
+.purchase-status-new { background: #EFF6FF; border-color: #BFDBFE; color: #1D4ED8; }
+.purchase-status-draft { background: #F3F4F6; border-color: #D1D5DB; color: #4B5563; }
+.purchase-status-saved { background: #FFFBEB; border-color: #FCD34D; color: #92400E; }
+.purchase-status-posted { background: #ECFDF5; border-color: #6EE7B7; color: #065F46; }
+.purchase-status-cancelled { background: #FEF2F2; border-color: #FCA5A5; color: #991B1B; }
+.purchase-supplier-facts { display: flex; justify-content: space-between; gap: 6px; margin: -1px 0 5px; padding: 2px 6px; border-radius: 6px; background: var(--tone-F8F1E8, #F8F1E8); color: #5b4636; font-size: 11px; }

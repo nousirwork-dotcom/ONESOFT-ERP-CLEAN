@@ -323,6 +323,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   const [newSupplierPhone, setNewSupplierPhone] = useState("");
   const [newSupplierEmail, setNewSupplierEmail] = useState("");
   const [newSupplierAddress, setNewSupplierAddress] = useState("");
+  /** An organization's: its tax number (required), commercial register and national address, as the customer's. */
+  const NO_SUPPLIER_ORG = { taxNumber: "", registrationNumber: "", shortAddress: "", city: "", building: "", additional: "", postal: "" };
+  const [newSupplierOrg, setNewSupplierOrg] = useState(NO_SUPPLIER_ORG);
   const purchaseBranchMenuRef = useRef<HTMLDivElement>(null);
   const purchaseBranchInputRef = useRef<HTMLInputElement>(null);
 
@@ -398,6 +401,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       toast.error("اسم المورد مطلوب");
       return;
     }
+    const org = newSupplierType === "organization";
+    if (org && !newSupplierOrg.taxNumber.trim()) { toast.error("الرقم الضريبي مطلوب للمؤسسات"); return; }
+    // A supplier has one address: an organization's national address is written into it, part by part.
+    const national = [newSupplierOrg.shortAddress && `العنوان المختصر ${newSupplierOrg.shortAddress}`, newSupplierOrg.city, newSupplierOrg.building && `مبنى ${newSupplierOrg.building}`,
+      newSupplierOrg.additional && `الرقم الفرعي ${newSupplierOrg.additional}`, newSupplierOrg.postal && `الرمز البريدي ${newSupplierOrg.postal}`].filter(Boolean).join("، ");
     try {
       const created = await createSupplierMutation.mutateAsync({
         name,
@@ -405,7 +413,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         supplierType: newSupplierType,
         phone: newSupplierPhone.trim() || undefined,
         email: newSupplierEmail.trim() || undefined,
-        address: newSupplierAddress.trim() || undefined,
+        address: (org ? national : newSupplierAddress.trim()) || undefined,
+        taxNumber: org ? newSupplierOrg.taxNumber.trim() : undefined,
+        registrationNumber: org ? newSupplierOrg.registrationNumber.trim() || undefined : undefined,
       });
       await utils.suppliers.list.invalidate();
       setPartyId(created.id);
@@ -418,6 +428,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       setNewSupplierPhone("");
       setNewSupplierEmail("");
       setNewSupplierAddress("");
+      setNewSupplierOrg(NO_SUPPLIER_ORG);
       toast.success("تم إضافة المورد واختياره");
     } catch {
       // mutation يعرض رسالة الخطأ عبر onError
@@ -425,6 +436,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   }, [
     createSupplierMutation,
     newSupplierAddress,
+    newSupplierOrg,
     newSupplierEmail,
     newSupplierName,
     newSupplierType,
@@ -1207,7 +1219,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     }));
     const common = {
       invoiceNumber: finalInvoiceNumber, invoiceType: config.invoiceType, invoiceDate,
-      dueDate: dueDate || undefined, warehouseId: warehouseId ?? undefined,
+      dueDate: dueDate || (config.docCategory === "purchase" ? invoiceDate : undefined), warehouseId: warehouseId ?? undefined,
       journalId: journalId ?? undefined, currency, exchangeRate,
       subtotal: fmt(subtotal), discountAmount: fmt(totalDiscount),
       taxAmount: fmt(totalTax), total: fmt(netTotal),
@@ -1301,7 +1313,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       invoiceNumber: `DRAFT-${Date.now()}`,
       invoiceType: config.invoiceType,
       invoiceDate,
-      dueDate: dueDate || undefined,
+      dueDate: dueDate || (config.docCategory === "purchase" ? invoiceDate : undefined),
       warehouseId: warehouseId ?? undefined,
       journalId: journalId ?? undefined,
       currency,
@@ -1363,6 +1375,12 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     isSaving: navIsSavingDraft,
     isLoading: navIsLoading,
   } = navigation;
+  const [slowNavLoad, setSlowNavLoad] = useState(false);
+  useEffect(() => {
+    if (!navIsLoading) { setSlowNavLoad(false); return; }
+    const timer = setTimeout(() => setSlowNavLoad(true), 300);
+    return () => clearTimeout(timer);
+  }, [navIsLoading]);
 
   // ── Unified Toolbar ──────────────────────────────────────────────────────────
   const _tbRef = useRef<any>({});
@@ -1431,7 +1449,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "var(--tone-F7F2E9)" : "var(--background)" }}
       dir="rtl"
     >
-      {navIsLoading && (
+      {slowNavLoad && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/85 backdrop-blur-[1px]">
           <div className="rounded-md border border-slate-200 bg-white px-5 py-3 text-[12px] text-slate-500 shadow-sm">
             جاري تحميل المستند…
@@ -1485,6 +1503,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           >
             {/* العمود الأول من اليمين: بيانات المستند */}
             <div className="purchase-header-column">
+              {(() => {
+                const [text, tone] = savedInvoiceId === null ? ["فاتورة جديدة — لم تُحفظ", "new"]
+                  : documentStatus === "cancelled" ? ["ملغاة", "cancelled"]
+                  : isPosted ? ["مرحّلة", "posted"]
+                  : documentStatus === "draft" ? ["مسودة", "draft"]
+                  : ["محفوظة — غير مرحّلة", "saved"];
+                return <div className={`purchase-status purchase-status-${tone}`} role="status">{text}</div>;
+              })()}
               <PurchaseField label="الفرع">
                 <div
                   ref={purchaseBranchMenuRef}
@@ -1561,7 +1587,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               </PurchaseField>
               <PurchaseField label="رقم المستند">
                 <input
-                  value={branchId ? invoiceNumber : ""}
+                  value={branchId || journalId || savedInvoiceId ? invoiceNumber : ""}
                   readOnly
                   placeholder="يظهر بعد اختيار الفرع"
                   className="classic-input w-full text-center font-bold"
@@ -1570,7 +1596,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               </PurchaseField>
               <PurchaseField label="المخزن">
                 <input
-                  value={branchId ? warehouseDisplayName : ""}
+                  value={branchId || journalId || savedInvoiceId ? warehouseDisplayName : ""}
                   readOnly
                   placeholder="يحدد تلقائيًا من الفرع"
                   className="classic-input w-full"
@@ -1581,7 +1607,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 <DateSegmentInput value={invoiceDate} onChange={setInvoiceDate} standalone className="classic-input w-full" />
               </PurchaseField>
               <PurchaseField label="تاريخ الاستحقاق">
-                <DateSegmentInput value={dueDate} onChange={setDueDate} standalone className="classic-input w-full" />
+                <DateSegmentInput value={dueDate || invoiceDate} onChange={setDueDate} standalone className="classic-input w-full" />
               </PurchaseField>
             </div>
 
@@ -1601,7 +1627,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                       onDoubleClick={() => { setSupplierSearch(selectedSupplier?.name ?? ""); setSupplierPickerOpen(true); }}
                       title="اضغط لعرض الموردين، كليك يمين لفتح القائمة، ودبل كليك للبحث"
                     >
-                      {selectedSupplier?.name || "بدون اختيار"}
+                      {selectedSupplier?.name || partyName || "بدون اختيار"}
                     </button>
                     {supplierPickerOpen && (
                       <div className="absolute right-0 z-50 mt-0 w-full overflow-hidden rounded border border-[#c8ad93] bg-[var(--tone-FFFDF8)] shadow-lg">
@@ -1645,6 +1671,12 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   >+</button>
                 </div>
               </PurchaseField>
+              {selectedSupplier && (
+                <div className="purchase-supplier-facts">
+                  <span>الرقم الضريبي: <b dir="ltr">{(selectedSupplier as any).taxNumber || "—"}</b></span>
+                  <span>الرصيد: <b dir="ltr">{Number((selectedSupplier as any).balance ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
+                </div>
+              )}
               <PurchaseField label="رقم فاتورة المورد">
                 <input value={supplierInvoiceNumber} onChange={e => setSupplierInvoiceNumber(e.target.value)} className="classic-input w-full" />
               </PurchaseField>
@@ -1655,11 +1687,23 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
 
             {/* العمود الثالث من اليمين: المرجع والعملة والضريبة */}
             <div className="purchase-header-column">
+              {/* «بناءً على»: what the invoice comes from (a purchase order, a quote), and below it that document's number. */}
               <PurchaseField label="بناءً على">
-                <input disabled className="classic-input w-full" placeholder="—" />
+                <select value={basedOnType} aria-label="بناءً على" onChange={e => { setBasedOnType(e.target.value); if (!e.target.value) setBasedOnNum(""); }} className="classic-input w-full text-right">
+                  <option value="">بدون</option>
+                  {(config.basedOnOptions?.length ? config.basedOnOptions : [
+                    { value: "purchase_order", label: "أمر شراء" }, { value: "purchase_quote", label: "عرض سعر مشتريات" },
+                    { value: "purchase_invoice", label: "فاتورة مشتريات" }, { value: "purchase_return", label: "مردود مشتريات" },
+                    { value: "sales_invoice", label: "فاتورة مبيعات" }, { value: "sales_order", label: "أمر بيع" }, { value: "sales_return", label: "مردود مبيعات" },
+                    { value: "stock_transfer", label: "سند تحويل مخزني" }, { value: "stock_receipt", label: "سند توريد (إضافة)" }, { value: "stock_issue", label: "سند صرف مخزني" },
+                    { value: "production_order", label: "أمر تصنيع" }, { value: "other", label: "مستند آخر" },
+                  ])
+                    .map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
               </PurchaseField>
               <PurchaseField label="رقم المستند">
-                <input value={basedOnNum} onChange={e => setBasedOnNum(e.target.value)} className="classic-input w-full" placeholder="رقم المستند..." />
+                <input value={basedOnNum} onChange={e => setBasedOnNum(e.target.value)} disabled={!basedOnType} aria-label="رقم المستند المبني عليه"
+                  className="classic-input w-full" placeholder={basedOnType ? "اكتب رقم المستند" : "اختر «بناءً على» أولًا"} />
               </PurchaseField>
               <PurchaseField label="العملة">
                 <ContextSelectInput
@@ -2024,18 +2068,18 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         )}
       </div>
 
+      {/* The lines and the totals under them, beside the cards (purchases); as they were elsewhere. */}
+      <div className={config.docCategory === "purchase" ? "purchase-main" : "contents"}>
       {/* ── Lines Table: room for five lines even with one (three on short screens, so the totals stay in view), as the journal entry ─────── */}
       <div className="flex-1 overflow-auto bg-white border-b border-[#b0a89a]" style={{ minHeight: "max(calc(var(--app-table-row-height, 34px) * 2.5 + 40px), min(calc(var(--app-table-row-height, 34px) * 5 + 40px), calc(100vh - 630px)))" }}>
         <table className="w-full border-collapse" style={{ fontSize: config.docCategory === "purchase" ? "13px" : "12px" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup hidden={gridCols.hidden} />
           <thead className="sticky top-0 z-10">
-            <tr data-ui="grid-head" style={{
-              background: config.docCategory === "purchase"
-                ? "linear-gradient(to bottom, #6b7075, #4d5257)"
-                : `linear-gradient(to bottom, ${themeColor}, #365E80)`,
-              color: "#fff",
-            }}>
+            <tr data-ui="grid-head" className={config.docCategory === "purchase" ? "purchase-grid-head" : undefined} style={config.docCategory === "purchase"
+              // Purchases: the cards' own calm shade, as the stock vouchers' grid, not a dark bar.
+              ? { background: "var(--tone-EDE7DF, #EDE7DF)", color: "#4b3424" }
+              : { background: `linear-gradient(to bottom, ${themeColor}, #365E80)`, color: "#fff" }}>
                <th className="inv-th text-center">#</th>
               <th className="inv-th">الصنف</th>
               <th className="inv-th text-center">الكمية</th>
@@ -2162,7 +2206,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                 </td>
               </tr>
             ))}
-            {Array.from({ length: Math.max(0, 5 - lines.length) }, (_, i) => (
+            {Array.from({ length: Math.max(0, (config.docCategory === "purchase" ? 0 : 5) - lines.length) }, (_, i) => (
               <tr key={`empty-${i}`} className="inv-empty-row" aria-hidden="true">
                 <td className="inv-td" />
                 <td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" />
@@ -2182,21 +2226,27 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           </button>
         </div>
       </div>
-      </div>
 
       {/* ── Totals / payment summary ─────────────────────────────────────── */}
       {config.docCategory === "purchase" ? (
         <div className="purchase-sales-like-totals" dir="rtl">
           <div className="purchase-total-group">
-            <span>إجمالي قبل الخصم</span><strong>{fmt(subtotal)}</strong>
-            <span>إجمالي الخصم</span><strong className="purchase-negative">{fmt(totalDiscount)}</strong>
-            <span>إجمالي بعد الخصم</span><strong>{fmt(subtotal - totalDiscount)}</strong>
-            <span>إجمالي الضريبة</span><strong>{fmt(totalTax)}</strong>
-            <span>صافي الفاتورة</span><strong>{fmt(netTotal)}</strong>
+            {(() => {
+              const used = lines.filter(line => line.productId || line.productName.trim());
+              const money2 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              return <>
+                <span>عدد الأصناف</span><strong>{used.length}</strong>
+                <span>إجمالي الكمية</span><strong>{used.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0).toLocaleString("en-US", { maximumFractionDigits: 3 })}</strong>
+                <span>إجمالي قبل الخصم</span><strong>{money2(subtotal)}</strong>
+                <span>إجمالي الخصم</span><strong className="purchase-negative">{money2(totalDiscount)}</strong>
+                <span>إجمالي بعد الخصم</span><strong>{money2(subtotal - totalDiscount)}</strong>
+                <span>إجمالي الضريبة</span><strong>{money2(totalTax)}</strong>
+              </>;
+            })()}
           </div>
           <div className="purchase-net-total">
             <span>صافي الفاتورة</span>
-            <strong>{fmt(netTotal)}</strong>
+            <strong>{netTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             <small>{money.name}{money.isForeign && ` = ${fmt(netTotal * money.rate)} ${money.base}`}</small>
           </div>
         </div>
@@ -2235,6 +2285,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           </div>
         </div>
       )}
+      </div>
+      </div>
 
       {/* ── Styles ────────────────────────────────────────────────────────── */}
        <style>{`
@@ -2282,120 +2334,67 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         />
       )}
 
+      {/* ── نافذة إضافة مورد جديد: مثل نافذة العميل في فاتورة المبيعات ── */}
       {config.docCategory === "purchase" && showAddSupplier && (
-        <div
-          className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/40"
-          onMouseDown={event => {
-            if (event.target === event.currentTarget) setShowAddSupplier(false);
-          }}
-        >
-          <div
-            dir="rtl"
-            className="w-[430px] max-w-[95vw] rounded border-2 border-[#9d9d9d] bg-[#f4f4f4] shadow-2xl"
-            role="dialog"
-            aria-modal="true"
-            aria-label="إضافة مورد"
-          >
-            <div className="flex items-center justify-between bg-[#8a5a2b] px-3 py-2 text-white">
-              <strong className="text-sm">إضافة مورد جديد</strong>
-              <button
-                type="button"
-                className="text-lg leading-none"
-                onClick={() => setShowAddSupplier(false)}
-                aria-label="إغلاق"
-              >
-                ×
-              </button>
+        <>
+          <div className="fixed inset-0 z-[10000]" style={{ background: "rgba(0,0,0,0.45)" }} onClick={() => setShowAddSupplier(false)} />
+          <div role="dialog" aria-modal="true" aria-label="إضافة مورد جديد" dir="rtl" className="fixed z-[10001] overflow-hidden rounded-lg bg-white"
+            style={{ top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 380, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "1px solid #d1d5db" }}
+            onKeyDown={e => { if (e.key === "Escape") setShowAddSupplier(false); }}>
+            <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#8a5a2b" }}>
+              <span className="text-[13px] font-bold text-white">إضافة مورد جديد</span>
+              <button type="button" aria-label="إغلاق" onClick={() => setShowAddSupplier(false)} style={{ color: "rgba(255,255,255,0.8)", fontSize: 16, lineHeight: 1 }}>✕</button>
             </div>
-            <div className="grid gap-2 p-3">
-              <label className="text-xs font-bold text-[#4b3424]">
-                اسم المورد *
-                <input
-                  autoFocus
-                  value={newSupplierName}
-                  onChange={event => setNewSupplierName(event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === "Enter") void createSupplierFromInvoice();
-                  }}
-                  className="classic-input mt-1 w-full"
-                  placeholder="اكتب اسم المورد"
-                />
-              </label>
-              <div className="text-xs font-bold text-[#4b3424]">
-                نوع المورد
-                <div className="mt-1 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setNewSupplierType("individual")}
-                    className={`flex-1 rounded border px-3 py-1.5 text-xs font-bold ${
-                      newSupplierType === "individual"
-                        ? "border-[#8a5a2b] bg-[var(--tone-EADBC9)] text-[#4b3424]"
-                        : "border-gray-300 bg-white text-gray-600"
-                    }`}
-                  >
-                    فرد
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewSupplierType("organization")}
-                    className={`flex-1 rounded border px-3 py-1.5 text-xs font-bold ${
-                      newSupplierType === "organization"
-                        ? "border-[#8a5a2b] bg-[var(--tone-EADBC9)] text-[#4b3424]"
-                        : "border-gray-300 bg-white text-gray-600"
-                    }`}
-                  >
-                    مؤسسة
-                  </button>
+            <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto px-4 py-4">
+              <div className="flex items-center gap-2 rounded px-3 py-2" style={{ background: "#FBF3E8", border: "1px solid #E2C9A8" }}>
+                <span className="text-[11px] font-bold text-[#8a5a2b]">كود المورد:</span>
+                <span className="mr-auto text-[10px] text-slate-500">(يُحدَّد تلقائياً من دفتر التكويد عند الحفظ)</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-bold text-gray-600">نوع المورد</label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => { setNewSupplierType("individual"); setNewSupplierOrg(NO_SUPPLIER_ORG); }} className="flex-1 rounded py-1.5 text-[12px] font-bold transition-colors"
+                    style={{ background: newSupplierType === "individual" ? "#15803D" : "#F3F4F6", color: newSupplierType === "individual" ? "white" : "#374151", border: `1px solid ${newSupplierType === "individual" ? "#15803D" : "#D1D5DB"}` }}>🧾 فرد</button>
+                  <button type="button" onClick={() => setNewSupplierType("organization")} className="flex-1 rounded py-1.5 text-[12px] font-bold transition-colors"
+                    style={{ background: newSupplierType === "organization" ? "#1D4ED8" : "#F3F4F6", color: newSupplierType === "organization" ? "white" : "#374151", border: `1px solid ${newSupplierType === "organization" ? "#1D4ED8" : "#D1D5DB"}` }}>📋 مؤسسة (ضريبية)</button>
                 </div>
               </div>
-              <label className="text-xs font-bold text-[#4b3424]">
-                الهاتف
-                <input
-                  value={newSupplierPhone}
-                  onChange={event => setNewSupplierPhone(event.target.value)}
-                  className="classic-input mt-1 w-full"
-                  placeholder="رقم الهاتف"
-                />
-              </label>
-              <label className="text-xs font-bold text-[#4b3424]">
-                البريد الإلكتروني
-                <input
-                  type="email"
-                  value={newSupplierEmail}
-                  onChange={event => setNewSupplierEmail(event.target.value)}
-                  className="classic-input mt-1 w-full"
-                  placeholder="example@domain.com"
-                />
-              </label>
-              <label className="text-xs font-bold text-[#4b3424]">
-                العنوان
-                <input
-                  value={newSupplierAddress}
-                  onChange={event => setNewSupplierAddress(event.target.value)}
-                  className="classic-input mt-1 w-full"
-                  placeholder="عنوان المورد"
-                />
-              </label>
-              <div className="mt-2 flex justify-start gap-2">
-                <button
-                  type="button"
-                  disabled={createSupplierMutation.isPending}
-                  onClick={() => void createSupplierFromInvoice()}
-                  className="rounded border border-[#70471f] bg-[#8a5a2b] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  {createSupplierMutation.isPending ? "جاري الحفظ..." : "حفظ واختيار"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAddSupplier(false)}
-                  className="rounded border border-gray-400 bg-white px-4 py-1.5 text-xs font-bold text-gray-700"
-                >
-                  إلغاء
-                </button>
-              </div>
+              <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">{newSupplierType === "organization" ? "اسم المؤسسة" : "اسم المورد"} <span className="text-red-500">*</span></label>
+                <input autoFocus value={newSupplierName} onChange={e => setNewSupplierName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void createSupplierFromInvoice(); }}
+                  className="classic-input w-full" placeholder={newSupplierType === "organization" ? "اسم الشركة أو المؤسسة..." : "أدخل اسم المورد..."} style={{ height: "28px", fontSize: "13px" }} /></div>
+                <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">رقم الجوال</label>
+                  <input value={newSupplierPhone} onChange={e => setNewSupplierPhone(e.target.value)} className="classic-input w-full" placeholder="05xxxxxxxx" style={{ height: "28px" }} /></div>
+                <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">البريد الإلكتروني</label>
+                  <input value={newSupplierEmail} onChange={e => setNewSupplierEmail(e.target.value)} className="classic-input w-full" placeholder="example@domain.com" style={{ height: "28px" }} /></div>
+              {newSupplierType === "individual" ? (
+                <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">العنوان</label>
+                  <input value={newSupplierAddress} onChange={e => setNewSupplierAddress(e.target.value)} className="classic-input w-full" placeholder="العنوان..." style={{ height: "28px" }} /></div>
+              ) : (<>
+                <div className="flex flex-col gap-1"><label className="text-[11px] font-bold" style={{ color: "#DC2626" }}>الرقم الضريبي <span className="text-red-500">*</span></label>
+                  <input value={newSupplierOrg.taxNumber} onChange={e => setNewSupplierOrg(o => ({ ...o, taxNumber: e.target.value }))} className="classic-input w-full" placeholder="3xxxxxxxxxxxxxxxxx"
+                    style={{ height: "28px", borderColor: newSupplierOrg.taxNumber.trim() ? "#86EFAC" : "#FCA5A5", background: newSupplierOrg.taxNumber.trim() ? "#F0FDF4" : "#FFF5F5" }} /></div>
+                <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">رقم السجل التجاري</label>
+                  <input value={newSupplierOrg.registrationNumber} onChange={e => setNewSupplierOrg(o => ({ ...o, registrationNumber: e.target.value }))} className="classic-input w-full" placeholder="1010xxxxxx" style={{ height: "28px" }} /></div>
+                <div className="flex gap-2"><div className="flex flex-1 flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">العنوان المختصر</label>
+                    <input value={newSupplierOrg.shortAddress} onChange={e => setNewSupplierOrg(o => ({ ...o, shortAddress: e.target.value }))} className="classic-input w-full" placeholder="مثال: ABCD" style={{ height: "28px" }} /></div>
+                  <div className="flex flex-1 flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">المدينة</label>
+                    <input value={newSupplierOrg.city} onChange={e => setNewSupplierOrg(o => ({ ...o, city: e.target.value }))} className="classic-input w-full" placeholder="الرياض" style={{ height: "28px" }} /></div></div>
+                <div className="flex gap-2"><div className="flex flex-1 flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">رقم المبنى</label>
+                    <input value={newSupplierOrg.building} onChange={e => setNewSupplierOrg(o => ({ ...o, building: e.target.value }))} className="classic-input w-full" placeholder="1234" style={{ height: "28px" }} /></div>
+                  <div className="flex flex-1 flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">الرقم الفرعي</label>
+                    <input value={newSupplierOrg.additional} onChange={e => setNewSupplierOrg(o => ({ ...o, additional: e.target.value }))} className="classic-input w-full" placeholder="5678" style={{ height: "28px" }} /></div></div>
+                <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">الرمز البريدي</label>
+                  <input value={newSupplierOrg.postal} onChange={e => setNewSupplierOrg(o => ({ ...o, postal: e.target.value }))} className="classic-input w-full" placeholder="12345" style={{ height: "28px" }} /></div>
+              </>)}
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3" style={{ borderTop: "1px solid #e5e7eb", background: "#f9fafb" }}>
+              <button type="button" onClick={() => setShowAddSupplier(false)} className="rounded px-4 py-1.5 text-[12px] font-medium" style={{ background: "#e5e7eb", color: "#374151" }}>إلغاء</button>
+              <button type="button" onClick={() => void createSupplierFromInvoice()} disabled={!newSupplierName.trim() || createSupplierMutation.isPending}
+                className="rounded px-4 py-1.5 text-[12px] font-bold" style={{ background: newSupplierName.trim() ? "#8a5a2b" : "#9ca3af", color: "white", opacity: createSupplierMutation.isPending ? 0.7 : 1 }}>
+                {createSupplierMutation.isPending ? "جاري الحفظ..." : "✓ حفظ المورد واختياره"}</button>
             </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* ── Print Modal (Purchase Invoice / Sales Return) ──────────────────── */}
