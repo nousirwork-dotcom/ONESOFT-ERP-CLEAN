@@ -14,8 +14,8 @@ const CONFIG: DocPageConfig = {
   themeColor: "#C0392B",
 };
 
-export default function PurchaseReturnPage() {
+export default function PurchaseReturnPage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void }) {
   return (
-    <DocumentInvoicePage config={CONFIG} />
+    <DocumentInvoicePage {...props} config={CONFIG} />
   );
 }

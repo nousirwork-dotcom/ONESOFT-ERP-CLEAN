@@ -1020,14 +1020,15 @@ export function PurchaseSuppliersPage() {
 export function PurchaseSupplierGroupsPage() {
   return <div className="h-full overflow-auto p-5" dir="rtl"><SupplierGroupsPage /></div>;
 }
+// Opened as a window over the screen, the size of the purchase invoice's, as every document of purchases.
 export function PurchaseOrdersPage() {
-  return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><PurchaseOrderPage /></div>;
+  return <DocumentWindow title="أمر شراء">{(props) => <PurchaseOrderPage {...props} />}</DocumentWindow>;
 }
 export function PurchaseInvoicesPage() {
   return <DocumentWindow title="فاتورة مشتريات">{(props) => <PurchaseInvoicePage {...props} />}</DocumentWindow>;
 }
 export function PurchaseReturnsPage() {
-  return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><PurchaseReturnPage /></div>;
+  return <DocumentWindow title="مردود مشتريات">{(props) => <PurchaseReturnPage {...props} />}</DocumentWindow>;
 }
 export function PurchaseRptSupplierPage() {
   return <div className="h-full overflow-auto p-5" dir="rtl"><ReportBySupplier /></div>;
