@@ -9,6 +9,7 @@ import { currentDatabase } from '../db.js';
 import { databases, defaultDatabase, databaseState } from '../lib/databases.js';
 import { archiveDatabase, createDatabase, databaseFromArchive, databaseSizes, removeFromList, renameDatabase, setDefaultDatabase } from '../lib/databaseManager.js';
 import { listBackups } from '../services/backups.js';
+import { deviceDatabases, setDeviceDatabases } from '../lib/databaseChoice.js';
 import { logger } from '../logger.js';
 
 const login = z.object({ user: z.string().trim().min(1).max(63), password: z.string().max(200) });
@@ -60,6 +61,17 @@ export const databasesRouter = router({
     try { setDefaultDatabase(input.key); } catch (error) { refuse(error); }
     audit(ctx, 'default', input.key);
     return { ok: true };
+  }),
+
+  /** «القواعد الظاهرة على هذا الجهاز»: the sign-in list of the device this is done on. */
+  device: adminProcedure.query(({ ctx }) => ({ keys: deviceDatabases(ctx.req) })),
+  setDevice: adminProcedure.input(z.object({ keys: z.array(key).max(200) })).mutation(({ ctx, input }) => {
+    const known = new Set(databases().map((d) => d.key));
+    const keys = [...new Set(input.keys)].filter((k) => known.has(k));
+    if (keys.length === 0) refuse(new Error('اختر قاعدة واحدة على الأقل'));
+    setDeviceDatabases(ctx.req, ctx.res, keys);
+    audit(ctx, 'device list', keys.join(','));
+    return { keys };
   }),
 
   remove: adminProcedure.input(z.object({ key })).mutation(async ({ ctx, input }) => {

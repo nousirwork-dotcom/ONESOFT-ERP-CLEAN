@@ -1,4 +1,4 @@
-import { DatabasePicker } from "./DatabasePicker";
+import { DatabaseMenuArea } from "./DatabasePicker";
 import { isPosApp } from '@/shared/lib/posApp';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trpc } from '@/shared/lib/trpc';
@@ -379,15 +379,20 @@ function LoginForm({
     <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 300 }}>
 
       {/* كارت المؤسسة — للقراءة فقط (يظهر فقط عند توفر كود المؤسسة) */}
-      {orgCode && (
-        <OrgInfoCard
-          orgName={orgName}
-          orgCode={orgCode}
-          licenseId={licenseId}
-          isTrial={isTrial}
-          onRequestChangeOrg={onRequestChangeOrg}
-        />
-      )}
+      {/* Several databases: the card names the chosen one, and a right-click on it lists them all. */}
+      <DatabaseMenuArea>
+        {(db) => (orgCode ? (
+          <OrgInfoCard
+            orgName={db.several && db.current ? db.current.label : orgName}
+            orgCode={orgCode}
+            licenseId={licenseId}
+            isTrial={isTrial}
+            onRequestChangeOrg={onRequestChangeOrg}
+          />
+        ) : db.several && db.current ? (
+          <div style={{ textAlign: 'center', fontWeight: 800, fontSize: 15, padding: '8px 0' }}>{db.current.label}</div>
+        ) : null)}
+      </DatabaseMenuArea>
 
       {error && (
         <div style={{
@@ -718,8 +723,6 @@ export default function LoginPage() {
                     orgName={licCtxQ.data?.orgName ?? licCtxQ.data?.orgCode ?? ''}
                   />
                 ) : (
-                  <>
-                  <DatabasePicker />
                   <LoginForm
                     onSuccess={handleLoginSuccess}
                     utils={utils}
@@ -731,7 +734,6 @@ export default function LoginPage() {
                     onForgotPassword={() => setShowForgotPassword(true)}
                     loginMethod={loginSettingsQ.data?.loginMethod}
                   />
-                  </>
                 )}
               </div>
             )}

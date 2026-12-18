@@ -512,6 +512,7 @@ function DatabasesTab() {
           القاعدة الاحتياطية نسخة كاملة من القاعدة في مجلد النسخ الاحتياطية، وتظهر في تبويب «الاستعادة» داخل القاعدة نفسها. «إنشاء قاعدة من قاعدة احتياطية» يضيف قاعدة جديدة بجوار الحالية، أما «الاستعادة» فتُشغّل القاعدة الحالية نفسها من نسخة سابقة.
         </div>
       </Panel>
+      {data && data.databases.length > 1 && <DeviceDatabases databases={data.databases.map((d) => ({ key: d.key, label: d.label }))} />}
       {making && <NewDatabaseDialog fromArchive={making.fromArchive} archives={data?.archives ?? []} onClose={() => setMaking(null)} onDone={(label) => { setMaking(null); refresh(); toast.success(`أُنشئت القاعدة «${label}»، واختر «${label}» من شاشة الدخول للعمل عليها`); }} />}
     </>
   );
@@ -568,5 +569,38 @@ function NewDatabaseDialog({ fromArchive, archives, onClose, onDone }: { fromArc
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * «القواعد الظاهرة على هذا الجهاز»: like each computer's own aswaq6.ini — the accountant's computer shows his database
+ * only. It shortens the sign-in list of this device; entering a database still needs a user of it.
+ */
+function DeviceDatabases({ databases }: { databases: Array<{ key: string; label: string }> }) {
+  const q = trpc.databases.device.useQuery();
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const current = picked ?? q.data?.keys ?? databases.map((d) => d.key);
+  const save = trpc.databases.setDevice.useMutation({
+    onSuccess: (d) => { setPicked(null); void q.refetch(); toast.success(d.keys.length === databases.length ? "يظهر على هذا الجهاز كل القواعد" : `يظهر على هذا الجهاز ${d.keys.length} من ${databases.length} قواعد`); },
+    onError: (e) => toast.error(e.message),
+  });
+  const toggle = (key: string) => setPicked(current.includes(key) ? current.filter((k) => k !== key) : [...current, key]);
+  const changed = picked !== null;
+  return (
+    <Panel className="mt-3" title="القواعد الظاهرة على هذا الجهاز"
+      hint="تحدد القواعد التي تظهر في شاشة الدخول على هذا الجهاز فقط، كجهاز المحاسب. الدخول إلى أي قاعدة يتطلب مستخدمًا فيها في كل الأحوال."
+      actions={<button type="button" className="px-2.5 py-1 rounded text-[11px] font-bold text-white disabled:opacity-50" style={{ background: "#406B93" }}
+        disabled={!changed || current.length === 0 || save.isPending} onClick={() => save.mutate({ keys: current })}>{save.isPending ? "جارٍ الحفظ..." : "حفظ"}</button>}>
+      <fieldset className="px-3 py-2 flex flex-wrap gap-x-6 gap-y-2 text-[12px]">
+        <legend className="sr-only">القواعد الظاهرة على هذا الجهاز</legend>
+        {databases.map((d) => (
+          <label key={d.key} className="flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked={current.includes(d.key)} onChange={() => toggle(d.key)} disabled={q.isLoading} />
+            {d.label}
+          </label>
+        ))}
+      </fieldset>
+      {current.length === 0 && <p role="alert" className="px-3 pb-2 text-[11px]" style={{ color: "#B23A2E" }}>اختر قاعدة واحدة على الأقل.</p>}
+    </Panel>
   );
 }
