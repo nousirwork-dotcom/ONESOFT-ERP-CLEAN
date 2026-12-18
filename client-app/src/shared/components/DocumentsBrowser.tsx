@@ -209,6 +209,11 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
           <select value={branch} onChange={e => setBranch(e.target.value)} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800">
             <option value="">كل الفروع</option>{branches.map(b => <option key={b} value={b}>{b}</option>)}
           </select></label>}
+        {/* Grouping in plain sight, as in the heading menu: by branch, state, party or date, with the totals alone or the details. */}
+        <label className="flex items-center gap-1 text-xs text-slate-500">تجميع
+          <select value={groupBy} onChange={e => { setGroupBy(e.target.value as typeof groupBy); setOpenGroups([]); }} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800">
+            <option value="">بدون</option>{GROUPS.map(([id, name]) => <option key={id} value={id}>حسب {name}</option>)}
+          </select></label>
         <label className="relative">
           <span className="sr-only">بحث</span>
           <Search className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
