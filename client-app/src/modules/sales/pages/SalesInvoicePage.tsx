@@ -3115,7 +3115,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             onClick={() => setShowAddCustomer(false)}
           />
           <div
-            className="fixed z-[10001] bg-white rounded-lg overflow-hidden"
+            className="doc-quiet-hints fixed z-[10001] bg-white rounded-lg overflow-hidden"
             style={{
               top: "50%", left: "50%", transform: "translate(-50%,-50%)",
               width: 380, boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
