@@ -459,7 +459,7 @@ function DatabasesTab() {
   const [making, setMaking] = useState<null | { fromArchive: boolean }>(null);
   const refresh = () => { void utils.databases.list.invalidate(); void utils.backup.list.invalidate(); };
   const archive = trpc.databases.archive.useMutation({
-    onSuccess: (d) => { toast.success(`تم إنشاء الأرشيف ${d.name}`); refresh(); },
+    onSuccess: (d) => { toast.success(`تم إنشاء القاعدة الاحتياطية ${d.name}`); refresh(); },
     onError: (e) => toast.error(e.message),
   });
   const setDefault = trpc.databases.setDefault.useMutation({ onSuccess: () => { toast.success("تم تحديد القاعدة التي تفتح تلقائيًا"); refresh(); }, onError: (e) => toast.error(e.message) });
@@ -472,7 +472,7 @@ function DatabasesTab() {
         hint="لكل نشاط قاعدة مستقلة بمستخدميها وبياناتها ونسخها الاحتياطية، وتُختار من شاشة الدخول."
         actions={<div className="flex gap-1">
           <button type="button" className={OUTLINE} onClick={() => q.refetch()}><RefreshCw className="w-3 h-3" />تحديث</button>
-          <button type="button" className={OUTLINE} onClick={() => setMaking({ fromArchive: true })}><FolderOpen className="w-3 h-3" />إنشاء قاعدة من أرشيف</button>
+          <button type="button" className={OUTLINE} onClick={() => setMaking({ fromArchive: true })}><FolderOpen className="w-3 h-3" />إنشاء قاعدة من قاعدة احتياطية</button>
           <button type="button" className="px-2.5 py-1 rounded text-[11px] font-bold text-white flex items-center gap-1" style={{ background: "#406B93" }} onClick={() => setMaking({ fromArchive: false })}><HardDrive className="w-3 h-3" />إنشاء قاعدة بيانات</button>
         </div>}>
         <table className="w-full text-[11px]">
@@ -495,7 +495,7 @@ function DatabasesTab() {
                 <td className={TD}>
                   <div className="flex gap-1 flex-wrap">
                     <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#2F5B8A", borderColor: "#C9D8E8" }} disabled={archive.isPending || !d.ready}
-                      onClick={() => archive.mutate({ key: d.key })}>{archive.isPending && archive.variables?.key === d.key ? "جارٍ الأرشفة..." : "إنشاء أرشيف"}</button>
+                      onClick={() => archive.mutate({ key: d.key })}>{archive.isPending && archive.variables?.key === d.key ? "جارٍ الإنشاء..." : "إنشاء قاعدة احتياطية"}</button>
                     <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#334155", borderColor: BORDER }} disabled={rename.isPending}
                       onClick={() => { const label = prompt("الاسم الجديد للقاعدة", d.label); if (label && label.trim() !== d.label) rename.mutate({ key: d.key, label }); }}>تغيير الاسم</button>
                     {d.key !== data.fallback && <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#334155", borderColor: BORDER }} disabled={setDefault.isPending}
@@ -509,7 +509,7 @@ function DatabasesTab() {
           </tbody>
         </table>
         <div className="px-3 py-1.5 text-[10px] text-slate-500" style={{ borderTop: "1px solid var(--tone-F0EDE8)" }}>
-          الأرشيف نسخة احتياطية كاملة من القاعدة في مجلد النسخ الاحتياطية، ويظهر في تبويب «النسخ الاحتياطي» داخل القاعدة نفسها.
+          القاعدة الاحتياطية نسخة كاملة من القاعدة في مجلد النسخ الاحتياطية، وتظهر في تبويب «الاستعادة» داخل القاعدة نفسها. «إنشاء قاعدة من قاعدة احتياطية» يضيف قاعدة جديدة بجوار الحالية، أما «الاستعادة» فتُشغّل القاعدة الحالية نفسها من نسخة سابقة.
         </div>
       </Panel>
       {making && <NewDatabaseDialog fromArchive={making.fromArchive} archives={data?.archives ?? []} onClose={() => setMaking(null)} onDone={(label) => { setMaking(null); refresh(); toast.success(`أُنشئت القاعدة «${label}»، واختر «${label}» من شاشة الدخول للعمل عليها`); }} />}
@@ -536,7 +536,7 @@ function NewDatabaseDialog({ fromArchive, archives, onClose, onDone }: { fromArc
   return (
     <Dialog open onOpenChange={() => !busy && onClose()}>
       <DialogContent className="max-w-md" dir="rtl">
-        <DialogHeader><DialogTitle>{fromArchive ? "إنشاء قاعدة بيانات من أرشيف" : "إنشاء قاعدة بيانات"}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{fromArchive ? "إنشاء قاعدة من قاعدة احتياطية" : "إنشاء قاعدة بيانات"}</DialogTitle></DialogHeader>
         <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <label className="block">
             <span className="block text-xs font-bold text-slate-600 mb-1">اسم القاعدة كما يظهر في شاشة الدخول</span>
@@ -544,9 +544,9 @@ function NewDatabaseDialog({ fromArchive, archives, onClose, onDone }: { fromArc
           </label>
           {fromArchive && (
             <label className="block">
-              <span className="block text-xs font-bold text-slate-600 mb-1">الأرشيف</span>
+              <span className="block text-xs font-bold text-slate-600 mb-1">القاعدة الاحتياطية</span>
               {archives.length === 0
-                ? <p className="text-xs text-slate-500">لا يوجد أرشيف في مجلد النسخ لهذه القاعدة. أنشئ أرشيفًا أولًا.</p>
+                ? <p className="text-xs text-slate-500">لا توجد قاعدة احتياطية لهذه القاعدة في مجلد النسخ. أنشئ قاعدة احتياطية أولًا.</p>
                 : <select value={archiveName} onChange={(e) => setArchiveName(e.target.value)} disabled={busy} dir="ltr"
                     className="w-full h-9 px-2 rounded-md border text-xs font-mono" style={{ borderColor: BORDER }}>
                     {archives.map((a) => <option key={a.name} value={a.name}>{a.name} — {size(a.size)}</option>)}
@@ -560,7 +560,7 @@ function NewDatabaseDialog({ fromArchive, archives, onClose, onDone }: { fromArc
             <Input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="كلمة المرور" type="password" dir="ltr" disabled={busy} autoComplete="new-password" />
           </fieldset>
           {error && <p role="alert" className="text-xs" style={{ color: "#B23A2E" }}>{error}</p>}
-          {busy && <p className="text-xs text-slate-500">{fromArchive ? "جارٍ إنشاء القاعدة واستعادة الأرشيف وتحديثها... قد يستغرق ذلك دقائق." : "جارٍ إنشاء القاعدة وجداولها وتأسيسها..."}</p>}
+          {busy && <p className="text-xs text-slate-500">{fromArchive ? "جارٍ إنشاء القاعدة واستعادة القاعدة الاحتياطية وتحديثها... قد يستغرق ذلك دقائق." : "جارٍ إنشاء القاعدة وجداولها وتأسيسها..."}</p>}
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>إلغاء</Button>
             <Button type="submit" size="sm" disabled={!ready || busy}>{busy ? "جارٍ الإنشاء..." : "إنشاء"}</Button>

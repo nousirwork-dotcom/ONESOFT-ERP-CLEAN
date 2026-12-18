@@ -135,9 +135,9 @@ export function databaseFromArchive(label: string, archive: string, login: Admin
     await check.connect();
     try {
       const { rows: [r] } = await check.query(`SELECT to_regclass('public.organizations') IS NOT NULL AND to_regclass('public.users') IS NOT NULL AS ok`);
-      if (!r?.ok) fail(`الأرشيف لا يحتوي قاعدة صالحة${run.status ? ` — ${(run.stderr ?? '').trim().split(/\r?\n/).slice(-2).join(' | ')}` : ''}`);
+      if (!r?.ok) fail(`القاعدة الاحتياطية لا تحتوي قاعدة صالحة${run.status ? ` — ${(run.stderr ?? '').trim().split(/\r?\n/).slice(-2).join(' | ')}` : ''}`);
       const { rows: [n] } = await check.query(`SELECT (SELECT count(*) FROM organizations)::int AS orgs, (SELECT count(*) FROM users)::int AS users`);
-      if (!n.orgs || !n.users) fail('الأرشيف ناقص: لا توجد مؤسسة أو مستخدمون');
+      if (!n.orgs || !n.users) fail('القاعدة الاحتياطية ناقصة: لا توجد مؤسسة أو مستخدمون');
     } finally { await check.end(); }
     // An archive from an older version: brought to this one's tables.
     await buildTables(login, name, withRoles);
@@ -150,7 +150,7 @@ export async function archiveDatabase(key: string) {
   const { runInDatabase } = await import('../db.js');
   const { runBackup } = await import('../services/backups.js');
   const result = await runInDatabase(key, () => runBackup('manual'));
-  if (!result.ok) fail(result.error ?? 'تعذّر إنشاء الأرشيف');
+  if (!result.ok) fail(result.error ?? 'تعذّر إنشاء القاعدة الاحتياطية');
   return result;
 }
 
