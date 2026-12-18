@@ -2238,13 +2238,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             ))}
           </tbody>
         </table>
-        <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)]">
+        {/* Purchases add a line with Enter on the last one, as the stock vouchers; no link inside the grid. */}
+        {config.docCategory !== "purchase" && <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)]">
           <button onClick={addLine} className="flex items-center gap-1 text-[11px] text-[#406B93] hover:text-[#2d4f6e] hover:underline transition-colors">
             <Plus className="w-3 h-3" />
             إضافة سطر جديد
             <span className="text-[#aaa] mr-1">(Enter في آخر سطر)</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* ── Totals / payment summary ─────────────────────────────────────── */}
