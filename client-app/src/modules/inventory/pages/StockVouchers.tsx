@@ -83,7 +83,7 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     .map((v) => ({
       id: v.id, type: v.type, number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10),
       party: `${warehouseName(v.warehouseId)}${v.type === "transfer" ? ` ← ${warehouseName(v.toWarehouseId)}` : ""}${v.reason || v.sourceDocNumber ? ` — ${v.reason ?? v.sourceDocNumber}` : ""}`,
-      total: Number(v.totalCost ?? 0), status: v.isPosted ? "posted" : "saved",
+      total: Number(v.totalCost ?? 0), status: v.isPosted ? "posted" : "saved", branch: warehouseName(v.warehouseId),
     }));
 
   return (

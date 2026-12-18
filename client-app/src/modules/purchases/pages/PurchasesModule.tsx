@@ -1044,8 +1044,10 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   // The document opened from the list, or a new one; leaving it comes back to the list.
   const [open, setOpen] = useState<{ type: string; id: number | null; file?: File } | null>(null);
   const list = trpc.purchases.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 } as any);
+  const stores = trpc.warehouses.list.useQuery();
+  const storeName = (id: number | null) => ((stores.data ?? []) as any[]).find(w => w.id === id)?.name ?? null;
   const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
-    id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.supplierName,
+    id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.supplierName, branch: storeName(r.warehouseId),
     payment: ["order", "quote"].includes(r.invoiceType) ? "—" : (Number(r.remainingAmount) > 0.004 && Number(r.paidAmount) > 0.004 ? "مقسّم" : PAY_NAMES[r.paymentMethod] ?? r.paymentMethod),
     total: Number(r.total ?? 0), paid: Number(r.paidAmount ?? 0), remaining: Number(r.remainingAmount ?? 0),
     status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",

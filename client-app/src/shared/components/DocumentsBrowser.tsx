@@ -1,6 +1,8 @@
 import { useMemo, useState, type ElementType, type ReactNode } from "react";
-import { Download, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
+import { Columns3, Download, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
 import { exportLinesToExcel, ITEM_COLUMNS, pickLinesFile } from "@/shared/lib/documentLinesIO";
+import { PdfExporter } from "@/shared/lib/print/PdfExporter";
+import { FileText } from "lucide-react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 
 /**
@@ -14,7 +16,10 @@ export type BrowserRow = {
   status: "draft" | "saved" | "posted" | "cancelled"; currency?: string | null;
   /** A state of its own (a production order's «مفتوح»…): shown in place of the posting state, in its colour. */
   statusText?: string;
+  /** The branch (or warehouse) it belongs to: the list can be filtered by it. */
+  branch?: string | null;
 };
+const escapeHtml = (text: unknown) => String(text ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 export type BrowserTab = { id: string; label: string; addLabel: string; color: string };
 
 const STATUS: Record<BrowserRow["status"], { label: string; color: string; bg: string }> = {
@@ -26,6 +31,8 @@ const STATUS: Record<BrowserRow["status"], { label: string; color: string; bg: s
 
 const money = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d: Date) => d.toLocaleDateString("en-CA");
+/** A date as the program writes it, in numbers: day-month-year (18-12-2026). */
+const dayText = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return y && m && d ? `${d}-${m}-${y}` : iso; };
 
 export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true, amountLabel, rowActions }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
@@ -43,8 +50,18 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
 }) {
   const [tab, setTab] = useState(initialTab);
   const [gearOpen, setGearOpen] = useState(false);
+  const [branch, setBranch] = useState("");
+  const branches = useMemo(() => [...new Set(rows.map(row => row.branch).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b, "ar")), [rows]);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ key: keyof BrowserRow; up: boolean }>({ key: "date", up: false });
+  // A heading's menu, as Odoo's: sort up or down, or group the list by a column (with each group's count and total).
+  const [menuFor, setMenuFor] = useState<keyof BrowserRow | null>(null);
+  const [groupBy, setGroupBy] = useState<"" | "branch" | "status" | "party" | "date">("");
+  const hiddenKey = `documents-list.hidden.${title}`;
+  const [hidden, setHidden] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(hiddenKey) ?? "[]"); } catch { return []; } });
+  const [colsOpen, setColsOpen] = useState(false);
+  const vis = (key: string) => !hidden.includes(key);
+  const toggleColumn = (key: string) => setHidden(h => { const next = h.includes(key) ? h.filter(k => k !== key) : [...h, key]; localStorage.setItem(hiddenKey, JSON.stringify(next)); return next; });
   const current = tabs.find(t => t.id === tab) ?? tabs[0];
 
   const counts = useMemo(() => rows.reduce<Record<string, number>>((acc, row) => { acc[row.type] = (acc[row.type] ?? 0) + 1; return acc; }, {}), [rows]);
@@ -52,13 +69,34 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
     const q = search.trim().toLowerCase();
     return rows
       .filter(row => row.type === current.id)
+      .filter(row => !branch || row.branch === branch)
       .filter(row => !q || row.number.toLowerCase().includes(q) || String(row.party ?? "").toLowerCase().includes(q))
       .sort((a, b) => {
         const x = a[sort.key], y = b[sort.key];
         const order = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), "ar", { numeric: true });
         return sort.up ? order : -order;
       });
-  }, [rows, current.id, search, sort]);
+  }, [rows, current.id, search, sort, branch]);
+  /** The list as it is shown, as a page to print or keep as PDF (the print dialog's «حفظ كـ PDF»). */
+  const exportPdf = () => {
+    const cols: Array<[string, (row: BrowserRow) => string, boolean?]> = [
+      ["رقم المستند", r => r.number], ["التاريخ", r => dayText(r.date)], ...(vis("party") ? [[partyLabel, (r: BrowserRow) => r.party ?? ""] as [string, (r: BrowserRow) => string]] : []),
+      ...(branches.length && vis("branch") ? [["الفرع", (r: BrowserRow) => r.branch ?? ""] as [string, (r: BrowserRow) => string]] : []),
+      ...(showMoney ? ([vis("payment") && ["السداد", (r: BrowserRow) => r.payment ?? ""], vis("total") && ["الإجمالي", (r: BrowserRow) => money(r.total), true], vis("paid") && ["المدفوع", (r: BrowserRow) => money(r.paid), true], vis("remaining") && ["المتبقي", (r: BrowserRow) => money(r.remaining), true]].filter(Boolean) as Array<[string, (r: BrowserRow) => string, boolean?]>)
+        : amountLabel && vis("total") ? [[amountLabel, (r: BrowserRow) => money(r.total), true]] as Array<[string, (r: BrowserRow) => string, boolean?]> : []),
+      ...(vis("status") ? [["الحالة", (r: BrowserRow) => r.statusText ?? STATUS[r.status].label] as [string, (r: BrowserRow) => string]] : []),
+    ];
+    const sums: Record<string, number> = { "الإجمالي": totals.total, "المدفوع": totals.paid, "المتبقي": totals.remaining, [amountLabel ?? ""]: totals.total };
+    const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(current.label)} ${range.from} - ${range.to}</title>
+<style>@page{size:A4 landscape;margin:12mm}body{font-family:Tahoma,Arial,sans-serif;font-size:11px;color:#111}h1{font-size:16px;margin:0 0 2px}p{margin:0 0 8px;color:#555}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px 6px;text-align:right}th{background:#eef2f6}td.n{text-align:left;direction:ltr}tfoot td{font-weight:bold;background:#f5f5f5}</style></head><body>
+<h1>${escapeHtml(title)} — ${escapeHtml(current.label)}</h1><p>من ${dayText(range.from)} إلى ${dayText(range.to)}${branch ? ` — الفرع: ${escapeHtml(branch)}` : ""} — ${shown.length} مستند</p>
+<table><thead><tr>${cols.map(c => `<th>${escapeHtml(c[0])}</th>`).join("")}</tr></thead><tbody>
+${shown.map(r => `<tr>${cols.map(c => `<td${c[2] ? ' class="n"' : ""}>${escapeHtml(c[1](r))}</td>`).join("")}</tr>`).join("")}</tbody>
+${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">الإجمالي</td>${cols.filter(c => c[2]).map(c => `<td class="n">${money(sums[c[0]])}</td>`).join("")}${cols.length - cols.findIndex(c => c[2]) - cols.filter(c => c[2]).length > 0 ? `<td colspan="${cols.length - cols.findIndex(c => c[2]) - cols.filter(c => c[2]).length}"></td>` : ""}</tr></tfoot>` : ""}
+</table></body></html>`;
+    PdfExporter.print(html);
+  };
   const totals = shown.reduce((acc, row) => ({ total: acc.total + (row.total ?? 0), paid: acc.paid + (row.paid ?? 0), remaining: acc.remaining + (row.remaining ?? 0) }), { total: 0, paid: 0, remaining: 0 });
 
   const period = (which: "today" | "month" | "last" | "year") => {
@@ -66,13 +104,41 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
     const at = { today: [now, now], month: [new Date(now.getFullYear(), now.getMonth(), 1), now], last: [new Date(now.getFullYear(), now.getMonth() - 1, 1), new Date(now.getFullYear(), now.getMonth(), 0)], year: [new Date(now.getFullYear(), 0, 1), now] }[which];
     onRange({ from: localDay(at[0]), to: localDay(at[1]) });
   };
+  const GROUPS: Array<["branch" | "status" | "party" | "date", string]> = [
+    ...(branches.length ? [["branch", "الفرع"] as ["branch", string]] : []), ["status", "الحالة"], ["party", partyLabel], ["date", "التاريخ"],
+  ];
   const head = (key: keyof BrowserRow, label: string, align: "right" | "left" | "center" = "right") => (
-    <th scope="col" aria-sort={sort.key === key ? (sort.up ? "ascending" : "descending") : "none"} className="px-3 py-2 font-semibold text-slate-600" style={{ textAlign: align }}>
-      <button type="button" className="inline-flex items-center gap-1 hover:text-slate-900" onClick={() => setSort(s => ({ key, up: s.key === key ? !s.up : false }))}>
-        {label}{sort.key === key && <span aria-hidden>{sort.up ? "▲" : "▼"}</span>}
+    <th scope="col" aria-sort={sort.key === key ? (sort.up ? "ascending" : "descending") : "none"} className="relative px-3 py-2 font-semibold text-slate-600" style={{ textAlign: align }}>
+      <button type="button" aria-haspopup="menu" aria-expanded={menuFor === key} className="inline-flex items-center gap-1 hover:text-slate-900" onClick={() => setMenuFor(m => (m === key ? null : key))}>
+        {label}{sort.key === key && <span aria-hidden>{sort.up ? "▲" : "▼"}</span>}<span aria-hidden className="text-[9px] text-slate-400">▾</span>
       </button>
+      {menuFor === key && <>
+        <div className="fixed inset-0 z-40" onClick={() => setMenuFor(null)} />
+        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-lg border bg-white py-1 text-right text-[12.5px] font-normal text-slate-700 shadow-xl">
+          <button type="button" role="menuitem" className="block w-full px-3 py-1.5 text-right hover:bg-slate-50" onClick={() => { setSort({ key, up: true }); setMenuFor(null); }}>▲ ترتيب تصاعدي</button>
+          <button type="button" role="menuitem" className="block w-full px-3 py-1.5 text-right hover:bg-slate-50" onClick={() => { setSort({ key, up: false }); setMenuFor(null); }}>▼ ترتيب تنازلي</button>
+          <div className="my-1 border-t" />
+          {GROUPS.map(([id, name]) => (
+            <button key={id} type="button" role="menuitemradio" aria-checked={groupBy === id} className="block w-full px-3 py-1.5 text-right hover:bg-slate-50" style={{ fontWeight: groupBy === id ? 700 : 400 }}
+              onClick={() => { setGroupBy(id); setMenuFor(null); }}>تجميع حسب {name}</button>
+          ))}
+          {groupBy && <button type="button" role="menuitem" className="block w-full px-3 py-1.5 text-right text-slate-500 hover:bg-slate-50" onClick={() => { setGroupBy(""); setMenuFor(null); }}>بدون تجميع</button>}
+        </div>
+      </>}
     </th>
   );
+  const before = 2 + (vis("party") ? 1 : 0) + (branches.length && vis("branch") ? 1 : 0) + (showMoney && vis("payment") ? 1 : 0);
+  const moneyShown = showMoney ? (["total", "paid", "remaining"] as const).filter(vis) : [];
+  const columnCount = before + moneyShown.length + (!showMoney && amountLabel && vis("total") ? 1 : 0) + (vis("status") ? 1 : 0) + (rowActions ? 1 : 0);
+  const groupOf = (row: BrowserRow) => groupBy === "branch" ? row.branch || "بدون فرع" : groupBy === "status" ? row.statusText ?? STATUS[row.status].label
+    : groupBy === "party" ? row.party || "—" : groupBy === "date" ? dayText(row.date) : "";
+  const groups = useMemo(() => {
+    if (!groupBy) return [];
+    const map = new Map<string, BrowserRow[]>();
+    for (const row of shown) { const key = groupOf(row); map.set(key, [...(map.get(key) ?? []), row]); }
+    return [...map.entries()].map(([name, list]) => ({ name, list, total: list.reduce((sum, row) => sum + (row.total ?? 0), 0) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- groupOf reads groupBy
+  }, [shown, groupBy]);
 
   return (
     <div dir="rtl" className="flex h-full flex-col bg-[#FBF9FB]" style={{ fontFamily: "'Cairo', Tahoma, sans-serif" }}>
@@ -93,6 +159,8 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
                     ...(showMoney ? [{ key: "payment", label: "السداد" }, { key: "total", label: "الإجمالي" }, { key: "paid", label: "المدفوع" }, { key: "remaining", label: "المتبقي" }] : []),
                     { key: "statusText", label: "الحالة" }], shown.map(row => ({ ...row, statusText: row.statusText ?? STATUS[row.status].label }))); }}>
                   <Download className="h-4 w-4 text-slate-500" />تصدير القائمة إلى Excel ({shown.length})</button>
+                <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50" onClick={() => { setGearOpen(false); exportPdf(); }}>
+                  <FileText className="h-4 w-4 text-slate-500" />تصدير القائمة إلى PDF ({shown.length})</button>
                 {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50"
                   onClick={async () => { setGearOpen(false); const file = await pickLinesFile(); if (file) onImport(current.id, file); }}>
                   <Upload className="h-4 w-4 text-slate-500" />استيراد {current.label} من Excel</button>}
@@ -116,11 +184,29 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
             <button key={id} type="button" onClick={() => period(id)} className="border-l border-slate-200 px-2.5 py-1 last:border-l-0 hover:bg-slate-50">{label}</button>
           ))}
         </div>
+        {branches.length > 1 && <label className="flex items-center gap-1 text-xs text-slate-500">الفرع
+          <select value={branch} onChange={e => setBranch(e.target.value)} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800">
+            <option value="">كل الفروع</option>{branches.map(b => <option key={b} value={b}>{b}</option>)}
+          </select></label>}
         <label className="relative">
           <span className="sr-only">بحث</span>
           <Search className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder={`بحث برقم أو ${partyLabel}`} className="h-8 w-44 rounded-md border border-slate-300 bg-white pr-7 pl-2 text-xs" />
         </label>
+        <div className="relative">
+          <button type="button" onClick={() => setColsOpen(o => !o)} aria-haspopup="menu" aria-expanded={colsOpen} title="الأعمدة المعروضة"
+            className="flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-600 hover:bg-slate-50"><Columns3 className="h-3.5 w-3.5" />الأعمدة</button>
+          {colsOpen && <>
+            <div className="fixed inset-0 z-40" onClick={() => setColsOpen(false)} />
+            <div role="menu" className="absolute left-0 top-9 z-50 w-52 rounded-lg border bg-white py-1 text-[12.5px] shadow-xl">
+              {([["party", partyLabel], ...(branches.length ? [["branch", "الفرع"]] : []), ...(showMoney ? [["payment", "السداد"], ["total", "الإجمالي"], ["paid", "المدفوع"], ["remaining", "المتبقي"]] : amountLabel ? [["total", amountLabel]] : []), ["status", "الحالة"]] as Array<[string, string]>).map(([key, name]) => (
+                <label key={key} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50">
+                  <input type="checkbox" checked={vis(key)} onChange={() => toggleColumn(key)} />{name}
+                </label>
+              ))}
+            </div>
+          </>}
+        </div>
         <button type="button" onClick={onRefresh} title="تحديث" aria-label="تحديث" className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-slate-50"><RefreshCw className="h-3.5 w-3.5" /></button>
         <button type="button" onClick={() => onAdd(current.id)} className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-90">
           <Plus className="h-4 w-4" />{current.addLabel}
@@ -149,50 +235,59 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
             <tr>
               {head("number", "رقم المستند")}
               {head("date", "التاريخ")}
-              {head("party", partyLabel)}
-              {showMoney && head("payment", "السداد", "center")}
-              {showMoney && head("total", "الإجمالي", "left")}
-              {showMoney && head("paid", "المدفوع", "left")}
-              {showMoney && head("remaining", "المتبقي", "left")}
-              {!showMoney && amountLabel && head("total", amountLabel, "left")}
-              {head("status", "الحالة", "center")}
+              {vis("party") && head("party", partyLabel)}
+              {branches.length > 0 && vis("branch") && head("branch", "الفرع")}
+              {showMoney && vis("payment") && head("payment", "السداد", "center")}
+              {showMoney && vis("total") && head("total", "الإجمالي", "left")}
+              {showMoney && vis("paid") && head("paid", "المدفوع", "left")}
+              {showMoney && vis("remaining") && head("remaining", "المتبقي", "left")}
+              {!showMoney && amountLabel && vis("total") && head("total", amountLabel, "left")}
+              {vis("status") && head("status", "الحالة", "center")}
               {rowActions && <th scope="col" className="px-3 py-2 text-center font-semibold text-slate-600">إجراءات</th>}
             </tr>
           </thead>
           <tbody>
-            {shown.map(row => {
+            {(groupBy ? groups.flatMap(group => [{ group }, ...group.list.map(row => ({ row }))]) : shown.map(row => ({ row }))).map((item) => {
+              if ("group" in item) {
+                const group = item.group!;
+                return <tr key={`g-${group.name}`} className="bg-slate-100/80">
+                  <td colSpan={columnCount} className="px-3 py-1.5 text-[12px] font-bold text-slate-700">
+                    {group.name} <span className="font-normal text-slate-500">({group.list.length})</span>
+                    {(showMoney || amountLabel) && <span className="mr-3 font-semibold tabular-nums text-slate-600" dir="ltr">{money(group.total)}</span>}
+                  </td></tr>;
+              }
+              const row = item.row!;
               const status = STATUS[row.status];
               const statusText = row.statusText ?? status.label;
               return (
                 <tr key={row.id} tabIndex={0} onDoubleClick={() => onOpen(row)} onKeyDown={e => { if (e.key === "Enter") onOpen(row); }}
                   className="cursor-pointer border-b border-slate-100 bg-white hover:bg-primary/5 focus:bg-primary/10 focus:outline-none" title="نقرتان لفتح المستند">
                   <td className="px-3 py-2 font-semibold" style={{ color: current.color }}>{row.number}</td>
-                  <td className="px-3 py-2 tabular-nums text-slate-600">{row.date}</td>
-                  <td className="px-3 py-2 text-slate-800">{row.party || "—"}</td>
-                  {showMoney && <td className="px-3 py-2 text-center text-slate-600">{row.payment || "—"}</td>}
-                  {showMoney && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
-                  {showMoney && <td className="px-3 py-2 text-left tabular-nums text-emerald-700" dir="ltr">{money(row.paid)}</td>}
-                  {showMoney && <td className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: (row.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(row.remaining)}</td>}
-                  {!showMoney && amountLabel && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
-                  <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>
+                  <td className="px-3 py-2 tabular-nums text-slate-600" dir="ltr" style={{ textAlign: "right" }}>{dayText(row.date)}</td>
+                  {vis("party") && <td className="px-3 py-2 text-slate-800">{row.party || "—"}</td>}
+                  {branches.length > 0 && vis("branch") && <td className="px-3 py-2 text-slate-600">{row.branch || "—"}</td>}
+                  {showMoney && vis("payment") && <td className="px-3 py-2 text-center text-slate-600">{row.payment || "—"}</td>}
+                  {showMoney && vis("total") && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
+                  {showMoney && vis("paid") && <td className="px-3 py-2 text-left tabular-nums text-emerald-700" dir="ltr">{money(row.paid)}</td>}
+                  {showMoney && vis("remaining") && <td className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: (row.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(row.remaining)}</td>}
+                  {!showMoney && amountLabel && vis("total") && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
+                  {vis("status") && <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>}
                   {rowActions && <td className="whitespace-nowrap px-2 py-1 text-center" onDoubleClick={e => e.stopPropagation()}>{rowActions(row)}</td>}
                 </tr>
               );
             })}
             {!loading && shown.length === 0 && (
-              <tr><td colSpan={showMoney ? 8 : 4} className="px-3 py-10 text-center text-sm text-slate-500">
+              <tr><td colSpan={columnCount} className="px-3 py-10 text-center text-sm text-slate-500">
                 لا توجد مستندات «{current.label}» في هذه الفترة. <button type="button" className="font-semibold text-primary underline" onClick={() => onAdd(current.id)}>{current.addLabel}</button>
               </td></tr>
             )}
           </tbody>
-          {showMoney && shown.length > 0 && (
+          {moneyShown.length > 0 && shown.length > 0 && (
             <tfoot className="sticky bottom-0 bg-slate-100 font-bold">
               <tr>
-                <td className="px-3 py-2" colSpan={4}>الإجمالي ({shown.length})</td>
-                <td className="px-3 py-2 text-left tabular-nums" dir="ltr">{money(totals.total)}</td>
-                <td className="px-3 py-2 text-left tabular-nums text-emerald-700" dir="ltr">{money(totals.paid)}</td>
-                <td className="px-3 py-2 text-left tabular-nums text-orange-700" dir="ltr">{money(totals.remaining)}</td>
-                <td />
+                <td className="px-3 py-2" colSpan={before}>الإجمالي ({shown.length})</td>
+                {moneyShown.map(key => <td key={key} className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: key === "paid" ? "#047857" : key === "remaining" ? "#C2410C" : undefined }}>{money(totals[key])}</td>)}
+                {columnCount - before - moneyShown.length > 0 && <td colSpan={columnCount - before - moneyShown.length} />}
               </tr>
             </tfoot>
           )}

@@ -2598,8 +2598,10 @@ function SalesBrowser({ initialType }: { initialType: string }) {
   const onTouch = useCallback((on: boolean) => { setTouch(on); setTouchAsk(n => n + 1); }, []);
   const closeRef = useRef<() => void>(() => {});
   const list = trpc.salesInvoices.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 });
+  const stores = trpc.warehouses.list.useQuery();
+  const storeName = (id: number | null) => ((stores.data ?? []) as any[]).find(w => w.id === id)?.name ?? null;
   const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
-    id: r.id, type: r.invoiceType ?? "sale", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.customerName,
+    id: r.id, type: r.invoiceType ?? "sale", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.customerName, branch: storeName(r.warehouseId),
     payment: ["quote", "order"].includes(r.invoiceType) ? "—" : (SALE_PAY[r.paymentMethod] ?? r.paymentMethod),
     total: Number(r.total ?? 0), paid: Number(r.paidAmount ?? 0), remaining: Number(r.remainingAmount ?? 0),
     status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",
