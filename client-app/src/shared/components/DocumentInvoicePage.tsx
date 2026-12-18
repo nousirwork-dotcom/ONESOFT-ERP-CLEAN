@@ -2444,22 +2444,22 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           <div role="dialog" aria-modal="true" aria-label="إضافة مورد جديد" dir="rtl" className="fixed z-[10001] overflow-hidden rounded-lg bg-white"
             style={{ top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 380, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "1px solid #d1d5db" }}
             onKeyDown={e => { if (e.key === "Escape") setShowAddSupplier(false); }}>
-            <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#8a5a2b" }}>
-              <span className="text-[13px] font-bold text-white">إضافة مورد جديد</span>
-              <button type="button" aria-label="إغلاق" onClick={() => setShowAddSupplier(false)} style={{ color: "rgba(255,255,255,0.8)", fontSize: 16, lineHeight: 1 }}>✕</button>
+            <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#F1F5F9", borderBottom: "1px solid #E2E8F0" }}>
+              <span className="text-[13px] font-bold" style={{ color: "#1F2937" }}>إضافة مورد جديد</span>
+              <button type="button" aria-label="إغلاق" onClick={() => setShowAddSupplier(false)} style={{ color: "#64748B", fontSize: 16, lineHeight: 1 }}>✕</button>
             </div>
             <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto px-4 py-4">
-              <div className="flex items-center gap-2 rounded px-3 py-2" style={{ background: "#FBF3E8", border: "1px solid #E2C9A8" }}>
-                <span className="text-[11px] font-bold text-[#8a5a2b]">كود المورد:</span>
+              <div className="flex items-center gap-2 rounded px-3 py-2" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+                <span className="text-[11px] font-bold" style={{ color: "var(--primary)" }}>كود المورد:</span>
                 <span className="mr-auto text-[10px] text-slate-500">(يُحدَّد تلقائياً من دفتر التكويد عند الحفظ)</span>
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] font-bold text-gray-600">نوع المورد</label>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => { setNewSupplierType("individual"); setNewSupplierOrg(NO_SUPPLIER_ORG); }} className="flex-1 rounded py-1.5 text-[12px] font-bold transition-colors"
-                    style={{ background: newSupplierType === "individual" ? "#15803D" : "#F3F4F6", color: newSupplierType === "individual" ? "white" : "#374151", border: `1px solid ${newSupplierType === "individual" ? "#15803D" : "#D1D5DB"}` }}>🧾 فرد</button>
-                  <button type="button" onClick={() => setNewSupplierType("organization")} className="flex-1 rounded py-1.5 text-[12px] font-bold transition-colors"
-                    style={{ background: newSupplierType === "organization" ? "#1D4ED8" : "#F3F4F6", color: newSupplierType === "organization" ? "white" : "#374151", border: `1px solid ${newSupplierType === "organization" ? "#1D4ED8" : "#D1D5DB"}` }}>📋 مؤسسة (ضريبية)</button>
+                  <button type="button" onClick={() => { setNewSupplierType("individual"); setNewSupplierOrg(NO_SUPPLIER_ORG); }} className="flex-1 min-h-[32px] rounded py-1.5 text-[12px] font-bold leading-5 transition-colors"
+                    style={{ background: newSupplierType === "individual" ? "var(--primary)" : "#F3F4F6", color: newSupplierType === "individual" ? "white" : "#374151", border: `1px solid ${newSupplierType === "individual" ? "var(--primary)" : "#D1D5DB"}` }}>🧾 فرد</button>
+                  <button type="button" onClick={() => setNewSupplierType("organization")} className="flex-1 min-h-[32px] rounded py-1.5 text-[12px] font-bold leading-5 transition-colors"
+                    style={{ background: newSupplierType === "organization" ? "var(--primary)" : "#F3F4F6", color: newSupplierType === "organization" ? "white" : "#374151", border: `1px solid ${newSupplierType === "organization" ? "var(--primary)" : "#D1D5DB"}` }}>📋 مؤسسة (ضريبية)</button>
                 </div>
               </div>
               <div className="flex flex-col gap-1"><label className="text-[11px] font-bold text-gray-600">{newSupplierType === "organization" ? "اسم المؤسسة" : "اسم المورد"} <span className="text-red-500">*</span></label>
@@ -2493,7 +2493,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             <div className="flex justify-end gap-2 px-4 py-3" style={{ borderTop: "1px solid #e5e7eb", background: "#f9fafb" }}>
               <button type="button" onClick={() => setShowAddSupplier(false)} className="rounded px-4 py-1.5 text-[12px] font-medium" style={{ background: "#e5e7eb", color: "#374151" }}>إلغاء</button>
               <button type="button" onClick={() => void createSupplierFromInvoice()} disabled={!newSupplierName.trim() || createSupplierMutation.isPending}
-                className="rounded px-4 py-1.5 text-[12px] font-bold" style={{ background: newSupplierName.trim() ? "#8a5a2b" : "#9ca3af", color: "white", opacity: createSupplierMutation.isPending ? 0.7 : 1 }}>
+                className="rounded px-4 py-1.5 text-[12px] font-bold" style={{ background: newSupplierName.trim() ? "var(--primary)" : "#9ca3af", color: "white", opacity: createSupplierMutation.isPending ? 0.7 : 1 }}>
                 {createSupplierMutation.isPending ? "جاري الحفظ..." : "✓ حفظ المورد واختياره"}</button>
             </div>
           </div>

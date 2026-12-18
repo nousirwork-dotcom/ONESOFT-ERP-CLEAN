@@ -3124,18 +3124,18 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
             dir="rtl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#D19C05" }}>
-              <span className="text-white font-bold text-[13px]">إضافة عميل جديد</span>
-              <button onClick={() => setShowAddCustomer(false)} style={{ color: "rgba(255,255,255,0.8)", fontSize: 16, lineHeight: 1 }}>✕</button>
+            <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#F1F5F9", borderBottom: "1px solid #E2E8F0" }}>
+              <span className="font-bold text-[13px]" style={{ color: "#1F2937" }}>إضافة عميل جديد</span>
+              <button onClick={() => setShowAddCustomer(false)} style={{ color: "#64748B", fontSize: 16, lineHeight: 1 }}>✕</button>
             </div>
 
             {/* Body */}
             <div className="px-4 py-4 flex flex-col gap-3">
               {/* الكود التلقائي */}
               {newCustCode && (
-                <div className="flex items-center gap-2 px-3 py-2 rounded" style={{ background: "#FEF3C7", border: "1px solid #b8cfe0" }}>
-                  <span className="text-[11px] font-bold text-[#D19C05]">كود العميل:</span>
-                  <span className="font-mono font-bold text-[13px] text-[#D19C05] tracking-wider">{newCustCode}</span>
+                <div className="flex items-center gap-2 px-3 py-2 rounded" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+                  <span className="text-[11px] font-bold" style={{ color: "var(--primary)" }}>كود العميل:</span>
+                  <span className="font-mono font-bold text-[13px] tracking-wider" style={{ color: "var(--primary)" }}>{newCustCode}</span>
                   <span className="text-[10px] text-slate-400 mr-auto">(يُحدَّد تلقائياً من دفتر التكويد)</span>
                 </div>
               )}
@@ -3148,9 +3148,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     onClick={() => { setNewCustType('individual'); setNewCustTaxNum(""); }}
                     className="flex-1 py-1.5 rounded text-[12px] font-bold transition-colors"
                     style={{
-                      background: newCustType === 'individual' ? '#15803D' : '#F3F4F6',
+                      background: newCustType === 'individual' ? 'var(--primary)' : '#F3F4F6',
                       color: newCustType === 'individual' ? 'white' : '#374151',
-                      border: `1px solid ${newCustType === 'individual' ? '#15803D' : '#D1D5DB'}`,
+                      border: `1px solid ${newCustType === 'individual' ? 'var(--primary)' : '#D1D5DB'}`,
                     }}
                   >🧾 فرد (فاتورة مبسطة)</button>
                   <button
@@ -3158,9 +3158,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                     onClick={() => setNewCustType('organization')}
                     className="flex-1 py-1.5 rounded text-[12px] font-bold transition-colors"
                     style={{
-                      background: newCustType === 'organization' ? '#1D4ED8' : '#F3F4F6',
+                      background: newCustType === 'organization' ? 'var(--primary)' : '#F3F4F6',
                       color: newCustType === 'organization' ? 'white' : '#374151',
-                      border: `1px solid ${newCustType === 'organization' ? '#1D4ED8' : '#D1D5DB'}`,
+                      border: `1px solid ${newCustType === 'organization' ? 'var(--primary)' : '#D1D5DB'}`,
                     }}
                   >📋 مؤسسة (فاتورة ضريبية)</button>
                 </div>
@@ -3291,7 +3291,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 disabled={!newCustName.trim() || createCustomerMutation.isPending || nextJournalNumberMutation.isPending}
                 className="px-4 py-1.5 rounded text-[12px] font-bold transition-colors"
                 style={{
-                  background: newCustName.trim() ? "#D19C05" : "#9ca3af",
+                  background: newCustName.trim() ? "var(--primary)" : "#9ca3af",
                   color: "white",
                   opacity: createCustomerMutation.isPending ? 0.7 : 1,
                 }}
