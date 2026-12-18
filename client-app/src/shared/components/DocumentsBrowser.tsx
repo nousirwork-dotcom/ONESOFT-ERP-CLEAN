@@ -303,12 +303,12 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
           </thead>
           <tbody>
             {(groupBy ? groups.flatMap(group => {
-                const open = groupView === "details" || openGroups.includes(group.name);
+                const open = groupView === "details" ? !openGroups.includes(group.name) : openGroups.includes(group.name);
                 return [{ group, head: true }, ...(open ? group.list.map(row => ({ row })) : []), ...(groupView === "details" || open ? [{ group, sums: true }] : [])];
               }) : shown.map(row => ({ row }))).map((item: any) => {
               if (item.group) {
                 const group = item.group as typeof groups[number];
-                const open = groupView === "details" || openGroups.includes(group.name);
+                const open = groupView === "details" ? !openGroups.includes(group.name) : openGroups.includes(group.name);
                 const moneyKeys = showMoney ? moneyShown : (amountLabel && vis("total") ? ["total" as const] : []);
                 const toggle = () => setOpenGroups(list => list.includes(group.name) ? list.filter(n => n !== group.name) : [...list, group.name]);
                 if (item.head && groupView === "totals") {
@@ -319,8 +319,8 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                     {columnCount - before - moneyKeys.length > 0 && <td colSpan={columnCount - before - moneyKeys.length} />}
                   </tr>;
                 }
-                if (item.head) return <tr key={`g-${group.name}`} className="bg-slate-100/80">
-                  <td colSpan={columnCount} className="px-3 py-1.5 text-[12px] font-bold text-slate-700">{group.name} <span className="font-normal text-slate-500">({group.list.length})</span></td></tr>;
+                if (item.head) return <tr key={`g-${group.name}`} className="cursor-pointer bg-slate-100/80 hover:bg-slate-200/70" onClick={toggle} aria-expanded={open} title={open ? "اضغط لطيّ مستندات المجموعة" : "اضغط لعرض مستندات المجموعة"}>
+                  <td colSpan={columnCount} className="px-3 py-1.5 text-[12px] font-bold text-slate-700"><span aria-hidden className="ml-1 text-slate-400">{open ? "▾" : "◂"}</span>{group.name} <span className="font-normal text-slate-500">({group.list.length})</span></td></tr>;
                 if (groupView === "totals") return null;
                 // Under the group's documents: its totals.
                 return <tr key={`s-${group.name}`} className="border-b-2 border-slate-300 bg-slate-50 text-[12px] font-bold text-slate-700">
