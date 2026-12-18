@@ -384,3 +384,5 @@
 .purchase-status-posted { background: #ECFDF5; border-color: #6EE7B7; color: #065F46; }
 .purchase-status-cancelled { background: #FEF2F2; border-color: #FCA5A5; color: #991B1B; }
 .purchase-supplier-facts { display: flex; justify-content: space-between; gap: 6px; margin: -1px 0 5px; padding: 2px 6px; border-radius: 6px; background: var(--tone-F8F1E8, #F8F1E8); color: #5b4636; font-size: 11px; }
+/* In the window's blue title bar: a small pill. */
+[data-window-title-slot] .purchase-status { margin: 0; padding: 2px 10px; border-radius: 999px; font-size: 11px; line-height: 18px; white-space: nowrap; }

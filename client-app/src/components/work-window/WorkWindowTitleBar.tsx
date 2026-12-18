@@ -81,6 +81,9 @@ export function WorkWindowTitleBar({
         {title}
       </span>
 
+      {/* Where the screen inside may show its own state (a document's posting), beside the window's buttons. */}
+      <span data-window-title-slot style={{ display: "flex", alignItems: "center", marginLeft: "8px", flexShrink: 0 }} />
+
       {/* Window controls */}
       <div data-winctrl style={{ display: "flex", alignItems: "center", gap: "2px", flexShrink: 0 }}>
         <TitleBarBtn onClick={onToggleMax} title={isMaximized ? "استعادة" : "تكبير"} hoverBg="rgba(255,255,255,0.15)">

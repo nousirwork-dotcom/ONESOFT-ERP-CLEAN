@@ -1,4 +1,5 @@
 import { todayISO } from "@/shared/utils/dateUtils";
+import { createPortal } from "react-dom";
 import { findByCode } from "@/shared/lib/productExtras";
 import { untaxedPrice } from "@/shared/lib/taxIncluded";
 /**
@@ -1376,6 +1377,15 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     isLoading: navIsLoading,
   } = navigation;
   const [slowNavLoad, setSlowNavLoad] = useState(false);
+  /** The window's title bar has a place for the invoice's state (purchases): found once the page is in it. */
+  const pageRootRef = useRef<HTMLDivElement>(null);
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (config.docCategory !== "purchase") return;
+    let node: HTMLElement | null = pageRootRef.current;
+    while (node && !node.querySelector("[data-window-title-slot]")) node = node.parentElement;
+    setTitleSlot(node?.querySelector<HTMLElement>("[data-window-title-slot]") ?? null);
+  }, [config.docCategory]);
   useEffect(() => {
     if (!navIsLoading) { setSlowNavLoad(false); return; }
     const timer = setTimeout(() => setSlowNavLoad(true), 300);
@@ -1445,10 +1455,19 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
     <div
+      ref={pageRootRef}
       className={`${styles.screenContainer} flex flex-col h-full text-[#2d241e] select-none ${config.docCategory === "purchase" ? "purchase-invoice-page" : ""}`}
       style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "var(--tone-F7F2E9)" : "var(--background)" }}
       dir="rtl"
     >
+      {titleSlot && createPortal((() => {
+        const [text, tone] = savedInvoiceId === null ? ["جديدة", "new"]
+          : documentStatus === "cancelled" ? ["ملغاة", "cancelled"]
+          : isPosted ? ["مرحّلة", "posted"]
+          : documentStatus === "draft" ? ["مسودة", "draft"]
+          : ["غير مرحّلة", "saved"];
+        return <span className={`purchase-status purchase-status-${tone}`} role="status" aria-label={`حالة الفاتورة: ${text}`}>{text}</span>;
+      })(), titleSlot)}
       {slowNavLoad && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/85 backdrop-blur-[1px]">
           <div className="rounded-md border border-slate-200 bg-white px-5 py-3 text-[12px] text-slate-500 shadow-sm">
@@ -1503,14 +1522,6 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           >
             {/* العمود الأول من اليمين: بيانات المستند */}
             <div className="purchase-header-column">
-              {(() => {
-                const [text, tone] = savedInvoiceId === null ? ["فاتورة جديدة — لم تُحفظ", "new"]
-                  : documentStatus === "cancelled" ? ["ملغاة", "cancelled"]
-                  : isPosted ? ["مرحّلة", "posted"]
-                  : documentStatus === "draft" ? ["مسودة", "draft"]
-                  : ["محفوظة — غير مرحّلة", "saved"];
-                return <div className={`purchase-status purchase-status-${tone}`} role="status">{text}</div>;
-              })()}
               <PurchaseField label="الفرع">
                 <div
                   ref={purchaseBranchMenuRef}
