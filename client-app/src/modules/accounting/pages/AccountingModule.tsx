@@ -41,7 +41,16 @@ import {
   FileDown, FileSpreadsheet, ChevronDown as ChevronDownIcon,
   Eye, Copy, PlusCircle, MoreVertical, AlertTriangle, Save,
   ExternalLink, Zap, Settings } from "lucide-react";
-import { exportLinesToExcel } from "@/shared/lib/documentLinesIO";
+import { exportLinesToExcel, pickLinesFile, readLinesFile, sheetNumber, type LinesColumn } from "@/shared/lib/documentLinesIO";
+
+/** An entry's lines in a sheet: the account by its code (or name), the description, debit and credit. */
+const ENTRY_COLUMNS: LinesColumn[] = [
+  { key: "code", label: "كود الحساب", aliases: ["الكود", "رقم الحساب", "كود", "account code", "code"] },
+  { key: "name", label: "اسم الحساب", aliases: ["الحساب", "account", "account name", "name"] },
+  { key: "description", label: "الشرح", aliases: ["البيان", "شرح", "description", "memo"] },
+  { key: "debit", label: "مدين", aliases: ["debit", "dr"] },
+  { key: "credit", label: "دائن", aliases: ["credit", "cr"] },
+];
 import DocumentsBrowser, { type BrowserRow } from "@/shared/components/DocumentsBrowser";
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/ui/card";
 import { Button } from "@/core/ui/button";
@@ -1247,6 +1256,32 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
       badge: savedEntryId && (FROM_INVOICE.includes(sourceDocType) ? <RelatedCount doc={{ kind: "entry", id: savedEntryId }} /> : <EntryRelationsCount entryId={savedEntryId} />), onClick: () => setToolWindow("related") },
     { id: "activity", label: "نشاط المستخدمين", enabled: !!savedEntryId, disabledReason: unsaved, onClick: () => setToolWindow("activity") },
     { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "المرفقات لم تُفعَّل بعد في البرنامج" },
+    // «أدوات»: the lines to an Excel file, and an entry being written filled from one.
+    { id: "import-lines", label: "استيراد السطور من ملف Excel", enabled: entryType !== "auto" && (entryStatus === "new" || entryStatus === "draft"), disabledReason: "القيد المحفوظ أو الآلي لا يُستورد إليه",
+      onClick: async () => {
+        const file = await pickLinesFile(); if (!file) return;
+        let rows: Array<Record<string, string>>;
+        try { rows = await readLinesFile(file, ENTRY_COLUMNS); } catch { toast.error("تعذّر قراءة الملف", { description: "استخدم ملف Excel أو CSV" }); return; }
+        const accounts = (accountsQuery.data ?? []) as Array<{ id: number; code?: string | null; name?: string | null; nature?: string | null }>;
+        const missing: string[] = []; const next: JLine[] = [];
+        for (const row of rows) {
+          const code = (row.code ?? "").trim(); const name = (row.name ?? "").trim();
+          const acc = (code && accounts.find(a => String(a.code ?? "").trim() === code)) || (name && accounts.find(a => String(a.name ?? "").trim() === name));
+          if (!acc) { missing.push(code || name || "؟"); continue; }
+          const debit = sheetNumber(row.debit) ?? 0; const credit = sheetNumber(row.credit) ?? 0;
+          next.push({ ...emptyLine(), accountId: String(acc.id), accountName: acc.name ?? "", nature: acc.nature ?? "", description: row.description ?? "",
+            debit: debit > 0 ? debit.toFixed(2) : "", credit: credit > 0 ? credit.toFixed(2) : "" });
+        }
+        if (!next.length) { toast.error("لم يُعثر في الملف على حساب معروف", { description: "يُعرف الحساب بعمود «كود الحساب» أو «اسم الحساب»" }); return; }
+        setLines([...next, emptyLine()]); setIsDirty(true);
+        toast.success(`تم استيراد ${next.length} سطر`, { description: missing.length ? `حسابات غير موجودة: ${missing.slice(0, 8).join("، ")}` : undefined });
+      } },
+    { id: "export-lines", label: "تصدير السطور إلى ملف Excel", enabled: true, onClick: () => {
+      const accounts = (accountsQuery.data ?? []) as Array<{ id: number; code?: string | null }>;
+      const used = lines.filter(l => l.accountId);
+      if (!used.length) { toast.warning("لا توجد سطور لتصديرها"); return; }
+      exportLinesToExcel(`قيد ${savedEntryNumber || "جديد"}`, ENTRY_COLUMNS, used.map(l => ({ code: accounts.find(a => String(a.id) === l.accountId)?.code ?? "", name: l.accountName, description: l.description, debit: Number(l.debit) || "", credit: Number(l.credit) || "" })));
+    } },
   ];
 
   return (
