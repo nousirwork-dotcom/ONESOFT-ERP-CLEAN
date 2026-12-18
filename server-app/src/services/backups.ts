@@ -98,7 +98,7 @@ export function connectionOf(url: string): PostgreSQLServerConnection {
   };
 }
 
-const tools = (connection: PostgreSQLServerConnection) => new PostgreSQLToolsResolver().resolveAll(connection);
+export const tools = (connection: PostgreSQLServerConnection) => new PostgreSQLToolsResolver().resolveAll(connection);
 /** The server's local time, as the file names are read by people. */
 const stamp = () => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 const tail = (text: string | null | undefined) => (text ?? '').trim().split(/\r?\n/).slice(-4).join(' | ').slice(0, 600);

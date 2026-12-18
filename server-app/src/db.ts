@@ -69,3 +69,9 @@ export const poolOf = (key: string) => open(key).pool;
 export async function closeDatabases() { await Promise.all([...opened.values()].map(({ pool }) => pool.end().catch(() => {}))); }
 /** Files of a database other than the main one go in a folder of its own, so two databases' org 1 never share one. */
 export const databaseFolder = (): string[] => (currentDatabase() === MAIN ? [] : [currentDatabase()]);
+/** Closes one database's connections (taken off the list, or removed after a failed creation). */
+export async function closeDatabase(key: string) {
+  const found = opened.get(key);
+  opened.delete(key);
+  await found?.pool.end().catch(() => {});
+}

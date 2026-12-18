@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 const TABS = [
   { id: "backup", label: "النسخ الاحتياطي" },
+  { id: "databases", label: "قواعد البيانات" },
   { id: "recover", label: "الاستعادة" },
   { id: "logs", label: "حذف السجلات" },
   { id: "test", label: "اختبار سلامة البيانات" },
@@ -86,6 +87,7 @@ export default function MaintenancePage() {
         ))}
       </div>
       {tab === "backup" && <BackupTab />}
+      {tab === "databases" && <DatabasesTab />}
       {tab === "recover" && <RecoverTab />}
       {tab === "logs" && <LogsTab />}
       {tab === "test" && <TestTab />}
@@ -443,5 +445,128 @@ function FolderPicker({ start, title, onPick, onClose }: { start: string | null;
         </div>
       </FormSection>
     </FormWindow>
+  );
+}
+
+/**
+ * «قواعد البيانات»: the program's databases, one per business (like Aswaq's File menu): create one, create one from
+ * an archive, make an archive of one, rename, choose the one that opens by itself, take one off the list.
+ * Creating asks for PostgreSQL's administrator login, used for that operation only and never kept.
+ */
+function DatabasesTab() {
+  const utils = trpc.useUtils();
+  const q = trpc.databases.list.useQuery();
+  const [making, setMaking] = useState<null | { fromArchive: boolean }>(null);
+  const refresh = () => { void utils.databases.list.invalidate(); void utils.backup.list.invalidate(); };
+  const archive = trpc.databases.archive.useMutation({
+    onSuccess: (d) => { toast.success(`تم إنشاء الأرشيف ${d.name}`); refresh(); },
+    onError: (e) => toast.error(e.message),
+  });
+  const setDefault = trpc.databases.setDefault.useMutation({ onSuccess: () => { toast.success("تم تحديد القاعدة التي تفتح تلقائيًا"); refresh(); }, onError: (e) => toast.error(e.message) });
+  const rename = trpc.databases.rename.useMutation({ onSuccess: () => { toast.success("تم تغيير اسم القاعدة"); refresh(); }, onError: (e) => toast.error(e.message) });
+  const remove = trpc.databases.remove.useMutation({ onSuccess: () => { toast.success("أُزيلت القاعدة من القائمة، وبياناتها باقية على السيرفر"); refresh(); }, onError: (e) => toast.error(e.message) });
+  const data = q.data;
+  return (
+    <>
+      <Panel title="قواعد البيانات"
+        hint="لكل نشاط قاعدة مستقلة بمستخدميها وبياناتها ونسخها الاحتياطية، وتُختار من شاشة الدخول."
+        actions={<div className="flex gap-1">
+          <button type="button" className={OUTLINE} onClick={() => q.refetch()}><RefreshCw className="w-3 h-3" />تحديث</button>
+          <button type="button" className={OUTLINE} onClick={() => setMaking({ fromArchive: true })}><FolderOpen className="w-3 h-3" />إنشاء قاعدة من أرشيف</button>
+          <button type="button" className="px-2.5 py-1 rounded text-[11px] font-bold text-white flex items-center gap-1" style={{ background: "#406B93" }} onClick={() => setMaking({ fromArchive: false })}><HardDrive className="w-3 h-3" />إنشاء قاعدة بيانات</button>
+        </div>}>
+        <table className="w-full text-[11px]">
+          <thead><tr style={{ background: "#FAFAF9", borderBottom: `1px solid ${BORDER}` }}>
+            <th className={TH}>القاعدة</th><th className={TH}>اسمها على السيرفر</th><th className={TH}>الحالة</th><th className={TH}>الحجم</th><th className={`${TH} w-80`}>الإجراءات</th>
+          </tr></thead>
+          <tbody>
+            {q.isLoading && <Empty cols={5} text="جارٍ التحميل..." />}
+            {q.error && <Empty cols={5} text={q.error.message} />}
+            {data?.databases.map((d, i) => (
+              <tr key={d.key} style={ROW(i)}>
+                <td className={TD}>
+                  <span className="font-bold">{d.label}</span>
+                  {d.key === data.current && <span className="mr-2 px-1.5 rounded text-[10px]" style={{ background: "#E8F0F8", color: "#2F5B8A" }}>تعمل عليها الآن</span>}
+                  {d.key === data.fallback && <span className="mr-1 px-1.5 rounded text-[10px]" style={{ background: "#F1F5F9", color: "#475569" }}>تفتح تلقائيًا</span>}
+                </td>
+                <td className={`${TD} font-mono`} dir="ltr" style={{ textAlign: "right" }}>{d.name}</td>
+                <td className={TD}>{d.ready ? <span style={{ color: "#15803D" }}>جاهزة</span> : <span style={{ color: "#B23A2E" }} title={d.reason ?? ""}>مغلقة{d.reason ? `: ${d.reason}` : ""}</span>}</td>
+                <td className={`${TD} whitespace-nowrap`}>{size(d.size)}</td>
+                <td className={TD}>
+                  <div className="flex gap-1 flex-wrap">
+                    <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#2F5B8A", borderColor: "#C9D8E8" }} disabled={archive.isPending || !d.ready}
+                      onClick={() => archive.mutate({ key: d.key })}>{archive.isPending && archive.variables?.key === d.key ? "جارٍ الأرشفة..." : "إنشاء أرشيف"}</button>
+                    <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#334155", borderColor: BORDER }} disabled={rename.isPending}
+                      onClick={() => { const label = prompt("الاسم الجديد للقاعدة", d.label); if (label && label.trim() !== d.label) rename.mutate({ key: d.key, label }); }}>تغيير الاسم</button>
+                    {d.key !== data.fallback && <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#334155", borderColor: BORDER }} disabled={setDefault.isPending}
+                      onClick={() => setDefault.mutate({ key: d.key })}>تفتح تلقائيًا</button>}
+                    {d.key !== "main" && d.key !== data.current && <button type="button" className="px-2 py-0.5 rounded border" style={{ color: "#B23A2E", borderColor: "#E8B9B3" }} disabled={remove.isPending}
+                      onClick={() => { if (confirm(`إزالة «${d.label}» من قائمة القواعد؟ لن تظهر في شاشة الدخول، وتبقى بياناتها على السيرفر.`)) remove.mutate({ key: d.key }); }}>إزالة من القائمة</button>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="px-3 py-1.5 text-[10px] text-slate-500" style={{ borderTop: "1px solid var(--tone-F0EDE8)" }}>
+          الأرشيف نسخة احتياطية كاملة من القاعدة في مجلد النسخ الاحتياطية، ويظهر في تبويب «النسخ الاحتياطي» داخل القاعدة نفسها.
+        </div>
+      </Panel>
+      {making && <NewDatabaseDialog fromArchive={making.fromArchive} archives={data?.archives ?? []} onClose={() => setMaking(null)} onDone={(label) => { setMaking(null); refresh(); toast.success(`أُنشئت القاعدة «${label}»، واختر «${label}» من شاشة الدخول للعمل عليها`); }} />}
+    </>
+  );
+}
+
+function NewDatabaseDialog({ fromArchive, archives, onClose, onDone }: { fromArchive: boolean; archives: Array<{ name: string; size: number; at: string }>; onClose: () => void; onDone: (label: string) => void }) {
+  const [label, setLabel] = useState("");
+  const [archiveName, setArchiveName] = useState(archives[0]?.name ?? "");
+  const [user, setUser] = useState("postgres");
+  const [password, setPassword] = useState("");
+  const create = trpc.databases.create.useMutation({ onSuccess: (d) => onDone(d.label) });
+  const restore = trpc.databases.fromArchive.useMutation({ onSuccess: (d) => onDone(d.label) });
+  const busy = create.isPending || restore.isPending;
+  const error = create.error?.message ?? restore.error?.message;
+  const ready = label.trim().length >= 2 && user.trim() && (!fromArchive || archiveName);
+  const submit = () => {
+    if (!ready || busy) return;
+    const login = { user: user.trim(), password };
+    if (fromArchive) restore.mutate({ label: label.trim(), archive: archiveName, login });
+    else create.mutate({ label: label.trim(), login });
+  };
+  return (
+    <Dialog open onOpenChange={() => !busy && onClose()}>
+      <DialogContent className="max-w-md" dir="rtl">
+        <DialogHeader><DialogTitle>{fromArchive ? "إنشاء قاعدة بيانات من أرشيف" : "إنشاء قاعدة بيانات"}</DialogTitle></DialogHeader>
+        <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-600 mb-1">اسم القاعدة كما يظهر في شاشة الدخول</span>
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="مثال: المقاولات" maxLength={80} autoFocus disabled={busy} />
+          </label>
+          {fromArchive && (
+            <label className="block">
+              <span className="block text-xs font-bold text-slate-600 mb-1">الأرشيف</span>
+              {archives.length === 0
+                ? <p className="text-xs text-slate-500">لا يوجد أرشيف في مجلد النسخ لهذه القاعدة. أنشئ أرشيفًا أولًا.</p>
+                : <select value={archiveName} onChange={(e) => setArchiveName(e.target.value)} disabled={busy} dir="ltr"
+                    className="w-full h-9 px-2 rounded-md border text-xs font-mono" style={{ borderColor: BORDER }}>
+                    {archives.map((a) => <option key={a.name} value={a.name}>{a.name} — {size(a.size)}</option>)}
+                  </select>}
+            </label>
+          )}
+          <fieldset className="rounded border p-2.5 space-y-2" style={{ borderColor: BORDER }}>
+            <legend className="px-1 text-xs font-bold text-slate-600">دخول مدير PostgreSQL</legend>
+            <p className="text-[11px] text-slate-500">إنشاء القواعد صلاحية لمدير PostgreSQL وحده. تُستخدم هذه البيانات لهذه العملية فقط ولا تُحفظ.</p>
+            <Input value={user} onChange={(e) => setUser(e.target.value)} placeholder="اسم المستخدم" dir="ltr" disabled={busy} autoComplete="off" />
+            <Input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="كلمة المرور" type="password" dir="ltr" disabled={busy} autoComplete="new-password" />
+          </fieldset>
+          {error && <p role="alert" className="text-xs" style={{ color: "#B23A2E" }}>{error}</p>}
+          {busy && <p className="text-xs text-slate-500">{fromArchive ? "جارٍ إنشاء القاعدة واستعادة الأرشيف وتحديثها... قد يستغرق ذلك دقائق." : "جارٍ إنشاء القاعدة وجداولها وتأسيسها..."}</p>}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>إلغاء</Button>
+            <Button type="submit" size="sm" disabled={!ready || busy}>{busy ? "جارٍ الإنشاء..." : "إنشاء"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -589,25 +589,10 @@ try {
 // and opened. One that fails stays closed with its reason; the main database and the others work on.
 {
   const { databases: listed, markDatabase } = await import('./lib/databases.js');
-  const { runInDatabase, poolOf } = await import('./db.js');
+  const { openDatabase } = await import('./lib/databaseOpen.js');
   for (const { key, name } of listed().slice(1)) {
     try {
-      await runInDatabase(key, async () => {
-        let ok = await checkSchema(poolOf(key));
-        if (!ok && ENV.nodeEnv !== 'production') {
-          const { autoMigrate } = await import('./auto-migrate.js');
-          const migrated = await autoMigrate(poolOf(key));
-          if (!migrated.ok) throw new Error(migrated.error ?? 'فشل ترحيل قاعدة البيانات');
-          ok = await checkSchema(poolOf(key));
-        }
-        if (!ok) throw new Error('مخطط القاعدة غير مكتمل؛ يلزم تشغيل الترقية من المثبّت');
-        const { ensureDefaultAdmin } = await import('./bootstrap.js');
-        await ensureDefaultAdmin();
-        const { runFoundationUpdateForAllOrgs } = await import('./foundation-update.js');
-        if (!(await runFoundationUpdateForAllOrgs()).ok) throw new Error('لم يكتمل تأسيس القاعدة');
-        await verifySchemaAndSynchronizeSequences(`startup:${key}`);
-      });
-      markDatabase(key, true);
+      await openDatabase(key);
       console.log(`[databases] ✅ ${key} (${name}) ready`);
     } catch (error) {
       const reason = safeStartupMessage(error instanceof Error ? error.message : String(error));

@@ -8,6 +8,7 @@
  */
 
 import * as esbuild from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { statSync, writeFileSync, mkdirSync } from 'fs';
 import { execSync } from 'child_process';
 
@@ -54,6 +55,8 @@ try {
 
     // ── التجميع ─────────────────────────────────────────────────────────────
     bundle:   true,            // ضم جميع الاعتماديات داخل الملف
+    // The installer's shared database code (roles, sequences) is bundled too; its packages are the server's own.
+    nodePaths: [fileURLToPath(new URL('./node_modules', import.meta.url))],
 
     // ── الحزم الخارجية — فقط native bindings لا يمكن تجميعها ───────────────
     external: [

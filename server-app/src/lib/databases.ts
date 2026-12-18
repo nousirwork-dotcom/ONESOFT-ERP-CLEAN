@@ -77,3 +77,21 @@ export function databaseState(key: string) {
   if (key === MAIN) return { ready: true };
   return states.get(key) ?? { ready: false, reason: 'القاعدة قيد التجهيز؛ أعد المحاولة بعد لحظات' };
 }
+
+/**
+ * Writes the list (the main database's label and the others), then reads it again. Written whole to a temporary
+ * file and moved over the old one, so a failure halfway never leaves a broken list.
+ */
+export function saveDatabases(next: { fallback: string; entries: Array<{ key: string; label: string; name: string }> }) {
+  const file = registryFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const body = {
+    default: next.fallback,
+    databases: next.entries.map((e) => (e.key === MAIN ? { key: MAIN, label: e.label } : { key: e.key, label: e.label, name: e.name })),
+  };
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(body, null, 2), 'utf-8');
+  fs.renameSync(temp, file);
+  loaded = null;
+  load();
+}
