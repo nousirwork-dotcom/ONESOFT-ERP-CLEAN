@@ -100,3 +100,24 @@ export async function resolveInvoiceTaxItems<T extends InvoiceTaxItem>(
 
   return resolved;
 }
+/**
+ * A line's tax comes from its item's tax definition, whatever the screen sent; an invoice whose tax
+ * figure disagrees with its lines' would be saved with a total its lines do not add up to
+ * (P02.000005: lines 5,750, invoice 5,000). It is refused, naming the line that differs.
+ */
+export function assertTaxMatchesLines(
+  sent: { taxAmount?: string | null },
+  rawItems: Array<{ productName?: string | null; taxPercent?: string | null }>,
+  items: Array<{ taxAmount?: string | null; taxPercent?: string | null }>,
+) {
+  if (sent.taxAmount == null) return;
+  const linesTax = items.reduce((s, i) => s + (Number(i.taxAmount) || 0), 0);
+  if (Math.abs(linesTax - (Number(sent.taxAmount) || 0)) <= 0.05) return;
+  const at = rawItems.findIndex((r, i) => Number(r.taxPercent ?? 0) !== Number(items[i]?.taxPercent ?? 0));
+  throw new TRPCError({
+    code: 'BAD_REQUEST',
+    message: at >= 0
+      ? `ضريبة الصنف "${rawItems[at].productName ?? ''}" تؤخذ من تعريف ضريبته (${Number(items[at].taxPercent)}%)، ولا تُعدَّل في الفاتورة`
+      : 'إجمالي الضريبة في المستند لا يطابق ضريبة السطور؛ أعد فتح المستند واحفظه مرة أخرى',
+  });
+}

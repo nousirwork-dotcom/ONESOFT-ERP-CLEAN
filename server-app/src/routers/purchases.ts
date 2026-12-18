@@ -16,7 +16,8 @@ import {
   pendingAccountMovements, pendingStockMovements, inventory, products,
 } from '../schema.js';
 import { assertPurchaseLinked, writePurchaseAccountRows } from '../services/bookLinks.js';
-import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
+import { resolveInvoiceTaxItems, assertTaxMatchesLines } from '../lib/invoiceTaxValidation.js';
+
 import { documentCurrency } from '../services/baseCurrency.js';
 import { purchaseLineNetCost, purchaseStockDirection } from '../services/costing.js';
 
@@ -363,6 +364,7 @@ export const purchasesRouter = router({
       const { items: rawItems, dueDate, ...invoiceData } = input;
       const orgId = ctx.user.orgId;
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
+      assertTaxMatchesLines(invoiceData, rawItems, items);
       Object.assign(invoiceData, paidHow(invoiceData.paymentBreakdown, invoiceData.supplierId));
       if (invoiceData.invoiceType === 'debit_note') {
         throw new TRPCError({
@@ -465,6 +467,7 @@ export const purchasesRouter = router({
       if (existing?.isPosted)
         throw new Error('لا يمكن تعديل مستند مرحَّل — يجب فك الترحيل أولاً');
       const items = rawItems ? await resolveInvoiceTaxItems(rawItems, ctx.user.orgId) : undefined;
+      if (rawItems && items) assertTaxMatchesLines(rest, rawItems, items);
       // Paid one way, it is still paid so at its new total; paid more than one, the parts are to be given again.
       const before = Object.keys(existing?.paymentBreakdown ?? {});
       const payments = rest.paymentBreakdown ?? (rest.total && before.length === 1 ? { [before[0]]: Number(rest.total) } : undefined);
