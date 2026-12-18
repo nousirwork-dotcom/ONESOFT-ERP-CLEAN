@@ -1512,6 +1512,8 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
                   </TableRow>
                 );
               })}
+              {/* «＋» under the last line's number adds a line, as in every document (Enter at the end of the last line too). */}
+              {!linesLocked && <TableRow className="doc-add-row hover:bg-transparent"><TableCell className="text-center p-1"><button type="button" onClick={addLine} title="إضافة سطر (أو Enter في آخر سطر)" aria-label="إضافة سطر" className="doc-add-line"><Plus className="h-4 w-4" /></button></TableCell><TableCell colSpan={cols.visible.length + 1} className="p-0" /></TableRow>}
               {/* The free height goes here: the sheet keeps room for about five lines; the totals are in the boxes under it. */}
               <TableRow aria-hidden className="h-full border-0 hover:bg-transparent"><TableCell className="bg-muted p-0" /><TableCell colSpan={cols.visible.length + 1} className="p-0" /></TableRow>
             </TableBody>
@@ -1522,9 +1524,6 @@ function JournalEntryPage({ voucherType = "journal", onNavigateTo, openEntryId, 
         {/* Under the lines: the line buttons, and the totals in their boxes, on one row. */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-3 py-2">
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={addLine} disabled={linesLocked} title={linesLocked ? lockedWhy : undefined}>
-              <Plus className="w-3 h-3" /> إضافة سطر
-            </Button>
             <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => insertAbove(selectedLineIdx)} disabled={linesLocked} title={linesLocked ? lockedWhy : "سطر فارغ فوق السطر المحدد (Ctrl+Insert)"}>
               <Plus className="w-3 h-3" /> إدراج سطر فوق {selectedLineIdx + 1}
             </Button>

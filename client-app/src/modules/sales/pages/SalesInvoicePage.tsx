@@ -2685,6 +2685,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 </td>
               </tr>
             ))}
+            {/* «＋» under the last line's number adds a line (Enter on the last line too); the touch layout adds from the products. */}
+            {!touch && (
+              <tr className="doc-add-row">
+                <td className="inv-td text-center"><button type="button" onClick={addLine} title="إضافة سطر (أو Enter في آخر سطر)" aria-label="إضافة سطر" className="doc-add-line"><Plus className="h-4 w-4" /></button></td>
+                <td className="inv-td" colSpan={30} />
+              </tr>
+            )}
           </tbody>
         </table>
 
@@ -2692,14 +2699,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       {/* زر إضافة سطر — خارج منطقة التمرير ليبقى ثابتاً؛ في واجهة اللمس تُضاف السطور من الأصناف، والرجوع بزر «العادي» أو Alt+F1 */}
       <div className={`px-2 py-1.5 border-t border-[var(--tone-E8E4DC)] bg-white flex-shrink-0 ${touch ? "hidden" : ""}`}>
         <div className="flex items-center justify-between gap-2">
-        <button
-          onClick={addLine}
-          className="flex items-center gap-1 text-[11px] text-[#D19C05] hover:text-[#9A7203] hover:underline transition-colors"
-        >
-          <Plus className="w-3 h-3" />
-          إضافة سطر جديد
-          <span className="text-[#aaa] mr-1">(Enter في آخر سطر)</span>
-        </button>
+        <span />
         <button type="button" aria-pressed={touch} onClick={() => setTouch(on => !on)} title="التبديل بين الشكل العادي وواجهة اللمس (Alt+F1)"
           className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${touch ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>
           <Hand className="w-3 h-3" aria-hidden />

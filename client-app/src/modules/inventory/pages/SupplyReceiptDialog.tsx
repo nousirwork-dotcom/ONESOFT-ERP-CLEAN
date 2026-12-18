@@ -1,6 +1,7 @@
 import { todayISO } from "@/shared/utils/dateUtils";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Plus } from "lucide-react";
 import OwnershipBar from "@/shared/components/OwnershipBar";
 import { trpc } from "@/shared/lib/trpc";
 import type { ToolbarActionMap } from "@/components/unified-toolbar/toolbar.types";
@@ -499,7 +500,10 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
                       </td>}
                       {!isReceipt && !revaluing && <>{gridCols.shows("cost") && <td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line)) : ""}</td>}{gridCols.shows("value") && <td className="numeric-input" dir="ltr">{line.productId ? money(costOf(line) * (Number(line.quantity) || 0)) : ""}</td>}</>}
                     <td><button className="remove-line" tabIndex={-1} onClick={() => deleteLine(i)}>×</button></td>
-                   </tr>)}<tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={isReceipt ? 9 : revaluing ? 7 : 8} /></tr></tbody>
+                   </tr>)}
+                   {/* «＋» under the last line's number adds a line, as in every document (Enter on the last line too). */}
+                   <tr className="doc-add-row"><td><button type="button" onClick={() => addBlankAfter(lines.length - 1)} title="إضافة سطر (أو Enter في آخر سطر)" aria-label="إضافة سطر" className="doc-add-line"><Plus className="h-4 w-4" /></button></td><td colSpan={30} /></tr>
+                   <tr className="supply-receipt-grid-spacer" aria-hidden="true"><td colSpan={isReceipt ? 9 : revaluing ? 7 : 8} /></tr></tbody>
                 </table>
               </div>
               {revaluing ? <div className="supply-receipt-totals"><span>إجمالي عدد الأصناف: {completedLines.length}</span><span />

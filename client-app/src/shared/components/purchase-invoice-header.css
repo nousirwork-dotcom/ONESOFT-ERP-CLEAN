@@ -392,11 +392,3 @@
 .purchase-payment-hint { margin: 0; color: #766558; font-size: 11px; }
 .purchase-payment-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed #E1D8CC; }
 .purchase-payment-sum { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; }
-/* «＋» in the grid's head: adds a line. Big enough for a finger. */
-.purchase-add-line { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; border: 1px solid #c8ad93; background: #fff; color: #8a5a2b; cursor: pointer; }
-.purchase-add-line:hover, .purchase-add-line:focus-visible { background: #8a5a2b; color: #fff; outline: none; }
-.purchase-add-row .inv-td { border-color: transparent; background: transparent; }
-.purchase-add-line { width: 26px; height: 26px; }
-/* «＋» barely there until the pointer or a finger reaches it. */
-.purchase-add-line { border-color: transparent; background: transparent; color: #c9b8a6; opacity: .55; transition: opacity .15s, background .15s, color .15s; }
-.purchase-add-line:hover, .purchase-add-line:focus-visible, .purchase-add-line:active { opacity: 1; border-color: #c8ad93; background: #8a5a2b; color: #fff; }

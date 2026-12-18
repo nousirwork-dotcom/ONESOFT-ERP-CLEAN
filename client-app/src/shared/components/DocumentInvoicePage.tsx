@@ -2228,32 +2228,15 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               </tr>
             ))}
             {/* Purchases: «＋» under the last line's number adds a line, by touch or mouse (Enter on the last line too). */}
-            {config.docCategory === "purchase" && (
-              <tr className="purchase-add-row">
-                <td className="inv-td text-center"><button type="button" onClick={addLine} title="إضافة سطر (أو Enter في آخر سطر)" aria-label="إضافة سطر" className="purchase-add-line"><Plus className="h-4 w-4" /></button></td>
+            {/* «＋» under the last line's number adds a line in every document (touch or mouse; Enter on the last line too). */}
+            {(
+              <tr className="doc-add-row">
+                <td className="inv-td text-center"><button type="button" onClick={addLine} title="إضافة سطر (أو Enter في آخر سطر)" aria-label="إضافة سطر" className="doc-add-line"><Plus className="h-4 w-4" /></button></td>
                 <td className="inv-td" colSpan={30} />
               </tr>
             )}
-            {Array.from({ length: Math.max(0, (config.docCategory === "purchase" ? 0 : 5) - lines.length) }, (_, i) => (
-              <tr key={`empty-${i}`} className="inv-empty-row" aria-hidden="true">
-                <td className="inv-td" />
-                <td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" /><td className="inv-td" />
-                <td data-f="inv_discount" className="inv-td" /><td data-f="inv_discount" className="inv-td" />
-                <td className="inv-td" /><td className="inv-td" />
-                {config.docCategory === "purchase" && <><td className="inv-td" /><td className="inv-td" /></>}
-                <td className="inv-td" />
-              </tr>
-            ))}
           </tbody>
         </table>
-        {/* Purchases add a line with Enter on the last one, as the stock vouchers; no link inside the grid. */}
-        {config.docCategory !== "purchase" && <div className="px-2 py-1.5 border-t border-[var(--tone-E8E4DC)]">
-          <button onClick={addLine} className="flex items-center gap-1 text-[11px] text-[#406B93] hover:text-[#2d4f6e] hover:underline transition-colors">
-            <Plus className="w-3 h-3" />
-            إضافة سطر جديد
-            <span className="text-[#aaa] mr-1">(Enter في آخر سطر)</span>
-          </button>
-        </div>}
       </div>
 
       {/* ── Totals / payment summary ─────────────────────────────────────── */}
