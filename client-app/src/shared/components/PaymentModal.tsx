@@ -391,7 +391,7 @@ export default function PaymentModal({
             <h3 className="text-sm font-semibold">وسائل الدفع</h3>
             <p className="mt-1 text-xs text-muted-foreground">اكتب المبلغ لكل وسيلة، أو اضغط «كامل» لتسجيل المبلغ كله عليها.</p>
           </div>
-          <div className="overflow-hidden rounded-xl border bg-card divide-y divide-border">
+          <div className="overflow-hidden rounded-xl border bg-slate-100 divide-y divide-slate-200">
           {isLoading && (
             <div className="text-center text-xs text-slate-400 py-6">جاري تحميل وسائل الدفع...</div>
           )}
@@ -411,7 +411,7 @@ export default function PaymentModal({
             return (
               <div
                 key={method.code}
-                className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40"
+                className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-slate-200/60"
                 style={{ background: hasVal ? bgColor : undefined, boxShadow: hasVal ? `inset -3px 0 0 ${borderColor}` : undefined }}
               >
                 <div
@@ -436,7 +436,7 @@ export default function PaymentModal({
                   type="number" min="0" step="0.01" placeholder="0.00"
                   value={val}
                   onChange={(e) => setAmount(method.code, e.target.value)}
-                  className="w-28 h-8 text-left text-[13px] tabular-nums font-semibold bg-background"
+                  className="w-28 h-8 text-left text-[13px] tabular-nums font-semibold bg-white border-slate-300"
                   dir="ltr"
                   aria-label={`المبلغ: ${method.nameAr}`}
                   aria-describedby={closed ? `unlinked-${method.code}` : undefined}
@@ -444,7 +444,7 @@ export default function PaymentModal({
                 />
                 <Button
                   size="sm" variant="ghost"
-                  className="h-7 px-2.5 text-[11px] font-semibold rounded-md border text-muted-foreground hover:border-primary hover:text-primary hover:bg-primary/5 flex-shrink-0"
+                  className="h-7 px-2.5 text-[11px] font-semibold rounded-md border text-muted-foreground bg-white hover:border-primary hover:text-primary flex-shrink-0"
                   onClick={() => fillFull(method.code)}
                   title="المبلغ كله على هذه الوسيلة"
                   disabled={isBusy || isZeroTotal || closed}
