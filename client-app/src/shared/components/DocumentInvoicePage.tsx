@@ -1466,6 +1466,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
         isSaving={navIsSavingDraft}
       />
 
+      <div className={config.docCategory === "purchase" ? "purchase-body" : "contents"}>
       {/* ── Header Form ───────────────────────────────────────────────────── */}
       <div
         className={config.docCategory === "purchase" ? "purchase-invoice-header" : "border-b px-3 pt-2 pb-1.5"}
@@ -1669,16 +1670,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                   className="classic-input w-full text-right"
                 />
               </PurchaseField>
-              <PurchaseField label="سعر الصرف">
-                <input value={exchangeRate} disabled={!money.isForeign || Boolean(sourceInvoice)} aria-label="سعر الصرف"
-                  title={money.isForeign ? `المعادل: ${fmt(netTotal * money.rate)} ${money.base}` : "العملة الأساسية"}
-                  onChange={e => setExchangeRate(e.target.value)} className="classic-input w-full text-center" />
-              </PurchaseField>
-              <PurchaseField label={(docTypesQuery.data ?? []).length || !isPaid ? "نوع السند" : "السداد"}>
+              {(docTypesQuery.data ?? []).length > 0 && <PurchaseField label="نوع السند">
                 {(() => {
                   const allDocTypes = docTypesQuery.data ?? [];
                   const filteredDocTypes = journalId ? allDocTypes.filter((dt: any) => dt.journal === String(journalId)) : allDocTypes;
-                  return allDocTypes.length > 0 ? (
+                  return (
                     <ContextSelectInput
                       value={docTypeId}
                       onChange={handleDocTypeSelect}
@@ -1692,16 +1688,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
                       placeholder="بدون اختيار"
                       className="classic-input w-full text-right"
                     />
-                  ) : isPaid ? paidHow : (
-                    <ContextSelectInput
-                      value={paymentType}
-                      onChange={value => setPaymentType(value as PaymentType)}
-                      options={[{ value: "cash", label: "نقدًا" }, { value: "credit", label: "آجل" }]}
-                      className="classic-input w-full text-right"
-                    />
                   );
                 })()}
-              </PurchaseField>
+              </PurchaseField>}
             </div>
           </div>
         ) : (
@@ -2192,6 +2181,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             <span className="text-[#aaa] mr-1">(Enter في آخر سطر)</span>
           </button>
         </div>
+      </div>
       </div>
 
       {/* ── Totals / payment summary ─────────────────────────────────────── */}

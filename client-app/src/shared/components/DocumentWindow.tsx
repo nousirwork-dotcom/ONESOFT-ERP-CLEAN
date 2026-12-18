@@ -17,7 +17,8 @@ export default function DocumentWindow({ title, children }: { title: string; chi
   const registerExit = useCallback((fn: () => void) => { requestExit.current = fn; }, []);
   return (
     <div className="relative h-full" dir="rtl">
-      <DesktopWorkWindow title={title} preset="wide" startMaximized onClose={() => requestExit.current()}>
+      {/* Opens at the sales invoice's size, as it does; the window's button maximises it. */}
+      <DesktopWorkWindow title={title} preset="wide" onClose={() => requestExit.current()}>
         <div className="h-full overflow-auto">{children({ onExit, registerExit })}</div>
       </DesktopWorkWindow>
     </div>

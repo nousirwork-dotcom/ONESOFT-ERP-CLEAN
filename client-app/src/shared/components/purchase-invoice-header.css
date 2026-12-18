@@ -288,3 +288,57 @@
   color: #c4b9c9;
   background: #fff;
 }
+
+/* The purchase invoice laid out as the stock vouchers: its fields in cards down the right, its lines beside them. */
+.purchase-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+  padding: 8px;
+  direction: rtl;
+}
+.purchase-body > .purchase-invoice-header {
+  width: 330px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.purchase-body .purchase-header-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.purchase-body .purchase-header-column,
+.purchase-body .purchase-header-column:last-child {
+  padding: 10px 10px 6px;
+  background: #fff;
+  border: 1px solid var(--purchase-border);
+  border-radius: 10px;
+}
+.purchase-body .purchase-field-row {
+  grid-template-columns: 104px minmax(0, 1fr);
+  margin-bottom: 6px;
+}
+.purchase-body .purchase-field-control {
+  max-width: none;
+}
+.purchase-body > .purchase-invoice-header + div {
+  border: 1px solid var(--purchase-border);
+  border-radius: 10px;
+}
+/* The totals at the far left (the last column, right to left), the net beside them. */
+.purchase-sales-like-totals > .purchase-total-group { grid-column: 3; grid-row: 1; }
+.purchase-sales-like-totals > .purchase-net-total { grid-column: 2; grid-row: 1; }
+/* Narrower: the totals take what their figures need, the rest of the row stays empty. */
+.purchase-sales-like-totals { grid-template-columns: minmax(0, 1fr) 190px 270px; }
+.purchase-sales-like-totals > .purchase-total-group { grid-template-columns: 1fr 96px; }
+.purchase-body > .purchase-invoice-header { width: 300px; }
+/* Compact cards, so the three fit down the side. */
+.purchase-body > .purchase-invoice-header { overflow-y: auto; }
+.purchase-body .purchase-header-column,
+.purchase-body .purchase-header-column:last-child { padding: 8px 10px 4px; }
+.purchase-body .purchase-field-row { margin-bottom: 4px; }
