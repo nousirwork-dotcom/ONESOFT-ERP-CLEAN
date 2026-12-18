@@ -750,6 +750,19 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     onError: (e) => { toast.error(`خطأ في الحفظ: ${e.message}`); pendingNavRef.current = null; },
   });
 
+  // A saved invoice, not posted, may be paid another way: only its payment changes, the rest as saved.
+  const purchasePaymentMutation = trpc.purchases.update.useMutation();
+  const [changingPayment, setChangingPayment] = useState(false);
+  const canChangePayment = config.docCategory === "purchase" && isPaid && savedInvoiceId !== null && !isPosted && documentStatus !== "cancelled";
+  const changePayment = useCallback(async (breakdown: Record<string, number>): Promise<number | null> => {
+    if (savedInvoiceId === null) return null;
+    try {
+      await purchasePaymentMutation.mutateAsync({ id: savedInvoiceId, paymentBreakdown: breakdown } as any);
+      setPayments(breakdown);
+      void listQuery.refetch();
+      return savedInvoiceId;
+    } catch (e) { toast.error(e instanceof Error ? e.message : "تعذّر تعديل طريقة السداد"); return null; }
+  }, [savedInvoiceId, purchasePaymentMutation, listQuery]);
   const purchaseCreateMutation = trpc.purchases.create.useMutation({
     onSuccess: (data) => {
       // The new invoice joins the list the arrows step through at once, not after the screen is opened again.
@@ -2266,7 +2279,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       {config.docCategory === "purchase" ? (
         <div className="purchase-sales-like-totals" dir="rtl">
           <div className="purchase-payment-box" aria-label="تفاصيل السداد">
-            <div className="purchase-payment-title">تفاصيل السداد</div>
+            <div className="purchase-payment-title flex items-center justify-between gap-2">
+              <span>تفاصيل السداد</span>
+              {canChangePayment && <button type="button" className="purchase-payment-change" onClick={() => { setChangingPayment(true); setShowPayment(true); }}>تعديل السداد</button>}
+            </div>
             {!savedInvoiceId ? <p className="purchase-payment-hint">تُختار طريقة السداد عند الحفظ: نقدًا أو آجلًا أو بنكيًا، أو مقسّمة بينها.</p>
               : !paymentRows.length ? <p className="purchase-payment-hint">لا مبلغ على الفاتورة.</p>
               : <>
@@ -2356,7 +2372,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       {isPaid && (
         <PaymentModal
           open={showPayment}
-          onClose={() => setShowPayment(false)}
+          onClose={() => { setShowPayment(false); setChangingPayment(false); }}
           invoiceId={null}
           invoiceNumber={invoiceNumber}
           invoiceTotal={Math.round(netTotal * 100) / 100}
@@ -2365,8 +2381,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
           partyId={partyId}
           withGift={false}
           journalId={journalId}
-          onSaveFirst={handleSave}
-          onConfirmed={() => setShowPayment(false)}
+          initialBreakdown={changingPayment ? payments : undefined}
+          onSaveFirst={changingPayment ? changePayment : handleSave}
+          onConfirmed={() => { setShowPayment(false); setChangingPayment(false); }}
         />
       )}
 

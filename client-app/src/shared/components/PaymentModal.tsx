@@ -87,6 +87,8 @@ interface PaymentModalProps {
   withGift?: boolean;
   /** The invoice's book: a method it has no account for is shown closed. */
   journalId?: number | null;
+  /** The payment a saved invoice has, to change: the screen opens on it. */
+  initialBreakdown?: Record<string, number>;
   onSaveFirst?: (breakdown: Record<string, number>, giftCard?: string) => Promise<number | null>;
   onConfirmed: (paidAmount: number, breakdown: Record<string, number>) => void;
 }
@@ -103,6 +105,7 @@ export default function PaymentModal({
   partyId,
   withGift = party === "customer",
   journalId,
+  initialBreakdown,
   onSaveFirst,
   onConfirmed,
 }: PaymentModalProps) {
@@ -157,9 +160,10 @@ export default function PaymentModal({
   // reset amounts when opening a fresh (unsaved) invoice
   useEffect(() => {
     if (open && !invoiceId) {
-      setAmounts({});
+      setAmounts(Object.fromEntries(Object.entries(initialBreakdown ?? {}).filter(([, v]) => v > 0).map(([k, v]) => [k, v.toFixed(2)])));
       loadedRef.current = null;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read when the screen opens, not as it changes
   }, [open, invoiceId]);
 
   // ─── totals ───────────────────────────────────────────────────────────────
