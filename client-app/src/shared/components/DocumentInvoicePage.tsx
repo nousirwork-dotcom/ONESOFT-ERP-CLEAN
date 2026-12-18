@@ -2441,7 +2441,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       {config.docCategory === "purchase" && showAddSupplier && createPortal(
         <>
           <div className="fixed inset-0 z-[10000]" style={{ background: "rgba(0,0,0,0.45)" }} onClick={() => setShowAddSupplier(false)} />
-          <div role="dialog" aria-modal="true" aria-label="إضافة مورد جديد" dir="rtl" className="doc-quiet-hints fixed z-[10001] overflow-hidden rounded-lg bg-white"
+          <div role="dialog" aria-modal="true" aria-label="إضافة مورد جديد" dir="rtl" className="doc-quiet-hints fixed z-[10001] overflow-hidden rounded-lg bg-[#FBF9FB]"
             style={{ top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 380, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "1px solid #d1d5db" }}
             onKeyDown={e => { if (e.key === "Escape") setShowAddSupplier(false); }}>
             <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#F1F5F9", borderBottom: "1px solid #E2E8F0" }}>
