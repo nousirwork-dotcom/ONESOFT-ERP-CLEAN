@@ -307,7 +307,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const [erpMode, setErpMode] = useState<ERPMode>("new");
 
   // ── Dirty guard ───────────────────────────────────────────────────────────
-  const [isDirty, setIsDirty] = useState(false);
+  const [typedChanges, setIsDirty] = useState(false);
 
   const money: ReturnType<typeof useDocumentCurrency> = useDocumentCurrency({
     currency, exchangeRate, setCurrency, setExchangeRate,
@@ -475,6 +475,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   );
 
   // ── Dirty guard hook ──────────────────────────────────────────────────────
+  // «Unsaved changes» are what was typed: the branch, warehouse or customer the screen fills on opening are not,
+  // so a new invoice left as it opened closes at once, as in the programs before us.
+  const isDirty = typedChanges && (lines.some(l => l.productId || l.productName.trim() || l.productCode.trim()) || !!notes.trim() || !!basedOnNum.trim() || erpMode === "edit");
   const { confirmOpen: dirtyConfirmOpen, requestClose: dirtyRequestClose,
           confirmSave: dirtyConfirmSave, confirmDiscard: dirtyConfirmDiscard,
           confirmCancel: dirtyConfirmCancel } = useUnsavedChangesGuard({ isDirty });
@@ -1496,9 +1499,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── التحقق من أن الفاتورة الجديدة لا تحتوي على أي بيانات مُدخلة ──────────────
   const isInvoiceEmpty = useCallback(() => {
     const hasLine = lines.some(
-      l => l.productId || l.productName.trim() || l.productCode.trim() || l.quantity !== "1" || l.unitPrice.trim()
+      l => l.productId || l.productName.trim() || l.productCode.trim() || (l.quantity.trim() && l.quantity !== "1") || l.unitPrice.trim()
     );
-    return !hasLine && !customerName.trim() && !customerId && !warehouseId && !notes.trim() && !basedOnType && !basedOnNum;
+    return !hasLine && !notes.trim() && !basedOnType && !basedOnNum;
   }, [lines, customerName, customerId, warehouseId, notes, basedOnType, basedOnNum]);
 
   // ── حفظ المسودة — يُستخدم من حوار التنقل عند وجود تعديلات غير محفوظة ────────

@@ -112,12 +112,14 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     productId: item.productId ?? undefined, productCode: item.productCode ?? "", productName: item.productName ?? "", unit: item.unit ?? "", quantity: String(Number(item.quantity)),
     unitCost: String(Number(item.unitCost)), batchNumber: item.batchNumber ?? "", expiryDate: item.expiryDate ? String(item.expiryDate).slice(0, 10) : "",
   }))], emptyLine));
-  const [isDirty, setIsDirty] = useState(false);
+  const [typedChanges, setIsDirty] = useState(false);
   const [reserving, setReserving] = useState(false);
   const [selectedCell, setSelectedCell] = useState<GridCell | null>(null);
   const [editingCell, setEditingCell] = useState<GridCell | null>(null);
   const cellRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const { previewFocusedEntity } = useFocusedEntityRegistrySafe();
+  // «Unsaved changes» are items entered (or a saved voucher edited): a warehouse or a book chosen alone leaves without asking.
+  const isDirty = typedChanges && (!!edited || lines.some(line => line.productId));
   const { confirmOpen, requestClose, confirmSave, confirmDiscard, confirmCancel } = useUnsavedChangesGuard({ isDirty });
   const utils = trpc.useUtils();
   const usersQ = trpc.users.listBasic.useQuery(undefined, { enabled: open });
