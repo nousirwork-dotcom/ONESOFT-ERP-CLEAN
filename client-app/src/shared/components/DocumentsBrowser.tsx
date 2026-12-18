@@ -1,6 +1,6 @@
 import { useMemo, useState, type ElementType, type ReactNode } from "react";
 import { Columns3, Download, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
-import { exportLinesToExcel, ITEM_COLUMNS, pickLinesFile } from "@/shared/lib/documentLinesIO";
+import { documentColumns, exportLinesToExcel, ITEM_COLUMNS, pickLinesFile } from "@/shared/lib/documentLinesIO";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { FileText } from "lucide-react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
@@ -34,12 +34,14 @@ const localDay = (d: Date) => d.toLocaleDateString("en-CA");
 /** A date as the program writes it, in numbers: day-month-year (18-12-2026). */
 const dayText = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return y && m && d ? `${d}-${m}-${y}` : iso; };
 
-export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true, amountLabel, rowActions }: {
+export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, range, onRange, showMoney = true, amountLabel, rowActions }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
   onAdd: (type: string) => void; onOpen: (row: BrowserRow) => void;
   /** ⚙ «استيراد»: a new document of this type, its lines from the file picked. */
   onImport?: (type: string, file: File) => void;
+  /** ⚙ «استيراد» into several documents at once: the sheet's rows grouped by «رقم المستند», each saved unposted. */
+  onImportMany?: (type: string, file: File) => Promise<void> | void;
   range: { from: string; to: string }; onRange: (range: { from: string; to: string }) => void;
   /** Payment columns: off for documents with no amounts paid (stock vouchers, production orders). */
   showMoney?: boolean;
@@ -50,6 +52,9 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
 }) {
   const [tab, setTab] = useState(initialTab);
   const [gearOpen, setGearOpen] = useState(false);
+  // After a file is picked: into one document, or several.
+  const [importing, setImporting] = useState<{ type: string; file: File } | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
   const [branch, setBranch] = useState("");
   const branches = useMemo(() => [...new Set(rows.map(row => row.branch).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b, "ar")), [rows]);
   const [search, setSearch] = useState("");
@@ -162,10 +167,12 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                 <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50" onClick={() => { setGearOpen(false); exportPdf(); }}>
                   <FileText className="h-4 w-4 text-slate-500" />تصدير القائمة إلى PDF ({shown.length})</button>
                 {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50"
-                  onClick={async () => { setGearOpen(false); const file = await pickLinesFile(); if (file) onImport(current.id, file); }}>
+                  onClick={async () => { setGearOpen(false); const file = await pickLinesFile(); if (!file) return; if (onImportMany) setImporting({ type: current.id, file }); else onImport(current.id, file); }}>
                   <Upload className="h-4 w-4 text-slate-500" />استيراد {current.label} من Excel</button>}
                 {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 border-t px-3 py-2 text-right hover:bg-slate-50"
-                  onClick={() => { setGearOpen(false); exportLinesToExcel("نموذج استيراد السطور", ITEM_COLUMNS, [{ code: "1001", name: "اسم الصنف", unit: "قطعة", quantity: 1, price: 10, discount: 0 }]); }}>
+                  onClick={() => { setGearOpen(false); exportLinesToExcel("نموذج استيراد المستندات", [...(onImportMany ? documentColumns(partyLabel) : []), ...ITEM_COLUMNS],
+                    [{ doc: "1", date: localDay(new Date()), party: "", branch: "", payment: "نقدي", code: "1001", name: "اسم الصنف", unit: "قطعة", quantity: 1, price: 10, discount: 0 },
+                     ...(onImportMany ? [{ doc: "1", code: "1002", name: "صنف آخر في نفس المستند", unit: "قطعة", quantity: 2, price: 5, discount: 0 }, { doc: "2", date: localDay(new Date()), party: "", branch: "", payment: "آجل", code: "1001", name: "مستند ثانٍ", unit: "قطعة", quantity: 3, price: 10, discount: 0 }] : [])]); }}>
                   <FileSpreadsheet className="h-4 w-4 text-slate-500" />تنزيل نموذج الاستيراد</button>}
               </div>
             </>}
@@ -212,6 +219,23 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
           <Plus className="h-4 w-4" />{current.addLabel}
         </button>
       </div>
+
+      {importing && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40" onClick={() => !importBusy && setImporting(null)}>
+          <div role="dialog" aria-modal="true" aria-label="طريقة الاستيراد" className="w-[440px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border bg-[#FBF9FB] shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="border-b bg-slate-100 px-5 py-3"><div className="text-[15px] font-bold text-slate-900">استيراد {current.label}</div><div className="text-xs text-slate-500">{importing.file.name}</div></div>
+            <div className="space-y-2 p-4">
+              <button type="button" disabled={importBusy} onClick={() => { const it = importing; setImporting(null); onImport?.(it.type, it.file); }}
+                className="w-full rounded-xl border bg-white px-4 py-3 text-right hover:border-primary hover:bg-primary/5 disabled:opacity-50">
+                <div className="font-bold text-slate-900">مستند واحد</div><div className="text-xs text-slate-500">كل سطور الملف في مستند جديد يُفتح لتراجعه وتحفظه.</div></button>
+              <button type="button" disabled={importBusy} onClick={async () => { setImportBusy(true); try { await onImportMany?.(importing.type, importing.file); onRefresh(); } finally { setImportBusy(false); setImporting(null); } }}
+                className="w-full rounded-xl border bg-white px-4 py-3 text-right hover:border-primary hover:bg-primary/5 disabled:opacity-50">
+                <div className="font-bold text-slate-900">{importBusy ? "جاري إنشاء المستندات..." : "عدة مستندات"}</div><div className="text-xs text-slate-500">السطور تُجمع بعمود «رقم المستند»؛ كل رقم مستند يُحفظ «غير مرحّل»، بتاريخه و{partyLabel} والفرع والسداد من الملف.</div></button>
+            </div>
+            <div className="flex justify-end border-t bg-muted/30 px-4 py-2"><button type="button" disabled={importBusy} onClick={() => setImporting(null)} className="rounded-md border bg-white px-4 py-1.5 text-sm hover:bg-slate-50">إلغاء</button></div>
+          </div>
+        </div>
+      )}
 
       {/* A tab for each type of document */}
       <div role="tablist" aria-label="نوع المستند" className="flex shrink-0 flex-wrap gap-1.5 border-b bg-white px-4 py-2">

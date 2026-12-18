@@ -14,6 +14,7 @@ import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import PurchaseInvoicePage from "./PurchaseInvoicePage";
 import DocumentWindow from "@/shared/components/DocumentWindow";
 import DocumentsBrowser, { type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
+import { documentColumns, groupByDocument, importedLines, ITEM_COLUMNS, onAccount, readLinesFile, sheetDate } from "@/shared/lib/documentLinesIO";
 import PurchaseReturnPage from "./PurchaseReturnPage";
 import PurchaseQuotePage from "./PurchaseQuotePage";
 import PurchaseOrderPage from "./PurchaseOrderPage";
@@ -1046,6 +1047,50 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   const list = trpc.purchases.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 } as any);
   const stores = trpc.warehouses.list.useQuery();
   const storeName = (id: number | null) => ((stores.data ?? []) as any[]).find(w => w.id === id)?.name ?? null;
+  const utils = trpc.useUtils();
+  const createPurchase = trpc.purchases.create.useMutation();
+  /** «عدة مستندات»: each «رقم المستند» of the sheet saved as a document of this type, unposted, on its branch's book. */
+  const importMany = async (type: string, file: File) => {
+    let rows: Array<Record<string, string>>;
+    try { rows = await readLinesFile(file, [...documentColumns("المورد"), ...ITEM_COLUMNS]); } catch { toast.error("تعذّر قراءة الملف"); return; }
+    const docType = ({ invoice: "purchase_invoice", return: "purchase_return", order: "purchase_order", quote: "purchase_quote" } as Record<string, string>)[type];
+    const [items, suppliers, books, warehouses, taxes] = await Promise.all([
+      utils.products.list.fetch({}), utils.suppliers.list.fetch(), utils.documentJournals.list.fetch({ docType }), utils.warehouses.list.fetch(), utils.taxDefinitions.list.fetch({ activeOnly: true }),
+    ]) as any[];
+    const usable = (books as any[]).filter(b => b.isActive !== false);
+    const made: string[] = []; const failed: string[] = [];
+    for (const group of groupByDocument(rows)) {
+      const head = group.rows.find(r => r.date || r.party || r.branch || r.payment) ?? group.rows[0];
+      const branchText = (head.branch ?? "").trim();
+      const store = branchText ? (warehouses as any[]).find(w => String(w.name).trim() === branchText) : null;
+      const book = store ? usable.find(b => b.warehouseId === store.id) : usable.length === 1 ? usable[0] : null;
+      if (!book) { failed.push(`${group.doc}: ${branchText ? `لا يوجد دفتر للفرع «${branchText}»` : "حدد الفرع في عمود «الفرع»"}`); continue; }
+      const supplier = head.party ? (suppliers as any[]).find(x => String(x.name).trim() === head.party.trim()) : null;
+      const { lines, missing } = importedLines(group.rows, items, taxes, item => Number(item.purchasePrice ?? item.costPrice ?? 0));
+      if (!lines.length) { failed.push(`${group.doc}: لا صنف معروف`); continue; }
+      const sum = (f: (l: typeof lines[number]) => number) => lines.reduce((a, l) => a + f(l), 0);
+      const subtotal = sum(l => l.quantity * l.unitPrice), discount = sum(l => l.discountAmount), tax = sum(l => l.taxAmount), total = sum(l => l.total);
+      const credit = onAccount(head.payment);
+      if (credit && !supplier) { failed.push(`${group.doc}: السداد آجل يحتاج موردًا معروفًا`); continue; }
+      const paid = ["invoice", "return"].includes(type);
+      try {
+        const saved: any = await createPurchase.mutateAsync({
+          invoiceNumber: group.doc, invoiceType: type, invoiceDate: sheetDate(head.date) ?? new Date().toLocaleDateString("en-CA"),
+          journalId: book.id, warehouseId: book.warehouseId ?? undefined, supplierId: supplier?.id, supplierName: supplier?.name ?? head.party ?? undefined,
+          subtotal: subtotal.toFixed(4), discountAmount: discount.toFixed(4), taxAmount: tax.toFixed(4), total: total.toFixed(4),
+          paymentMethod: credit ? "credit" : "cash", status: "confirmed",
+          ...(paid ? { paymentBreakdown: { [credit ? "ACCOUNT" : "CASH"]: Number(total.toFixed(2)) } } : {}),
+          notes: missing.length ? `أصناف لم تُستورد: ${missing.join("، ")}` : undefined,
+          items: lines.map((l, i) => ({ productId: l.productId, productCode: l.productCode, productName: l.productName, unit: l.unit, quantity: String(l.quantity), unitPrice: String(l.unitPrice),
+            discountPercent: String(l.discountPercent), discountAmount: l.discountAmount.toFixed(4), taxId: l.taxId, taxPercent: String(l.taxPercent), taxAmount: l.taxAmount.toFixed(4), total: l.total.toFixed(4), sortOrder: i })),
+        } as any);
+        made.push(saved.invoiceNumber ?? group.doc);
+      } catch (e) { failed.push(`${group.doc}: ${e instanceof Error ? e.message : "تعذّر الحفظ"}`); }
+    }
+    if (made.length) toast.success(`تم إنشاء ${made.length} مستند غير مرحّل`, { description: made.slice(0, 10).join("، "), duration: 8000 });
+    if (failed.length) toast.error(`لم يُنشأ ${failed.length} مستند`, { description: failed.slice(0, 6).join(" | "), duration: 15000 });
+    void list.refetch();
+  };
   const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
     id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.supplierName, branch: storeName(r.warehouseId),
     payment: ["order", "quote"].includes(r.invoiceType) ? "—" : (Number(r.remainingAmount) > 0.004 && Number(r.paidAmount) > 0.004 ? "مقسّم" : PAY_NAMES[r.paymentMethod] ?? r.paymentMethod),
@@ -1058,7 +1103,7 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   }
   return <DocumentsBrowser title="مستندات المشتريات" icon={ShoppingCart} partyLabel="المورد" tabs={PURCHASE_TABS} initialTab={tab} onTabChange={setTab}
     rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
-    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} onImport={(type, file) => { setTab(type); setOpen({ type, id: null, file }); }}
+    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} onImport={(type, file) => { setTab(type); setOpen({ type, id: null, file }); }} onImportMany={importMany}
     range={range} onRange={setRange} />;
 }
 
