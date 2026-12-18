@@ -165,13 +165,15 @@ export async function autoMigrate(pool: Pool): Promise<{ ok: boolean; error?: st
     // ── 3. تطبيق كل migration لم تُطبَّق بعد ────────────────────────────────
     for (const entry of entries) {
       const sqlFile = path.join(drizzleDir, `${entry.tag}.sql`);
-      if (!fs.existsSync(sqlFile)) continue;
-
       const { rowCount } = await client.query(
         'SELECT 1 FROM __drizzle_migrations WHERE tag = $1',
         [entry.tag],
       );
       if ((rowCount ?? 0) > 0) continue;
+      // A step not applied whose file is missing stops the upgrade: skipped, the database was stamped up to date without it.
+      if (!fs.existsSync(sqlFile)) {
+        return { ok: false, error: `ملف الترقية ${entry.tag}.sql غير موجود في البرنامج المثبت؛ أعد تثبيت الإصدار ثم شغّله`, failedMigration: entry.tag };
+      }
 
       const sql = fs.readFileSync(sqlFile, 'utf-8');
       console.log(`[auto-migrate] تطبيق: ${entry.tag}`);

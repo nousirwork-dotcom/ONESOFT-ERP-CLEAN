@@ -217,9 +217,14 @@ function styledText(r, o, { codePage = 22, width = 48 } = {}) {
   rule();
   // The items: a table, one line each, numbered, or two lines each.
   const items = r.lines ?? [];
-  if (o.lines === 'table') {
+  // A table only while its columns hold every figure whole: amounts are never cut; else two lines an item.
+  const longest = (key) => Math.max(0, ...(r.lines ?? []).map((one) => String(one[key] ?? '').length));
+  const amountWidth = Math.max(9, longest('total') + 2, longest('price') + 2);
+  const quantityWidth = Math.max(7, longest('quantity') + 2);
+  const tableFits = width - quantityWidth - amountWidth * 2 - 5 >= 12;
+  if (o.lines === 'table' && tableFits) {
     // A table with its borders, read from the right: the item, the quantity, the price, the amount.
-    const q = 7; const a = 9; const n = width - q - a * 2 - 5;
+    const q = quantityWidth; const a = amountWidth; const n = width - q - a * 2 - 5;
     const cell = (text, w) => { const v = visual(String(text ?? '')); return v.length > w ? v.slice(0, w) : ' '.repeat(Math.floor((w - v.length) / 2)) + v + ' '.repeat(Math.ceil((w - v.length) / 2)); };
     const edge = (l, m, r) => l + '─'.repeat(a) + m + '─'.repeat(a) + m + '─'.repeat(q) + m + '─'.repeat(n) + r;
     const cells = (amount, price, quantity, name) => '│' + cell(amount, a) + '│' + cell(price, a) + '│' + cell(quantity, q) + '│' + name + '│';

@@ -4,7 +4,7 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { stockVouchers, stockVoucherItems, products, documentJournals, warehouses } from '../schema.js';
 import { TRPCError } from '@trpc/server';
-import { eq, and, desc, sql, inArray } from 'drizzle-orm';
+import { eq, and, desc, sql, inArray, like } from 'drizzle-orm';
 import { reserveDocumentNumber, type DbClient } from '../services/PostingEngine.js';
 import { assertOpenDays, postAfterSave, postDocument, unpostDocument } from '../services/postingPipeline.js';
 import { assertMayReplace, dropApproval, holdForApproval, withApproval } from '../services/approvals.js';
@@ -227,12 +227,15 @@ export const stockVouchersRouter = router({
             voucherNumber = (await reserveDocumentNumber(book.id, ctx.user.orgId, tx)).number;
             sourceJournalId = book.id;
           } else {
+            // No book: the type's own sequence, read under a lock so two vouchers saved together do not take one number,
+            // and from the last voucher of this type alone (another type's number is not this one's).
+            const prefix = ({ receipt: 'SV-IN', issue: 'SV-OUT', transfer: 'SV-TR', revaluation: 'SV-EV' } as const)[rest.type];
+            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`stock-voucher-number:${ctx.user.orgId}:${prefix}`}))`);
             const last = await tx.query.stockVouchers.findFirst({
-              where: eq(stockVouchers.orgId, ctx.user.orgId),
+              where: and(eq(stockVouchers.orgId, ctx.user.orgId), eq(stockVouchers.type, rest.type), like(stockVouchers.voucherNumber, `${prefix}-%`)),
               orderBy: [desc(stockVouchers.id)],
             });
-            const num = last ? parseInt(last.voucherNumber.replace(/\D/g, '') || '0') + 1 : 1;
-            const prefix = ({ receipt: 'SV-IN', issue: 'SV-OUT', transfer: 'SV-TR', revaluation: 'SV-EV' } as const)[rest.type];
+            const num = last ? parseInt(last.voucherNumber.slice(prefix.length + 1).replace(/\D/g, '') || '0') + 1 : 1;
             voucherNumber = `${prefix}-${String(num).padStart(4, '0')}`;
           }
         }

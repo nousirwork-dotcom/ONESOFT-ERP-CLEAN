@@ -121,3 +121,25 @@ export function assertTaxMatchesLines(
       : 'إجمالي الضريبة في المستند لا يطابق ضريبة السطور؛ أعد فتح المستند واحفظه مرة أخرى',
   });
 }
+
+/**
+ * An invoice's header as its lines make it, on the server: the screen's figures are checked against it and then
+ * replaced by it, so a saved invoice always adds up and its entry is made from figures its lines support.
+ * Its discount and tax are the lines' (the purchase invoice has no discount of its own).
+ */
+export function headerFromLines(items: Array<{ quantity?: string | null; unitPrice?: string | null; discountPercent?: string | null; taxAmount?: string | null; total?: string | null }>) {
+  let subtotal = 0, discount = 0, tax = 0, total = 0;
+  for (const item of items) {
+    const base = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+    subtotal += base;
+    discount += base * (Number(item.discountPercent) || 0) / 100;
+    tax += Number(item.taxAmount) || 0;
+    total += Number(item.total) || 0;
+  }
+  return { subtotal: subtotal.toFixed(4), discountAmount: discount.toFixed(4), taxAmount: tax.toFixed(4), total: total.toFixed(4) };
+}
+export function assertTotalMatchesLines(sent: { total?: string | null }, header: { total: string }) {
+  if (sent.total == null || sent.total === '') return;
+  if (Math.abs(Number(sent.total) - Number(header.total)) <= 0.05) return;
+  throw new TRPCError({ code: 'BAD_REQUEST', message: `إجمالي المستند (${Number(sent.total).toFixed(2)}) لا يطابق مجموع سطوره (${Number(header.total).toFixed(2)})؛ أعد فتح المستند واحفظه` });
+}

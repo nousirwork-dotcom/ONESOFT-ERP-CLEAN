@@ -50,21 +50,26 @@ function registerDesk({ getWindow, log, posIcon, posArgs = [] }) {
     const printers = await getWindow().webContents.getPrintersAsync();
     return { computer: os.hostname(), printers: printers.map((p) => p.name), standard: printers.find((p) => p.isDefault)?.name || '' };
   });
-  let printing = Promise.resolve();
+  // Jobs wait in a queue each: a picture's page is drawn in the one hidden window, so pictures go one at a time;
+  // a receipt in the printer's letters, the drawer and the code page sample need no window, and each printer has its own
+  // queue for them — a kitchen printer that stopped no longer holds the cashier's receipts.
+  const queues = new Map();
   const PRINT_LIMIT = 75000;
   ipcMain.handle('print:html', (event, job) => {
     if (!fromMainWindow(event) || typeof job?.html !== 'string' || typeof job.printer !== 'string') return { error: 'طلب طباعة غير صحيح' };
+    const key = /<!--onesoft:(text |codepages|drawer)/.test(job.html) ? `printer:${job.printer}` : 'window';
+    const printing = queues.get(key) ?? Promise.resolve();
     // واحدة واحدة، بترتيب الطلب
     // A page the printer or Windows never answers for must not keep every page after it waiting.
     const result = printing.then(() => new Promise((resolve) => {
       const timer = setTimeout(() => {
         log('WARN', `print to ${job.printer} gave no answer in ${PRINT_LIMIT / 1000}s`);
-        if (printWin && !printWin.isDestroyed()) printWin.destroy();
+        if (key === 'window' && printWin && !printWin.isDestroyed()) printWin.destroy();
         resolve({ error: 'الطابعة لم ترد، تأكد أنها متصلة وتعمل' });
       }, PRINT_LIMIT);
       printHtml(job).then((done) => { clearTimeout(timer); resolve(done); }, (err) => { clearTimeout(timer); resolve({ error: err.message }); });
     }));
-    printing = result;
+    queues.set(key, result);
     return result;
   });
   // نبضة فتح درج النقدية المتصل بطابعة الإيصالات

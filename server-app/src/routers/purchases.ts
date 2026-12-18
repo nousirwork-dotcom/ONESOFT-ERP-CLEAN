@@ -16,7 +16,7 @@ import {
   pendingAccountMovements, pendingStockMovements, inventory, products,
 } from '../schema.js';
 import { assertPurchaseLinked, writePurchaseAccountRows } from '../services/bookLinks.js';
-import { resolveInvoiceTaxItems, assertTaxMatchesLines } from '../lib/invoiceTaxValidation.js';
+import { resolveInvoiceTaxItems, assertTaxMatchesLines, assertTotalMatchesLines, headerFromLines } from '../lib/invoiceTaxValidation.js';
 import { reserveDocumentNumber } from '../services/PostingEngine.js';
 
 import { documentCurrency } from '../services/baseCurrency.js';
@@ -366,6 +366,10 @@ export const purchasesRouter = router({
       const orgId = ctx.user.orgId;
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
       assertTaxMatchesLines(invoiceData, rawItems, items);
+      // The header is the lines': checked against what the screen sent, then taken from them.
+      const fromLines = headerFromLines(items);
+      assertTotalMatchesLines(invoiceData, fromLines);
+      Object.assign(invoiceData, fromLines);
       Object.assign(invoiceData, paidHow(invoiceData.paymentBreakdown, invoiceData.supplierId));
       // An order or a quotation is not paid: whatever the screen sent (its «نقدي» by default), nothing is paid on it.
       if (purchaseStockDirection(invoiceData.invoiceType) === 0 && invoiceData.invoiceType !== 'debit_note') {
@@ -476,7 +480,13 @@ export const purchasesRouter = router({
       if (existing?.isPosted)
         throw new Error('لا يمكن تعديل مستند مرحَّل — يجب فك الترحيل أولاً');
       const items = rawItems ? await resolveInvoiceTaxItems(rawItems, ctx.user.orgId) : undefined;
-      if (rawItems && items) assertTaxMatchesLines(rest, rawItems, items);
+      if (rawItems && items) {
+        assertTaxMatchesLines(rest, rawItems, items);
+        // New lines: the header is theirs, whether or not the screen sent its figures.
+        const fromLines = headerFromLines(items);
+        assertTotalMatchesLines(rest, fromLines);
+        Object.assign(rest, fromLines);
+      }
       // Paid one way, it is still paid so at its new total; paid more than one, the parts are to be given again.
       const before = Object.keys(existing?.paymentBreakdown ?? {});
       const payments = rest.paymentBreakdown ?? (rest.total && before.length === 1 ? { [before[0]]: Number(rest.total) } : undefined);

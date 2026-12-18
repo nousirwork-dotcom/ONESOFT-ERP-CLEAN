@@ -314,7 +314,7 @@ async function main() {
     // The check lists everything missing in a document, not only what stops posting.
     const incomplete = await caller.purchases.create({
       invoiceNumber: 'PR-X', invoiceType: 'return', invoiceDate: '2026-12-10', warehouseId, journalId: purchaseBook,
-      subtotal: '0', total: '0', paymentMethod: 'cash', status: 'confirmed',
+      subtotal: '5', total: '5', paymentMethod: 'cash', status: 'confirmed', // its lines' total: the server checks it
       items: [{ productId, productName: 'Cost Item', quantity: '1', unitPrice: '0', total: '0' }, { productName: 'Loose', unit: 'pcs', quantity: '1', unitPrice: '5', total: '5' }],
     } as any);
     const checked = await caller.dailyPosting.run({ fromDate: '2026-12-08', toDate: '2026-12-10', testOnly: true, onError: 'continue' });
