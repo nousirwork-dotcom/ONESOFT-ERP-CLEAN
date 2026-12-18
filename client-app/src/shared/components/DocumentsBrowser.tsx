@@ -1,4 +1,4 @@
-import { useMemo, useState, type ElementType } from "react";
+import { useMemo, useState, type ElementType, type ReactNode } from "react";
 import { Download, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
 import { exportLinesToExcel, ITEM_COLUMNS, pickLinesFile } from "@/shared/lib/documentLinesIO";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
@@ -27,7 +27,7 @@ const STATUS: Record<BrowserRow["status"], { label: string; color: string; bg: s
 const money = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d: Date) => d.toLocaleDateString("en-CA");
 
-export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true, amountLabel }: {
+export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true, amountLabel, rowActions }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
   onAdd: (type: string) => void; onOpen: (row: BrowserRow) => void;
@@ -38,6 +38,8 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   showMoney?: boolean;
   /** One amount column instead of the payment ones (an entry's debit total). */
   amountLabel?: string;
+  /** Buttons at the end of each row (posting, printing) where a module keeps them in its list. */
+  rowActions?: (row: BrowserRow) => ReactNode;
 }) {
   const [tab, setTab] = useState(initialTab);
   const [gearOpen, setGearOpen] = useState(false);
@@ -154,6 +156,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
               {showMoney && head("remaining", "المتبقي", "left")}
               {!showMoney && amountLabel && head("total", amountLabel, "left")}
               {head("status", "الحالة", "center")}
+              {rowActions && <th scope="col" className="px-3 py-2 text-center font-semibold text-slate-600">إجراءات</th>}
             </tr>
           </thead>
           <tbody>
@@ -172,6 +175,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
                   {showMoney && <td className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: (row.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(row.remaining)}</td>}
                   {!showMoney && amountLabel && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
                   <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>
+                  {rowActions && <td className="whitespace-nowrap px-2 py-1 text-center" onDoubleClick={e => e.stopPropagation()}>{rowActions(row)}</td>}
                 </tr>
               );
             })}

@@ -1894,60 +1894,27 @@ function ReceiptVoucherPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showForm, registerSave]);
 
+  // In the documents list of every module, its posting and printing kept on each row.
+  const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
+  const receiptRows: BrowserRow[] = (listQuery.data ?? [])
+    .filter(v => { const day = String(v.voucherDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
+    .map(v => ({ id: v.id, type: "receipt", number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10), party: [v.receivedFrom, v.description].filter(Boolean).join(" — "),
+      payment: PAYMENT_LABELS[v.paymentMethod ?? "cash"], total: Number(v.amount ?? 0), status: v.isPosted ? "posted" : "saved" }));
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-bold text-sm flex items-center gap-2">
-          <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> سند قبض
-        </h3>
-        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => {
+    <div className="h-full">
+      <DocumentsBrowser title="سندات القبض" icon={ArrowDownCircle} partyLabel="المستلم منه والبيان" showMoney={false} amountLabel="المبلغ"
+        tabs={[{ id: "receipt", label: "سندات القبض", addLabel: "سند قبض جديد", color: "#047857" }]} initialTab="receipt"
+        rows={receiptRows} loading={listQuery.isLoading} onRefresh={() => void listQuery.refetch()} range={range} onRange={setRange}
+        onAdd={() => {
           // After editing one, the form starts clean.
           if (editing) setForm(p => ({ ...p, party: "", receivedFrom: "", amount: "", description: "", checkNumber: "", bankAccount: "", notes: "", journalId: "" }));
           setEditing(null); setShowForm(true);
-        }}>
-          <Plus className="w-3 h-3" /> سند قبض جديد
-        </Button>
-      </div>
-
-      {/* List */}
-      <Card className="border-border/60">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/30">
-              <TableHead className="text-xs">رقم السند</TableHead>
-              <TableHead className="text-xs">التاريخ</TableHead>
-              <TableHead className="text-xs">المستلم من</TableHead>
-              <TableHead className="text-xs">طريقة الدفع</TableHead>
-              <TableHead className="text-xs text-center">المبلغ</TableHead>
-              <TableHead className="text-xs">البيان</TableHead>
-              <TableHead className="text-xs">الحالة</TableHead>
-              <TableHead className="text-xs">إجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {listQuery.data?.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center text-xs text-muted-foreground py-8">لا توجد سندات قبض</TableCell></TableRow>
-            )}
-            {listQuery.data?.map(v => (
-              <TableRow key={v.id} className="hover:bg-muted/10">
-                <TableCell className="text-xs font-mono">{v.voucherNumber}</TableCell>
-                <TableCell className="text-xs">{fmtDate(v.voucherDate)}</TableCell>
-                <TableCell className="text-xs">{v.receivedFrom ?? "-"}</TableCell>
-                <TableCell className="text-xs">
-                  <Badge variant="outline" className="text-xs">{PAYMENT_LABELS[v.paymentMethod ?? "cash"]}</Badge>
-                </TableCell>
-                <TableCell className="text-center text-sm font-bold text-emerald-600">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
-                <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /><OwnershipBadge role={ownership.role} row={ownership.byId.get(v.id)} /></TableCell>
-                <TableCell className="whitespace-nowrap">
-                  <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} onEdit={() => openVoucher(v)} />
-                  <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => printOf(v)}><Printer className="w-3 h-3" /></Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
+        }}
+        onOpen={row => { const v = listQuery.data?.find(x => x.id === row.id); if (v) openVoucher(v); }}
+        rowActions={row => { const v = listQuery.data?.find(x => x.id === row.id); if (!v) return null; return <>
+          <VoucherPostingButtons voucher={v} router={trpc.receiptVouchers} onChanged={() => listQuery.refetch()} onEdit={() => openVoucher(v)} />
+          <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" aria-label={`طباعة ${v.voucherNumber}`} onClick={() => printOf(v)}><Printer className="w-3 h-3" /></Button>
+        </>; }} />
 
       {printVoucher && (
         <PrintSaved kind="receipt" id={printVoucher.id} onClose={() => setPrintVoucher(null)}><VoucherPrintModal
@@ -2094,63 +2061,32 @@ function PaymentVoucherPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showForm, registerSave]);
 
+  // In the documents list of every module, its posting and printing kept on each row.
+  const [range, setRange] = useState(() => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; });
+  const openPayment = (v: NonNullable<typeof listQuery.data>[number]) => {
+    setForm(p => ({ ...p, ...voucherForm(v), paidTo: v.paidTo ?? "" }));
+    setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
+    setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
+  };
+  const paymentRows: BrowserRow[] = (listQuery.data ?? [])
+    .filter(v => { const day = String(v.voucherDate ?? "").slice(0, 10); return day >= range.from && day <= range.to; })
+    .map(v => ({ id: v.id, type: "payment", number: v.voucherNumber, date: String(v.voucherDate ?? "").slice(0, 10), party: [v.paidTo, v.description].filter(Boolean).join(" — "),
+      payment: PAYMENT_LABELS[v.paymentMethod ?? "cash"], total: Number(v.amount ?? 0), status: v.isPosted ? "posted" : "saved" }));
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-bold text-sm flex items-center gap-2">
-          <ArrowUpCircle className="w-4 h-4 text-destructive" /> سند صرف
-        </h3>
-        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => {
+    <div className="h-full">
+      <DocumentsBrowser title="سندات الصرف" icon={ArrowUpCircle} partyLabel="المدفوع له والبيان" showMoney={false} amountLabel="المبلغ"
+        tabs={[{ id: "payment", label: "سندات الصرف", addLabel: "سند صرف جديد", color: "#B91C1C" }]} initialTab="payment"
+        rows={paymentRows} loading={listQuery.isLoading} onRefresh={() => void listQuery.refetch()} range={range} onRange={setRange}
+        onAdd={() => {
           // After editing one, the form starts clean.
           if (editing) setForm(p => ({ ...p, party: "", paidTo: "", amount: "", description: "", checkNumber: "", bankAccount: "", notes: "", journalId: "" }));
           setEditing(null); setShowForm(true);
-        }}>
-          <Plus className="w-3 h-3" /> سند صرف جديد
-        </Button>
-      </div>
-
-      <Card className="border-border/60">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/30">
-              <TableHead className="text-xs">رقم السند</TableHead>
-              <TableHead className="text-xs">التاريخ</TableHead>
-              <TableHead className="text-xs">المدفوع لـ</TableHead>
-              <TableHead className="text-xs">طريقة الدفع</TableHead>
-              <TableHead className="text-xs text-center">المبلغ</TableHead>
-              <TableHead className="text-xs">البيان</TableHead>
-              <TableHead className="text-xs">الحالة</TableHead>
-              <TableHead className="text-xs">إجراءات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {listQuery.data?.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center text-xs text-muted-foreground py-8">لا توجد سندات صرف</TableCell></TableRow>
-            )}
-            {listQuery.data?.map(v => (
-              <TableRow key={v.id} className="hover:bg-muted/10">
-                <TableCell className="text-xs font-mono">{v.voucherNumber}</TableCell>
-                <TableCell className="text-xs">{fmtDate(v.voucherDate)}</TableCell>
-                <TableCell className="text-xs">{v.paidTo ?? "-"}</TableCell>
-                <TableCell className="text-xs">
-                  <Badge variant="outline" className="text-xs">{PAYMENT_LABELS[v.paymentMethod ?? "cash"]}</Badge>
-                </TableCell>
-                <TableCell className="text-center text-sm font-bold text-destructive">{parseFloat(v.amount ?? "0").toLocaleString()} <small className="font-normal">{v.currency}</small></TableCell>
-                <TableCell className="text-xs">{v.description ?? "-"}</TableCell>
-                <TableCell><PostedState posted={v.isPosted} approval={v.approval} reason={v.approvalReason} /><OwnershipBadge role={ownership.role} row={ownership.byId.get(v.id)} /></TableCell>
-                <TableCell className="whitespace-nowrap">
-                  <VoucherPostingButtons voucher={v} router={trpc.paymentVouchers} onChanged={() => listQuery.refetch()} onEdit={() => {
-                    setForm(p => ({ ...p, ...voucherForm(v), paidTo: v.paidTo ?? "" }));
-                    setMoney({ currency: v.currency ?? "", exchangeRate: Number(v.baseRate) === 1 ? "" : String(Number(v.baseRate)) });
-                    setEditing({ id: v.id, number: v.voucherNumber }); setShowForm(true);
-                  }} />
-                  <Button variant="ghost" size="sm" className="h-6 text-xs" aria-label={`طباعة ${v.voucherNumber}`} onClick={() => setPrintVoucher(toPrint(v, "payment"))}><Printer className="w-3 h-3" /></Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
+        }}
+        onOpen={row => { const v = listQuery.data?.find(x => x.id === row.id); if (v) openPayment(v); }}
+        rowActions={row => { const v = listQuery.data?.find(x => x.id === row.id); if (!v) return null; return <>
+          <VoucherPostingButtons voucher={v} router={trpc.paymentVouchers} onChanged={() => listQuery.refetch()} onEdit={() => openPayment(v)} />
+          <Button variant="ghost" size="sm" className="h-6 text-xs" aria-label={`طباعة ${v.voucherNumber}`} onClick={() => setPrintVoucher(toPrint(v, "payment"))}><Printer className="w-3 h-3" /></Button>
+        </>; }} />
 
       {printVoucher && (
         <PrintSaved kind="payment" id={printVoucher.id} onClose={() => setPrintVoucher(null)}><VoucherPrintModal
