@@ -10,8 +10,8 @@ const CONFIG: DocPageConfig = {
   partyLabel: "المورد",
   numberPrefix: "PRN",
   journalDropdownTitle: "دفاتر مردود المشتريات",
-  canPost: false,
-  themeColor: "#C0392B",
+  canPost: true, // a return posts as the invoice does (stock out at its average, the supplier credited)
+  themeColor: "#4A5568",
 };
 
 export default function PurchaseReturnPage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void }) {
