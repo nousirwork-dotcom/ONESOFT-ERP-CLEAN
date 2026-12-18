@@ -338,7 +338,7 @@ export default function PaymentModal({
         `}</style>
 
         {/* ── Header ── */}
-        <DialogHeader className="shrink-0 border-b px-5 py-3.5 text-right">
+        <DialogHeader className="shrink-0 border-b border-slate-200 bg-slate-100 px-5 py-3.5 text-right">
           <FormTitle icon={CreditCard} title={<DialogTitle className="text-lg">شاشة الدفع</DialogTitle>}
             hint={`فاتورة رقم: ${invoiceNumber || "—"}${needsSave ? " — لم تُحفظ بعد" : ""}`} />
           <DialogDescription className="sr-only">
@@ -346,7 +346,7 @@ export default function PaymentModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[min(62vh,500px)] overflow-y-auto px-4 py-3 space-y-3">
+        <div className="shrink-0 px-4 pt-3 space-y-3">
         {/* ── Zero-total warning ── */}
         {invoiceTotal <= 0 && (
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
@@ -385,6 +385,8 @@ export default function PaymentModal({
           </div>
         </section>
 
+        </div>
+        <div className="max-h-[min(46vh,380px)] overflow-y-auto px-4 py-3 space-y-3">
         {/* ── Payment methods ── */}
         <section data-ui="card" className="rounded-2xl border bg-muted/20 p-3">
           <div className="mb-2">
