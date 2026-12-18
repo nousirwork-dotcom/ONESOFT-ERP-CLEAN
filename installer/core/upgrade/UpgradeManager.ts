@@ -26,6 +26,7 @@ import { checkPermissionCompatibility } from '../database/PermissionCompatibilit
 import { repairRuntimePrivileges } from '../database/DatabaseRoleManager.js';
 import { UpgradeDiagnosticLogger } from './UpgradeDiagnosticLogger.js';
 import { PostgreSQLToolsResolver } from '../database/PostgreSQLToolsResolver.js';
+import { readExtraDatabases } from '../database/DatabaseRegistry.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
@@ -95,6 +96,8 @@ export class UpgradeManager {
     const { serverAppPath, backupsDir, dbOpts, databaseUrl, targetVersion } = opts;
 
     let backupDir: string | undefined;
+    // The other databases backed up so far in this upgrade, to put back if it fails.
+    const extraBackups: Array<{ name: string; label: string; backupDir: string }> = [];
     let activeStage = 'preflight';
     let failedMigration: string | undefined;
     let rollbackResult: RollbackResult | undefined;
@@ -403,6 +406,39 @@ export class UpgradeManager {
       }, emit);
       successStage('verification');
 
+      // 6b. The program's other databases (one per business, databases.json): each is backed up, brought to this
+      // version's tables, given the program's rights and its setup, and checked — as the main one was. Any failure
+      // stops the upgrade, and every database goes back to its backup (below), so they never stand at two versions.
+      const extras = readExtraDatabases(dbOpts.database);
+      for (const extra of extras) {
+        startStage(`extra-database:${extra.key}`);
+        emit({ level: 'info', message: `قاعدة «${extra.label}» (${extra.name}): نسخة احتياطية ثم ترقية...`, timestamp: now() });
+        const credential: MigrationCredential = { ...migrationCredential, database: extra.name };
+        const extraBackup = await this.backupManager.backup({
+          dbOpts: credential, backupsDir, currentVersion, credential: 'migrator',
+        }, emit);
+        extraBackups.push({ name: extra.name, label: extra.label, backupDir: extraBackup });
+        const checked = await preflightDatabase(credential, migrationTags);
+        if (!checked.ok) throw new Error(`فشل فحص قاعدة «${extra.label}»: ${safeMigrationError(checked.error ?? 'اتصال غير صالح')}`);
+        if (checked.ledgerDrift.length > 0) throw new Error(`قاعدة «${extra.label}»: انحراف في سجل migrations: ${checked.ledgerDrift.join('; ')}`);
+        if (checked.ownershipDrift.length > 0) {
+          logOwnershipViolations(this.diagnosticLogger, emit, checked.ownershipViolations);
+          throw new Error(`قاعدة «${extra.label}»: ${checked.ownershipDrift.length} كائن خارج المالك المتوقع`);
+        }
+        if (!checked.canSetSchemaOwner) throw new Error(`قاعدة «${extra.label}»: حساب الترحيل لا يستطيع SET ROLE onesoft_schema_owner`);
+        const applied = await new MigrationRunner(serverAppPath).runMigrations(migrationConnection(credential), emit);
+        if (applied.failed) {
+          failedMigration = applied.failedMigration;
+          throw new Error(`فشل Migrations في قاعدة «${extra.label}»: ${safeMigrationError(applied.failed)}`);
+        }
+        await repairRuntimePrivileges(migrationConnection(credential), (msg) => emit({ level: 'info', message: msg, timestamp: now() }));
+        runFoundationOnly(serverAppPath, migrationFoundationConnection(credential), emit, this.diagnosticLogger);
+        const runtimeUrl = new URL(databaseUrl); runtimeUrl.pathname = `/${extra.name}`;
+        await verifyPostUpgradeDatabase({ databaseUrl: runtimeUrl.toString(), serverAppPath, expectedSchemaVersion }, emit);
+        successStage(`extra-database:${extra.key}`);
+        emit({ level: 'success', message: `قاعدة «${extra.label}» محدّثة`, timestamp: now() });
+      }
+
       // The service reads config.json at process start. Commit the runtime
       // connection only after all pre-service DB work has succeeded; the
       // original bytes are restored below if any later service/health step
@@ -461,6 +497,19 @@ export class UpgradeManager {
 
       startStage('rollback');
       onStatus?.('rolling-back');
+      // The other databases first, each to its own backup, newest first; the main one after (it may restart the server).
+      for (const extra of [...extraBackups].reverse()) {
+        try {
+          const back = await this.rollback.rollback({
+            backupDir: extra.backupDir,
+            dbOpts: { ...(opts.adminDbOpts ?? dbOpts), database: extra.name },
+            restartServer: false,
+          }, emit);
+          if (!back.ok) emit({ level: 'error', message: `تعذّر إرجاع قاعدة «${extra.label}» كاملة؛ نسختها في ${extra.backupDir}`, timestamp: now() });
+        } catch (rollbackError: unknown) {
+          emit({ level: 'error', message: `تعذّر إرجاع قاعدة «${extra.label}»: ${safeMigrationError(rollbackError)}؛ نسختها في ${extra.backupDir}`, timestamp: now() });
+        }
+      }
       if (backupDir && dbOpts) {
         try {
           const roleBootstrapRollback = failedStage === 'role-bootstrap'
