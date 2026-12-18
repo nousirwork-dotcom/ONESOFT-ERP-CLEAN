@@ -220,10 +220,15 @@ function playProductBeep() {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, onClose, registerClose, onTouchChange }: {
+export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, onClose, registerClose, onTouchChange, kind = "sale" }: {
+  /** «مردود مبيعات»: the same screen, on the returns' books, based on the sale it returns (with its reason). */
+  kind?: "sale" | "return";
   /** The touch layout was switched on or off: the window around takes the whole work area for it. */
   onTouchChange?: (on: boolean) => void; initialInvoiceId?: number; onDocTypeChange?: (name: string) => void; onClose?: () => void; registerClose?: (requestClose: () => void) => void } = {}) {
   const { isAr } = useLang();
+  const RETURN = kind === "return";
+  /** The books, numbers and print of this kind of document. */
+  const BOOK_TYPE = RETURN ? "sales_return" : "sales_invoice";
   const { user: currentUser } = useAuth();
   const canChangeSeller = useMemo(() =>
     currentUser?.role === "admin" || currentUser?.role === "superadmin",
@@ -278,7 +283,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   // ── Seller (بائع من جدول المستخدمين) ──────────────────────────────────────
   const [sellerUserId, setSellerUserId] = useState<number | null>(null);
   const [sellerOpen, setSellerOpen] = useState(false);
-  const [basedOnType, setBasedOnType] = useState<'sale' | 'quote' | 'order' | 'transfer' | ''>('');
+  const [basedOnType, setBasedOnType] = useState<'sale' | 'quote' | 'order' | 'transfer' | ''>(kind === "return" ? 'sale' : '');
   const [basedOnNum, setBasedOnNum]   = useState("");
   const [basedOnTrigger, setBasedOnTrigger] = useState(""); // يُحرِّك جلب البيانات
   const [pendingSourceDoc, setPendingSourceDoc] = useState<any | null>(null); // مستند معلّق بانتظار تأكيد تغيير العميل
@@ -406,7 +411,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   }, [tabInFront]);
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
-  const journalsQuery    = trpc.documentJournals.list.useQuery({ docType: "sales_invoice" });
+  const journalsQuery    = trpc.documentJournals.list.useQuery({ docType: BOOK_TYPE });
   const salespersonsQuery = trpc.users.listSalespersons.useQuery({ warehouseId: warehouseId ?? undefined });
   const nextNumberQuery  = trpc.salesInvoices.nextNumber.useQuery({ prefix: "INV" });
   const docTypesQuery    = trpc.documentTypes.list.useQuery({ typeId: "sales" });
@@ -425,7 +430,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const zatcaJournalSelected = Boolean(selectedJournalForPrint?.zatcaPosUnitId);
   const zatcaDateUsesCurrentWindowsDay = zatcaJournalSelected && !savedInvoiceId && !navInvoiceId;
   const { templateConfig }    = usePrintTemplate(
-    "sales_invoice",
+    BOOK_TYPE,
     selectedJournalForPrint?.printTemplate || undefined,
   );
 
@@ -670,12 +675,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       if (!skipSaveToast.current) {
         const autoEntry = (data as any).autoPostedEntryNumber as string | undefined;
         if (autoEntry) {
-          toast.success(`✓ تم حفظ الفاتورة ${data.invoiceNumber} وترحيلها تلقائياً`, {
+          toast.success(`✓ تم حفظ ${RETURN ? "المردود" : "الفاتورة"} ${data.invoiceNumber} وترحيلها تلقائياً`, {
             description: `قيد محاسبي رقم ${autoEntry} — الإجمالي: ${fmt(netTotal)} ${currency}`,
             duration: 6000,
           });
         } else {
-          toast.success(`✓ تم حفظ الفاتورة ${data.invoiceNumber} بنجاح`, {
+          toast.success(`✓ تم حفظ ${RETURN ? "المردود" : "الفاتورة"} ${data.invoiceNumber} بنجاح`, {
             description: `الإجمالي: ${fmt(netTotal)} ${currency} — اضغط "ترحيل" لترحيل القيد`,
             duration: 5000,
           });
@@ -820,7 +825,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setPaymentBreakdown({});
     setInvoiceNumber("");
     // انتخاب دفتر فاتورة المبيعات المرتبط بالفرع تلقائياً
-    const warehouseJournals = (journalsQuery.data ?? []).filter((j: any) => j.warehouseId === id && j.docType === "sales_invoice");
+    const warehouseJournals = (journalsQuery.data ?? []).filter((j: any) => j.warehouseId === id && j.docType === BOOK_TYPE);
     if (warehouseJournals.length >= 1) {
       await handleJournalSelect(warehouseJournals[0].id);
     } else {
@@ -859,7 +864,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     setCustSearch("");
     setCustomerType('individual');
     setCustomerTaxNumber("");
-    setBasedOnType('');
+    setBasedOnType(RETURN ? 'sale' : '');
     setBasedOnNum('');
     setBasedOnTrigger('');
     setSellerUserId(null);
@@ -1344,9 +1349,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     const status = paymentType === "cash" ? "paid" : (remainingAmount <= 0 ? "paid" : "confirmed");
 
     if (!warehouseId) { toast.error("يجب اختيار الفرع / المخزن أولاً"); throw new Error("validation"); }
+    // A return names the sale it returns and why.
+    if (RETURN && !basedOnTrigger) { toast.error("اختر فاتورة المبيعات الأصلية في «بناءً على»"); throw new Error("validation"); }
+    if (RETURN && !notes.trim()) { toast.error("اكتب سبب المردود في «ملحوظة»"); throw new Error("validation"); }
     const payload = {
       invoiceNumber: finalInvoiceNumber,
-      invoiceType: "sale" as const,
+      invoiceType: kind,
       invoiceDate,
       dueDate: dueDate || undefined,
       sellerUserId: sellerUserId ?? undefined,
@@ -1513,7 +1521,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     try {
       await createMutation.mutateAsync({
         invoiceNumber: "",
-        invoiceType: "sale",
+        invoiceType: kind,
         invoiceDate,
         dueDate: dueDate || undefined,
         sellerUserId: sellerUserId ?? undefined,
@@ -1654,7 +1662,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   const navigation = useCentralRecordNavigation<any, number>({
     // In the order of their numbers (the list comes newest first): the arrows step from one number to the next.
-    records: navOrder((allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === "sale")),
+    records: navOrder((allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === kind)),
     currentRecordId: navInvoiceId ?? savedInvoiceId,
     setCurrentRecordId: id => setNavInvoiceId(id),
     getRecordId: record => record.id,
@@ -1719,12 +1727,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
           buyerName: customerName,
           buyerTaxNumber: customerTaxNumber,
         },
-        "sales_invoice",
+        BOOK_TYPE,
         zatcaQrCodeSnapshot,
         zatcaPhase2,
       );
       return PrintEngine.buildHtml({
-        documentType: "sales_invoice",
+        documentType: BOOK_TYPE,
         data: {
           invoiceNumber: invoiceNumber || "—",
           invoiceDate,
@@ -1847,8 +1855,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const relatedCount = useMemo(() => (savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: "sales", id: savedInvoiceId }} extra={hasReceipt ? 1 : 0} />), [savedInvoiceId, hasReceipt]);
   const postingHold = usePostingHold(savedInvoiceId !== null && invoiceStatus !== "draft" ? { table: "sale", id: savedInvoiceId, number: invoiceNumber } : null, isPosted);
   const documentTools = useDocumentToolsMenu({
-    documentType: "sales_invoice",
-    documentTypeLabel: "فاتورة مبيعات",
+    documentType: BOOK_TYPE,
+    documentTypeLabel: RETURN ? "مردود مبيعات" : "فاتورة مبيعات",
     documentId: savedInvoiceId,
     documentNumber: invoiceNumber,
     documentStatus: invoiceStatus,
@@ -2080,7 +2088,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
                 <ContextSelectInput
                   value={basedOnType}
                   onChange={v => { if (!warehouseId) { return; } setBasedOnType(v as any); setBasedOnNum(''); setBasedOnTrigger(''); }}
-                  options={[
+                  options={RETURN ? [{ value: "sale", label: "فاتورة مبيعات" }] : [
                     { value: "order",    label: "أمر بيع" },
                     { value: "quote",    label: "عرض أسعار" },
                     { value: "transfer", label: "تحويل داخلي" },

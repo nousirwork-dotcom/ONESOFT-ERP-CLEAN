@@ -1,24 +1,11 @@
-import DocumentInvoicePage, { type DocPageConfig } from "@/shared/components/DocumentInvoicePage";
+import SalesInvoicePage from "./SalesInvoicePage";
 
-/** Outside the screen: a new one at each render would register the command bar without end. */
-const CONFIG: DocPageConfig = {
-  pageTitle: "مردود المبيعات",
-  docCategory: "sales",
-  invoiceType: "return",
-  journalDocType: "sales_return",
-  docTypeFilter: "sales",
-  partyLabel: "العميل",
-  numberPrefix: "SRN",
-  journalDropdownTitle: "دفاتر مردود المبيعات",
-  basedOnOptions: [{ value: "sale", label: "فاتورة مبيعات" }],
-  requireReference: true,
-  requireReason: true,
-  canPost: true,
-  themeColor: "#C0392B",
-};
-
+/**
+ * «مردود المبيعات»: the sales invoice's own screen in its return mode — the same layout, payment window and tools —
+ * on the returns' books, based on the sale it returns, with its reason.
+ */
 export default function SalesReturnPage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void; openId?: number | null; importFile?: File | null } = {}) {
   return (
-    <DocumentInvoicePage {...props} config={CONFIG} />
+    <SalesInvoicePage kind="return" initialInvoiceId={props.openId ?? undefined} onClose={props.onExit} registerClose={props.registerExit} />
   );
 }

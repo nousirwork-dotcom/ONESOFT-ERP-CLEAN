@@ -98,7 +98,7 @@ export function WarehouseWindow({ current, list, onOpen, onNew, onDelete, onClos
           copyFromWarehouseId: chosen.length ? fromId ?? undefined : undefined,
           books: chosen.map(({ sourceId, name, code, prefix, firstNumber, numDigits }) => ({ sourceId, name, code, prefix, firstNumber, numDigits })),
         } as any);
-        toast.success(chosen.length ? `تم حفظ الفرع مع ${chosen.length} دفترًا` : "تم حفظ الفرع بدون دفاتر");
+        toast.success(chosen.length ? `تم حفظ الفرع مع ${chosen.length} دفترًا` : "تم حفظ الفرع، وتُفتح دفاتره لاحقًا");
         void utils.documentJournals.list.invalidate();
         await utils.warehouses.list.invalidate();
         onOpen(made.id);
@@ -153,10 +153,10 @@ export function WarehouseWindow({ current, list, onOpen, onNew, onDelete, onClos
         <section data-ui="card" className="rounded-2xl border bg-muted/20 p-4">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <h3 className="text-sm font-semibold">الدفاتر</h3>
-            <label className="flex items-center gap-2 text-sm"><input type="radio" name="wh-books" checked={openBooks} onChange={() => setOpenBooks(true)} />فتح دفاتر الفرع</label>
-            <label className="flex items-center gap-2 text-sm"><input type="radio" name="wh-books" checked={!openBooks} onChange={() => setOpenBooks(false)} />بدون دفاتر</label>
+            <label className="flex items-center gap-2 text-sm"><input type="radio" name="wh-books" checked={openBooks} onChange={() => setOpenBooks(true)} />فتح الدفاتر</label>
+            <label className="flex items-center gap-2 text-sm"><input type="radio" name="wh-books" checked={!openBooks} onChange={() => setOpenBooks(false)} />لاحقًا</label>
             {openBooks && (
-              <label className="flex items-center gap-2 text-sm">نسخ من
+              <label className="flex items-center gap-2 text-sm whitespace-nowrap">نسخ من
                 <select className={`${SELECT} w-44`} value={fromId ?? ""} onChange={(e) => setFromId(e.target.value ? Number(e.target.value) : null)}>
                   {list.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
@@ -195,7 +195,7 @@ export function WarehouseWindow({ current, list, onOpen, onNew, onDelete, onClos
               {books.some((b) => b.use && b.taken) && <p role="alert" className="mt-2 text-xs text-destructive">بعض البادئات مستخدمة في دفاتر أخرى من نفس النوع (بالأحمر)؛ غيّرها قبل الحفظ.</p>}
               {!proposal.isLoading && proposal.data?.length === 0 && <p className="text-xs text-muted-foreground">الفرع المختار ليس له دفاتر.</p>}
             </>
-          ) : <p className="mt-2 text-xs text-muted-foreground">يُحفظ الفرع بدون دفاتر، وتُضاف دفاتره لاحقًا من إعدادات الدفاتر.</p>}
+          ) : <p className="mt-2 text-xs text-muted-foreground">يُحفظ الفرع الآن، وتُفتح دفاتره لاحقًا من إعدادات الدفاتر.</p>}
         </section>
       )}
 
