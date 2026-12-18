@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { db } from '../db.js';
+import { db, forEachDatabase } from '../db.js';
 import {
   salesInvoices,
   zatcaErrorLog,
@@ -410,8 +410,9 @@ export function startZatcaQueueWorker(): () => void {
     }
   };
   console.info('[zatca-queue] durable Sandbox Mock worker started');
-  void tick();
-  const timer = setInterval(() => void tick(), 15_000);
+  // Every database's queue, one after another.
+  void forEachDatabase('zatca-queue', tick);
+  const timer = setInterval(() => void forEachDatabase('zatca-queue', tick), 15_000);
   timer.unref?.();
   return () => clearInterval(timer);
 }

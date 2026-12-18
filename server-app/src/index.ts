@@ -14,7 +14,8 @@ import { createContext } from './trpc.js';
 import { appRouter } from './routers/index.js';
 import { hubApi } from './services/printCenter.js';
 import { loginHandler, logoutHandler, meHandler, getAuthCookieOptions } from './auth.js';
-import { pool } from './db.js';
+import { pool, databaseFolder } from './db.js';
+import { databaseScope, listDatabases, chooseDatabase } from './lib/databaseChoice.js';
 import { checkSchema } from './check-schema.js';
 import { APP_VERSION } from './app-version.js';
 import { REQUIRED_SCHEMA_VERSION } from './schema-version.js';
@@ -52,6 +53,12 @@ let startupFailure: {
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// ─── Databases (one per business) ───────────────────────────────
+// The list and the choice come before the scope; every route after it runs on the chosen database.
+app.get('/api/public/databases', (req, res) => { void listDatabases(req, res).catch((error) => res.status(500).json({ error: String(error?.message ?? error) })); });
+app.post('/api/public/database', chooseDatabase);
+app.use(databaseScope);
 
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
 app.post('/api/auth/login', loginHandler);
@@ -138,13 +145,13 @@ app.post('/api/upload/logo', async (req, res) => {
     if (!ext) return res.status(400).json({ error: 'ارفع صورة PNG أو JPG أو WEBP' });
     if (bytes.length > 5 * 1024 * 1024) return res.status(400).json({ error: 'الصورة أكبر من 5 ميجا' });
 
-    const dir = path.join(uploadsDir, 'branding');
+    const dir = path.join(uploadsDir, 'branding', ...databaseFolder());
     fs.mkdirSync(dir, { recursive: true });
     // A new name each time, so the old picture is not shown from the cache.
     const filename = `${kind === 'login' ? 'login' : 'logo'}_${user.orgId}_${Date.now()}.${ext}`;
     fs.writeFileSync(path.join(dir, filename), bytes);
 
-    return res.json({ url: `/uploads/branding/${filename}` });
+    return res.json({ url: `/uploads/${['branding', ...databaseFolder(), filename].join('/')}` });
   } catch (err) {
     console.error('[UploadLogo]', err);
     return res.status(500).json({ error: 'خطأ أثناء حفظ الشعار' });
@@ -573,6 +580,39 @@ try {
 } catch (err) {
   console.error('[startup] ❌ FOUNDATION_INCOMPLETE — server startup aborted:', err);
   process.exit(1);
+}
+
+// ── The other databases (one per business) ───────────────────────────
+// Each is checked, brought up to date (in development; in production by the installer), set up as the main one is,
+// and opened. One that fails stays closed with its reason; the main database and the others work on.
+{
+  const { databases: listed, markDatabase } = await import('./lib/databases.js');
+  const { runInDatabase, poolOf } = await import('./db.js');
+  for (const { key, name } of listed().slice(1)) {
+    try {
+      await runInDatabase(key, async () => {
+        let ok = await checkSchema(poolOf(key));
+        if (!ok && ENV.nodeEnv !== 'production') {
+          const { autoMigrate } = await import('./auto-migrate.js');
+          const migrated = await autoMigrate(poolOf(key));
+          if (!migrated.ok) throw new Error(migrated.error ?? 'فشل ترحيل قاعدة البيانات');
+          ok = await checkSchema(poolOf(key));
+        }
+        if (!ok) throw new Error('مخطط القاعدة غير مكتمل؛ يلزم تشغيل الترقية من المثبّت');
+        const { ensureDefaultAdmin } = await import('./bootstrap.js');
+        await ensureDefaultAdmin();
+        const { runFoundationUpdateForAllOrgs } = await import('./foundation-update.js');
+        if (!(await runFoundationUpdateForAllOrgs()).ok) throw new Error('لم يكتمل تأسيس القاعدة');
+        await verifySchemaAndSynchronizeSequences(`startup:${key}`);
+      });
+      markDatabase(key, true);
+      console.log(`[databases] ✅ ${key} (${name}) ready`);
+    } catch (error) {
+      const reason = safeStartupMessage(error instanceof Error ? error.message : String(error));
+      markDatabase(key, false, reason);
+      console.error(`[databases] ❌ ${key} (${name}) stays closed: ${reason}`);
+    }
+  }
 }
 
 console.log('[6/6] ✅ PostgreSQL connected — schema OK — server fully ready');

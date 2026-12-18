@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { db } from '../db.js';
+import { db, inDatabase } from '../db.js';
 import { getOnesoftDataDir } from '../lib/deviceId.js';
 import {
   zatcaClockEvents,
@@ -108,7 +108,7 @@ const FORWARD_JUMP_MS = 5 * 60 * 1000;
 const processBaselines = new Map<string, { wall: number; monotonic: number }>();
 
 function key(orgId: number, posUnitId: number): string {
-  return `${orgId}:${posUnitId}`;
+  return inDatabase(`${orgId}:${posUnitId}`); // two databases both have an org 1
 }
 
 function asDate(value: Date | string | null | undefined): Date | null {

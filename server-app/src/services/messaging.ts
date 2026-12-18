@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../db.js';
+import { db, forEachDatabase } from '../db.js';
 import type { PermissionUser } from '../lib/permissions.js';
 import { addressOf, channelOf, deliver, encryptOldKeys, SendError, telegram, type ChannelKey } from './messageChannels.js';
 import { dueTurn, newInvoices, renderReport, reportSettings, type ReportSettings } from './messageReports.js';
@@ -172,7 +172,7 @@ export async function runDueReports(now = new Date()) {
 
 const TICK = 15_000;
 export async function startMessaging() {
-  await encryptOldKeys();
+  await forEachDatabase('messaging', encryptOldKeys);
   let running = false; let ticks = 0;
   const tick = async () => {
     if (running) return;
@@ -192,5 +192,6 @@ export async function startMessaging() {
       running = false;
     }
   };
-  setInterval(() => void tick(), TICK).unref();
+  // Every database's queue and reports, one after another.
+  setInterval(() => void forEachDatabase('messaging', tick), TICK).unref();
 }

@@ -4,7 +4,7 @@ import { limitFor, stoppedMessage } from '../../../client-app/src/shared/lib/pro
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ORDER_PLACES, posTotals, readPosSettings, shortcutClash, USUAL_DENOMINATIONS, USUAL_NOTES } from '../../../client-app/src/shared/lib/posSettings.js';
-import { db } from '../db.js';
+import { db, inDatabase } from '../db.js';
 import { documentJournals } from '../schema.js';
 import { salesBook } from '../services/bookLinks.js';
 import { unlinkedPaymentMethods } from '../services/PostingEngine.js';
@@ -56,7 +56,7 @@ async function openSession(user: PermissionUser, sessionId: number) {
 const sales = async (ctx: Context) => ((await import('./index.js')) as { appRouter: { createCaller: (ctx: Context) => unknown } }).appRouter.createCaller(ctx) as { salesInvoices: ReturnType<typeof salesRouter.createCaller> };
 
 /** Wrong passwords on a locked till, by user. */
-const misses = new Map<number, { count: number; until: number }>();
+const misses = new Map<string, { count: number; until: number }>(); // by database and user
 /** Two requests for the same order share one saving. */
 type Saved = { id: number; number: string; ticket?: Ticket | null; /** The receipt as words, for a register that prints it in the printer's own letters. */ receipt?: ReceiptText | null };
 const saving = new Map<string, Promise<Saved>>();
@@ -146,10 +146,10 @@ export const posRouter = router({
 
   /** The password of whoever is signed in, for a locked till. Five wrong ones wait a minute. */
   unlock: protectedProcedure.input(z.object({ password: z.string().max(200) })).mutation(async ({ ctx, input }) => {
-    const before = misses.get(ctx.user.id); if (before && before.count >= 5 && before.until > Date.now()) throw refuse('محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.'); const count = before && before.until > Date.now() ? before.count : 0;
+    const before = misses.get(inDatabase(ctx.user.id)); if (before && before.count >= 5 && before.until > Date.now()) throw refuse('محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.'); const count = before && before.until > Date.now() ? before.count : 0;
     // Counted before it is checked, so that many at once are counted too.
-    misses.set(ctx.user.id, { count: count + 1, until: Date.now() + 60_000 }); const { rows: [user] } = await db.execute(sql`SELECT password_hash FROM users WHERE id = ${ctx.user.id} AND org_id = ${ctx.user.orgId}`); const { verifyPassword } = await import('../auth.js');
-    if (!user?.password_hash || !(await verifyPassword(input.password, String(user.password_hash)))) throw refuse('كلمة المرور غير صحيحة'); misses.delete(ctx.user.id); return { success: true };
+    misses.set(inDatabase(ctx.user.id), { count: count + 1, until: Date.now() + 60_000 }); const { rows: [user] } = await db.execute(sql`SELECT password_hash FROM users WHERE id = ${ctx.user.id} AND org_id = ${ctx.user.orgId}`); const { verifyPassword } = await import('../auth.js');
+    if (!user?.password_hash || !(await verifyPassword(input.password, String(user.password_hash)))) throw refuse('كلمة المرور غير صحيحة'); misses.delete(inDatabase(ctx.user.id)); return { success: true };
   }),
 
   open: protectedProcedure.input(z.object({ registerId: id, cash: z.number().min(0).max(1e9) })).mutation(async ({ ctx, input }) => {

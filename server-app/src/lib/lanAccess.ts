@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import os from 'node:os';
 import type { Request } from 'express';
 import { sql } from 'drizzle-orm';
-import { db } from '../db.js';
+import { db, inDatabase } from '../db.js';
 import { ENV } from '../env.js';
 
 /**
@@ -29,13 +29,13 @@ export const isPlainRemote = (req: Request | undefined) => !!req?.socket && ENV.
 
 const known = new Map<string, { allowed: boolean; at: number }>();
 async function switchOn(orgId: number, key: string): Promise<boolean> {
-  const was = known.get(`${orgId}:${key}`); if (was && Date.now() - was.at < 30_000) return was.allowed;
+  const was = known.get(inDatabase(`${orgId}:${key}`)); if (was && Date.now() - was.at < 30_000) return was.allowed;
   const { rows: [row] } = await db.execute(sql`SELECT value FROM app_settings WHERE org_id = ${orgId} AND key = ${key}`);
-  const allowed = row?.value === 'true'; known.set(`${orgId}:${key}`, { allowed, at: Date.now() }); return allowed;
+  const allowed = row?.value === 'true'; known.set(inDatabase(`${orgId}:${key}`), { allowed, at: Date.now() }); return allowed;
 }
 async function setSwitch(orgId: number, key: string, allowed: boolean) {
   await db.execute(sql`INSERT INTO app_settings (org_id, key, value) VALUES (${orgId}, ${key}, ${String(allowed)}) ON CONFLICT (org_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`);
-  known.delete(`${orgId}:${key}`);
+  known.delete(inDatabase(`${orgId}:${key}`));
 }
 export const lanAllowed = (orgId: number) => switchOn(orgId, KEY);
 export const vpnAllowed = (orgId: number) => switchOn(orgId, VPN_KEY);

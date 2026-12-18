@@ -1,3 +1,4 @@
+import { DatabasePicker } from "./DatabasePicker";
 import { isPosApp } from '@/shared/lib/posApp';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trpc } from '@/shared/lib/trpc';
@@ -717,6 +718,8 @@ export default function LoginPage() {
                     orgName={licCtxQ.data?.orgName ?? licCtxQ.data?.orgCode ?? ''}
                   />
                 ) : (
+                  <>
+                  <DatabasePicker />
                   <LoginForm
                     onSuccess={handleLoginSuccess}
                     utils={utils}
@@ -728,6 +731,7 @@ export default function LoginPage() {
                     onForgotPassword={() => setShowForgotPassword(true)}
                     loginMethod={loginSettingsQ.data?.loginMethod}
                   />
+                  </>
                 )}
               </div>
             )}

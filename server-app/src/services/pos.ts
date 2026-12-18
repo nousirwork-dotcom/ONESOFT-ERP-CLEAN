@@ -1,7 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import { sql, type SQL } from 'drizzle-orm';
 import { readPosSettings, type PosSettings } from '../../../client-app/src/shared/lib/posSettings.js';
-import { db } from '../db.js';
+import { db, inDatabase, forEachDatabase } from '../db.js';
 import { channelsOf } from './messageChannels.js';
 import { enqueue } from './messaging.js';
 import { pdfOf } from './pdf.js';
@@ -70,10 +70,10 @@ export async function cashAccountOf(register: Pick<Register, 'orgId' | 'journalI
   return n(links.find((link) => ['CASH_AMOUNT', 'CASH'].includes(String(link.postingName)) && link.postingSide === 'debit')?.accountId ?? book?.cash_account_id) || null;
 }
 type NewEntry = { journalId?: number; entryDate: string; description: string; reference: string; totalDebit: string; totalCredit: string; status: 'posted'; lines: Array<{ accountId: number; accountCode: string; accountName: string; description: string; debit: string; credit: string; sortOrder: number }> };
-const entering = new Map<number, Promise<void>>();
+const entering = new Map<string, Promise<void>>(); // by database and session
 /** Its journal entry, once. What stops it is kept on the session, and it can be asked for again. */
 export function enterDifference(orgId: number, sessionId: number): Promise<void> {
-  const now = entering.get(sessionId); if (now) return now;
+  const now = entering.get(inDatabase(sessionId)); if (now) return now;
   const work = async () => {
     const { rows: [session] } = await db.execute(sql`SELECT s.*, r.name AS register, r.id AS register_key, to_char(s.closed_at, 'YYYY-MM-DD HH24:MI') AS closed FROM pos_sessions s JOIN pos_registers r ON r.id = s.register_id WHERE s.id = ${sessionId} AND s.org_id = ${orgId} AND s.closed_at IS NOT NULL`); if (!session || session.entry_id) return;
     const difference = cents(n(session.counted_cash) - n(session.expected_cash)); const register = await findRegister(orgId, n(session.register_key)); const s = register.settings; if (!difference || !s.difference) return;
@@ -90,7 +90,7 @@ export function enterDifference(orgId: number, sessionId: number): Promise<void>
       await db.execute(sql`UPDATE pos_sessions SET entry_id = ${id}, entry_error = '' WHERE id = ${sessionId}`);
     } catch (error) { await db.execute(sql`UPDATE pos_sessions SET entry_error = ${(error instanceof Error ? error.message : String(error)).slice(0, 500)} WHERE id = ${sessionId}`); }
   };
-  const next = work().finally(() => entering.delete(sessionId)); entering.set(sessionId, next); return next;
+  const next = work().finally(() => entering.delete(inDatabase(sessionId))); entering.set(inDatabase(sessionId), next); return next;
 }
 
 // ── Kitchen ───────────────────────────────────────────────────────────────────
@@ -180,4 +180,4 @@ export async function posTick(now = new Date()) {
     if (s.mail && s.mailDaily && register.status.mailDay !== day && due(s.mailAt)) { await keepStatus(register.id, { mailDay: day }); await mailReport(register, 'التقرير اليومي'); }
   } catch (error) { console.error('[pos] register', register.id, error instanceof Error ? error.message : error); }
 }
-export function startPos() { let running = false; setInterval(() => { if (running) return; running = true; void posTick().catch((error) => console.error('[pos] tick failed:', error instanceof Error ? error.message : error)).finally(() => { running = false; }); }, 30_000).unref(); }
+export function startPos() { let running = false; setInterval(() => { if (running) return; running = true; void forEachDatabase('pos', () => posTick()).catch((error) => console.error('[pos] tick failed:', error instanceof Error ? error.message : error)).finally(() => { running = false; }); }, 30_000).unref(); }

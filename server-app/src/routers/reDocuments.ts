@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { and, eq, desc, asc, sql, ilike, or, gte, lte, count } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { router, protectedProcedure } from '../trpc.js';
-import { db } from '../db.js';
+import { db, databaseFolder } from '../db.js';
 import { reProjects, reDocumentTypes, reDocuments, reDocumentVersions, users } from '../schema.js';
 import fs from 'fs';
 import path from 'path';
@@ -400,7 +400,7 @@ export const reDocumentsRouter = router({
       let filePath: string|null = null;
       if (input.fileData && input.originalName) {
         assertExt(input.originalName); assertSize(input.fileSize || 0);
-        const dir = path.join(getUploadsDir(), 're-documents', String(ctx.user.orgId), String(input.projectId));
+        const dir = path.join(getUploadsDir(), 're-documents', ...databaseFolder(), String(ctx.user.orgId), String(input.projectId));
         ensureDir(dir);
         const safeName = safeFileName(input.originalName);
         filePath = path.join(dir, safeName);
@@ -475,7 +475,7 @@ export const reDocumentsRouter = router({
       const old = existing[0];
 
       assertExt(input.originalName); assertSize(input.fileSize);
-      const dir = path.join(getUploadsDir(), 're-documents', String(ctx.user.orgId), String(old.projectId));
+      const dir = path.join(getUploadsDir(), 're-documents', ...databaseFolder(), String(ctx.user.orgId), String(old.projectId));
       ensureDir(dir);
       const safeName = safeFileName(input.originalName);
       const filePath = path.join(dir, safeName);

@@ -1,7 +1,7 @@
 import { isAdmin, servicePermissions } from './lib/permissions.js';
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
-import { db } from './db.js';
+import { db, currentDatabase } from './db.js';
 import { users, organizations, appSettings } from './schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { ENV } from './env.js';
@@ -34,7 +34,8 @@ export async function createToken(payload: {
   role: string;
   sessionVersion: number;
 }): Promise<string> {
-  return new SignJWT(payload as any)
+  // The database it was signed in to: a token is no key to another business's database, where the same user id is someone else.
+  return new SignJWT({ ...payload, db: currentDatabase() } as any)
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('30d')
     .setIssuedAt()
@@ -45,7 +46,10 @@ export async function createToken(payload: {
 export async function verifyToken(token: string) {
   try {
     const { payload } = await jwtVerify(token, SECRET);
-    return payload as { userId: number; orgId: number; username: string; role: string; sessionVersion?: number };
+    const signed = payload as { userId: number; orgId: number; username: string; role: string; sessionVersion?: number; db?: string };
+    // Tokens from before there were several databases were all the main one's.
+    if ((signed.db ?? 'main') !== currentDatabase()) return null;
+    return signed;
   } catch {
     return null;
   }
@@ -127,7 +131,7 @@ export async function loginHandler(req: Request, res: Response) {
   }
   // كلمة المرور قد تكون فارغة إذا لم يُعيَّن كلمة مرور أثناء التثبيت
   const safePassword = password ?? '';
-  const tryKey = `${req.socket.remoteAddress ?? ''}|${String(username).trim().toLowerCase()}`;
+  const tryKey = `${currentDatabase()}|${req.socket.remoteAddress ?? ''}|${String(username).trim().toLowerCase()}`;
   if (!triesLeft(tryKey)) return res.status(429).json({ error: 'محاولات دخول غلط كتير. استنى 5 دقايق وجرّب تاني' });
 
   try {

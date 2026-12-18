@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { sql } from 'drizzle-orm';
-import { db } from '../db.js';
+import { db, currentDatabase, forEachDatabase } from '../db.js';
+import { MAIN, databases, findDatabase } from '../lib/databases.js';
 import { ENV } from '../env.js';
 import { logger } from '../logger.js';
 import { getOnesoftDataDir } from '../lib/deviceId.js';
@@ -108,6 +109,8 @@ export function backupFile(name: string): string {
   const file = path.resolve(dir, name);
   if (!file.startsWith(dir) || !/\.(dump|sql)$/i.test(file)) throw new Error('مسار غير صالح');
   if (!fs.existsSync(file)) throw new Error('الملف غير موجود');
+  // Another database's backup is not this one's to download or restore.
+  if (!ofThisDatabase(path.basename(file))) throw new Error('الملف غير موجود');
   return file;
 }
 
@@ -133,7 +136,20 @@ export async function saveBackupSettings(s: BackupSettings) {
       every_hours = EXCLUDED.every_hours, weekday = EXCLUDED.weekday, month_day = EXCLUDED.month_day, keep_count = EXCLUDED.keep_count, second_dir = EXCLUDED.second_dir, updated_at = now()`);
 }
 
+// One backup at a time on this computer, whichever database: pg_dump is heavy.
 let running = false;
+/** The database of this request or run: its own address, and its name, which every backup file carries. */
+const inUse = () => findDatabase(currentDatabase())!;
+/**
+ * Whose a backup file is. Its name is <kind>_<database>_<YYYYMMDD_HHMMSS>.dump; the database is read whole, so
+ * «onesoft» is not taken for «onesoft_b». Files named otherwise (older ones, uploaded ones) are the main database's.
+ */
+const databaseOfFile = (file: string) => {
+  const found = /^(?:auto|manual|backup|before|branch_[A-Za-z0-9_-]+?)_(.+)_\d{8}_\d{6}\.(?:dump|sql)$/i.exec(file);
+  const owner = found && databases().find((d) => d.name === found[1]);
+  return owner ? owner.key : MAIN;
+};
+const ofThisDatabase = (file: string) => databaseOfFile(file) === currentDatabase();
 
 export type BackupKind = 'auto' | 'manual' | 'before' | 'branch';
 export type BackupResult = { ok: boolean; name?: string; size?: number; copied?: boolean; error?: string };
@@ -148,7 +164,7 @@ export async function runBackup(kind: BackupKind, userId: number | null = null, 
       verified = ${fields.verified ?? false}, copied = ${fields.copied ?? false}, error = ${fields.error ?? null} WHERE id = ${run.id}`);
   };
   try {
-    const connection = connectionOf(ENV.dbUrl);
+    const connection = connectionOf(inUse().url);
     const tool = tools(connection);
     const env = buildPostgreSQLToolEnv(connection);
     const prefix = kind === 'branch' ? `branch_${(label ?? 'site').replace(/[^A-Za-z0-9_-]/g, '_')}` : kind === 'auto' ? 'auto' : kind === 'before' ? 'before' : 'backup';
@@ -185,7 +201,8 @@ export async function runBackup(kind: BackupKind, userId: number | null = null, 
 function prune(settings: BackupSettings) {
   for (const dir of [backupDir(), settings.secondDir].filter(Boolean) as string[]) {
     if (!fs.existsSync(dir)) continue;
-    const autos = fs.readdirSync(dir).filter((f) => /^auto_.*\.dump$/.test(f)).sort().reverse();
+    // This database's own: another database's automatic backups are counted against its own setting.
+    const autos = fs.readdirSync(dir).filter((f) => /^auto_.*\.dump$/.test(f) && ofThisDatabase(f)).sort().reverse();
     for (const old of autos.slice(settings.keepCount)) {
       try { fs.rmSync(path.join(dir, old)); } catch (error) { logger.warn('backup', `could not remove ${old}: ${(error as Error).message}`); }
     }
@@ -241,14 +258,15 @@ export function startBackupScheduler() {
       busy = false;
     }
   };
-  setInterval(() => void tick(), 60_000).unref();
+  // Each database has its own setting and its own backups, one after another.
+  setInterval(() => void forEachDatabase('backup', tick), 60_000).unref();
 }
 
-/** The backups folder's files, newest first. */
+/** The backups folder's files, newest first: the database in use's own. */
 export function listBackups() {
   const dir = backupDir();
   return fs.readdirSync(dir)
-    .filter((f) => /\.(dump|sql)$/i.test(f))
+    .filter((f) => /\.(dump|sql)$/i.test(f) && ofThisDatabase(f))
     .map((f) => { const stat = fs.statSync(path.join(dir, f)); return { name: f, size: stat.size, mtime: stat.mtime.toISOString(), auto: f.startsWith('auto_') }; })
     .sort((a, b) => b.mtime.localeCompare(a.mtime));
 }
@@ -264,6 +282,8 @@ const activeFile = () => path.join(getOnesoftDataDir(), 'active-database.json');
  * the configured one).
  */
 export async function recoverFrom(name: string, userId: number | null, url = ENV.dbUrl): Promise<{ database: string }> {
+  // The recovered copy takes the main database's place at the next start; another database's recovery is the maintenance tool's.
+  if (currentDatabase() !== MAIN) throw new Error('استعادة هذه القاعدة تتم من أداة الصيانة في المثبّت');
   const file = backupFile(name);
   const connection = connectionOf(url);
   const tool = tools(connection);
