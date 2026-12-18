@@ -252,6 +252,9 @@ export function DesktopWorkWindow({
       if (!layer) return;
       const availW = layer.clientWidth  - BORDER_PAD;
       const availH = layer.clientHeight - BORDER_PAD;
+      // Not laid out yet (a reload, a tab just shown): measuring now gave the smallest window, and it stayed so.
+      // The observer calls again once the work area has its size.
+      if (availW < 200 || availH < 200) return;
 
       // ─── استخدم normalBounds إذا كانت مناسبة (لا تعِد حساب من preset) ───
       const nb = normalBoundsRef.current;
