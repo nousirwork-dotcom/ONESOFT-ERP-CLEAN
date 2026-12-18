@@ -17,8 +17,8 @@ const CONFIG: DocPageConfig = {
   themeColor: "#2F6B57",
 };
 
-export default function SalesDebitNotePage() {
+export default function SalesDebitNotePage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void; openId?: number | null; importFile?: File | null } = {}) {
   return (
-    <DocumentInvoicePage config={CONFIG} />
+    <DocumentInvoicePage {...props} config={CONFIG} />
   );
 }

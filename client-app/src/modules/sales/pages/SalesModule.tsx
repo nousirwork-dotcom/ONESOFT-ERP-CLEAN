@@ -6,6 +6,8 @@ import { withoutHidden } from "@/shared/lib/productLimits";
 import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
+import DocumentWindow from "@/shared/components/DocumentWindow";
+import DocumentsBrowser, { type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import CustomerFormDialog from "@/shared/components/CustomerFormDialog";
@@ -2570,6 +2572,63 @@ function SalesInvoiceListView() {
   );
 }
 
+// ─── The sales documents: one list, a tab for each type, opened on the one chosen in the menu ───
+const SALES_TABS: BrowserTab[] = [
+  { id: "sale", label: "فواتير المبيعات", addLabel: "فاتورة مبيعات جديدة", color: "#2563EB" },
+  { id: "return", label: "مردود المبيعات", addLabel: "مردود مبيعات جديد", color: "#DC2626" },
+  { id: "credit_note", label: "الإشعارات الدائنة", addLabel: "إشعار دائن جديد", color: "#B45309" },
+  { id: "debit_note", label: "الإشعارات المدينة", addLabel: "إشعار مدين جديد", color: "#0F766E" },
+  { id: "quote", label: "عروض أسعار المبيعات", addLabel: "عرض سعر جديد", color: "#7C3AED" },
+  { id: "order", label: "أوامر البيع", addLabel: "أمر بيع جديد", color: "#D97706" },
+];
+type SalesDocPage = (props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void; openId?: number | null; importFile?: File | null }) => import("react").ReactElement;
+const SALES_PAGES: Record<string, { title: string; Page: SalesDocPage }> = {
+  return: { title: "مردود مبيعات", Page: SalesReturnPage }, credit_note: { title: "إشعار دائن", Page: SalesCreditNotePage },
+  debit_note: { title: "إشعار مدين", Page: SalesDebitNotePage }, quote: { title: "عرض سعر مبيعات", Page: SalesQuotePage }, order: { title: "أمر بيع", Page: SalesOrderPage },
+};
+const SALE_PAY: Record<string, string> = { cash: "نقدًا", credit: "آجل", card: "شبكة", bank: "بنكي", mixed: "مقسّم", other: "أخرى" };
+const monthNow = () => { const now = new Date(); return { from: new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA"), to: now.toLocaleDateString("en-CA") }; };
+
+function SalesBrowser({ initialType }: { initialType: string }) {
+  const [range, setRange] = useState(monthNow);
+  const [tab, setTab] = useState(initialType);
+  const [open, setOpen] = useState<{ type: string; id: number | null; file?: File } | null>(null);
+  // The sales invoice has its own screen, with its touch layout.
+  const [touch, setTouch] = useState(false); const [touchAsk, setTouchAsk] = useState(0);
+  const onTouch = useCallback((on: boolean) => { setTouch(on); setTouchAsk(n => n + 1); }, []);
+  const closeRef = useRef<() => void>(() => {});
+  const list = trpc.salesInvoices.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 });
+  const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
+    id: r.id, type: r.invoiceType ?? "sale", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.customerName,
+    payment: ["quote", "order"].includes(r.invoiceType) ? "—" : (SALE_PAY[r.paymentMethod] ?? r.paymentMethod),
+    total: Number(r.total ?? 0), paid: Number(r.paidAmount ?? 0), remaining: Number(r.remainingAmount ?? 0),
+    status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",
+  }));
+  const back = () => { setOpen(null); setTouch(false); void list.refetch(); };
+  if (open?.type === "sale") {
+    return (
+      <div className="relative h-full" dir="rtl">
+        <DesktopWorkWindow title={open.id ? "عرض / تعديل فاتورة مبيعات" : "فاتورة مبيعات جديدة"} preset="wide" maximized={touch} maximizeRequest={touchAsk} onClose={() => closeRef.current()}>
+          <div className="h-full overflow-auto">
+            <SalesInvoicePageNew onTouchChange={onTouch} initialInvoiceId={open.id ?? undefined} onClose={back}
+              registerClose={(requestClose: () => void) => { closeRef.current = requestClose; }} />
+          </div>
+        </DesktopWorkWindow>
+      </div>
+    );
+  }
+  if (open) {
+    const { title, Page } = SALES_PAGES[open.type] ?? SALES_PAGES.return;
+    return <DocumentWindow key={`${open.type}-${open.id ?? "new"}`} title={title} onLeave={back}>{(props) => <Page {...props} openId={open.id} importFile={open.file} />}</DocumentWindow>;
+  }
+  return <DocumentsBrowser title="مستندات المبيعات" icon={Receipt} partyLabel="العميل" tabs={SALES_TABS} initialTab={tab} onTabChange={setTab}
+    rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
+    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }}
+    // A file fills a document of the shared screen; the sales invoice reads one from its own «أدوات».
+    onImport={(type, file) => { if (type === "sale") { toast.info("استيراد فاتورة المبيعات من «أدوات» داخل الفاتورة"); setOpen({ type, id: null }); return; } setTab(type); setOpen({ type, id: null, file }); }}
+    range={range} onRange={setRange} />;
+}
+
 // ─── Content Router ────────────────────────────────────────────────────────────
 
 
@@ -2581,13 +2640,13 @@ function SalesContent({ activeId, onSelect, settings, onSettingsChange }: {
 }) {
   switch (activeId) {
     case "overview":              return <SalesOverview onSelect={onSelect} settings={settings} onSettingsChange={onSettingsChange} />;
-    case "all-transactions":      return <SalesTransactionsView />;
-    case "sales-invoice":         return <SalesInvoiceListView />;
-    case "sales-return":          return <SalesReturnPage />;
-    case "credit-note":           return <SalesCreditNotePage />;
-    case "debit-note":            return <SalesDebitNotePage />;
-    case "quotation":             return <SalesQuotation />;
-    case "sales-order":           return <ComingSoon title="أمر بيع" />;
+    case "all-transactions":
+    case "sales-invoice":         return <SalesBrowser key="sale" initialType="sale" />;
+    case "sales-return":          return <SalesBrowser key="return" initialType="return" />;
+    case "credit-note":           return <SalesBrowser key="credit_note" initialType="credit_note" />;
+    case "debit-note":            return <SalesBrowser key="debit_note" initialType="debit_note" />;
+    case "quotation":             return <SalesBrowser key="quote" initialType="quote" />;
+    case "sales-order":           return <SalesBrowser key="order" initialType="order" />;
     case "delivery-order":        return <DeliveryOrderPage />;
     case "add-customer":
     case "customer-groups":
@@ -2602,13 +2661,13 @@ function SalesContent({ activeId, onSelect, settings, onSettingsChange }: {
 }
 
 // ─── Exported Sub-Page Wrappers (for MDI tab system) ──────────────────────────
-export function SalesTransactionsTab()  { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesTransactionsView /></div>; }
-export function SalesInvoiceTab()       { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesInvoiceListView /></div>; }
-export function SalesReturnTab()        { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesReturnPage /></div>; }
-export function SalesCreditNoteTab()    { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesCreditNotePage /></div>; }
-export function SalesDebitNoteTab()     { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesDebitNotePage /></div>; }
-export function SalesQuotationTab()     { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesQuotePage /></div>; }
-export function SalesOrderTab()         { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesOrderPage /></div>; }
+export function SalesTransactionsTab()  { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="sale" /></div>; }
+export function SalesInvoiceTab()       { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="sale" /></div>; }
+export function SalesReturnTab()        { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="return" /></div>; }
+export function SalesCreditNoteTab()    { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="credit_note" /></div>; }
+export function SalesDebitNoteTab()     { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="debit_note" /></div>; }
+export function SalesQuotationTab()     { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="quote" /></div>; }
+export function SalesOrderTab()         { return <div className="h-full flex flex-col" dir="rtl" style={{ height: "100%" }}><SalesBrowser initialType="order" /></div>; }
 export function SalesDeliveryTab()      { return <div className="h-full overflow-auto p-5" dir="rtl"><DeliveryOrderPage /></div>; }
 export function SalesCustomersTab()     { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomersPage /></div>; }
 export function SalesCustomerGroupsTab()    { return <div className="h-full overflow-auto p-5" dir="rtl"><CustomerGroupsTab /></div>; }

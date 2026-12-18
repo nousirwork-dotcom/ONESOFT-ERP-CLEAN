@@ -8,7 +8,6 @@ export const menuSections = [
     label: "المعاملات",
     icon: FileText,
     children: [
-      { id: "all-transactions", label: "عرض المعاملات",      icon: Activity,     path: "/sales/transactions" },
       { id: "sales-invoice",    label: "فاتورة مبيعات",      icon: Receipt,      path: "/sales/invoice" },
       { id: "sales-return",     label: "مردود المبيعات",      icon: RotateCcw,    path: "/sales/return" },
       { id: "credit-note",      label: "إشعار دائن",          icon: FileText,     path: "/sales/credit-note" },
