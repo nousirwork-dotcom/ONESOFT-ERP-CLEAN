@@ -68,7 +68,7 @@ export function WorkWindowTitleBar({
     >
       {/* Title */}
       <span style={{
-        flex:         1,
+        flex:         "0 1 auto",
         fontSize:     "13px",
         fontWeight:   700,
         color:        "#fff",
@@ -80,6 +80,9 @@ export function WorkWindowTitleBar({
       }}>
         {title}
       </span>
+
+      {/* The middle of the bar: what the screen inside says about where the user stands (an item's stock, a party's balance). */}
+      <span data-window-title-center style={{ flex: 1, minWidth: 0, display: "flex", justifyContent: "center", alignItems: "center", padding: "0 8px" }} />
 
       {/* Where the screen inside may show its own state (a document's posting), beside the window's buttons. */}
       <span data-window-title-slot style={{ display: "flex", alignItems: "center", marginLeft: "8px", flexShrink: 0 }} />

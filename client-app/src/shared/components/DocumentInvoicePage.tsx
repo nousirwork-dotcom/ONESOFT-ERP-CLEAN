@@ -378,6 +378,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
     );
   }, [suppliersQuery.data, supplierSearch]);
   const selectedSupplier = (suppliersQuery.data ?? []).find((supplier: any) => supplier.id === partyId);
+  /** The chosen supplier's balance to this day, from its opening and every movement (the stored field is not kept up). */
+  const supplierBalancesQuery = trpc.partyAccounts.balances.useQuery({ kind: "supplier", toDate: todayISO() }, { enabled: config.docCategory === "purchase" && !!partyId, staleTime: 30_000, retry: false });
+  const supplierBalance = partyId ? (supplierBalancesQuery.data ?? []).find(row => row.id === partyId)?.balance ?? null : null;
   const supplierOptions = useMemo(() => [
     { value: "", label: "بدون اختيار" },
     ...(parties as any[]).map(supplier => ({
@@ -1389,11 +1392,15 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
   /** The window's title bar has a place for the invoice's state (purchases): found once the page is in it. */
   const pageRootRef = useRef<HTMLDivElement>(null);
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
+  const [titleCenter, setTitleCenter] = useState<HTMLElement | null>(null);
+  /** What the user stands on (a line, the supplier): its stock or balance shows in the middle of the title bar. */
+  const [standingOn, setStandingOn] = useState<"line" | "supplier" | null>(null);
   useEffect(() => {
     if (config.docCategory !== "purchase") return;
     let node: HTMLElement | null = pageRootRef.current;
     while (node && !node.querySelector("[data-window-title-slot]")) node = node.parentElement;
     setTitleSlot(node?.querySelector<HTMLElement>("[data-window-title-slot]") ?? null);
+    setTitleCenter(node?.querySelector<HTMLElement>("[data-window-title-center]") ?? null);
   }, [config.docCategory]);
   useEffect(() => {
     if (!navIsLoading) { setSlowNavLoad(false); return; }
@@ -1469,6 +1476,20 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
       style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "var(--tone-F7F2E9)" : "var(--background)" }}
       dir="rtl"
     >
+      {titleCenter && standingOn && createPortal((() => {
+        const two = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (standingOn === "supplier") {
+          if (!selectedSupplier) return null;
+          if (supplierBalance === null) return null;
+          const balance = supplierBalance;
+          return <span className="doc-title-info" role="status">رصيد المورد <b>{selectedSupplier.name}</b> حتى اليوم: <b dir="ltr">{two(balance)}</b> {money.name}</span>;
+        }
+        const line = lines[selectedLineIdx];
+        if (!line?.productId) return null;
+        const row = (stockQuery.data ?? []).find((s: any) => s.productId === line.productId);
+        const quantity = Number(row?.totalQuantity ?? 0);
+        return <span className="doc-title-info" role="status"><b>{line.productName}</b> — الكمية بالفرع{warehouseDisplayName ? ` (${warehouseDisplayName})` : ""}: <b dir="ltr">{quantity.toLocaleString("en-US", { maximumFractionDigits: 3 })}</b> {line.unit}</span>;
+      })(), titleCenter)}
       {titleSlot && createPortal((() => {
         const [text, tone] = savedInvoiceId === null ? ["جديدة", "new"]
           : documentStatus === "cancelled" ? ["ملغاة", "cancelled"]
@@ -1634,7 +1655,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
             {/* العمود الأوسط: المورد وبياناته */}
             <div className="purchase-header-column">
               <PurchaseField label="اسم المورد">
-                <div className="relative flex w-full gap-1">
+                <div className="relative flex w-full gap-1" onFocusCapture={() => setStandingOn("supplier")} onMouseDownCapture={() => setStandingOn("supplier")}>
                   <div className="relative min-w-0 flex-1">
                     <button
                       type="button"
@@ -1694,7 +1715,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               {selectedSupplier && (
                 <div className="purchase-supplier-facts">
                   <span>الرقم الضريبي: <b dir="ltr">{(selectedSupplier as any).taxNumber || "—"}</b></span>
-                  <span>الرصيد: <b dir="ltr">{Number((selectedSupplier as any).balance ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
+                  <span>الرصيد حتى اليوم: <b dir="ltr">{supplierBalance === null ? "…" : supplierBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
                 </div>
               )}
               <PurchaseField label="رقم فاتورة المورد">
@@ -2114,7 +2135,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit }: {
               <th className="inv-th text-center"><GridColumnChooser layout={gridCols.layout} /></th>
             </tr>
           </thead>
-          <tbody data-nav-internal="true">
+          <tbody data-nav-internal="true" onFocusCapture={() => setStandingOn("line")} onMouseDownCapture={() => setStandingOn("line")}>
             {lines.map((line, rowIdx) => (
               <tr key={line.id}
                 className={`${line.isFree ? "free-line " : ""}border-b border-[var(--tone-E8E4DC)] ${selectedLineIdx === rowIdx ? "bg-[#EEF4FA]" : rowIdx % 2 === 0 ? "bg-white" : "bg-[#FAFAF8]"}`}

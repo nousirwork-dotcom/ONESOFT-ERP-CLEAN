@@ -534,3 +534,6 @@ tbody[data-nav-internal] input.inv-cell:disabled { color: transparent; backgroun
 .doc-add-line { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #c9c2b8; opacity: .55; cursor: pointer; transition: opacity .15s, background .15s, color .15s; }
 .doc-add-line:hover, .doc-add-line:focus-visible, .doc-add-line:active { opacity: 1; background: var(--doc-accent, #406B93); border-color: var(--doc-accent, #406B93); color: #fff; outline: none; }
 .purchase-invoice-page { --doc-accent: #8a5a2b; }
+/* In the middle of a window's title bar: the stock of the item or the balance of the party the user stands on. */
+.doc-title-info { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 12px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: 12px; }
+.doc-title-info b { font-weight: 800; }
