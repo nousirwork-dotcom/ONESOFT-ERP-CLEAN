@@ -1,5 +1,6 @@
 import { useMemo, useState, type ElementType } from "react";
-import { Plus, RefreshCw, Search } from "lucide-react";
+import { Download, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
+import { exportLinesToExcel, ITEM_COLUMNS, pickLinesFile } from "@/shared/lib/documentLinesIO";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 
 /**
@@ -24,15 +25,18 @@ const STATUS: Record<BrowserRow["status"], { label: string; color: string; bg: s
 const money = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d: Date) => d.toLocaleDateString("en-CA");
 
-export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, range, onRange, showMoney = true }: {
+export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, range, onRange, showMoney = true }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
   onAdd: (type: string) => void; onOpen: (row: BrowserRow) => void;
+  /** ⚙ «استيراد»: a new document of this type, its lines from the file picked. */
+  onImport?: (type: string, file: File) => void;
   range: { from: string; to: string }; onRange: (range: { from: string; to: string }) => void;
   /** Payment columns: off for documents with no amounts paid (stock vouchers, production orders). */
   showMoney?: boolean;
 }) {
   const [tab, setTab] = useState(initialTab);
+  const [gearOpen, setGearOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ key: keyof BrowserRow; up: boolean }>({ key: "date", up: false });
   const current = tabs.find(t => t.id === tab) ?? tabs[0];
@@ -70,6 +74,28 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-slate-100 px-4 py-2.5">
         <div className="ml-auto flex items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon className="h-4 w-4" /></div>
+          {/* ⚙ beside the title, as Odoo's: export and import */}
+          <div className="relative order-last">
+            <button type="button" aria-label="استيراد وتصدير" aria-haspopup="menu" aria-expanded={gearOpen} onClick={() => setGearOpen(o => !o)}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-white hover:text-slate-800"><Settings className="h-4 w-4" /></button>
+            {gearOpen && <>
+              <div className="fixed inset-0 z-40" onClick={() => setGearOpen(false)} />
+              <div role="menu" className="absolute right-0 top-9 z-50 w-64 overflow-hidden rounded-lg border bg-white py-1 text-[13px] shadow-xl">
+                <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50"
+                  onClick={() => { setGearOpen(false); exportLinesToExcel(`${current.label}`, [
+                    { key: "number", label: "رقم المستند" }, { key: "date", label: "التاريخ" }, { key: "party", label: partyLabel },
+                    ...(showMoney ? [{ key: "payment", label: "السداد" }, { key: "total", label: "الإجمالي" }, { key: "paid", label: "المدفوع" }, { key: "remaining", label: "المتبقي" }] : []),
+                    { key: "statusText", label: "الحالة" }], shown.map(row => ({ ...row, statusText: STATUS[row.status].label }))); }}>
+                  <Download className="h-4 w-4 text-slate-500" />تصدير القائمة إلى Excel ({shown.length})</button>
+                {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-right hover:bg-slate-50"
+                  onClick={async () => { setGearOpen(false); const file = await pickLinesFile(); if (file) onImport(current.id, file); }}>
+                  <Upload className="h-4 w-4 text-slate-500" />استيراد {current.label} من Excel</button>}
+                {onImport && <button type="button" role="menuitem" className="flex w-full items-center gap-2 border-t px-3 py-2 text-right hover:bg-slate-50"
+                  onClick={() => { setGearOpen(false); exportLinesToExcel("نموذج استيراد السطور", ITEM_COLUMNS, [{ code: "1001", name: "اسم الصنف", unit: "قطعة", quantity: 1, price: 10, discount: 0 }]); }}>
+                  <FileSpreadsheet className="h-4 w-4 text-slate-500" />تنزيل نموذج الاستيراد</button>}
+              </div>
+            </>}
+          </div>
           <div>
             <div className="text-[15px] font-bold text-slate-900">{title}</div>
             <div className="text-[11px] text-slate-500">{loading ? "جاري التحميل..." : `${shown.length} مستند — ${current.label}`}</div>

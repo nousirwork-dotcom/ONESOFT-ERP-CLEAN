@@ -1042,7 +1042,7 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   const [range, setRange] = useState(thisMonth);
   const [tab, setTab] = useState(initialType);
   // The document opened from the list, or a new one; leaving it comes back to the list.
-  const [open, setOpen] = useState<{ type: string; id: number | null } | null>(null);
+  const [open, setOpen] = useState<{ type: string; id: number | null; file?: File } | null>(null);
   const list = trpc.purchases.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 } as any);
   const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({
     id: r.id, type: r.invoiceType ?? "invoice", number: r.invoiceNumber, date: String(r.invoiceDate ?? "").slice(0, 10), party: r.supplierName,
@@ -1052,11 +1052,12 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   }));
   if (open) {
     const { title, Page } = PURCHASE_PAGES[open.type] ?? PURCHASE_PAGES.invoice;
-    return <DocumentWindow key={`${open.type}-${open.id ?? "new"}`} title={title} onLeave={() => { setOpen(null); void list.refetch(); }}>{(props) => <Page {...props} openId={open.id} />}</DocumentWindow>;
+    return <DocumentWindow key={`${open.type}-${open.id ?? "new"}`} title={title} onLeave={() => { setOpen(null); void list.refetch(); }}>{(props) => <Page {...props} openId={open.id} importFile={open.file} />}</DocumentWindow>;
   }
   return <DocumentsBrowser title="مستندات المشتريات" icon={ShoppingCart} partyLabel="المورد" tabs={PURCHASE_TABS} initialTab={tab} onTabChange={setTab}
     rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
-    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} range={range} onRange={setRange} />;
+    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} onImport={(type, file) => { setTab(type); setOpen({ type, id: null, file }); }}
+    range={range} onRange={setRange} />;
 }
 
 // Opened as a window over the screen, the size of the purchase invoice's, as every document of purchases.

@@ -259,8 +259,10 @@ function ProductNameCell({
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
-export default function DocumentInvoicePage({ config, onExit, registerExit, openId }: {
+export default function DocumentInvoicePage({ config, onExit, registerExit, openId, importFile }: {
   config: DocPageConfig;
+  /** A file picked from the list's ⚙ «استيراد»: the new document fills its lines from it. */
+  importFile?: File | null;
   /** A saved document to open on (picked in the transactions list); none: a new one. */
   openId?: number | null;
   /** Leaving the document (after the unsaved-changes check), e.g. closing the window it opens in. */
@@ -1539,9 +1541,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       code: line.productCode, name: line.productName, unit: line.unit, quantity: line.quantity, price: line.unitPrice, discount: line.discountPct,
     })));
   }, [lines, config.pageTitle, invoiceNumber]);
-  const importLines = useCallback(async () => {
+  const importLines = useCallback(async (given?: File) => {
     if (savedInvoiceId !== null) { toast.warning("الاستيراد يملأ مستندًا جديدًا: اضغط «جديد» أولًا"); return; }
-    const file = await pickLinesFile();
+    const file = given ?? await pickLinesFile();
     if (!file) return;
     let rows: Array<Record<string, string>>;
     try { rows = await readLinesFile(file, ITEM_COLUMNS); } catch { toast.error("تعذّر قراءة الملف", { description: "استخدم ملف Excel أو CSV" }); return; }
@@ -1561,6 +1563,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     });
     toast.success(`تم استيراد ${found.length} سطر`, { description: missing.length ? `أصناف غير موجودة: ${missing.slice(0, 8).join("، ")}${missing.length > 8 ? "…" : ""}` : undefined });
   }, [savedInvoiceId, offered, chooseItem, updateLine]);
+
+  // Once the items are in, the file picked from the list fills the lines.
+  const importedRef = useRef<File | null>(null);
+  useEffect(() => {
+    if (!importFile || importedRef.current === importFile || !productsQuery.data) return;
+    importedRef.current = importFile;
+    void importLines(importFile);
+  }, [importFile, productsQuery.data, importLines]);
 
   const toolbarTools = useMemo(() => {
     const canPost = config.canPost !== false;
