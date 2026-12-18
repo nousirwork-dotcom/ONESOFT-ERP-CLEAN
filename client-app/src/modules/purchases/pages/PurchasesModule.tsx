@@ -999,9 +999,10 @@ function ComingSoon({ label }: { label: string }) {
 function PurchasesContent({ activeId, onSelect }: { activeId: MenuId; onSelect: (id: MenuId) => void }) {
   switch (activeId) {
     case "overview":           return <PurchasesOverview onSelect={onSelect} />;
-    case "purchase-invoices":  return <PurchaseInvoicePage />;
-    case "purchase-returns":   return <PurchaseReturnPage />;
-    case "purchase-orders":    return <PurchaseOrderPage />;
+    // The same windows as from the main menu: the page alone had no command bar (no save) and no window.
+    case "purchase-invoices":  return <PurchaseInvoicesPage />;
+    case "purchase-returns":   return <PurchaseReturnsPage />;
+    case "purchase-orders":    return <PurchaseOrdersPage />;
     case "suppliers-list":     return <SupplierDirectoryPage />;
     case "supplier-groups":    return <SupplierGroupsPage />;
     case "supplier-balances":  return <SupplierBalancesPage />;
