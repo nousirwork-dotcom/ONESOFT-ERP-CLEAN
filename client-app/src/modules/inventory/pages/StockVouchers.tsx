@@ -13,6 +13,16 @@ import { PostedState } from "@/shared/components/ApprovalState";
 import { DesktopWorkWindow } from "@/components/work-window";
 import DocumentsBrowser, { isoDay, type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import { Warehouse } from "lucide-react";
+import { findSheetItem, groupByDocument, ITEM_COLUMNS, readLinesFile, sheetDate, sheetNumber, type LinesColumn } from "@/shared/lib/documentLinesIO";
+
+/** A voucher's own columns in a sheet: which voucher, its date, its warehouse, the receiving one (a transfer), and why. */
+const VOUCHER_COLUMNS: LinesColumn[] = [
+  { key: "doc", label: "رقم المستند", aliases: ["رقم السند", "المستند", "document", "doc"] },
+  { key: "date", label: "التاريخ", aliases: ["تاريخ", "date"] },
+  { key: "store", label: "المخزن", aliases: ["الفرع", "من مخزن", "warehouse", "branch"] },
+  { key: "to", label: "إلى مخزن", aliases: ["المخزن المستلم", "to warehouse"] },
+  { key: "reason", label: "البيان", aliases: ["السبب", "الوصف", "reason", "description"] },
+];
 
 type VoucherType = "receipt" | "issue" | "transfer" | "revaluation";
 const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل", revaluation: "سند تقييم" };
@@ -46,6 +56,37 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     onSettled: () => { void utils.stockVouchers.list.invalidate(); },
   });
   const post = trpc.stockVouchers.post.useMutation(done("تم ترحيل السند"));
+  const createVoucher = trpc.stockVouchers.create.useMutation();
+  /** «عدة مستندات»: each «رقم المستند» of the sheet saved as a voucher of this type, on its warehouse's book (the price column is the cost). */
+  const importMany = async (t: string, file: File) => {
+    let sheet: Array<Record<string, string>>;
+    try { sheet = await readLinesFile(file, [...VOUCHER_COLUMNS, ...ITEM_COLUMNS]); } catch { toast.error("تعذّر قراءة الملف"); return; }
+    const made: string[] = []; const failed: string[] = [];
+    const storeOf = (text?: string) => (warehouses as any[]).find((w) => String(w.name).trim() === String(text ?? "").trim());
+    for (const group of groupByDocument(sheet)) {
+      const head = group.rows.find((r) => r.date || r.store || r.to || r.reason) ?? group.rows[0];
+      const store = storeOf(head.store) ?? ((warehouses as any[]).length === 1 ? (warehouses as any[])[0] : null);
+      if (!store) { failed.push(`${group.doc}: ${head.store ? `المخزن «${head.store}» غير موجود` : "حدد المخزن في عمود «المخزن»"}`); continue; }
+      const to = t === "transfer" ? storeOf(head.to) : null;
+      if (t === "transfer" && !to) { failed.push(`${group.doc}: حدد المخزن المستلم في «إلى مخزن»`); continue; }
+      const missing: string[] = [];
+      const items = group.rows.map((row) => {
+        const product = findSheetItem(products as any[], row) as any;
+        if (!product) { missing.push(row.code || row.name || "؟"); return null; }
+        const quantity = sheetNumber(row.quantity) ?? 1; const cost = sheetNumber(row.price) ?? Number(product.purchasePrice ?? product.costPrice ?? 0);
+        return { productId: product.id, productName: product.name, productCode: product.code ?? "", unit: product.unit ?? "", quantity: String(quantity), unitCost: String(cost), totalCost: (quantity * cost).toFixed(4) };
+      }).filter(Boolean) as any[];
+      if (!items.length) { failed.push(`${group.doc}: لا صنف معروف`); continue; }
+      try {
+        const saved: any = await createVoucher.mutateAsync({ type: t as VoucherType, warehouseId: store.id, toWarehouseId: to?.id, voucherDate: sheetDate(head.date) ?? undefined,
+          reason: [head.reason, missing.length ? `أصناف لم تُستورد: ${missing.join("، ")}` : ""].filter(Boolean).join(" — ") || undefined, items });
+        made.push(saved?.voucherNumber ?? group.doc);
+      } catch (e) { failed.push(`${group.doc}: ${e instanceof Error ? e.message : "تعذّر الحفظ"}`); }
+    }
+    if (made.length) toast.success(`تم إنشاء ${made.length} سند`, { description: made.slice(0, 10).join("، "), duration: 8000 });
+    if (failed.length) toast.error(`لم يُنشأ ${failed.length} سند`, { description: failed.slice(0, 6).join(" | "), duration: 15000 });
+    void refetch();
+  };
   const remove = trpc.stockVouchers.delete.useMutation(done("تم حذف السند"));
   const busy = post.isPending || remove.isPending;
   const warehouseName = (id: number | null) => (warehouses as any[]).find((w) => w.id === id)?.name ?? "—";
@@ -93,6 +134,11 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
         rows={rows} loading={isLoading} onRefresh={() => void refetch()} showMoney={false}
         onAdd={(t) => { setType(t as VoucherType); setCreating(true); }}
         onOpen={(row) => { setType(row.type as VoucherType); void edit(row.id, true); }}
+        onImportMany={importMany}
+        onImport={(t) => { toast.info("في السند الجديد: «أدوات» ← استيراد السطور من ملف Excel"); setType(t as VoucherType); setCreating(true); }}
+        template={{ columns: [...VOUCHER_COLUMNS, ...ITEM_COLUMNS], sample: [
+          { doc: "1", date: new Date().toLocaleDateString("en-CA"), store: (warehouses as any[])[0]?.name ?? "", to: "", reason: "رصيد افتتاحي", code: "1001", name: "اسم الصنف", unit: "قطعة", quantity: 10, price: 5 },
+          { doc: "1", code: "1002", name: "صنف آخر في نفس السند", unit: "قطعة", quantity: 4, price: 12 }] }}
         range={range} onRange={setRange} />
 
       {creating && (

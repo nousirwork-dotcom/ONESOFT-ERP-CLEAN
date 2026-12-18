@@ -7,6 +7,7 @@ import ModuleShell from "@/shared/components/ModuleShell";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { DesktopWorkWindow } from "@/components/work-window";
 import DocumentWindow from "@/shared/components/DocumentWindow";
+import { documentColumns, groupByDocument, importedLines, ITEM_COLUMNS, onAccount, readLinesFile, sheetDate } from "@/shared/lib/documentLinesIO";
 import DocumentsBrowser, { isoDay, type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
@@ -2607,6 +2608,51 @@ function SalesBrowser({ initialType }: { initialType: string }) {
     status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",
   }));
   const back = () => { setOpen(null); setTouch(false); void list.refetch(); };
+  const utils = trpc.useUtils();
+  const createSale = trpc.salesInvoices.create.useMutation();
+  /** «عدة مستندات»: each «رقم المستند» of the sheet saved as a document of this type, unposted, on its branch's book. */
+  const importMany = async (type: string, file: File) => {
+    let sheet: Array<Record<string, string>>;
+    try { sheet = await readLinesFile(file, [...documentColumns("العميل"), ...ITEM_COLUMNS]); } catch { toast.error("تعذّر قراءة الملف"); return; }
+    const docType = ({ sale: "sales_invoice", return: "sales_return", credit_note: "credit_note", debit_note: "debit_note", quote: "sales_quote", order: "sales_order" } as Record<string, string>)[type];
+    const [items, customers, books, warehouses, taxes] = await Promise.all([
+      utils.products.list.fetch({}), utils.customers.list.fetch(), utils.documentJournals.list.fetch({ docType }), utils.warehouses.list.fetch(), utils.taxDefinitions.list.fetch({ activeOnly: true }),
+    ]) as any[];
+    const usable = (books as any[]).filter(b => b.isActive !== false);
+    const made: string[] = []; const failed: string[] = [];
+    for (const group of groupByDocument(sheet)) {
+      const head = group.rows.find(r => r.date || r.party || r.branch || r.payment) ?? group.rows[0];
+      const branchText = (head.branch ?? "").trim();
+      const store = branchText ? (warehouses as any[]).find(w => String(w.name).trim() === branchText) : null;
+      const book = store ? usable.find(b => b.warehouseId === store.id) : usable.length === 1 ? usable[0] : null;
+      if (!book) { failed.push(`${group.doc}: ${branchText ? `لا يوجد دفتر للفرع «${branchText}»` : "حدد الفرع في عمود «الفرع»"}`); continue; }
+      const customer = head.party ? (customers as any[]).find(x => String(x.name).trim() === head.party.trim()) : null;
+      const { lines, missing } = importedLines(group.rows, items, taxes, item => Number(item.salePrice ?? 0));
+      if (!lines.length) { failed.push(`${group.doc}: لا صنف معروف`); continue; }
+      const sum = (f: (l: typeof lines[number]) => number) => lines.reduce((a, l) => a + f(l), 0);
+      const subtotal = sum(l => l.quantity * l.unitPrice), discount = sum(l => l.discountAmount), tax = sum(l => l.taxAmount), total = sum(l => l.total);
+      const credit = onAccount(head.payment);
+      if (credit && !customer) { failed.push(`${group.doc}: السداد آجل يحتاج عميلًا معروفًا`); continue; }
+      const paid = !["quote", "order"].includes(type);
+      try {
+        const saved: any = await createSale.mutateAsync({
+          invoiceNumber: group.doc, invoiceType: type as any, invoiceDate: sheetDate(head.date) ?? new Date().toLocaleDateString("en-CA"),
+          journalId: book.id, warehouseId: book.warehouseId ?? undefined, customerId: customer?.id, customerName: customer?.name ?? (head.party || undefined),
+          subtotal: subtotal.toFixed(4), discountAmount: discount.toFixed(4), taxAmount: tax.toFixed(4), total: total.toFixed(4),
+          paidAmount: paid && !credit ? total.toFixed(4) : "0", remainingAmount: paid && credit ? total.toFixed(4) : "0",
+          paymentMethod: credit ? "credit" : "cash", status: "confirmed",
+          ...(paid ? { paymentBreakdown: { [credit ? "ACCOUNT" : "CASH"]: Number(total.toFixed(2)) } } : {}),
+          notes: missing.length ? `أصناف لم تُستورد: ${missing.join("، ")}` : undefined,
+          items: lines.map((l, i) => ({ productId: l.productId, productCode: l.productCode, productName: l.productName, unit: l.unit, quantity: String(l.quantity), unitPrice: String(l.unitPrice),
+            discountPercent: String(l.discountPercent), discountAmount: l.discountAmount.toFixed(4), taxId: l.taxId, taxPercent: String(l.taxPercent), taxAmount: l.taxAmount.toFixed(4), total: l.total.toFixed(4), sortOrder: i })),
+        } as any);
+        made.push(saved?.invoiceNumber ?? group.doc);
+      } catch (e) { failed.push(`${group.doc}: ${e instanceof Error ? e.message : "تعذّر الحفظ"}`); }
+    }
+    if (made.length) toast.success(`تم إنشاء ${made.length} مستند غير مرحّل`, { description: made.slice(0, 10).join("، "), duration: 8000 });
+    if (failed.length) toast.error(`لم يُنشأ ${failed.length} مستند`, { description: failed.slice(0, 6).join(" | "), duration: 15000 });
+    void list.refetch();
+  };
   if (open?.type === "sale") {
     return (
       <div className="relative h-full" dir="rtl">
@@ -2627,6 +2673,7 @@ function SalesBrowser({ initialType }: { initialType: string }) {
     rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
     onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }}
     // A file fills a document of the shared screen; the sales invoice reads one from its own «أدوات».
+    onImportMany={importMany}
     onImport={(type, file) => { if (type === "sale") { toast.info("استيراد فاتورة المبيعات من «أدوات» داخل الفاتورة"); setOpen({ type, id: null }); return; } setTab(type); setOpen({ type, id: null, file }); }}
     range={range} onRange={setRange} />;
 }
