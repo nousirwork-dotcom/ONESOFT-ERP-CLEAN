@@ -18,7 +18,7 @@ export default function DocumentWindow({ title, children }: { title: string; chi
   return (
     <div className="relative h-full" dir="rtl">
       {/* Opens at the sales invoice's size, as it does; the window's button maximises it. */}
-      <DesktopWorkWindow title={title} preset="wide" onClose={() => requestExit.current()}>
+      <DesktopWorkWindow title={title} preset="wide" defaultSize={{ width: 1120, height: 560 }} onClose={() => requestExit.current()}>
         <div className="h-full overflow-auto">{children({ onExit, registerExit })}</div>
       </DesktopWorkWindow>
     </div>
