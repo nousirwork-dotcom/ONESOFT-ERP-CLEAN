@@ -16,7 +16,10 @@ import { MAIN, databases, defaultDatabase, findDatabase, saveDatabases, markData
 import { openDatabase } from './databaseOpen.js';
 import { backupFile, connectionOf, tools } from '../services/backups.js';
 import { buildPostgreSQLConnectionArgs, buildPostgreSQLToolEnv } from '../../../installer/core/database/PostgreSQLToolsResolver.js';
-import { SCHEMA_OWNER_ROLE, MIGRATOR_ROLE, RUNTIME_ROLE, runOwnershipRepairTransaction, repairRuntimePrivileges } from '../../../installer/core/database/DatabaseRoleManager.js';
+// The installer's roles (installer/core/database/DatabaseRoleManager.ts). Its code is loaded only when a database is
+// made, so the routers (and the tests that load them) do not depend on the installer's own packages.
+const SCHEMA_OWNER_ROLE = 'onesoft_schema_owner', MIGRATOR_ROLE = 'onesoft_migrator', RUNTIME_ROLE = 'onesoft_app';
+const installerRoles = () => import('../../../installer/core/database/DatabaseRoleManager.js');
 
 export type AdminLogin = { user: string; password: string };
 const fail = (message: string): never => { throw new Error(message); };
@@ -77,14 +80,14 @@ async function newDatabase(label: string, login: AdminLogin, fill: (name: string
       await admin.query(`GRANT CONNECT ON DATABASE ${quote(name)} TO ${quote(MIGRATOR_ROLE)}, ${quote(RUNTIME_ROLE)}`);
       const inside = new pg.Client({ connectionString: adminUrl(login, name) });
       await inside.connect();
-      try { await runOwnershipRepairTransaction(inside as any, { ...server(), database: name, user: login.user, password: login.password } as any); }
+      try { await (await installerRoles()).runOwnershipRepairTransaction(inside as any, { ...server(), database: name, user: login.user, password: login.password } as any); }
       finally { await inside.end(); }
     } else if (connectionOf(ENV.dbUrl).user !== login.user) {
       // No installer roles (a development computer): the program's own login gets the new database.
       await admin.query(`ALTER DATABASE ${quote(name)} OWNER TO ${quote(connectionOf(ENV.dbUrl).user)}`);
     }
     await fill(name, withRoles);
-    if (withRoles) await repairRuntimePrivileges(adminUrl(login, name), () => {});
+    if (withRoles) await (await installerRoles()).repairRuntimePrivileges(adminUrl(login, name), () => {});
     const list = databases();
     saveDatabases({ fallback: defaultDatabase(), entries: [...list, { key, label: title, name, url: '' }] });
     try { await openDatabase(key, { migrate: false }); }

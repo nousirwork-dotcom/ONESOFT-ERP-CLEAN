@@ -7,6 +7,9 @@ import { warehouses, warehouseAccountLinks, chartOfAccounts } from '../schema.js
 import { eq, and, asc, sql } from 'drizzle-orm';
 import { assertCanUpdate, assertCanDelete } from '../lib/foundation-framework.js';
 import { checkWarehouseDeletion, recordWarehouseTombstone } from '../lib/delete-validation.js';
+import { proposeBranchBooks, createBranchBooks } from '../lib/branchBooks.js';
+
+const chosenBook = z.object({ sourceId: z.number().int().positive(), name: z.string().max(150), code: z.string().max(30), prefix: z.string().max(20), firstNumber: z.number().int().min(1).max(999_999_999), numDigits: z.number().int().min(1).max(12) });
 
 export const warehousesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -47,11 +50,29 @@ export const warehousesRouter = router({
       allowedUserId:      z.number().optional(),
       allowedUserGroup:   z.string().optional(),
       copyFromWarehouseId:z.number().optional(),
+      /** «فتح دفاتر الفرع»: the books chosen on the screen, copied from copyFromWarehouseId's. */
+      books:              z.array(chosenBook).max(300).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { description, ...rest } = input;
-      const [w] = await db.insert(warehouses).values({ ...rest, address: description, orgId: ctx.user.orgId, isActive: true }).returning();
-      return w;
+      const { description, books, ...rest } = input;
+      if (books?.length && !rest.copyFromWarehouseId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'اختر الفرع الذي تُنسخ منه الدفاتر' });
+      // The branch and its books together: a book that cannot be saved leaves no branch without its books.
+      return db.transaction(async (tx) => {
+        const [w] = await tx.insert(warehouses).values({ ...rest, address: description, orgId: ctx.user.orgId, isActive: true }).returning();
+        if (books?.length) {
+          try { await createBranchBooks(tx, ctx.user.orgId, rest.copyFromWarehouseId!, w.id, books); }
+          catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
+        }
+        return w;
+      });
+    }),
+
+  /** «فتح دفاتر الفرع»: the books a new branch would get from another, to show and change before saving. */
+  proposeBooks: protectedProcedure
+    .input(z.object({ fromWarehouseId: z.number().int().positive(), code: z.string().max(30), name: z.string().max(150) }))
+    .query(async ({ ctx, input }) => {
+      try { return await proposeBranchBooks(db, ctx.user.orgId, input.fromWarehouseId, input.code, input.name); }
+      catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
     }),
 
   update: protectedProcedure
