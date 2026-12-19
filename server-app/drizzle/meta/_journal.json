@@ -1275,6 +1275,13 @@
       "when": 1787902800000,
       "tag": "0182_manufacturing",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1787989200000,
+      "tag": "0183_credit_debit_note_books",
+      "breakpoints": true
     }
   ]
 }

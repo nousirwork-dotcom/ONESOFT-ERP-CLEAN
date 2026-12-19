@@ -13,8 +13,8 @@ const CONFIG: DocPageConfig = {
   basedOnOptions: [
     { value: "quote", label: "عرض أسعار" },
   ],
-  canPost: false,
-  themeColor: "#2E7D32",
+  canPost: true, // posts as every document does, and moves nothing
+  themeColor: "#1565C0",
 };
 
 export default function SalesOrderPage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void; openId?: number | null; importFile?: File | null } = {}) {

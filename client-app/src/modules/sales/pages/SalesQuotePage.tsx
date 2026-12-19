@@ -10,8 +10,8 @@ const CONFIG: DocPageConfig = {
   partyLabel: "العميل",
   numberPrefix: "QTE",
   journalDropdownTitle: "دفاتر عروض الأسعار",
-  canPost: false,
-  themeColor: "#B45309",
+  canPost: true, // posts as every document does, and moves nothing
+  themeColor: "#4A5568",
 };
 
 export default function SalesQuotePage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void; openId?: number | null; importFile?: File | null } = {}) {

@@ -25,7 +25,7 @@ const VOUCHER_COLUMNS: LinesColumn[] = [
 ];
 
 type VoucherType = "receipt" | "issue" | "transfer" | "revaluation";
-const TYPES: Record<VoucherType, string> = { receipt: "سند توريد", issue: "سند صرف", transfer: "سند تحويل", revaluation: "سند تقييم" };
+const TYPES: Record<VoucherType, string> = { receipt: "سند توريد مخزني", issue: "سند صرف مخزني", transfer: "سند تحويل", revaluation: "سند تقييم" };
 const TITLES: Record<VoucherType, string> = { receipt: "سند توريد مخزني", issue: "سند صرف مخزني", transfer: "سند تحويل مخزني", revaluation: "سند تقييم المخزون" };
 
 export default function StockVouchers({ initialTab = "receipt" }: { initialTab?: VoucherType }) {

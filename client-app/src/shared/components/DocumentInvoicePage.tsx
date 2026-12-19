@@ -314,7 +314,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   const [showPostingPreview, setShowPostingPreview] = useState(false);
   const [showRelated, setShowRelated] = useState(false);
   // An invoice or a return is paid on the payment screen as it is saved, one way or more; an order or a quotation is not paid.
-  const isPaid = config.docCategory === "purchase" ? ["invoice", "return"].includes(config.invoiceType) : ["return", "credit_note"].includes(config.invoiceType);
+  const isPaid = config.docCategory === "purchase" ? ["invoice", "return"].includes(config.invoiceType) : ["return", "credit_note", "debit_note"].includes(config.invoiceType);
   const [payments, setPayments] = useState<Record<string, number>>({});
   const [showPayment, setShowPayment] = useState(false);
   const paymentMethodsQuery = trpc.paymentMethods.listActive.useQuery(undefined, { enabled: isPaid });

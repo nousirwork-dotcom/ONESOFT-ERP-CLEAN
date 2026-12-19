@@ -20,7 +20,7 @@ type Values = Record<string, any>;
 /** The documents, by the names the library uses. */
 export const PRINT_TYPES = {
   out_invoice: 'فاتورة مبيعات', out_refund: 'مردود مبيعات وإشعار دائن', quotation: 'عرض سعر', sale_order: 'أمر بيع', pos_receipt: 'إيصال 80 مم لفاتورة المبيعات',
-  in_invoice: 'فاتورة مشتريات', in_refund: 'مردود مشتريات', purchase_order: 'أمر شراء', picking_in: 'سند توريد أصناف', picking_out: 'سند صرف أصناف', picking_int: 'تحويل مخزني',
+  in_invoice: 'فاتورة مشتريات', in_refund: 'مردود مشتريات', purchase_order: 'أمر شراء', picking_in: 'سند توريد مخزني', picking_out: 'سند صرف مخزني', picking_int: 'تحويل مخزني',
   payment_in: 'سند قبض', payment_out: 'سند صرف', journal_entry: 'قيد يومية', confirmation: 'مصادقة رصيد عميل أو مورد',
 } as const;
 export type PrintType = keyof typeof PRINT_TYPES;

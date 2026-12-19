@@ -28,8 +28,8 @@ export const menuSections: MenuSection[] = [
     icon: FileText,
     children: [
       { id: "transfer-voucher", label: "سند تحويل بين المخازن", icon: ArrowLeftRight, path: "/inv/transfer" },
-      { id: "receipt-voucher",  label: "سند توريد",              icon: ArrowDownCircle,path: "/inv/receipt" },
-      { id: "issue-voucher",    label: "سند صرف",                icon: ArrowUpCircle,  path: "/inv/issue" },
+      { id: "receipt-voucher",  label: "سند توريد مخزني",              icon: ArrowDownCircle,path: "/inv/receipt" },
+      { id: "issue-voucher",    label: "سند صرف مخزني",                icon: ArrowUpCircle,  path: "/inv/issue" },
       { id: "revaluation-voucher", label: "تقييم المخزون",        icon: Scale,          path: "/inv/revaluation" },
     ],
   },

@@ -563,6 +563,11 @@ export const salesRouter = router({
         return null;
       });
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
+      // An order or a quotation is not paid: whatever the screen sent, nothing is paid on it (as in purchases).
+      if (invoiceData.invoiceType === 'order' || invoiceData.invoiceType === 'quote') {
+        Object.assign(invoiceData, { paymentBreakdown: undefined, paidAmount: '0', remainingAmount: '0',
+          ...(invoiceData.status === 'paid' ? { status: 'confirmed' as const } : {}) });
+      }
       const isDraft = invoiceData.status === 'draft';
       await assertCustomerForCredit(orgId, invoiceData);
       assertDueDate(invoiceData.invoiceDate, dueDate);

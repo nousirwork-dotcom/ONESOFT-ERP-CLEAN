@@ -11,7 +11,7 @@ import { trpc } from "@/shared/lib/trpc";
 const BOOK_KINDS: Record<string, string> = {
   sales_invoice: "فاتورة مبيعات", sales_return: "مردود مبيعات", sales_order: "أمر بيع", sales_quote: "عرض سعر مبيعات",
   purchase_invoice: "فاتورة مشتريات", purchase_return: "مردود مشتريات", purchase_order: "أمر شراء", purchase_quote: "عرض سعر مشتريات",
-  stock_transfer: "تحويل بين المخازن", stock_issue_items: "صرف أصناف", stock_receipt_items: "استلام أصناف", inventory_count: "جرد",
+  stock_transfer: "تحويل بين المخازن", stock_issue_items: "سند صرف مخزني", stock_receipt_items: "سند توريد مخزني", inventory_count: "جرد",
   inventory_revaluation: "إعادة تقييم المخزون", production_order: "أمر تصنيع", journal_entry: "قيد يومية", receipt_voucher: "سند قبض",
   payment_voucher: "سند صرف", customers_journal: "دفتر العملاء", suppliers_journal: "دفتر الموردين", opening_entry: "قيد افتتاحي",
 };

@@ -30,8 +30,8 @@ import { salesPendingSourceType } from './bookLinks.js';
 
 /** In the default posting order: what brings stock in comes before what takes it out. */
 export const POSTING_KINDS = [
-  // A purchase quotation and order post first: they move nothing, and an invoice made from one waits for it.
-  'purchase_quote', 'purchase_order',
+  // Quotations and orders post first: they move nothing, and an invoice made from one waits for it.
+  'purchase_quote', 'purchase_order', 'sales_quote', 'sales_order',
   'purchase', 'stock_receipt', 'stock_transfer', 'purchase_return', 'stock_revaluation', 'sale', 'sales_return', 'stock_issue', 'inventory_count',
   'receipt_voucher', 'payment_voucher', 'journal_entry',
 ] as const;
@@ -43,7 +43,7 @@ export type PostingTrigger = 'manual' | 'periodic' | 'auto';
 export type PostingRule = { mode: PostingMode; allowUnpost: boolean };
 
 export const KIND_TABLE: Record<PostingKind, PostingTable> = {
-  purchase_quote: 'purchase', purchase_order: 'purchase',
+  purchase_quote: 'purchase', purchase_order: 'purchase', sales_quote: 'sales', sales_order: 'sales',
   purchase: 'purchase', purchase_return: 'purchase', sale: 'sales', sales_return: 'sales',
   stock_receipt: 'stock', stock_issue: 'stock', stock_transfer: 'stock', stock_revaluation: 'stock',
   receipt_voucher: 'receipt', payment_voucher: 'payment', journal_entry: 'entry',
@@ -57,6 +57,8 @@ const defaultMode = (kind: PostingKind): PostingMode => (['sales', 'purchase'].i
 export const KIND_BOOK_TYPES: Record<PostingKind, string[]> = {
   purchase_quote: ['purchase_quote'],
   purchase_order: ['purchase_order'],
+  sales_quote: ['sales_quote'],
+  sales_order: ['sales_order'],
   purchase: ['purchase_invoice'],
   purchase_return: ['purchase_return'],
   sale: ['sales_invoice', 'debit_note'],
@@ -89,6 +91,8 @@ export function postingKind(table: PostingTable, invoiceType: string | null): Po
     if (invoiceType === 'quote') return 'purchase_quote';
     return invoiceType === 'return' ? 'purchase_return' : null;
   }
+  if (invoiceType === 'quote') return 'sales_quote';
+  if (invoiceType === 'order') return 'sales_order';
   if (invoiceType === 'sale' || invoiceType === 'debit_note') return 'sale';
   return invoiceType === 'return' || invoiceType === 'credit_note' ? 'sales_return' : null;
 }
@@ -246,6 +250,32 @@ async function assertPostedStock(client: DbClient, orgId: number, table: Posting
 const SOURCE_TYPES: Record<string, [string, string]> = {
   purchase_quote: ['quote', 'عرض السعر'], purchase_order: ['order', 'أمر الشراء'], purchase_invoice: ['invoice', 'فاتورة المشتريات'],
 };
+/** The same in sales: a sale from a quotation or an order, a return or note from a sale. */
+const SALES_SOURCE_TYPES: Record<string, [string, string]> = {
+  quote: ['quote', 'عرض السعر'], order: ['order', 'أمر البيع'], sale: ['sale', 'فاتورة المبيعات'],
+};
+async function assertSalesSourcePosted(client: DbClient, orgId: number, id: number) {
+  const [doc] = rowsOf(await client.execute(sql`
+    SELECT based_on_type, based_on_number FROM sales_invoices WHERE id = ${id} AND org_id = ${orgId}`));
+  const source = SALES_SOURCE_TYPES[String(doc?.based_on_type ?? '')];
+  const number = String(doc?.based_on_number ?? '').trim();
+  if (!source || !number) return;
+  const [found] = rowsOf(await client.execute(sql`
+    SELECT is_posted FROM sales_invoices
+    WHERE org_id = ${orgId} AND COALESCE(invoice_type, 'sale') = ${source[0]} AND invoice_number = ${number} AND status <> 'cancelled'
+    ORDER BY id DESC LIMIT 1`));
+  if (found && found.is_posted !== true) throw new Error(`رحّل ${source[1]} ${number} أولًا: هذا المستند مبني عليه`);
+}
+async function assertNoPostedSalesFollower(client: DbClient, orgId: number, doc: { number: string; invoiceType: string | null }) {
+  const type = Object.entries(SALES_SOURCE_TYPES).find(([, [invoiceType]]) => invoiceType === (doc.invoiceType ?? 'sale'))?.[0];
+  if (!type) return;
+  const [follower] = rowsOf(await client.execute(sql`
+    SELECT invoice_number FROM sales_invoices
+    WHERE org_id = ${orgId} AND is_posted AND based_on_type = ${type} AND based_on_number = ${doc.number}
+    ORDER BY id LIMIT 1`));
+  if (follower) throw new Error(`فك ترحيل ${follower.invoice_number} أولًا: هو مبني على هذا المستند`);
+}
+
 async function assertSourcePosted(client: DbClient, orgId: number, id: number) {
   const [doc] = rowsOf(await client.execute(sql`
     SELECT based_on_type, based_on_number FROM purchase_invoices WHERE id = ${id} AND org_id = ${orgId}`));
@@ -284,6 +314,7 @@ async function checkPost(
   if (!doc.hasLines) throw new Error('المستند بلا أي سطر، فلا يوجد ما يُرحَّل');
   if (doc.rule.mode === 'disabled') throw new Error('الترحيل ممنوع لهذا النوع أو الدفتر حسب قواعد الترحيل');
   if (table === 'purchase') await assertSourcePosted(client, orgId, id);
+  if (table === 'sales') await assertSalesSourcePosted(client, orgId, id);
   if (doc.rule.mode === 'periodic' && trigger !== 'periodic') {
     throw new Error('هذا النوع يُرحَّل من مركز الترحيل فقط حسب قواعد الترحيل');
   }
@@ -302,6 +333,7 @@ async function checkUnpost(client: DbClient, orgId: number, table: PostingTable,
   if (!doc.isPosted) throw new Error('المستند ليس مرحَّلاً');
   if (!doc.rule.allowUnpost) throw new Error('فك الترحيل ممنوع لهذا النوع أو الدفتر حسب قواعد الترحيل');
   if (table === 'purchase') await assertNoPostedFollower(client, orgId, doc);
+  if (table === 'sales') await assertNoPostedSalesFollower(client, orgId, doc);
   await assertCenter(client);
   await assertOpenDays(client, orgId, doc.day);
 }

@@ -146,7 +146,7 @@ async function documentsBackTo(orgId: number, input: z.infer<typeof unpostTarget
     WITH posted AS (
       SELECT 'sale' AS source, d.id, d.invoice_number AS number, d.invoice_date, d.warehouse_id, d.customer_name AS party, d.total * d.base_rate AS total,
              NULL::integer AS to_warehouse_id, d.posting_seq AS seq, j.allow_unpost,
-             CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' ELSE 'sale' END AS type
+             CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' WHEN d.invoice_type::text = 'order' THEN 'sales_order' WHEN d.invoice_type::text = 'quote' THEN 'sales_quote' ELSE 'sale' END AS type
       FROM sales_invoices d LEFT JOIN document_journals j ON j.id = d.journal_id
       WHERE d.org_id = ${orgId} AND d.is_posted
       UNION ALL
@@ -239,13 +239,13 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     SELECT d.id, d.invoice_number AS number, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.created_at, d.owner_site_id AS owner_site,
            d.status::text AS status, d.customer_name AS party, d.total * d.base_rate AS total, j.posting_rule_mode,
            EXISTS (SELECT 1 FROM sales_invoice_items i WHERE i.invoice_id = d.id) AS has_lines,
-           CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' ELSE 'sale' END AS type
+           CASE WHEN d.invoice_type::text IN ('return', 'credit_note') THEN 'sales_return' WHEN d.invoice_type::text = 'order' THEN 'sales_order' WHEN d.invoice_type::text = 'quote' THEN 'sales_quote' ELSE 'sale' END AS type
     FROM sales_invoices d
     LEFT JOIN document_journals j ON j.id = d.journal_id
     WHERE d.org_id = ${orgId}
       AND d.is_posted = false
       AND d.status::text <> 'cancelled'
-      AND d.invoice_type::text IN ('sale', 'return', 'credit_note', 'debit_note')
+      AND d.invoice_type::text IN ('sale', 'return', 'credit_note', 'debit_note', 'order', 'quote')
       AND d.invoice_date::date BETWEEN ${input.fromDate}::date AND ${input.toDate}::date
       ${warehouseFilter}
   `));

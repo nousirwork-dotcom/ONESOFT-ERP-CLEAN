@@ -190,12 +190,12 @@ function CountBody({ id, warehouseName, products, isManager, onClose, initialTab
                   <h4>{count.isPosted ? "السندات اللي طلعت" : "السندات اللي هتطلع عند الترحيل"}</h4>
                   {count.isPosted ? (
                     count.vouchers.length
-                      ? count.vouchers.map((v) => <p key={v.id}><b>{v.type === "issue" ? "سند صرف أصناف" : "سند توريد أصناف"}</b> <span className="font-mono">{v.number}</span> — {amount(Number(v.total))}{v.entry && <> — قيد <span className="font-mono">{v.entry}</span></>}</p>)
+                      ? count.vouchers.map((v) => <p key={v.id}><b>{v.type === "issue" ? "سند صرف مخزني" : "سند توريد مخزني"}</b> <span className="font-mono">{v.number}</span> — {amount(Number(v.total))}{v.entry && <> — قيد <span className="font-mono">{v.entry}</span></>}</p>)
                       : <p>قيد واحد بالفرق من دفتر الجرد.</p>
                   ) : (count.issued.out || count.issued.in) ? <>
-                    <p><b>سند صرف أصناف</b> (ضبط مخزون){count.issued.out ? <> — {count.issued.out.name} <span className="font-mono">{count.issued.out.numberPrefix}</span></> : <span className="text-destructive"> — دفتر الصرف غير محدد</span>}{short.length ? <br /> : null}
+                    <p><b>سند صرف مخزني</b> (ضبط مخزون){count.issued.out ? <> — {count.issued.out.name} <span className="font-mono">{count.issued.out.numberPrefix}</span></> : <span className="text-destructive"> — دفتر الصرف غير محدد</span>}{short.length ? <br /> : null}
                       {short.length ? `${short.length} صنف عجز — بالتكلفة ${amount(worth(short))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(short))}` : ""}` : null}</p>
-                    <p><b>سند توريد أصناف</b> (ضبط مخزون){count.issued.in ? <> — {count.issued.in.name} <span className="font-mono">{count.issued.in.numberPrefix}</span></> : <span className="text-destructive"> — دفتر التوريد غير محدد</span>}{over.length ? <br /> : null}
+                    <p><b>سند توريد مخزني</b> (ضبط مخزون){count.issued.in ? <> — {count.issued.in.name} <span className="font-mono">{count.issued.in.numberPrefix}</span></> : <span className="text-destructive"> — دفتر التوريد غير محدد</span>}{over.length ? <br /> : null}
                       {over.length ? `${over.length} صنف زيادة — بالتكلفة ${amount(worth(over))}${count.issued.atSale ? ` + فرق سعر البيع ${amount(markup(over))}` : ""}` : null}</p>
                   </> : <p>دفتر الجرد مش مربوط بدفاتر ضبط المخزون: هيطلع قيد واحد بالفرق من روابطه.</p>}
                 </div>

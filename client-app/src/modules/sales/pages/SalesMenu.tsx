@@ -1,5 +1,5 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
-import { FileText, Activity, Receipt, RotateCcw, DollarSign, Tag, ClipboardList, ArrowRight, ShoppingCart, Users, BarChart3, TrendingUp } from "lucide-react";
+import { FileText, Activity, Receipt, RotateCcw, DollarSign, Tag, ClipboardList, ShoppingCart, Users, BarChart3, TrendingUp } from "lucide-react";
 import PosIcon from "@/shared/components/PosIcon";
 
 export const menuSections = [
@@ -14,7 +14,6 @@ export const menuSections = [
       { id: "debit-note",       label: "إشعار مدين",          icon: DollarSign,  path: "/sales/debit-note" },
       { id: "quotation",        label: "عرض سعر مبيعات",     icon: Tag,          path: "/sales/quotation" },
       { id: "sales-order",      label: "أمر بيع",             icon: ClipboardList,path: "/sales/order" },
-      { id: "delivery-order",   label: "أمر تسليم مبيعات",   icon: ArrowRight,   path: "/sales/delivery" },
     ],
   },
   {

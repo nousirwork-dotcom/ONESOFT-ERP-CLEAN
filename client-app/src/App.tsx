@@ -26,7 +26,7 @@ import PurchasesModule, {
 import SalesModule, {
   SalesTransactionsTab,
   SalesInvoiceTab, SalesReturnTab, SalesCreditNoteTab, SalesDebitNoteTab, SalesQuotationTab,
-  SalesOrderTab, SalesDeliveryTab,
+  SalesOrderTab,
   SalesCustomersTab, SalesCustomerGroupsTab, SalesCustomerBalancesTab,
   SalesCustomerStatementTab, SalesCustomerReportsTab,
   SalesTotalsReportsTab, SalesInvoicesReportTab, SalesItemsReportsTab,
@@ -176,7 +176,6 @@ const PAGE_MAP: Record<string, React.ComponentType<any>> = {
   "/sales/debit-note":        SalesDebitNoteTab,
   "/sales/quotation":         SalesQuotationTab,
   "/sales/order":             SalesOrderTab,
-  "/sales/delivery":          SalesDeliveryTab,
   "/sales/pos":               PosApp,
   "/sales/customers":         SalesCustomersTab,
   "/sales/customer-groups":   SalesCustomerGroupsTab,

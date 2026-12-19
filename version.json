@@ -2,7 +2,7 @@
   "version": "1.0.52",
   "build": "20261218.001",
   "releaseDate": "2026-12-18",
-  "schemaVersion": "0182_manufacturing",
+  "schemaVersion": "0183_credit_debit_note_books",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

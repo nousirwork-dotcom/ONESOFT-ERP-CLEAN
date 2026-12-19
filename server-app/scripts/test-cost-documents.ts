@@ -256,6 +256,33 @@ async function main() {
     await caller.posting.unpostPurchaseInvoice({ invoiceId: o1, reason: 'cost test' });
     pass('purchase order: no stock effect; posts and unposts with no entry; an invoice from it waits for it');
 
+    // 5b. The same in sales: a sales order (and quotation) moves neither stock nor cost, posts with no entry,
+    //     and a sale made from it waits for it.
+    const beforeSale = await stock();
+    const so1 = Number((await caller.salesInvoices.create(salePayload('SO1', 3, { invoiceType: 'order', paidAmount: '0', remainingAmount: '3000', paymentMethod: 'credit', paymentBreakdown: undefined }) as any)).id);
+    s = await stock();
+    assert(s.qty === beforeSale.qty && near(s.avg, beforeSale.avg), `a sales order must not move stock, got ${JSON.stringify(s)}`);
+    const fromSalesOrder = Number((await caller.salesInvoices.create(salePayload('S-SO1', 1) as any)).id);
+    // The order's number is its book's, whatever the payload said.
+    const soNumber = String((await q(client, 'SELECT invoice_number FROM sales_invoices WHERE id = $1', [so1])).rows[0].invoice_number);
+    await q(client, "UPDATE sales_invoices SET based_on_type = 'order', based_on_number = $2 WHERE id = $1", [fromSalesOrder, soNumber]);
+    const earlySale = await refusal(() => caller.posting.postSalesInvoice({ invoiceId: fromSalesOrder }));
+    assert(earlySale.includes(`رحّل أمر البيع ${soNumber}`), `a sale from an unposted order should wait for it, got: ${earlySale || 'posted'}`);
+    // The sale from it is saved, so it counts in the saved stock: the order's posting is measured from here.
+    const withSale = await stock();
+    await caller.posting.postSalesInvoice({ invoiceId: so1 });
+    const [salesOrderRow] = (await q(client, 'SELECT is_posted, posted_journal_entry_id FROM sales_invoices WHERE id = $1', [so1])).rows;
+    s = await stock();
+    assert(salesOrderRow.is_posted === true && salesOrderRow.posted_journal_entry_id === null && s.qty === withSale.qty && s.posted === withSale.posted && near(s.avg, withSale.avg),
+      `a posted sales order should move nothing, got ${JSON.stringify({ salesOrderRow, s })}`);
+    await caller.posting.postSalesInvoice({ invoiceId: fromSalesOrder });
+    const heldOrder = await refusal(() => caller.posting.unpostSalesInvoice({ invoiceId: so1, reason: 'cost test' }));
+    assert(heldOrder.includes('فك ترحيل') && heldOrder.includes('مبني على هذا المستند'), `an order a posted sale was made from should stay posted, got: ${heldOrder || 'unposted'}`);
+    await caller.posting.unpostSalesInvoice({ invoiceId: fromSalesOrder, reason: 'cost test' });
+    await caller.posting.unpostSalesInvoice({ invoiceId: so1, reason: 'cost test' });
+    await caller.salesInvoices.delete({ id: fromSalesOrder });
+    pass('sales order: no stock or cost effect; posts and unposts with no entry; a sale from it waits for it, and holds it posted');
+
     // 6. A manual stock receipt moves the average with the same formula.
     s = await stock();
     await caller.stockVouchers.create({ type: 'receipt', warehouseId, branchId,

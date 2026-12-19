@@ -14,7 +14,7 @@ const CONFIG: DocPageConfig = {
   requireReference: true,
   requireReason: true,
   canPost: true,
-  themeColor: "#2F6B57",
+  themeColor: "#4A5568",
 };
 
 export default function SalesDebitNotePage(props: { onExit?: () => void; registerExit?: (requestExit: () => void) => void; openId?: number | null; importFile?: File | null } = {}) {

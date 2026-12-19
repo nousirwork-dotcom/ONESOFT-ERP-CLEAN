@@ -1,11 +1,13 @@
 /** Labels shared by the posting center's tabs. */
-export type PostingKind = "purchase_quote" | "purchase_order" | "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "stock_revaluation" | "sale" | "sales_return" | "stock_issue" | "inventory_count"
+export type PostingKind = "purchase_quote" | "purchase_order" | "sales_quote" | "sales_order" | "purchase" | "stock_receipt" | "stock_transfer" | "purchase_return" | "stock_revaluation" | "sale" | "sales_return" | "stock_issue" | "inventory_count"
   | "receipt_voucher" | "payment_voucher" | "journal_entry";
 export type PostingMode = "auto" | "manual" | "periodic" | "disabled";
 
 export const KIND_LABELS: Record<PostingKind, string> = {
   purchase_quote: "عروض أسعار المشتريات",
   purchase_order: "أوامر الشراء",
+  sales_quote: "عروض أسعار المبيعات",
+  sales_order: "أوامر البيع",
   purchase: "فواتير المشتريات",
   stock_receipt: "سندات توريد المخزون",
   stock_transfer: "سندات تحويل المخزون",
@@ -23,6 +25,8 @@ export const KIND_LABELS: Record<PostingKind, string> = {
 export const KIND_COLORS: Record<PostingKind, string> = {
   purchase_quote: "#64748B",
   purchase_order: "#0369A1",
+  sales_quote: "#64748B",
+  sales_order: "#0369A1",
   purchase: "#1D4ED8",
   stock_receipt: "#0F766E",
   stock_transfer: "#4D7C0F",
