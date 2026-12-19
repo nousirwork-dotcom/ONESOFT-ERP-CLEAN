@@ -1,4 +1,5 @@
 import { todayISO } from "@/shared/utils/dateUtils";
+import { VoucherFromDocumentDialog } from "@/shared/components/VoucherFromDocumentDialog";
 import { createPortal } from "react-dom";
 import { exportLinesToExcel, findSheetItem, ITEM_COLUMNS, pickLinesFile, readLinesFile, sheetNumber } from "@/shared/lib/documentLinesIO";
 import { findByCode } from "@/shared/lib/productExtras";
@@ -466,6 +467,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   const activeTaxesQuery = trpc.taxDefinitions.list.useQuery({ activeOnly: true }, { staleTime: 60000 });
   const activeTaxes = activeTaxesQuery.data ?? [];
   const journalsQuery   = trpc.documentJournals.list.useQuery({ docType: config.journalDocType });
+  // «خصم المخزون عند السند المخزني» (0184): a purchase or its return on such a book moves stock by its own voucher.
+  const movesStock = config.docCategory === "purchase" && ["invoice", "return"].includes(config.invoiceType);
+  const stockByVoucher = movesStock && (journalsQuery.data ?? []).find((j: any) => j.id === journalId)?.stockAt === "voucher";
+  const [voucherFrom, setVoucherFrom] = useState(false);
   const docTypesQuery   = trpc.documentTypes.list.useQuery({ typeId: config.docTypeFilter });
   const purchaseBranchOptions = useMemo(() => {
     if (config.docCategory !== "purchase") return [];
@@ -1576,6 +1581,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     const canPost = config.canPost !== false;
     const hasSaved = savedInvoiceId !== null;
     return [
+      ...(movesStock ? [{ id: "stock-voucher", label: config.invoiceType === "return" ? "سند صرف مخزني" : "سند توريد مخزني", enabled: stockByVoucher && hasSaved,
+        disabledReason: !stockByVoucher ? "دفتر المستند يخصم المخزون عند ترحيل المستند نفسه" : "احفظ المستند أولًا", onClick: () => setVoucherFrom(true) }] : []),
       { id: "post", label: "ترحيل المستند", enabled: canPost && hasSaved && !isPosted, disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : undefined, onClick: () => { if (!_tbRef.current.savedInvoiceId) { toast.warning("يجب حفظ المستند أولاً"); return; } _tbRef.current.setShowPostingPreview(true); } },
       { id: "suspend", label: holdLabel, enabled: canPost && hasSaved && !isPosted && documentStatus !== "draft", disabledReason: !canPost ? "الترحيل غير متاح لهذا النوع" : !hasSaved ? "احفظ المستند أولًا" : isPosted ? "المستند مرحّل بالفعل" : "المسودة لا تُرحَّل", onClick: askHold },
       { id: "related", label: "مستندات مرتبطة", separatorBefore: true as const, enabled: hasSaved, disabledReason: "احفظ المستند أولًا", badge: savedInvoiceId === null ? undefined : <RelatedCount doc={{ kind: config.docCategory, id: savedInvoiceId }} />, onClick: () => setShowRelated(true) },
@@ -1586,7 +1593,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       { id: "activity", label: "نشاط المستخدمين", separatorBefore: true as const, enabled: false, disabledReason: "قريباً" },
       { id: "attachments", label: "إرفاق المستندات", enabled: false, disabledReason: "قريباً" },
     ];
-  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel, importLines, exportLines, activeUnpost]);
+  }, [config, savedInvoiceId, isPosted, documentStatus, holdLabel, importLines, exportLines, activeUnpost, movesStock, stockByVoucher]);
   useToolbarActions(toolbarActions, toolbarTools);
 
   // ─── Render ────────────────────────────────────────────────────────────────
@@ -2504,6 +2511,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       )}
 
       {/* ── Posting Preview ───────────────────────────────────────────────── */}
+      {voucherFrom && savedInvoiceId !== null && <VoucherFromDocumentDialog table="purchase" id={savedInvoiceId} onClose={() => setVoucherFrom(false)} />}
       {showPostingPreview && savedInvoiceId && (
         <PostingPreviewModal
           invoiceId={savedInvoiceId}

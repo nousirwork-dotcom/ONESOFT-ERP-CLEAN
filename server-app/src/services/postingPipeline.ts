@@ -334,6 +334,14 @@ async function checkUnpost(client: DbClient, orgId: number, table: PostingTable,
   if (!doc.rule.allowUnpost) throw new Error('فك الترحيل ممنوع لهذا النوع أو الدفتر حسب قواعد الترحيل');
   if (table === 'purchase') await assertNoPostedFollower(client, orgId, doc);
   if (table === 'sales') await assertNoPostedSalesFollower(client, orgId, doc);
+  if (table === 'sales' || table === 'purchase') {
+    const [voucher] = rowsOf(await client.execute(sql`
+      SELECT voucher_number FROM stock_vouchers
+      WHERE org_id = ${orgId} AND based_on_id = ${id} AND is_posted AND status <> 'cancelled'
+        AND based_on_type IN ${table === 'sales' ? sql`('sales_invoice', 'sales_return')` : sql`('purchase_invoice', 'purchase_return')`}
+      ORDER BY id LIMIT 1`));
+    if (voucher) throw new Error(`فك ترحيل السند المخزني ${voucher.voucher_number} أولًا: هو مبني على هذا المستند`);
+  }
   await assertCenter(client);
   await assertOpenDays(client, orgId, doc.day);
 }

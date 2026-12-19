@@ -83,6 +83,8 @@ const journalInputShape = {
   partyParentAccountId: z.number().int().positive().nullable().optional(),
   /** When a branch's documents go to the head office. */
   transferMode:      z.enum(['immediate', 'hour', 'day', 'weekly', 'manual']).optional(),
+  /** «خصم المخزون عند» (0184): sales, sales return, purchase and purchase return books. */
+  stockAt:           z.enum(['invoice', 'voucher']).optional(),
   transferWeekday:   z.number().int().min(0).max(6).optional(),
   transferTime:      z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'وقت غير صحيح').optional(),
   salesAccountId:   z.number().nullable().optional(),

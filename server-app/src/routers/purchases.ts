@@ -1,3 +1,4 @@
+import { bookStockAt, assertNoVouchersFrom } from '../services/documentStock.js';
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
 import { assertInUse } from '../lib/productLimits.js';
@@ -71,6 +72,8 @@ export async function syncUnpostedPurchaseEffects(
   // Orders (and any type other than invoice/return) have no stock or account effect.
   const direction = purchaseStockDirection(invoice.invoiceType);
   if (direction === 0) return;
+  // «خصم المخزون عند السند المخزني»: the stock moves by the vouchers made from it (services/documentStock.ts).
+  if ((await bookStockAt(tx as any, invoice.journalId)) === 'voucher') return;
 
   const stockItems = items.filter((item) => item.productId);
   if (!stockItems.length || !invoice.warehouseId) return;
@@ -500,6 +503,7 @@ export const purchasesRouter = router({
       await db.transaction(async (tx) => {
         await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate, invoiceDate);
         await assertFiscalDay(tx, ctx.user.orgId, invoiceDate);
+        if (existing) await assertNoVouchersFrom(tx as any, ctx.user.orgId, 'purchase', existing.id, 'تعديل المستند');
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
         await tx.update(purchaseInvoices).set({
           ...rest,
@@ -548,6 +552,7 @@ export const purchasesRouter = router({
         throw new Error('لا يمكن حذف مستند مرحَّل — يجب فك الترحيل أولاً');
       return db.transaction(async (tx) => {
         await assertOpenDays(tx, ctx.user.orgId, existing?.invoiceDate);
+        if (existing) await assertNoVouchersFrom(tx as any, ctx.user.orgId, 'purchase', existing.id, 'حذف المستند');
         await removeUnpostedPurchaseEffects(tx, existing, ctx.user.orgId);
         await dropApproval(tx, ctx.user.orgId, 'purchase', input.id);
         await tx.delete(purchaseInvoices).where(

@@ -1,3 +1,4 @@
+import { bookStockAt } from './documentStock.js';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   chartOfAccounts,
@@ -54,6 +55,8 @@ export async function syncUnpostedSalesEffects(
   await writeSalesAccountRows(tx, invoice, orgId);
 
   if (!affectsStock(invoice.invoiceType) || !invoice.warehouseId) return;
+  // «خصم المخزون عند السند المخزني»: the stock moves by the vouchers made from it (services/documentStock.ts).
+  if ((await bookStockAt(tx, invoice.journalId)) === 'voucher') return;
 
   // Stock items as they are, a kit as its components, services not at all; one movement per item.
   const stockItems = (await stockTaken(tx, orgId, items

@@ -2,7 +2,7 @@
   "version": "1.0.52",
   "build": "20261218.001",
   "releaseDate": "2026-12-18",
-  "schemaVersion": "0183_credit_debit_note_books",
+  "schemaVersion": "0184_stock_at_voucher",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

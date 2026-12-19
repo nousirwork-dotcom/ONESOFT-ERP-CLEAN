@@ -11,6 +11,7 @@ import { assertMayReplace, dropApproval, holdForApproval, withApproval } from '.
 import { assertFiscalDay } from '../services/fiscalYears.js';
 import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
+import { documentDelivery, saveVoucherFromDocument } from '../services/documentStock.js';
 
 import { categoryOf, systemBookIds } from '../../../client-app/src/shared/lib/bookCategories.js';
 
@@ -205,6 +206,7 @@ export const stockVouchersRouter = router({
           .where(and(eq(stockVouchers.id, replacedId), eq(stockVouchers.orgId, ctx.user.orgId), eq(stockVouchers.type, rest.type))).for('update') : [];
         if (replacedId) {
           if (!replaced || replaced.sourceDocId !== null) throw new Error('السند غير موجود');
+          if (replaced.basedOnId) throw new Error('هذا السند صادر من مستند؛ احذفه وأصدره من جديد من المستند');
           if (replaced.isPosted) throw new Error('لا يمكن تعديل سند مرحَّل — يجب فك الترحيل أولاً');
           await assertOpenDays(tx, ctx.user.orgId, replaced.voucherDate);
           await assertMayReplace(ctx.user, `stock_${rest.type}`, replaced.userId);
@@ -269,6 +271,28 @@ export const stockVouchersRouter = router({
         return v;
       });
       return { ...saved, ...(await postAfterSave(ctx.user, 'stock', saved.id)) };
+    }),
+
+  /** «خصم المخزون عند السند المخزني» (0184): a document's stock lines, what went (or came) and what is left. */
+  documentStock: protectedProcedure
+    .input(z.object({ table: z.enum(['sales', 'purchase']), id: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      try { return await documentDelivery(db, ctx.user.orgId, input.table, input.id); }
+      catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
+    }),
+
+  /** «سند صرف/توريد مخزني» from a document, for the quantities that went (or came); it posts as stock vouchers do. */
+  createFromDocument: protectedProcedure
+    .input(z.object({
+      table: z.enum(['sales', 'purchase']), id: z.number().int().positive(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), notes: z.string().max(1000).nullish(),
+      lines: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().min(0).max(1e9) })).min(1).max(1000),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      let saved;
+      try { saved = await db.transaction((tx) => saveVoucherFromDocument(tx, ctx.user, input)); }
+      catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
+      return { id: saved.id, voucherNumber: saved.voucherNumber, ...(await postAfterSave(ctx.user, 'stock', saved.id)) };
     }),
 
   post: protectedProcedure

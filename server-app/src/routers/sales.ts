@@ -1,3 +1,4 @@
+import { assertNoVouchersFrom } from '../services/documentStock.js';
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
 import { assertInUse, limitsFor } from '../lib/productLimits.js';
@@ -1166,6 +1167,7 @@ export const salesRouter = router({
           status: rest.status ?? existing!.status,
           isPosted: false,
         } as typeof existing;
+        await assertNoVouchersFrom(tx, ctx.user.orgId, 'sales', existing!.id, 'تعديل المستند');
         if (isNowDraft) {
           await removeUnpostedSalesEffects(tx, effectInvoice!, ctx.user.orgId);
         } else {
@@ -1702,6 +1704,7 @@ export const salesRouter = router({
         if (!locked) throw new TRPCError({ code: 'NOT_FOUND', message: 'المستند غير موجود' });
         if (locked.isPosted) throw new Error('لا يمكن حذف مستند مرحّل — يجب فك الترحيل أولاً');
         await assertOpenDays(tx, ctx.user.orgId, locked.invoiceDate);
+        await assertNoVouchersFrom(tx, ctx.user.orgId, 'sales', locked.id, 'حذف المستند');
 
         await removeUnpostedSalesEffects(tx, locked, ctx.user.orgId);
         await dropApproval(tx, ctx.user.orgId, 'sales', input.id);

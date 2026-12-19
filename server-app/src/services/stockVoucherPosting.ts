@@ -136,7 +136,9 @@ export async function stockVoucherAccounts(tx: DbClient, voucher: Voucher) {
   if (!book) return null;
   // A revaluation's book is read as bringing value in: its sign flips the entry when the cost falls.
   const isReceipt = voucher.type === 'receipt' || voucher.type === 'revaluation';
-  const accounts = await stockAccounts(tx, voucher.orgId, book, 'manual', isReceipt ? 'in' : 'out');
+  // Made from a document (0184): the stock book's accounts for sales (cost of sales) or purchases, as its posting would.
+  const source = voucher.basedOnType ? (voucher.basedOnType.startsWith('sales') ? 'sale' : 'purchase') : 'manual';
+  const accounts = await stockAccounts(tx, voucher.orgId, book, source, isReceipt ? 'in' : 'out');
   if (!accounts) return null;
   const target = Number((book.issuanceConfig as { journalBookId?: unknown } | null)?.journalBookId);
   return {

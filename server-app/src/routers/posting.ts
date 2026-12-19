@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { eq, and, inArray, gte, lte, isNull } from 'drizzle-orm';
+import { eq, and, inArray, gte, lte, isNull, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { enterPostingMode } from '../services/postingMode.js';
@@ -121,6 +121,8 @@ export const postingRouter = router({
         eq(purchaseInvoices.inventoryPosted, false),
         // Posting already made this invoice's stock entry; never enter it twice.
         isNull(purchaseInvoices.generatedStockJournalEntryId),
+        // A book that moves stock by stock vouchers (0184): its invoices have nothing for this screen.
+        sql`NOT EXISTS (SELECT 1 FROM document_journals j WHERE j.id = ${purchaseInvoices.journalId} AND j.stock_at = 'voucher')`,
       ];
       if (input.fromDate)    conds.push(gte(purchaseInvoices.invoiceDate, new Date(input.fromDate)));
       if (input.toDate)      conds.push(lte(purchaseInvoices.invoiceDate, new Date(input.toDate)));
@@ -159,6 +161,8 @@ export const postingRouter = router({
         eq(purchaseInvoices.inventoryPosted, false),
         // Posting already made this invoice's stock entry; never enter it twice.
         isNull(purchaseInvoices.generatedStockJournalEntryId),
+        // A book that moves stock by stock vouchers (0184): its invoices have nothing for this screen.
+        sql`NOT EXISTS (SELECT 1 FROM document_journals j WHERE j.id = ${purchaseInvoices.journalId} AND j.stock_at = 'voucher')`,
       ];
       if (input.fromDate)    conds.push(gte(purchaseInvoices.invoiceDate, new Date(input.fromDate)));
       if (input.toDate)      conds.push(lte(purchaseInvoices.invoiceDate, new Date(input.toDate)));
@@ -242,6 +246,8 @@ export const postingRouter = router({
         eq(salesInvoices.costPosted, false),
         // Posting already made this invoice's cost entry; never enter it twice.
         isNull(salesInvoices.generatedStockJournalEntryId),
+        // A book that moves stock by stock vouchers (0184): its invoices have nothing for this screen.
+        sql`NOT EXISTS (SELECT 1 FROM document_journals j WHERE j.id = ${salesInvoices.journalId} AND j.stock_at = 'voucher')`,
       ];
       if (input.fromDate)  conds.push(gte(salesInvoices.invoiceDate, new Date(input.fromDate)));
       if (input.toDate)    conds.push(lte(salesInvoices.invoiceDate, new Date(input.toDate)));
@@ -279,6 +285,8 @@ export const postingRouter = router({
         eq(salesInvoices.costPosted, false),
         // Posting already made this invoice's cost entry; never enter it twice.
         isNull(salesInvoices.generatedStockJournalEntryId),
+        // A book that moves stock by stock vouchers (0184): its invoices have nothing for this screen.
+        sql`NOT EXISTS (SELECT 1 FROM document_journals j WHERE j.id = ${salesInvoices.journalId} AND j.stock_at = 'voucher')`,
       ];
       if (input.fromDate)  conds.push(gte(salesInvoices.invoiceDate, new Date(input.fromDate)));
       if (input.toDate)    conds.push(lte(salesInvoices.invoiceDate, new Date(input.toDate)));

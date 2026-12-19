@@ -7,6 +7,7 @@
  * - تنقل Tab/Enter بين خلايا الجدول
  * - بحث الأصناف بالاسم أو الكود
  */
+import { VoucherFromDocumentDialog } from "@/shared/components/VoucherFromDocumentDialog";
 import { forDocuments } from "@/shared/lib/documentProducts";
 import { exportLinesToExcel, findSheetItem, ITEM_COLUMNS, pickLinesFile, readLinesFile, sheetNumber } from "@/shared/lib/documentLinesIO";
 import { findByCode } from "@/shared/lib/productExtras";
@@ -435,6 +436,9 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   );
 
   const currentInvId          = navInvoiceId ?? savedInvoiceId;
+  // «خصم المخزون عند السند المخزني» (0184): a sale or a return on such a book moves stock by its own voucher.
+  const stockByVoucher = (journalsQuery.data ?? []).find((j: any) => j.id === journalId)?.stockAt === "voucher";
+  const [voucherFrom, setVoucherFrom] = useState(false);
   const zatcaQuery            = trpc.zatca.getInvoiceZatca.useQuery(
     { invoiceId: currentInvId! },
     { enabled: !!currentInvId }
@@ -1897,10 +1901,12 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     exportLinesToExcel(`فاتورة مبيعات ${invoiceNumber || "جديدة"}`, ITEM_COLUMNS, used.map(line => ({ code: line.productCode, name: line.productName, unit: line.unit, quantity: line.quantity, price: line.unitPrice, discount: line.discountPct })));
   }, [lines, invoiceNumber]);
   const toolbarTools = useMemo(() => [
+    { id: "stock-voucher", label: RETURN ? "سند توريد مخزني" : "سند صرف مخزني", enabled: stockByVoucher && !!currentInvId && invoiceStatus !== "draft",
+      disabledReason: !stockByVoucher ? "دفتر المستند يخصم المخزون عند ترحيل المستند نفسه" : "احفظ المستند أولًا", onClick: () => setVoucherFrom(true) },
     ...documentTools.tools,
     { id: "import-lines", label: "استيراد السطور من ملف Excel", enabled: erpMode === "new", disabledReason: "الاستيراد يملأ فاتورة جديدة", onClick: () => { void importSalesLines(); } },
     { id: "export-lines", label: "تصدير السطور إلى ملف Excel", enabled: true, onClick: exportSalesLines },
-  ], [documentTools.tools, erpMode, importSalesLines, exportSalesLines]);
+  ], [documentTools.tools, erpMode, importSalesLines, exportSalesLines, stockByVoucher, currentInvId, invoiceStatus, RETURN]);
 
   useRegisterCommands(sipHandlers, sipState, toolbarTools);
 
@@ -3028,6 +3034,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
       `}</style>
 
       {/* ── نافذة معاينة القيد المحاسبي ─────────────────────────────────── */}
+      {voucherFrom && currentInvId && <VoucherFromDocumentDialog table="sales" id={currentInvId} onClose={() => setVoucherFrom(false)} />}
       {showPostingPreview && savedInvoiceId && (
         <PostingPreviewModal
           invoiceId={savedInvoiceId}

@@ -292,6 +292,60 @@ async function main() {
     assert(near(after.avg, Number(expectedManual.toFixed(4))), `manual receipt 10 @ 300 on ${s.posted} @ ${s.avg} should give ${expectedManual.toFixed(4)}, got ${after.avg}`);
     pass(`manual receipt 10 @ 300: avg ${s.avg} -> ${after.avg}`);
 
+    // 7. «خصم المخزون عند السند المخزني» (0184): the sales book moves stock by the vouchers made from its invoices.
+    await q(client, "UPDATE document_journals SET stock_at = 'voucher' WHERE id = $1", [salesBook]);
+    let before7 = await stock();
+    const s7 = Number((await caller.salesInvoices.create(salePayload('S7', 4) as any)).id);
+    s = await stock();
+    assert(s.qty === before7.qty && s.unposted === before7.unposted, `a sale on a voucher book must not move stock when saved, got ${JSON.stringify(s)}`);
+    await caller.posting.postSalesInvoice({ invoiceId: s7 });
+    s = await stock();
+    assert(s.qty === before7.qty && s.posted === before7.posted && !(await voucherOf('sales_invoice', s7)), `posting it must move nothing, got ${JSON.stringify(s)}`);
+    const left = await caller.stockVouchers.documentStock({ table: 'sales', id: s7 });
+    assert(left.lines.length === 1 && left.lines[0].remaining === 4 && left.voucherType === 'issue', `it should have 4 left to deliver, got ${JSON.stringify(left)}`);
+    const d1 = await caller.stockVouchers.createFromDocument({ table: 'sales', id: s7, date: '2026-12-06', lines: [{ productId, quantity: 3 }] });
+    const over = await refusal(() => caller.stockVouchers.createFromDocument({ table: 'sales', id: s7, date: '2026-12-06', lines: [{ productId, quantity: 2 }] }));
+    assert(over.includes('المتبقي 1'), `delivering more than is left should be refused, got: ${over || 'saved'}`);
+    if (!d1.isPosted) await caller.stockVouchers.post({ id: d1.id });
+    s = await stock();
+    const [d1Row] = (await q(client, 'SELECT v.is_posted, v.generated_journal_entry_id, i.unit_cost FROM stock_vouchers v JOIN stock_voucher_items i ON i.voucher_id = v.id WHERE v.id = $1', [d1.id])).rows;
+    assert(s.qty === before7.qty - 3 && s.posted === before7.posted - 3 && near(s.avg, before7.avg), `the delivery of 3 should take 3 out at the average, got ${JSON.stringify(s)}`);
+    assert(d1Row.is_posted && d1Row.generated_journal_entry_id && near(Number(d1Row.unit_cost), before7.avg), `the delivery should post at the average with its cost entry, got ${JSON.stringify(d1Row)}`);
+    const [cogs] = (await q(client, "SELECT SUM(debit) AS d FROM journal_entry_lines WHERE entry_id = $1 AND account_id = $2", [d1Row.generated_journal_entry_id, acc.get('5100')])).rows;
+    assert(near(Number(cogs.d), 3 * before7.avg), `its entry should debit cost of sales 3 x avg, got ${cogs.d}`);
+    const heldSale = await refusal(() => caller.posting.unpostSalesInvoice({ invoiceId: s7, reason: 'cost test' }));
+    assert(heldSale.includes('فك ترحيل السند المخزني'), `the sale should stay posted while its delivery is, got: ${heldSale || 'unposted'}`);
+    assert((await caller.stockVouchers.documentStock({ table: 'sales', id: s7 })).lines[0].remaining === 1, 'one should be left after delivering 3');
+    await caller.stockVouchers.unpost({ id: d1.id });
+    await caller.stockVouchers.delete({ id: d1.id });
+    assert((await stock()).qty === before7.qty, 'deleting the delivery should give the 3 back');
+    await caller.posting.unpostSalesInvoice({ invoiceId: s7, reason: 'cost test' });
+    await caller.salesInvoices.delete({ id: s7 });
+    await q(client, "UPDATE document_journals SET stock_at = 'invoice' WHERE id = $1", [salesBook]);
+    pass('sales by stock vouchers: the invoice moves nothing; a delivery up to what is left takes the stock out at the average with its cost entry; the sale waits for it');
+
+    // 8. The same for purchases: the purchase comes in by its «سند توريد مخزني», at its net price.
+    await q(client, "UPDATE document_journals SET stock_at = 'voucher' WHERE id = $1", [purchaseBook]);
+    before7 = await stock();
+    const p8 = await savePurchase('P8', [{ quantity: 10, unitPrice: 200 }]);
+    await caller.posting.postPurchaseInvoice({ invoiceId: p8 });
+    s = await stock();
+    assert(s.qty === before7.qty && s.posted === before7.posted && near(s.avg, before7.avg) && !(await voucherOf('purchase_invoice', p8)), `a purchase on a voucher book must move nothing, got ${JSON.stringify(s)}`);
+    const rv8 = await caller.stockVouchers.createFromDocument({ table: 'purchase', id: p8, date: '2026-12-06', lines: [{ productId, quantity: 10 }] });
+    if (!rv8.isPosted) await caller.stockVouchers.post({ id: rv8.id });
+    s = await stock();
+    const expected8 = (before7.posted * before7.avg + 10 * 200) / (before7.posted + 10);
+    assert(s.posted === before7.posted + 10 && near(s.avg, Number(expected8.toFixed(4))), `the receipt should bring 10 in at 200: avg ${expected8.toFixed(4)}, got ${JSON.stringify(s)}`);
+    const editRefused = await refusal(() => caller.purchases.delete({ id: p8 }));
+    assert(editRefused.includes('صدر منه السند المخزني') || editRefused.includes('مرحَّل'), `a purchase with a receipt made from it keeps its lines, got: ${editRefused || 'deleted'}`);
+    await caller.stockVouchers.unpost({ id: rv8.id });
+    await caller.stockVouchers.delete({ id: rv8.id });
+    await caller.posting.unpostPurchaseInvoice({ invoiceId: p8, reason: 'cost test' });
+    await caller.purchases.delete({ id: p8 });
+    assert(near((await stock()).avg, before7.avg), 'all undone, the average is back');
+    await q(client, "UPDATE document_journals SET stock_at = 'invoice' WHERE id = $1", [purchaseBook]);
+    pass('purchases by stock vouchers: the invoice moves nothing; its receipt brings the stock in at the net price and moves the average');
+
     console.log('[cost-documents] COST BY DOCUMENT TYPE ACCEPTANCE = PASS');
   } finally {
     await client.end();

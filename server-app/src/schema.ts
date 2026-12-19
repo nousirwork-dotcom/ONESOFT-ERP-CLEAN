@@ -835,6 +835,9 @@ export const stockVouchers = pgTable('stock_vouchers', {
   sourceDocId: integer('source_doc_id'),
   sourceDocNumber: varchar('source_doc_number', { length: 100 }),
   sourceJournalId: integer('source_journal_id').references(() => documentJournals.id, { onDelete: 'set null' }),
+  /** The document this voucher was made from (0184): sales_invoice, sales_return, purchase_invoice or purchase_return. */
+  basedOnType: varchar('based_on_type', { length: 30 }),
+  basedOnId: integer('based_on_id'),
   generatedJournalEntryId: integer('generated_journal_entry_id'),
   // Manual vouchers are saved unposted (0104); generated ones are always posted.
   isPosted: boolean('is_posted').notNull().default(true),
@@ -1058,6 +1061,8 @@ export const documentJournals = pgTable('document_journals', {
   partyParentAccountId: integer('party_parent_account_id'),
   /** When a branch's documents in this book go to the head office (0165): immediate, hour, day, weekly or manual. */
   transferMode:    varchar('transfer_mode', { length: 10 }).notNull().default('manual'),
+  /** «خصم المخزون عند» (0184): 'invoice' — posting moves the stock; 'voucher' — a stock voucher made from the document does. */
+  stockAt:         varchar('stock_at', { length: 10 }).notNull().default('invoice'),
   /** For weekly: the day (0 = Sunday … 6 = Saturday) and time. */
   transferWeekday: smallint('transfer_weekday').notNull().default(6),
   transferTime:    time('transfer_time').notNull().default('00:00'),

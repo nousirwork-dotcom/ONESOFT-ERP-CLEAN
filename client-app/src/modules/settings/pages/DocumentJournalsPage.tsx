@@ -36,6 +36,8 @@ type JournalForm = {
   nameAr: string; nameEn: string; fixedPart: string; docType: string;
   /** When a branch's documents go to the head office: immediate, hour, day, weekly or manual. */
   transferMode: string; transferWeekday: string; transferTime: string;
+  /** «خصم المخزون عند» (0184): invoice or voucher, for sales, sales return, purchase and purchase return books. */
+  stockAt: string;
   /** A customers' or suppliers' book: the gathering account its parties open under. */
   partyParent: number | null;
   userGroup: string; user: string; warehouse: string; currency: string;
@@ -79,6 +81,7 @@ type DBJournal = {
   increment: number; numDigits: number; includeYear: boolean; currentSeq: number;
   warehouseId?: number | null; siteId?: number | null; allowedUserGroup?: string | null; allowedUserId?: number | null;
   transferMode?: string | null; transferWeekday?: number | null; transferTime?: string | null;
+  stockAt?: string | null;
   partyParentAccountId?: number | null;
   printTemplate?: string | null; printTemplate2?: string | null;
   resetFrequency?: string | null;
@@ -98,7 +101,7 @@ type DBJournal = {
 
 const EMPTY: JournalForm = {
   nameAr: "", nameEn: "", fixedPart: "", docType: "",
-  transferMode: "manual", transferWeekday: "6", transferTime: "00:00", partyParent: null, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
+  transferMode: "manual", transferWeekday: "6", transferTime: "00:00", stockAt: "invoice", partyParent: null, userGroup: "", user: "", warehouse: "", currency: "", site: "by-warehouse",
   autoSerial: false, firstNum: "1", digits: "6",
   lastNum: "999999", printTemplate: "", printTemplate2: "",
   printOnSave: false, category: "",
@@ -398,6 +401,8 @@ function BookGivenTo({ journalId, limited }: { journalId: number | null; limited
 }
 
 /* ──────────────── document types ──────────────── */
+/** Books whose documents may move stock by their own posting or by stock vouchers made from them (0184). */
+const STOCK_AT_BOOKS = ["sales_invoice", "sales_return", "purchase_invoice", "purchase_return"];
 const DOC_TYPES = [
   { id: "sales_invoice",       label: "فاتورة المبيعات",     icon: <BookOpen className="w-3.5 h-3.5" /> },
   { id: "sales_return",        label: "مردود مبيعات",        icon: <RotateCcw className="w-3.5 h-3.5" /> },
@@ -561,6 +566,7 @@ function dbToForm(j: DBJournal): JournalForm {
     fixedPart:         j.numberPrefix ?? "",
     docType:           j.docType ?? "",
     transferMode:      j.transferMode ?? "manual",
+    stockAt:           j.stockAt === "voucher" ? "voucher" : "invoice",
     transferWeekday:   String(j.transferWeekday ?? 6),
     transferTime:      (j.transferTime ?? "00:00").slice(0, 5),
     partyParent:       j.partyParentAccountId ?? null,
@@ -858,6 +864,7 @@ export default function DocumentJournalsPage() {
       warehouseId:    form.warehouse ? parseInt(form.warehouse) : null,
       siteId:         form.site === "by-warehouse" ? null : parseInt(form.site),
       transferMode:   form.transferMode as "immediate" | "hour" | "day" | "weekly" | "manual",
+      ...(STOCK_AT_BOOKS.includes(form.docType || selectedType) ? { stockAt: form.stockAt as "invoice" | "voucher" } : {}),
       transferWeekday: parseInt(form.transferWeekday) || 0,
       transferTime:   form.transferTime || "00:00",
       partyParentAccountId: form.partyParent,
@@ -1302,6 +1309,14 @@ export default function DocumentJournalsPage() {
                       ))}
                     </FS>
                   </R>
+                  {STOCK_AT_BOOKS.includes(selectedType) && (
+                    <R label="خصم المخزون عند">
+                      <FS id="stockAt" value={form.stockAt} onValueChange={v => set("stockAt", v)}>
+                        <SelectItem value="invoice">ترحيل المستند نفسه</SelectItem>
+                        <SelectItem value="voucher">السند المخزني الصادر منه</SelectItem>
+                      </FS>
+                    </R>
+                  )}
                   <R label="نقل الملكية">
                     <FS id="transferMode" value={form.transferMode} onValueChange={v => set("transferMode", v)}>
                       <SelectItem value="immediate">فورًا عند الحفظ</SelectItem>

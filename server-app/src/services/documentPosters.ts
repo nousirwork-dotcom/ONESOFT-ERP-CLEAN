@@ -1,3 +1,4 @@
+import { bookStockAt } from './documentStock.js';
 import { randomUUID } from 'node:crypto';
 import { eq, and, inArray, sql, isNull } from 'drizzle-orm';
 import { db } from '../db.js';
@@ -642,7 +643,9 @@ export async function postPurchaseDocument(user: PostingUser, input: { invoiceId
       where: and(eq(products.orgId, orgId), inArray(products.id, productIds), eq(products.itemType, 'stock')), columns: { id: true },
     }) : []).map((product) => product.id));
     // Services and free-text lines never enter the stock: their value stays in purchases.
-    const stockItems = invoiceItems.filter((item) => item.productId && stockProducts.has(item.productId) && Number(item.quantity) !== 0);
+    // «خصم المخزون عند السند المخزني»: nothing moves here; the vouchers made from it move the stock.
+    const byVouchers = (await bookStockAt(tx, invoice.journalId)) === 'voucher';
+    const stockItems = byVouchers ? [] : invoiceItems.filter((item) => item.productId && stockProducts.has(item.productId) && Number(item.quantity) !== 0);
     if (stockItems.length && (!stockBook.warehouseId || stockBook.warehouseId !== invoice.warehouseId)) {
       throw new Error('دفتر سند التوريد يجب أن يكون مرتبطًا بنفس مخزن فاتورة المشتريات');
     }
