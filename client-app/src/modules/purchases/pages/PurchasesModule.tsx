@@ -48,7 +48,7 @@ type MenuId = string;
 
 // ─── Overview ─────────────────────────────────────────────────────────────────
 function PurchasesOverview({ onSelect }: { onSelect: (id: MenuId) => void }) {
-  const listQuery = trpc.purchases.list.useQuery();
+  const listQuery = trpc.purchases.list.useQuery({ limit: 1_000_000 });
   const suppliersQuery = trpc.suppliers.list.useQuery();
 
   const totalPurchases = listQuery.data?.reduce((s, i) => s + parseFloat(i.total ?? "0"), 0) ?? 0;
@@ -855,7 +855,8 @@ function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
 
 // ─── Reports ──────────────────────────────────────────────────────────────────
 function ReportBySupplier() {
-  const listQuery = trpc.purchases.list.useQuery();
+  // The report reads every invoice, not the latest 200.
+  const listQuery = trpc.purchases.list.useQuery({ limit: 1_000_000 });
   const suppliersQuery = trpc.suppliers.list.useQuery();
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
   const [filters, setFilters] = useReportFilters();

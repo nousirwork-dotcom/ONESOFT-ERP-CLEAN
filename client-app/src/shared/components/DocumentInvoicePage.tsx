@@ -532,8 +532,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     return options;
   }, [config.docCategory, branchesQuery.data, warehousesQuery.data, journalsQuery.data]);
 
+  // Every document of the screen shows its branch: a sales return or credit note as a purchase does.
   const selectedPurchaseBranchValue = useMemo(() => {
-    if (config.docCategory !== "purchase") return "";
     // The invoice's book says where it belongs, though its warehouse names no branch.
     const byJournal = journalId
       ? purchaseBranchOptions.find(option => option.journalId === journalId)
@@ -709,10 +709,10 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     if (wh?.name) setWarehouseDisplayName(wh.name);
   }, [warehouseId, warehousesQuery.data]);
 
-  // For purchases, branch is the UI selector while warehouse remains the
-  // single operational source of truth in the invoice payload.
+  // The branch is the UI selector while the warehouse remains the single
+  // operational source of truth in the document's payload.
   useEffect(() => {
-    if (config.docCategory !== "purchase" || !warehouseId) return;
+    if (!warehouseId) return;
     const warehouse = warehousesQuery.data?.find((item: any) => item.id === warehouseId);
     if (warehouse?.branchId && warehouse.branchId !== branchId) setBranchId(warehouse.branchId);
   }, [config.docCategory, warehouseId, warehousesQuery.data, branchId]);
@@ -871,9 +871,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   const paymentRows: Array<{ name: string; amount: number }> = (() => {
     const methods = config.docCategory === "purchase" ? supplierMethods(paymentMethodsQuery.data ?? []) : paymentMethodsQuery.data ?? [];
     const chosen = Object.entries(payments).filter(([, value]) => value > 0)
-      .map(([code, value]) => ({ name: code === "ACCOUNT" ? "آجل (على حساب المورد)" : methods.find(m => m.code === code)?.nameAr ?? code, amount: value }));
+      .map(([code, value]) => ({ name: code === "ACCOUNT" ? `آجل (على حساب ${config.docCategory === "purchase" ? "المورد" : config.partyLabel})` : methods.find(m => m.code === code)?.nameAr ?? code, amount: value }));
     if (chosen.length) return chosen;
-    return netTotal > 0 ? [{ name: paymentType === "credit" ? "آجل (على حساب المورد)" : "نقدي", amount: netTotal }] : [];
+    return netTotal > 0 ? [{ name: paymentType === "credit" ? `آجل (على حساب ${config.docCategory === "purchase" ? "المورد" : config.partyLabel})` : "نقدي", amount: netTotal }] : [];
   })();
   const paidHow = <input readOnly tabIndex={-1} value={paidText} title={paidText} aria-label="السداد" className="classic-input w-full text-right" style={{ background: "var(--muted)" }} />;
 

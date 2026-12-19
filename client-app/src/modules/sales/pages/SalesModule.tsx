@@ -804,7 +804,7 @@ function SalesTotalsReports() {
   const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const { data: totalsWarehouses = [] } = trpc.warehouses.list.useQuery();
   const { data: allRows = [], isLoading, refetch } = trpc.salesInvoices.list.useQuery({
-    dateFrom, dateTo, limit: 2000,
+    dateFrom, dateTo, limit: 1_000_000,
   });
   // «تضمين الحركات غير المرحلة» unchecked keeps the posted invoices only.
   const rows = allRows.filter(r => (withSaved || r.isPosted) && (!warehouseId || r.warehouseId === warehouseId));
@@ -952,7 +952,7 @@ function SalesInvoicesReport() {
   // The filters run the report as they change, as every report's bar.
   useEffect(() => { handleRun(); }, [dateFrom, dateTo, selectedWh, customerSearch, showReturns, selectedJournal, allJournals.length, returnJournals.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: allRows = [], isFetching, isLoading, refetch } = trpc.salesInvoices.list.useQuery(
-    queryInput ?? { dateFrom, dateTo, limit: 2000 },
+    queryInput ?? { dateFrom, dateTo, limit: 1_000_000 },
     { enabled: queryInput !== null }
   );
   // «تضمين الحركات غير المرحلة» unchecked keeps the posted invoices only.
@@ -966,7 +966,7 @@ function SalesInvoicesReport() {
       customerSearch: customerSearch.trim() || undefined,
       excludeReturns: !showReturns,
       numberPrefix: journal ? journal.numberPrefix : undefined,
-      limit: 2000,
+      limit: 1_000_000,
     });
   };
 
@@ -1199,7 +1199,7 @@ function SalesTransactionsView() {
   const { data: allInvoices = [], isLoading, refetch } = trpc.salesInvoices.list.useQuery({
     dateFrom,
     dateTo,
-    limit: 1000,
+    limit: 1_000_000,
     search: search || undefined,
   });
 
@@ -1485,7 +1485,7 @@ function SalesInvoiceListView() {
     dateFrom,
     dateTo,
     search: search || undefined,
-    limit: 500,
+    limit: 1_000_000,
   });
 
   const fmt = (v: string | null | undefined) =>

@@ -321,6 +321,7 @@ export const salesRouter = router({
           toDay ? lte(salesInvoices.invoiceDate, toDay) : undefined,
           input?.invoiceType ? eq(salesInvoices.invoiceType, input.invoiceType as never) : undefined,
           input?.warehouseId ? eq(salesInvoices.warehouseId, input.warehouseId) : undefined,
+          input?.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined,
         ),
         orderBy: [desc(salesInvoices.invoiceDate), desc(salesInvoices.id)],
       });
@@ -439,6 +440,15 @@ export const salesRouter = router({
       const limit = input?.limit || 200;
       const page = input?.page || 1;
       return filtered.slice((page - 1) * limit, page * limit);
+    }),
+
+  /** The documents of a type the record arrows step through, by number: their ids alone, all of them. */
+  navIds: protectedProcedure
+    .input(z.object({ invoiceType: z.enum(['sale', 'return', 'quote', 'order', 'credit_note', 'debit_note']) }))
+    .query(async ({ ctx, input }) => {
+      const rows = await db.select({ id: salesInvoices.id, warehouseId: salesInvoices.warehouseId }).from(salesInvoices)
+        .where(and(eq(salesInvoices.orgId, ctx.user.orgId), eq(salesInvoices.invoiceType, input.invoiceType))).orderBy(salesInvoices.id);
+      return (await inBranches(ctx.user, rows, (row) => row.warehouseId)).map((row) => ({ id: row.id }));
     }),
 
   // رقم المستند التالي — تنسيق: INV-YYYY-XXXXXX

@@ -419,7 +419,8 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const salespersonsQuery = trpc.users.listSalespersons.useQuery({ warehouseId: warehouseId ?? undefined });
   const nextNumberQuery  = trpc.salesInvoices.nextNumber.useQuery({ prefix: "INV" });
   const docTypesQuery    = trpc.documentTypes.list.useQuery({ typeId: "sales" });
-  const allInvoicesQuery = trpc.salesInvoices.list.useQuery();
+  // What the record arrows step through: every document of the kind, by its id alone (not the whole list).
+  const allInvoicesQuery = trpc.salesInvoices.navIds.useQuery({ invoiceType: kind });
   const qrSettingsQuery       = trpc.qrSettings.get.useQuery();
   const orgQuery              = trpc.orgs.currentOrg.useQuery();
   const effectiveSellerLegalName = sellerLegalNameSnapshot.trim() ||
@@ -1669,7 +1670,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
 
   const navigation = useCentralRecordNavigation<any, number>({
     // In the order of their numbers (the list comes newest first): the arrows step from one number to the next.
-    records: navOrder((allInvoicesQuery.data ?? []).filter((i: any) => i.invoiceType === kind)),
+    records: navOrder(allInvoicesQuery.data ?? []),
     currentRecordId: navInvoiceId ?? savedInvoiceId,
     setCurrentRecordId: id => setNavInvoiceId(id),
     getRecordId: record => record.id,
