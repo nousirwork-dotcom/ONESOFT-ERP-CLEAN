@@ -10,6 +10,8 @@ import DocumentWindow from "@/shared/components/DocumentWindow";
 import { documentColumns, groupByDocument, importedLines, ITEM_COLUMNS, onAccount, readLinesFile, sheetDate } from "@/shared/lib/documentLinesIO";
 import DocumentsBrowser, { isoDay, type BrowserRow, type BrowserTab } from "@/shared/components/DocumentsBrowser";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
+import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
+import { ReportPagesView, BarField, BarSelect, BarTick, BAR_CONTROL } from "@/shared/reportCenter/ReportPagesView";
 import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
 import CustomerFormDialog from "@/shared/components/CustomerFormDialog";
 import SalesInvoicePageNew from "./SalesInvoicePage";
@@ -871,253 +873,44 @@ function SalesTotalsReports() {
     direction: "rtl" as const,
   };
 
+  // ─── The report as printed pages, as every report: the filters over them ───
+  const m2 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pagesData = isLoading ? null : tab === "summary" ? {
+    columns: [{ key: "item", label: "البيان" }, { key: "value", label: "القيمة" }],
+    rows: [
+      ["عدد فواتير المبيعات", String(sales.length)], ["إجمالي المبيعات", m2(totalSales)], ["عدد المردودات", String(returns.length)],
+      ["إجمالي المردودات", m2(totalReturns)], ["صافي المبيعات", m2(netSales)], ["المحصّل", m2(totalPaid)], ["المتبقي", m2(totalRemain)], ["متوسط الفاتورة", m2(avgInvoice)],
+    ].map(([item, value]) => ({ item, value })),
+  } : tab === "monthly" ? {
+    columns: [{ key: "label", label: "الشهر" }, { key: "count", label: "عدد الفواتير", kind: "qty" }, { key: "sales", label: "المبيعات", kind: "money" }, { key: "returns", label: "المردودات", kind: "money" }, { key: "net", label: "الصافي", kind: "money" }],
+    rows: monthlyData.map((m) => ({ ...m })),
+    total: { label: "الإجمالي", count: sales.length, sales: totalSales, returns: totalReturns, net: netSales },
+  } : {
+    columns: [{ key: "name", label: "العميل" }, { key: "count", label: "عدد الفواتير", kind: "qty" }, { key: "total", label: "المبيعات", kind: "money" }, { key: "paid", label: "المحصّل", kind: "money" }, { key: "remain", label: "المتبقي", kind: "money" }],
+    rows: customerData.map((c) => ({ ...c })),
+    total: { name: "الإجمالي", count: sales.length, total: totalSales, paid: totalPaid, remain: totalRemain },
+  };
+  const options: Array<[string, string]> = [
+    ["من تاريخ", dateFrom], ["إلى تاريخ", dateTo], ["الفرع", warehouseId ? totalsWarehouses.find((w) => w.id === warehouseId)?.name ?? "" : "كل الفروع"],
+    ["العرض", KPI_TABS.find((t) => t.id === tab)?.label ?? ""], ["تضمين الحركات غير المرحلة", withSaved ? "نعم" : "لا"],
+  ];
   return (
-    <div dir="rtl" style={{ display: "flex", flexDirection: "column", gap: 16, fontFamily: "'Cairo', Tahoma, sans-serif" }}>
-
-      {/* ── شريط الفلاتر ── */}
-      <div style={{
-        display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
-        padding: "10px 14px", background: "#F9FAFB",
-        border: "1px solid #E5E7EB", borderRadius: 10,
-      }}>
-        {/* عنوان */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-          <div style={{ width: 28, height: 28, borderRadius: 7, background: "rgba(37,99,235,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <BarChart3 style={{ width: 14, height: 14, color: "#2563EB" }} />
-          </div>
-          <span style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>تقارير إجماليات المبيعات</span>
-        </div>
-
-        {/* أزرار الفترة */}
-        <div style={{ display: "flex", gap: 4 }}>
-          {PRESETS.map(p => (
-            <button key={p.id} onClick={() => applyPreset(p.id)}
-              style={{
-                padding: "4px 10px", borderRadius: 6, fontSize: 11.5, cursor: "pointer",
-                border: preset === p.id ? "1px solid #2563EB" : "1px solid #E5E7EB",
-                background: preset === p.id ? "#EFF6FF" : "#fff",
-                color: preset === p.id ? "#2563EB" : "#6B7280",
-                fontWeight: preset === p.id ? 700 : 400,
-                fontFamily: "'Cairo', Tahoma, sans-serif",
-              }}
-            >{p.label}</button>
-          ))}
-        </div>
-
-        {/* تاريخ يدوي */}
-        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-          <span style={{ fontSize: 11, color: "#9CA3AF" }}>من</span>
-          <DateSegmentInput value={dateFrom} onChange={v => { setDateFrom(v); setPreset("custom"); }} standalone
-            style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 11.5 }} />
-          <span style={{ fontSize: 11, color: "#9CA3AF" }}>إلى</span>
-          <DateSegmentInput value={dateTo} onChange={v => { setDateTo(v); setPreset("custom"); }} standalone
-            style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 11.5 }} />
-        </div>
-
-        <select aria-label="الفرع / المخزن" value={warehouseId ?? ""} onChange={e => setWarehouseId(e.target.value ? Number(e.target.value) : null)}
-          style={{ height: 28, padding: "0 6px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 11.5, background: "#fff" }}>
-          <option value="">كل الفروع</option>
-          {totalsWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-        </select>
-        <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="text-[11.5px]" />
-
-        <button onClick={() => refetch()} title="تحديث"
-          style={{ width: 28, height: 28, borderRadius: 6, border: "1px solid #D1D5DB", background: "#fff", cursor: "pointer", color: "#6B7280", display: "flex", alignItems: "center", justifyContent: "center" }}
-          onMouseEnter={e => (e.currentTarget.style.background = "#F3F4F6")}
-          onMouseLeave={e => (e.currentTarget.style.background = "#fff")}
-        >
-          <RefreshCw style={{ width: 13, height: 13 }} />
-        </button>
-      </div>
-
-      {/* ── بطاقات KPI ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-        {[
-          { label: "إجمالي المبيعات",  value: fmtNum(totalSales),   sub: `${sales.length} فاتورة`,        icon: TrendingUp, color: "#059669", bg: "#F0FDF4" },
-          { label: "إجمالي المرتجعات", value: fmtNum(totalReturns), sub: `${returns.length} مردود`,       icon: RotateCcw,  color: "#DC2626", bg: "#FEF2F2" },
-          { label: "صافي المبيعات",    value: fmtNum(netSales),     sub: "المبيعات − المرتجعات",           icon: BarChart3,  color: "#2563EB", bg: "#EFF6FF" },
-          { label: "متوسط الفاتورة",   value: fmtNum(avgInvoice),   sub: "لكل فاتورة مبيعات",              icon: Receipt,    color: "#7C3AED", bg: "#F5F3FF" },
-          { label: "المحصَّل",          value: fmtNum(totalPaid),    sub: "مبالغ مدفوعة",                  icon: CheckCircle,color: "#059669", bg: "#F0FDF4" },
-          { label: "المتبقي",           value: fmtNum(totalRemain),  sub: "مبالغ غير محصَّلة",              icon: Clock,      color: totalRemain > 0 ? "#D97706" : "#6B7280", bg: totalRemain > 0 ? "#FFFBEB" : "#F9FAFB" },
-        ].map(k => (
-          <div key={k.label} style={{
-            padding: "12px 14px", borderRadius: 10, border: "1px solid #E5E7EB",
-            background: k.bg, display: "flex", alignItems: "center", gap: 12,
-          }}>
-            <div style={{ width: 36, height: 36, borderRadius: 9, background: `${k.color}20`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-              <k.icon style={{ width: 18, height: 18, color: k.color }} />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 11, color: "#6B7280", marginBottom: 2 }}>{k.label}</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: k.color, lineHeight: 1.1 }}>{isLoading ? "..." : k.value}</div>
-              <div style={{ fontSize: 10.5, color: "#9CA3AF", marginTop: 2 }}>{k.sub}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── تبويبات التقرير ── */}
-      <div style={{ display: "flex", borderBottom: "2px solid #E5E7EB", gap: 0 }}>
-        {KPI_TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id as any)}
-            style={{
-              padding: "8px 18px", fontSize: 13, fontWeight: tab === t.id ? 700 : 500,
-              color: tab === t.id ? "#2563EB" : "#6B7280",
-              background: "transparent", border: "none", cursor: "pointer",
-              borderBottom: tab === t.id ? "2px solid #2563EB" : "2px solid transparent",
-              marginBottom: -2, fontFamily: "'Cairo', Tahoma, sans-serif",
-            }}
-          >{t.label}</button>
-        ))}
-      </div>
-
-      {/* ── تبويب: ملخص ── */}
-      {tab === "summary" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {/* رسم شهري */}
-          <div style={{ padding: 16, border: "1px solid #E5E7EB", borderRadius: 10, background: "#fff" }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 12 }}>المبيعات والمرتجعات حسب الشهر</div>
-            {isLoading ? (
-              <div style={{ textAlign: "center", padding: 32, color: "#9CA3AF" }}>جاري التحميل...</div>
-            ) : monthlyData.length === 0 ? (
-              <div style={{ textAlign: "center", padding: 32, color: "#9CA3AF" }}>لا توجد بيانات للفترة المختارة</div>
-            ) : (
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={monthlyData} barGap={4}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
-                  <XAxis dataKey="label" tick={{ fill: "#6B7280", fontSize: 11, fontFamily: "'Cairo', Tahoma, sans-serif" }} />
-                  <YAxis tick={{ fill: "#6B7280", fontSize: 11 }} tickFormatter={v => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v} />
-                  <Tooltip contentStyle={tooltipStyle} formatter={(v: number, n) => [fmtNum(v), n === "sales" ? "المبيعات" : n === "returns" ? "المرتجعات" : "الصافي"]} />
-                  <Legend formatter={v => v === "sales" ? "المبيعات" : v === "returns" ? "المرتجعات" : "الصافي"} />
-                  <Bar dataKey="sales"   name="sales"   fill="#2563EB" radius={[4,4,0,0]} />
-                  <Bar dataKey="returns" name="returns" fill="#EF4444" radius={[4,4,0,0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-
-          {/* رسم صافي المبيعات */}
-          {monthlyData.length > 0 && (
-            <div style={{ padding: 16, border: "1px solid #E5E7EB", borderRadius: 10, background: "#fff" }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 12 }}>اتجاه صافي المبيعات</div>
-              <ResponsiveContainer width="100%" height={180}>
-                <LineChart data={monthlyData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
-                  <XAxis dataKey="label" tick={{ fill: "#6B7280", fontSize: 11, fontFamily: "'Cairo', Tahoma, sans-serif" }} />
-                  <YAxis tick={{ fill: "#6B7280", fontSize: 11 }} tickFormatter={v => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v} />
-                  <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => [fmtNum(v), "صافي المبيعات"]} />
-                  <Line type="monotone" dataKey="net" name="net" stroke="#059669" strokeWidth={2.5} dot={{ r: 4, fill: "#059669" }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── تبويب: بالشهر ── */}
-      {tab === "monthly" && (
-        <div style={{ border: "1px solid #E5E7EB", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr style={{ background: "#F3F4F6" }}>
-                {["الشهر", "عدد الفواتير", "إجمالي المبيعات", "المرتجعات", "الصافي"].map(h => (
-                  <th key={h} style={{ padding: "10px 14px", textAlign: "right", color: "#6B7280", fontWeight: 600, fontSize: 12, borderBottom: "1px solid #E5E7EB" }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "#9CA3AF" }}>جاري التحميل...</td></tr>
-              ) : monthlyData.length === 0 ? (
-                <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "#9CA3AF" }}>لا توجد بيانات</td></tr>
-              ) : (
-                <>
-                  {monthlyData.map((m, i) => (
-                    <tr key={m.label} style={{ borderBottom: "1px solid #F3F4F6", background: i % 2 === 0 ? "#fff" : "#FAFAFA" }}
-                      onMouseEnter={e => (e.currentTarget.style.background = "#EFF6FF")}
-                      onMouseLeave={e => (e.currentTarget.style.background = i % 2 === 0 ? "#fff" : "#FAFAFA")}
-                    >
-                      <td style={{ padding: "9px 14px", color: "#374151", fontWeight: 600 }}>{m.label}</td>
-                      <td style={{ padding: "9px 14px", color: "#6B7280" }}>{m.count}</td>
-                      <td style={{ padding: "9px 14px", color: "#2563EB", fontWeight: 600, direction: "ltr", textAlign: "right" }}>{fmtNum(m.sales)}</td>
-                      <td style={{ padding: "9px 14px", color: "#DC2626", direction: "ltr", textAlign: "right" }}>{fmtNum(m.returns)}</td>
-                      <td style={{ padding: "9px 14px", color: "#059669", fontWeight: 700, direction: "ltr", textAlign: "right" }}>{fmtNum(m.net)}</td>
-                    </tr>
-                  ))}
-                  {/* سطر الإجمالي */}
-                  <tr style={{ background: "#F3F4F6", fontWeight: 700, borderTop: "2px solid #E5E7EB" }}>
-                    <td style={{ padding: "9px 14px", color: "#111827" }}>الإجمالي</td>
-                    <td style={{ padding: "9px 14px", color: "#374151" }}>{sales.length}</td>
-                    <td style={{ padding: "9px 14px", color: "#2563EB", direction: "ltr", textAlign: "right" }}>{fmtNum(totalSales)}</td>
-                    <td style={{ padding: "9px 14px", color: "#DC2626", direction: "ltr", textAlign: "right" }}>{fmtNum(totalReturns)}</td>
-                    <td style={{ padding: "9px 14px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(netSales)}</td>
-                  </tr>
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* ── تبويب: بالعميل ── */}
-      {tab === "customer" && (
-        <div style={{ border: "1px solid #E5E7EB", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr style={{ background: "#F3F4F6" }}>
-                {["#", "العميل", "عدد الفواتير", "إجمالي المبيعات", "المحصَّل", "المتبقي", "نسبة الإجمالي"].map(h => (
-                  <th key={h} style={{ padding: "10px 14px", textAlign: "right", color: "#6B7280", fontWeight: 600, fontSize: 12, borderBottom: "1px solid #E5E7EB" }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr><td colSpan={7} style={{ textAlign: "center", padding: 32, color: "#9CA3AF" }}>جاري التحميل...</td></tr>
-              ) : customerData.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: "center", padding: 32, color: "#9CA3AF" }}>لا توجد بيانات</td></tr>
-              ) : (
-                <>
-                  {customerData.map((c, i) => {
-                    const pct = totalSales > 0 ? (c.total / totalSales) * 100 : 0;
-                    return (
-                      <tr key={c.name} style={{ borderBottom: "1px solid #F3F4F6", background: i % 2 === 0 ? "#fff" : "#FAFAFA" }}
-                        onMouseEnter={e => (e.currentTarget.style.background = "#EFF6FF")}
-                        onMouseLeave={e => (e.currentTarget.style.background = i % 2 === 0 ? "#fff" : "#FAFAFA")}
-                      >
-                        <td style={{ padding: "9px 14px", color: "#9CA3AF", fontSize: 12 }}>{i+1}</td>
-                        <td style={{ padding: "9px 14px", color: "#374151", fontWeight: 600 }}>{c.name}</td>
-                        <td style={{ padding: "9px 14px", color: "#6B7280" }}>{c.count}</td>
-                        <td style={{ padding: "9px 14px", color: "#2563EB", fontWeight: 600, direction: "ltr", textAlign: "right" }}>{fmtNum(c.total)}</td>
-                        <td style={{ padding: "9px 14px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(c.paid)}</td>
-                        <td style={{ padding: "9px 14px", color: c.remain > 0 ? "#DC2626" : "#6B7280", direction: "ltr", textAlign: "right" }}>{fmtNum(c.remain)}</td>
-                        <td style={{ padding: "9px 14px" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <div style={{ flex: 1, height: 6, borderRadius: 3, background: "#E5E7EB", overflow: "hidden" }}>
-                              <div style={{ width: `${pct}%`, height: "100%", background: "#2563EB", borderRadius: 3 }} />
-                            </div>
-                            <span style={{ fontSize: 11, color: "#6B7280", minWidth: 32 }}>{pct.toFixed(1)}%</span>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {/* سطر الإجمالي */}
-                  <tr style={{ background: "#F3F4F6", fontWeight: 700, borderTop: "2px solid #E5E7EB" }}>
-                    <td style={{ padding: "9px 14px" }} />
-                    <td style={{ padding: "9px 14px", color: "#111827" }}>الإجمالي</td>
-                    <td style={{ padding: "9px 14px", color: "#374151" }}>{sales.length}</td>
-                    <td style={{ padding: "9px 14px", color: "#2563EB", direction: "ltr", textAlign: "right" }}>{fmtNum(totalSales)}</td>
-                    <td style={{ padding: "9px 14px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(totalPaid)}</td>
-                    <td style={{ padding: "9px 14px", color: totalRemain > 0 ? "#DC2626" : "#6B7280", direction: "ltr", textAlign: "right" }}>{fmtNum(totalRemain)}</td>
-                    <td style={{ padding: "9px 14px" }} />
-                  </tr>
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <ReportPagesView
+      title="تقارير إجماليات المبيعات"
+      data={pagesData}
+      options={options}
+      from={dateFrom} to={dateTo}
+      busy={isLoading}
+      onRefresh={() => void refetch()}
+      filters={<>
+        <BarSelect label="الفترة" value={preset} onChange={(p) => { if (p !== "custom") applyPreset(p); }} options={[...PRESETS.map((x) => ({ value: x.id, label: x.label })), { value: "custom", label: "مخصصة" }]} />
+        <BarField label="من تاريخ"><DateSegmentInput value={dateFrom} onChange={(v) => { setDateFrom(v); setPreset("custom"); }} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarField label="إلى تاريخ"><DateSegmentInput value={dateTo} onChange={(v) => { setDateTo(v); setPreset("custom"); }} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarSelect label="الفرع" value={warehouseId ?? 0} onChange={(id) => setWarehouseId(Number(id) || null)} options={[{ value: 0, label: "كل الفروع" }, ...totalsWarehouses.map((w) => ({ value: w.id, label: w.name }))]} />
+        <BarSelect label="العرض" value={tab} onChange={(t) => setTab(t as typeof tab)} options={KPI_TABS.map((t) => ({ value: t.id, label: t.label }))} />
+        <div className="self-center"><BarTick label="تضمين الحركات غير المرحلة" checked={withSaved} onChange={setWithSaved} /></div>
+      </>}
+    />
   );
 }
 
@@ -1156,7 +949,9 @@ function SalesInvoicesReport() {
   const journals = [...allJournals, ...returnJournals];
 
   const [withSaved, setWithSaved] = useState(true);
-  const { data: allRows = [], isFetching, isLoading } = trpc.salesInvoices.list.useQuery(
+  // The filters run the report as they change, as every report's bar.
+  useEffect(() => { handleRun(); }, [dateFrom, dateTo, selectedWh, customerSearch, showReturns, selectedJournal, allJournals.length, returnJournals.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { data: allRows = [], isFetching, isLoading, refetch } = trpc.salesInvoices.list.useQuery(
     queryInput ?? { dateFrom, dateTo, limit: 2000 },
     { enabled: queryInput !== null }
   );
@@ -1293,375 +1088,77 @@ function SalesInvoicesReport() {
     { id: "customer",  label: "حسب العميل" },
   ];
 
+  // ─── The report as printed pages, as every report: the filters over them, a click on a document opens it ───
+  const [openDoc, setOpenDoc] = useState<number | null>(null);
+  const TYPE_NAME: Record<string, string> = { sale: "فاتورة مبيعات", return: "مردود مبيعات", quote: "عرض سعر" };
+  const pagesData = (() => {
+    if (!queryInput) return null;
+    const money = (v: string | null | undefined) => parseFloat(v ?? "0");
+    if (sortMode === "document" || displayMode === "details") {
+      const columns = [
+        { key: "n", label: "م" }, { key: "number", label: "رقم المستند" }, { key: "date", label: "التاريخ" }, { key: "type", label: "النوع" },
+        { key: "customer", label: "العميل" }, { key: "warehouse", label: "المخزن" },
+        { key: "total", label: "الإجمالي", kind: "money" }, { key: "paid", label: "المدفوع", kind: "money" }, { key: "remain", label: "المتبقي", kind: "money" },
+      ];
+      const line = (r: typeof rows[0], i: number) => ({
+        n: i + 1, number: r.invoiceNumber, date: fmtDate(r.invoiceDate), type: TYPE_NAME[r.invoiceType] ?? r.invoiceType,
+        customer: r.customerName || "—", warehouse: r.warehouseId ? (whMap[r.warehouseId] ?? `#${r.warehouseId}`) : "—",
+        total: (r.invoiceType === "return" ? -1 : 1) * money(r.total), paid: money(r.paidAmount), remain: money(r.remainingAmount), _id: r.id,
+      });
+      const out: Array<Record<string, unknown>> = [];
+      if (sortMode === "document") rows.forEach((r, i) => out.push(line(r, i)));
+      else for (const g of (sortMode === "warehouse" ? warehouseGroups : customerGroups)) {
+        out.push({ _kind: "group", n: `${sortMode === "warehouse" ? "المخزن" : "العميل"}: ${g.label}` });
+        g.items.forEach((r, i) => out.push(line(r, i)));
+        out.push({ _kind: "subtotal", _open: false, customer: `إجمالي ${g.label}`, total: g.net, paid: g.paid, remain: g.remain });
+      }
+      return { columns, rows: out, total: { customer: "الإجمالي", total: netSales, paid: totalPaid, remain: totalRemain },
+        notes: [`المبيعات ${totalSales.toLocaleString("en-US", { minimumFractionDigits: 2 })} — المردودات ${totalReturns.toLocaleString("en-US", { minimumFractionDigits: 2 })} — الصافي ${netSales.toLocaleString("en-US", { minimumFractionDigits: 2 })}`] };
+    }
+    const groups = sortMode === "warehouse" ? warehouseGroups : customerGroups;
+    return {
+      columns: [
+        { key: "label", label: sortMode === "warehouse" ? "المخزن" : "العميل" }, { key: "count", label: "عدد الفواتير", kind: "qty" },
+        { key: "sales", label: "المبيعات", kind: "money" }, { key: "returns", label: "المردودات", kind: "money" }, { key: "net", label: "الصافي", kind: "money" },
+        { key: "paid", label: "المدفوع", kind: "money" }, { key: "remain", label: "المتبقي", kind: "money" },
+      ],
+      rows: groups.map((g) => ({ label: g.label, count: g.count, sales: g.salesTotal, returns: g.returnsTotal, net: g.net, paid: g.paid, remain: g.remain, _open: false })),
+      total: { label: "الإجمالي", count: sales.length, sales: totalSales, returns: totalReturns, net: netSales, paid: totalPaid, remain: totalRemain },
+    };
+  })();
+  const journal = journals.find((j: any) => String(j.id) === selectedJournal) as any;
+  const SORTS = [{ value: "document" as SortMode, label: "حسب المستند" }, { value: "warehouse" as SortMode, label: "حسب المخزن" }, { value: "customer" as SortMode, label: "حسب العميل" }];
+  const options: Array<[string, string]> = [
+    ["من تاريخ", dateFrom], ["إلى تاريخ", dateTo], ["المخزن", selectedWh === "all" ? "الكل" : whMap[Number(selectedWh)] ?? ""],
+    ["الدفتر", journal ? journal.name : "الكل"], ["العميل", customerSearch.trim() || "الكل"],
+    ["الفرز", SORTS.find((x) => x.value === sortMode)?.label ?? ""], ["العرض", displayMode === "totals" ? "إجماليات" : "تفصيلي"],
+    ["يشمل المردودات", showReturns ? "نعم" : "لا"], ["تضمين الحركات غير المرحلة", withSaved ? "نعم" : "لا"],
+  ];
   return (
-    <div dir="rtl" style={{ display: "flex", flexDirection: "column", gap: 14, fontFamily: "'Cairo', Tahoma, sans-serif" }}>
-
-      {/* ── لوحة الفلاتر ── */}
-      <div style={{ border: "1px solid #E5E7EB", borderRadius: 12, background: "#F9FAFB", overflow: "hidden" }}>
-        {/* رأس */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", borderBottom: "1px solid #E5E7EB", background: "#fff" }}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: "#EFF6FF", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <FileText style={{ width: 16, height: 16, color: "#2563EB" }} />
-          </div>
-          <div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>تقرير فواتير ومردودات المبيعات خلال فترة</div>
-            <div style={{ fontSize: 11, color: "#9CA3AF" }}>اختر الفلاتر ونوع الفرز ثم اضغط «تشغيل التقرير»</div>
-          </div>
+    <ReportPagesView
+      title="تقرير فواتير ومردودات المبيعات خلال فترة"
+      data={pagesData}
+      options={options}
+      from={dateFrom} to={dateTo}
+      busy={loading}
+      onRefresh={() => void refetch()}
+      onRowClick={(row) => setOpenDoc(Number(row._id))}
+      filters={<>
+        <BarField label="من تاريخ"><DateSegmentInput value={dateFrom} onChange={setDateFrom} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarField label="إلى تاريخ"><DateSegmentInput value={dateTo} onChange={setDateTo} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarSelect label="المخزن" value={selectedWh} onChange={setSelectedWh} options={[{ value: "all", label: "الكل" }, ...warehouses.map((w: any) => ({ value: String(w.id), label: w.name }))]} />
+        <BarSelect label="الدفتر" value={selectedJournal} onChange={setSelectedJournal} options={[{ value: "all", label: "الكل" }, ...journals.map((j: any) => ({ value: String(j.id), label: j.name }))]} />
+        <BarField label="العميل"><input className={BAR_CONTROL} value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="اسم العميل..." /></BarField>
+        <BarSelect label="الفرز" value={sortMode} onChange={setSortMode} options={SORTS} />
+        <BarSelect label="العرض" value={displayMode} onChange={setDisplayMode} options={[{ value: "totals" as DisplayMode, label: "إجماليات" }, { value: "details" as DisplayMode, label: "تفصيلي" }]} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center">
+          <BarTick label="يشمل المردودات" checked={showReturns} onChange={setShowReturns} />
+          <BarTick label="تضمين الحركات غير المرحلة" checked={withSaved} onChange={setWithSaved} />
         </div>
-
-        {/* الصف الأول من الفلاتر */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 14, padding: "14px 16px 10px", alignItems: "flex-end" }}>
-
-          {/* من تاريخ */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={labelStyle}>من تاريخ</span>
-            <DateSegmentInput value={dateFrom} onChange={setDateFrom} standalone style={{ ...inputStyle, width: 140 }} />
-          </div>
-          {/* إلى تاريخ */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={labelStyle}>إلى تاريخ</span>
-            <DateSegmentInput value={dateTo} onChange={setDateTo} standalone style={{ ...inputStyle, width: 140 }} />
-          </div>
-          <PeriodPresets className="self-end" from={dateFrom} to={dateTo} onPick={(from, to) => { setDateFrom(from); setDateTo(to); }} />
-
-          {/* المخزن */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={labelStyle}>المخزن</span>
-            <select value={selectedWh} onChange={e => setSelectedWh(e.target.value)} style={{ ...inputStyle, width: 170, cursor: "pointer" }}>
-              <option value="all">كل المخازن</option>
-              {warehouses.map((w: any) => (
-                <option key={w.id} value={String(w.id)}>{w.name}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* دفتر المستند */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={labelStyle}>دفتر المستند</span>
-            <select value={selectedJournal} onChange={e => setSelectedJournal(e.target.value)}
-              style={{ ...inputStyle, width: 210, cursor: "pointer" }}>
-              <option value="all">كل الدفاتر</option>
-              {journals.length > 0 && (
-                <>
-                  {allJournals.length > 0 && (
-                    <optgroup label="── فواتير المبيعات ──">
-                      {allJournals.map((j: any) => (
-                        <option key={j.id} value={String(j.id)}>
-                          {j.name}{j.numberPrefix ? ` (${j.numberPrefix})` : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {returnJournals.length > 0 && (
-                    <optgroup label="── مردودات المبيعات ──">
-                      {returnJournals.map((j: any) => (
-                        <option key={j.id} value={String(j.id)}>
-                          {j.name}{j.numberPrefix ? ` (${j.numberPrefix})` : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </>
-              )}
-            </select>
-          </div>
-
-          {/* بحث بالعميل */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={labelStyle}>حسب كود / اسم العميل</span>
-            <div style={{ position: "relative" }}>
-              <Search style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", width: 13, height: 13, color: "#9CA3AF" }} />
-              <input type="text" value={customerSearch} onChange={e => setCustomerSearch(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && handleRun()}
-                placeholder="اسم أو كود العميل..."
-                style={{ ...inputStyle, width: 185, paddingRight: 28 }}
-              />
-            </div>
-          </div>
-
-          {/* إظهار المردودات */}
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", paddingBottom: 4 }}>
-            <Toggle value={showReturns} onChange={() => setShowReturns(v => !v)} label="إظهار المردودات" />
-            <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="mt-1 text-xs" />
-          </div>
-        </div>
-
-        {/* الصف الثاني: نوع الفرز + طريقة العرض + زر التشغيل */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 14, padding: "0 16px 14px", alignItems: "flex-end" }}>
-
-          {/* نوع الفرز */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={labelStyle}>نوع الفرز</span>
-            <div style={{ display: "flex", gap: 0, border: "1px solid #D1D5DB", borderRadius: 8, overflow: "hidden" }}>
-              {SORT_OPTIONS.map((opt, idx) => (
-                <button key={opt.id} onClick={() => setSortMode(opt.id)}
-                  style={{
-                    padding: "5px 14px", fontSize: 12.5, cursor: "pointer",
-                    border: "none",
-                    borderRight: idx < SORT_OPTIONS.length - 1 ? "1px solid #D1D5DB" : "none",
-                    background: sortMode === opt.id ? "#2563EB" : "#fff",
-                    color: sortMode === opt.id ? "#fff" : "#374151",
-                    fontWeight: sortMode === opt.id ? 700 : 400,
-                    fontFamily: "'Cairo', Tahoma, sans-serif",
-                    transition: "background 0.15s",
-                  }}
-                >{opt.label}</button>
-              ))}
-            </div>
-          </div>
-
-          {/* طريقة العرض — تظهر فقط عند حسب المخزن أو حسب العميل */}
-          {sortMode !== "document" && (
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <span style={labelStyle}>طريقة العرض</span>
-              <div style={{ display: "flex", gap: 0, border: "1px solid #D1D5DB", borderRadius: 8, overflow: "hidden" }}>
-                {[
-                  { id: "totals" as DisplayMode,  label: "إجماليات فقط" },
-                  { id: "details" as DisplayMode, label: "التفاصيل" },
-                ].map((opt, idx) => (
-                  <button key={opt.id} onClick={() => setDisplayMode(opt.id)}
-                    style={{
-                      padding: "5px 14px", fontSize: 12.5, cursor: "pointer",
-                      border: "none",
-                      borderRight: idx === 0 ? "1px solid #D1D5DB" : "none",
-                      background: displayMode === opt.id ? "#7C3AED" : "#fff",
-                      color: displayMode === opt.id ? "#fff" : "#374151",
-                      fontWeight: displayMode === opt.id ? 700 : 400,
-                      fontFamily: "'Cairo', Tahoma, sans-serif",
-                      transition: "background 0.15s",
-                    }}
-                  >{opt.label}</button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* زر التشغيل */}
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-            <button onClick={handleRun} disabled={loading}
-              style={{
-                padding: "7px 22px", borderRadius: 8, border: "none",
-                background: loading ? "#93C5FD" : "#2563EB",
-                color: "#fff", fontSize: 13, fontWeight: 700,
-                cursor: loading ? "not-allowed" : "pointer",
-                display: "flex", alignItems: "center", gap: 7,
-                fontFamily: "'Cairo', Tahoma, sans-serif",
-                boxShadow: "0 1px 4px rgba(37,99,235,.25)",
-              }}
-            >
-              {loading
-                ? <RefreshCw style={{ width: 14, height: 14, animation: "spin 1s linear infinite" }} />
-                : <Activity style={{ width: 14, height: 14 }} />}
-              {loading ? "جاري التحميل..." : "تشغيل التقرير"}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── حالة ما قبل التشغيل ── */}
-      {!hasRun && (
-        <div style={{ textAlign: "center", padding: "52px 20px", border: "2px dashed #E5E7EB", borderRadius: 12, color: "#9CA3AF", background: "#FAFAFA" }}>
-          <Filter style={{ width: 36, height: 36, margin: "0 auto 10px", opacity: 0.3 }} />
-          <div style={{ fontSize: 14, fontWeight: 600 }}>اختر الفلاتر واضغط «تشغيل التقرير» لعرض النتائج</div>
-        </div>
-      )}
-
-      {/* ── نتائج: بطاقات الإجماليات (تظهر دائماً بعد التشغيل) ── */}
-      {hasRun && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10 }}>
-          {[
-            { label: "إجمالي المبيعات",  value: fmtNum(totalSales),   icon: TrendingUp,  color: "#059669", bg: "#ECFDF5", sub: `${sales.length} فاتورة` },
-            { label: "إجمالي المرتجعات", value: fmtNum(totalReturns), icon: RotateCcw,   color: "#DC2626", bg: "#FEF2F2", sub: `${returns.length} مردود` },
-            { label: "صافي المبيعات",    value: fmtNum(netSales),     icon: BarChart3,   color: "#2563EB", bg: "#EFF6FF", sub: "مبيعات − مرتجعات" },
-            { label: "المحصَّل",          value: fmtNum(totalPaid),    icon: CheckCircle, color: "#059669", bg: "#ECFDF5", sub: "مبالغ مدفوعة" },
-            { label: "المتبقي",           value: fmtNum(totalRemain),  icon: Clock,       color: totalRemain > 0 ? "#D97706" : "#6B7280", bg: totalRemain > 0 ? "#FFFBEB" : "#F9FAFB", sub: "غير محصَّل" },
-          ].map(k => (
-            <div key={k.label} style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #E5E7EB", background: k.bg, display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ width: 34, height: 34, borderRadius: 8, background: `${k.color}20`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <k.icon style={{ width: 16, height: 16, color: k.color }} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 10.5, color: "#6B7280" }}>{k.label}</div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: k.color, direction: "ltr", textAlign: "right" }}>{loading ? "..." : k.value}</div>
-                <div style={{ fontSize: 10, color: "#9CA3AF" }}>{k.sub}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ══════════════════════════════════════════════════════════════
-          ── عرض: حسب المستند (القائمة المعتادة) ──
-      ══════════════════════════════════════════════════════════════ */}
-      {hasRun && sortMode === "document" && (
-        <div style={{ border: "1px solid #E5E7EB", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", borderBottom: "1px solid #E5E7EB", background: "#F9FAFB" }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>الحركات حسب المستند ({rows.length})</span>
-            <span style={{ fontSize: 11, color: "#9CA3AF" }}>{dateFrom} — {dateTo}</span>
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 800 }}>
-              <thead>
-                <tr>{["#","رقم المستند","التاريخ","النوع","العميل","المخزن","الإجمالي","المدفوع","المتبقي"].map(h => <th key={h} style={thStyle}>{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {loading
-                  ? <tr><td colSpan={9} style={{ textAlign: "center", padding: 36, color: "#9CA3AF" }}>جاري التحميل...</td></tr>
-                  : rows.length === 0
-                    ? <tr><td colSpan={9} style={{ textAlign: "center", padding: 40, color: "#9CA3AF" }}><FileText style={{ width: 28, height: 28, opacity: 0.15, display: "block", margin: "0 auto 6px" }} />لا توجد حركات</td></tr>
-                    : rows.map((r, i) => <InvoiceRow key={r.id} r={r} i={i} />)
-                }
-              </tbody>
-              {rows.length > 0 && !loading && (
-                <tfoot>
-                  <tr style={{ background: "#F3F4F6", fontWeight: 700, borderTop: "2px solid #E5E7EB" }}>
-                    <td colSpan={5} style={{ padding: "9px 12px", color: "#111827" }}>الإجمالي — {rows.length} حركة ({sales.length} مبيعات, {returns.length} مردودات)</td>
-                    <td style={{ padding: "9px 12px" }} />
-                    <td style={{ padding: "9px 12px", color: "#2563EB", direction: "ltr", textAlign: "right" }}>{fmtNum(totalSales)}</td>
-                    <td style={{ padding: "9px 12px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(totalPaid)}</td>
-                    <td style={{ padding: "9px 12px", color: totalRemain > 0 ? "#D97706" : "#9CA3AF", direction: "ltr", textAlign: "right" }}>{fmtNum(totalRemain)}</td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════════════════════════════════════════════════
-          ── عرض: حسب المخزن أو العميل ──
-      ══════════════════════════════════════════════════════════════ */}
-      {hasRun && (sortMode === "warehouse" || sortMode === "customer") && (() => {
-        const groups = sortMode === "warehouse" ? warehouseGroups : customerGroups;
-        const groupLabel = sortMode === "warehouse" ? "المخزن" : "العميل";
-        const colSpanDetails = 9;
-
-        if (loading) return (
-          <div style={{ textAlign: "center", padding: 36, color: "#9CA3AF", border: "1px solid #E5E7EB", borderRadius: 10, background: "#fff" }}>جاري التحميل...</div>
-        );
-        if (groups.length === 0) return (
-          <div style={{ textAlign: "center", padding: 40, color: "#9CA3AF", border: "1px solid #E5E7EB", borderRadius: 10, background: "#fff" }}>لا توجد بيانات</div>
-        );
-
-        /* ─ إجماليات فقط ─ */
-        if (displayMode === "totals") {
-          return (
-            <div style={{ border: "1px solid #E5E7EB", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", borderBottom: "1px solid #E5E7EB", background: "#F9FAFB" }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>إجماليات المبيعات {sortMode === "warehouse" ? "حسب المخزن" : "حسب العميل"}</span>
-                <span style={{ fontSize: 11, color: "#9CA3AF" }}>{groups.length} {groupLabel}</span>
-              </div>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
-                  <thead>
-                    <tr>
-                      {["#", groupLabel, "عدد الفواتير", "إجمالي المبيعات", "المرتجعات", "صافي المبيعات", "المحصَّل", "المتبقي", "النسبة"].map(h => <th key={h} style={thStyle}>{h}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {groups.map((g, i) => {
-                      const pct = totalSales > 0 ? (g.salesTotal / totalSales) * 100 : 0;
-                      return (
-                        <tr key={g.key} style={{ borderBottom: "1px solid #F3F4F6", background: i % 2 === 0 ? "#fff" : "#FAFAFA" }}
-                          onMouseEnter={e => (e.currentTarget.style.background = "#EFF6FF")}
-                          onMouseLeave={e => (e.currentTarget.style.background = i % 2 === 0 ? "#fff" : "#FAFAFA")}
-                        >
-                          <td style={{ padding: "8px 12px", color: "#9CA3AF", fontSize: 11 }}>{i+1}</td>
-                          <td style={{ padding: "8px 12px", fontWeight: 700, color: "#374151" }}>{g.label}</td>
-                          <td style={{ padding: "8px 12px", color: "#6B7280" }}>{g.count}</td>
-                          <td style={{ padding: "8px 12px", color: "#2563EB", fontWeight: 700, direction: "ltr", textAlign: "right" }}>{fmtNum(g.salesTotal)}</td>
-                          <td style={{ padding: "8px 12px", color: "#DC2626", direction: "ltr", textAlign: "right" }}>{fmtNum(g.returnsTotal)}</td>
-                          <td style={{ padding: "8px 12px", color: "#059669", fontWeight: 700, direction: "ltr", textAlign: "right" }}>{fmtNum(g.net)}</td>
-                          <td style={{ padding: "8px 12px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(g.paid)}</td>
-                          <td style={{ padding: "8px 12px", color: g.remain > 0 ? "#D97706" : "#9CA3AF", direction: "ltr", textAlign: "right" }}>{fmtNum(g.remain)}</td>
-                          <td style={{ padding: "8px 12px", minWidth: 120 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <div style={{ flex: 1, height: 6, borderRadius: 3, background: "#E5E7EB", overflow: "hidden" }}>
-                                <div style={{ width: `${pct}%`, height: "100%", background: "#2563EB", borderRadius: 3 }} />
-                              </div>
-                              <span style={{ fontSize: 11, color: "#6B7280", minWidth: 34 }}>{pct.toFixed(1)}%</span>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr style={{ background: "#F3F4F6", fontWeight: 700, borderTop: "2px solid #E5E7EB" }}>
-                      <td colSpan={2} style={{ padding: "9px 12px", color: "#111827" }}>الإجمالي ({groups.length} {groupLabel})</td>
-                      <td style={{ padding: "9px 12px", color: "#374151" }}>{sales.length}</td>
-                      <td style={{ padding: "9px 12px", color: "#2563EB", direction: "ltr", textAlign: "right" }}>{fmtNum(totalSales)}</td>
-                      <td style={{ padding: "9px 12px", color: "#DC2626", direction: "ltr", textAlign: "right" }}>{fmtNum(totalReturns)}</td>
-                      <td style={{ padding: "9px 12px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(netSales)}</td>
-                      <td style={{ padding: "9px 12px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(totalPaid)}</td>
-                      <td style={{ padding: "9px 12px", color: totalRemain > 0 ? "#D97706" : "#9CA3AF", direction: "ltr", textAlign: "right" }}>{fmtNum(totalRemain)}</td>
-                      <td style={{ padding: "9px 12px" }} />
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-          );
-        }
-
-        /* ─ التفاصيل ─ */
-        return (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {groups.map(g => (
-              <div key={g.key} style={{ border: "1px solid #E5E7EB", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
-                {/* رأس المجموعة */}
-                <div style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  padding: "9px 14px", background: "linear-gradient(to left, #EFF6FF, #F0FDF4)",
-                  borderBottom: "1px solid #BFDBFE",
-                }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <div style={{ width: 28, height: 28, borderRadius: 7, background: "#2563EB", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      {sortMode === "warehouse"
-                        ? <DollarSign style={{ width: 13, height: 13, color: "#fff" }} />
-                        : <Users style={{ width: 13, height: 13, color: "#fff" }} />}
-                    </div>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "#1E40AF" }}>{g.label}</span>
-                    <span style={{ fontSize: 11, color: "#6B7280" }}>({g.items.length} حركة · {g.count} فاتورة مبيعات)</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 16, fontSize: 12 }}>
-                    <span style={{ color: "#059669", fontWeight: 700 }}>صافي: <span style={{ direction: "ltr", display: "inline-block" }}>{fmtNum(g.net)}</span></span>
-                    {g.remain > 0 && <span style={{ color: "#D97706" }}>متبقي: <span style={{ direction: "ltr", display: "inline-block" }}>{fmtNum(g.remain)}</span></span>}
-                  </div>
-                </div>
-                {/* صفوف التفاصيل */}
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 800 }}>
-                    <thead>
-                      <tr>{["#","رقم المستند","التاريخ","النوع","العميل","المخزن","الإجمالي","المدفوع","المتبقي"].map(h => <th key={h} style={{ ...thStyle, background: "#F8FAFF" }}>{h}</th>)}</tr>
-                    </thead>
-                    <tbody>
-                      {g.items.map((r, i) => <InvoiceRow key={r.id} r={r} i={i} />)}
-                    </tbody>
-                    <tfoot>
-                      <tr style={{ background: "#F3F4F6", fontWeight: 700, borderTop: "2px solid #BFDBFE" }}>
-                        <td colSpan={5} style={{ padding: "7px 12px", color: "#374151", fontSize: 12 }}>إجمالي {g.label} — {g.items.length} حركة</td>
-                        <td style={{ padding: "7px 12px" }} />
-                        <td style={{ padding: "7px 12px", color: "#2563EB", direction: "ltr", textAlign: "right" }}>{fmtNum(g.salesTotal)}</td>
-                        <td style={{ padding: "7px 12px", color: "#059669", direction: "ltr", textAlign: "right" }}>{fmtNum(g.paid)}</td>
-                        <td style={{ padding: "7px 12px", color: g.remain > 0 ? "#D97706" : "#9CA3AF", direction: "ltr", textAlign: "right" }}>{fmtNum(g.remain)}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-            ))}
-            {/* إجمالي كلي */}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 24, padding: "10px 16px", background: "#1E3A5F", borderRadius: 10, color: "#fff", fontSize: 13 }}>
-              <span>الإجمالي الكلي:</span>
-              <span style={{ fontWeight: 800 }}>مبيعات: {fmtNum(totalSales)}</span>
-              <span style={{ color: "#FCA5A5" }}>مرتجعات: {fmtNum(totalReturns)}</span>
-              <span style={{ color: "#6EE7B7", fontWeight: 800 }}>الصافي: {fmtNum(netSales)}</span>
-            </div>
-          </div>
-        );
-      })()}
-    </div>
+      </>}
+    >
+      {openDoc && <DocumentPrintWindow doc={{ kind: "sale", id: openDoc }} onClose={() => setOpenDoc(null)} />}
+    </ReportPagesView>
   );
 }
 
