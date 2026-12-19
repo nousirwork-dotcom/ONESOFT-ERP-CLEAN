@@ -119,11 +119,13 @@ export const journalRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { lines, entryDate, id: replacedId, journalId, status, ...rest } = input;
 
-      // 1) المدين = الدائن
-      const totalD = lines.reduce((s, l) => s + parseFloat(l.debit  ?? '0'), 0);
-      const totalC = lines.reduce((s, l) => s + parseFloat(l.credit ?? '0'), 0);
-      if (Math.abs(totalD - totalC) > 0.001)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن حفظ القيد: المدين لا يساوي الدائن' });
+      // 1) المدين = الدائن، بالهللة: كل سطر يُقرَّب للهللة، ولا يُقبل فرق ولو هللة واحدة.
+      const halalas = (value: string | undefined) => Math.round((parseFloat(value ?? '0') || 0) * 100);
+      for (const line of lines) { line.debit = (halalas(line.debit) / 100).toFixed(2); line.credit = (halalas(line.credit) / 100).toFixed(2); }
+      const totalD = lines.reduce((s, l) => s + halalas(l.debit), 0);
+      const totalC = lines.reduce((s, l) => s + halalas(l.credit), 0);
+      if (totalD !== totalC)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `لا يمكن حفظ القيد: المدين لا يساوي الدائن (الفرق ${((totalD - totalC) / 100).toFixed(2)})` });
 
       // 1-b) A line's tax: its own line, of the right amount, on the same side, and never taxed again.
       await assertLineTaxes(ctx.user.orgId, lines);

@@ -1919,7 +1919,9 @@ async function main() {
       await is(tabbyAcc, 380, 0, 'Tabby before posting'); await is(boxAcc, box.instant + 120, box.posted, 'the box takes the cash part only'); await is(costAcc, 0, 0, 'no cost before posting');
       await caller.posting.postSalesInvoice({ invoiceId: Number(sold.id) });
       await is(tabbyAcc, 0, 380, 'Tabby after posting'); await is(boxAcc, box.instant, box.posted + 120, 'the box after posting');
-      await is(costAcc, 0, 2 * avg, 'cost of sales after posting'); await is(stockAcc, 0, stockNow - 2 * avg, 'stock goes down by the cost');
+      // Entries are kept to the halala: the cost of 2 × 96.6667 is 193.33.
+      const costPosted = Math.round(2 * avg * 100) / 100;
+      await is(costAcc, 0, costPosted, 'cost of sales after posting'); await is(stockAcc, 0, stockNow - costPosted, 'stock goes down by the cost');
 
       // The family reads the same from any of its documents: the invoice, its entry, its voucher and the cost entry.
       const family = await caller.documentTools.related({ kind: 'sales', id: Number(sold.id) });

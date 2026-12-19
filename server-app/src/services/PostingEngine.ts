@@ -637,15 +637,21 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
  * Money is kept to the halala: an invoice saved with a line tax of 16.905 (three decimals) left its entry half a
  * halala out (355.005 of revenue and tax against 355.00 collected), and the trial balance a halala apart. Each line is
  * rounded to the halala; what rounding leaves (never more than a few halalas) goes on the largest credit line, the
- * revenue, so the cash or the customer stays what was paid and the tax what the invoice shows.
+ * revenue, so the cash or the customer stays what was paid and the tax what the invoice shows. A purchase gives the
+ * line to take it (`onto`, its purchases or stock line), so the supplier stays owed what the invoice says.
  */
-function toHalala<T extends { debit: string; credit: string }>(lines: T[]): T[] {
+export function toHalala<T extends { debit: string; credit: string }>(lines: T[], onto?: number): T[] {
   const rounded = lines.map((line) => ({ ...line, debit: round2(Number(line.debit)).toFixed(4), credit: round2(Number(line.credit)).toFixed(4) }));
   const left = round2(rounded.reduce((s, l) => s + Number(l.debit), 0) - rounded.reduce((s, l) => s + Number(l.credit), 0));
   if (left !== 0 && Math.abs(left) <= 0.05) {
-    let at = -1;
-    rounded.forEach((line, i) => { if (Number(line.credit) > 0 && (at < 0 || Number(line.credit) > Number(rounded[at].credit))) at = i; });
-    if (at >= 0) rounded[at] = { ...rounded[at], credit: round2(Number(rounded[at].credit) + left).toFixed(4) };
+    let at = onto !== undefined && onto >= 0 && onto < rounded.length ? onto : -1;
+    if (at < 0) rounded.forEach((line, i) => { if (Number(line.credit) > 0 && (at < 0 || Number(line.credit) > Number(rounded[at].credit))) at = i; });
+    if (at >= 0) {
+      const line = rounded[at];
+      rounded[at] = Number(line.credit) > 0
+        ? { ...line, credit: round2(Number(line.credit) + left).toFixed(4) }
+        : { ...line, debit: round2(Number(line.debit) - left).toFixed(4) };
+    }
   }
   return rounded;
 }
@@ -753,6 +759,9 @@ export async function buildPurchaseInvoiceLines(
     }
   }
 
+  // To the halala, the rounding on the purchases line (the first).
+  const halala = toHalala(lines, 0);
+  lines.splice(0, lines.length, ...halala);
   const totalDebit = lines.reduce((s, l) => s + Number(l.debit), 0);
   const totalCredit = lines.reduce((s, l) => s + Number(l.credit), 0);
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.001;
@@ -788,9 +797,16 @@ export async function insertJournalEntry(opts: {
   const reserved = opts.journalId
     ? await reserveDocumentNumber(opts.journalId, opts.orgId, client)
     : null;
+  // Every entry the program writes is kept to the halala and balanced to the halala: a fraction left by a
+  // document's amounts goes on its largest credit line, and what still differs is refused, never written.
+  opts = { ...opts, lines: toHalala(opts.lines) };
+  const cents = (value: string) => Math.round(Number(value) * 100);
+  const debitCents = opts.lines.reduce((s, l) => s + cents(l.debit), 0);
+  const creditCents = opts.lines.reduce((s, l) => s + cents(l.credit), 0);
+  if (debitCents !== creditCents) throw new Error(`لا يمكن ترحيل القيد: المدين لا يساوي الدائن (الفرق ${((debitCents - creditCents) / 100).toFixed(2)})`);
   const entryNumber = reserved?.number ?? await nextEntryNumber(opts.orgId, opts.tx);
-  const totalDebit  = opts.lines.reduce((s, l) => s + Number(l.debit),  0);
-  const totalCredit = opts.lines.reduce((s, l) => s + Number(l.credit), 0);
+  const totalDebit  = debitCents / 100;
+  const totalCredit = creditCents / 100;
 
   const [entry] = await client.insert(journalEntries).values({
     orgId:           opts.orgId,

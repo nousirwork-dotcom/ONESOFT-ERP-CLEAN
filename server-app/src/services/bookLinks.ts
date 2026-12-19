@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { bookTable } from '../../../client-app/src/shared/lib/bookLinks.js';
 import { chartOfAccounts, documentJournals, paymentMethods, pendingAccountMovements, purchaseInvoices, salesInvoices } from '../schema.js';
 import {
-  buildPurchaseInvoiceLines, buildSalesPostingLines, paymentNames, paymentsOf, resolveDocTypeAccounts, resolveDocTypeAccountsByJournal, tableOf, WHOLE_PAYMENT,
+  buildPurchaseInvoiceLines, buildSalesPostingLines, paymentNames, paymentsOf, resolveDocTypeAccounts, resolveDocTypeAccountsByJournal, tableOf, toHalala, WHOLE_PAYMENT,
   type AccountLinkConfig, type DbClient, type PaymentTypesConfig, type PostingLine,
 } from './PostingEngine.js';
 import { inBaseCurrency } from './baseCurrency.js';
@@ -92,7 +92,8 @@ export async function purchaseEntry(tx: DbClient, stored: PurchaseInvoice, book:
       description: `${part.description}${isReturn ? ' (مردود)' : ''} - ${invoice.invoiceNumber}`,
     };
   });
-  return { lines, problems };
+  // To the halala, as sales are (PostingEngine.toHalala): the rounding goes on the purchases line.
+  return { lines: toHalala(lines, found.findIndex((part) => part.codes === PURCHASES)), problems };
 }
 
 /** Refuses an entry that is not complete, naming the book and what it lacks. */
