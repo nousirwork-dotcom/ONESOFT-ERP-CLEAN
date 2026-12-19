@@ -45,7 +45,7 @@ export const accountingRouter = router({
       const native = !!warehouseId && !!shown && await branchCurrency(db, orgId, warehouseId) === shown.code;
       const rate = shown && !native ? Number(shown.exchangeRate) : 1;
 
-      const [accounts, allLines, pendingLines, books] = await Promise.all([
+      const [accounts, branchLines, books] = await Promise.all([
         db.select({
           id:                 chartOfAccounts.id,
           code:               chartOfAccounts.code,
@@ -61,37 +61,14 @@ export const accountingRouter = router({
         }).from(chartOfAccounts)
           .where(eq(chartOfAccounts.orgId, ctx.user.orgId))
           .orderBy(asc(chartOfAccounts.code)),
-        warehouseId ? branchMovements(db, orgId, warehouseId, native, input.postedOnly) : db.select({
-          entryKey:  sql<string>`'e' || ${journalEntries.id}`,
-          accountId: journalEntryLines.accountId,
-          debit:     journalEntryLines.debit,
-          credit:    journalEntryLines.credit,
-          entryDate: journalEntries.entryDate,
-          source:    journalEntries.sourceDocType,
-        }).from(journalEntryLines)
-          .innerJoin(journalEntries, and(
-            eq(journalEntries.id, journalEntryLines.entryId),
-            eq(journalEntries.status, 'posted'),
-            eq(journalEntries.orgId, ctx.user.orgId),
-          ))
-          .where(eq(journalEntryLines.orgId, ctx.user.orgId)),
-        warehouseId || input.postedOnly ? [] : db.select({
-          entryKey: sql<string>`${pendingAccountMovements.sourceDocType} || ${pendingAccountMovements.sourceDocId}`,
-          accountId: pendingAccountMovements.accountId,
-          debit: pendingAccountMovements.debit,
-          credit: pendingAccountMovements.credit,
-          entryDate: pendingAccountMovements.movementDate,
-        }).from(pendingAccountMovements).where(and(
-          eq(pendingAccountMovements.orgId, ctx.user.orgId),
-          eq(pendingAccountMovements.status, 'unposted'),
-        )),
+        warehouseId ? branchMovements(db, orgId, warehouseId, native, input.postedOnly) : [],
         db.select({ cashAccountId: documentJournals.cashAccountId }).from(documentJournals).where(eq(documentJournals.orgId, ctx.user.orgId)),
       ]);
 
       // What each account brought into cash (or took out of it): the other side
       // of the period's entries that touch a safe or a bank.
       const cashIds = cashAccountIds(accounts, books.flatMap(b => b.cashAccountId ?? []));
-      const inPeriod = [...allLines, ...pendingLines].filter(l => (!fromDate || l.entryDate >= fromDate) && (!toDate || l.entryDate <= endOfDay(toDate)));
+      const inPeriod = branchLines.filter(l => (!fromDate || l.entryDate >= fromDate) && (!toDate || l.entryDate <= endOfDay(toDate)));
       const cashEntries = new Set(inPeriod.filter(l => l.accountId && cashIds.has(l.accountId)).map(l => l.entryKey));
       const cashFlow = new Map<number, number>();
       for (const l of inPeriod) {
@@ -102,19 +79,49 @@ export const accountingRouter = router({
       type Agg = { priorD: number; priorC: number; moveD: number; moveC: number };
       const agg = new Map<number, Agg>();
 
+      // The whole organization is summed in the database, not line by line here: an account's
+      // amounts before the period and in it, and its share of the entries that touch cash.
+      if (!warehouseId) {
+        const from = fromDate ? sql`${fromDate.toISOString()}::timestamp` : null;
+        const to = toDate ? sql`${endOfDay(toDate).toISOString()}::timestamp` : null;
+        const within = sql`(${from ? sql`date >= ${from}` : sql`true`} AND ${to ? sql`date <= ${to}` : sql`true`})`;
+        const cash = cashIds.size ? sql`account_id IN (${sql.join([...cashIds].map(id => sql`${id}`), sql`, `)})` : sql`false`;
+        const { rows } = await db.execute(sql`
+          WITH lines AS (
+            SELECT 'e' || e.id AS entry, l.account_id, l.debit, l.credit, e.entry_date AS date, e.source_doc_type IS NOT DISTINCT FROM ${YEAR_CLOSING} AS closing
+            FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.org_id = ${orgId} AND e.status = 'posted'
+            WHERE l.org_id = ${orgId}
+            UNION ALL
+            SELECT source_doc_type || source_doc_id, account_id, debit, credit, movement_date, false
+            FROM pending_account_movements WHERE org_id = ${orgId} AND status = 'unposted' AND ${!input.postedOnly}
+          ), through_cash AS (SELECT DISTINCT entry FROM lines WHERE ${cash} AND ${within})
+          -- A closed year still shows its own revenue and expenses; the closing entry counts from the next year on.
+          SELECT account_id, COALESCE(bool_or(counts), false) AS seen,
+                 sum(debit) FILTER (WHERE counts AND prior) AS prior_d, sum(credit) FILTER (WHERE counts AND prior) AS prior_c,
+                 sum(debit) FILTER (WHERE counts AND within) AS move_d, sum(credit) FILTER (WHERE counts AND within) AS move_c,
+                 sum(credit - debit) FILTER (WHERE within AND via_cash) AS cash
+          FROM (SELECT l.account_id, l.debit, l.credit, ${within} AS within, ${from ? sql`date < ${from}` : sql`false`} AS prior,
+                       NOT (closing AND ${from ? sql`date >= ${from}` : sql`false`}) AS counts, t.entry IS NOT NULL AS via_cash
+                FROM lines l LEFT JOIN through_cash t ON t.entry = l.entry WHERE l.account_id IS NOT NULL) x
+          GROUP BY account_id
+        `) as unknown as { rows: Array<Record<string, string | boolean | null>> };
+        for (const row of rows) {
+          const id = Number(row.account_id);
+          if (row.seen) agg.set(id, { priorD: Number(row.prior_d ?? 0), priorC: Number(row.prior_c ?? 0), moveD: Number(row.move_d ?? 0), moveC: Number(row.move_c ?? 0) });
+          if (row.cash !== null && !cashIds.has(id)) cashFlow.set(id, Number(row.cash));
+        }
+      }
+
       // Closing entries belong to no branch, so a branch's profit of closed years
       // is moved to retained earnings here.
       const closings = warehouseId && fromDate ? await closedYears(db, orgId) : [];
       const profitAccounts = new Set(accounts.filter(a => (PROFIT_TYPES as readonly string[]).includes(a.accountType)).map(a => a.id));
-      for (const ln of allLines) {
+      for (const ln of branchLines) {
         if (ln.accountId && closings.length && ln.entryDate < fromDate! && profitAccounts.has(ln.accountId)) {
           const closing = closings.find(c => endOfDay(new Date(c.end)) >= ln.entryDate && new Date(c.end) < fromDate!);
           if (closing) ln.accountId = closing.retainedAccountId;
         }
         if (!ln.accountId) continue;
-        // A closed year still shows its own revenue and expenses; the closing
-        // entry counts from the next year on.
-        if ('source' in ln && ln.source === YEAR_CLOSING && fromDate && ln.entryDate >= fromDate) continue;
         const d  = parseFloat(ln.debit  ?? '0');
         const cr = parseFloat(ln.credit ?? '0');
         const dt = ln.entryDate;
@@ -128,20 +135,6 @@ export const accountingRouter = router({
         const a = agg.get(ln.accountId)!;
         if (isPrior)         { a.priorD += d; a.priorC += cr; }
         else if (isInPeriod) { a.moveD  += d; a.moveC  += cr; }
-      }
-      for (const ln of pendingLines) {
-        if (!ln.accountId) continue;
-        const d = parseFloat(ln.debit ?? '0');
-        const cr = parseFloat(ln.credit ?? '0');
-        const dt = ln.entryDate;
-        const isPrior = fromDate ? dt < fromDate : false;
-        const isInPeriod = fromDate
-          ? dt >= fromDate && (!toDate || dt <= endOfDay(toDate))
-          : (!toDate || dt <= endOfDay(toDate));
-        if (!agg.has(ln.accountId)) agg.set(ln.accountId, { priorD: 0, priorC: 0, moveD: 0, moveC: 0 });
-        const a = agg.get(ln.accountId)!;
-        if (isPrior) { a.priorD += d; a.priorC += cr; }
-        else if (isInPeriod) { a.moveD += d; a.moveC += cr; }
       }
 
       // A stopped account still shows while it has amounts.

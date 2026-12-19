@@ -71,6 +71,8 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const pct = (part: number, whole: number) => (Math.abs(whole) < 0.005 ? null : r2((part / whole) * 100));
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+/** One collator for every sort: localeCompare looks its rules up again at each comparison, seconds over 30,000 rows. */
+const byArabic = new Intl.Collator('ar').compare;
 
 const DOC_TYPES: Record<string, string> = {
   sale: 'فاتورة مبيعات', return: 'مردود مبيعات', credit_note: 'إشعار دائن', debit_note: 'إشعار مدين', order: 'أمر بيع', quote: 'عرض سعر',
@@ -129,11 +131,11 @@ function grouped(rows: Row[], keyOf: ((row: Row) => string) | null, labelKey: st
   if (!keyOf) return rows;
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = keyOf(row) || '—';
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    const key = keyOf(row) || '—'; const own = groups.get(key);
+    if (own) own.push(row); else groups.set(key, [row]);
   }
   const out: Row[] = [];
-  for (const [key, members] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'ar'))) {
+  for (const [key, members] of [...groups.entries()].sort(([a], [b]) => byArabic(a, b))) {
     out.push({ _kind: 'group', [labelKey]: key });
     out.push(...members);
     out.push({ ...totalOf(members, sumKeys, { [labelKey]: `إجمالي ${key} (${members.length})` }), _kind: 'subtotal' });
@@ -158,6 +160,15 @@ const SALES_DIMENSIONS: Record<string, string> = {
   book: 'دفتر المبيعات', document: 'المستند', day: 'اليوم', month: 'الشهر',
 };
 
+/** The saved invoices and returns a sales report takes. */
+const salesWhere = (orgId: number, i: Input, scope: number[] | null, types: string[]) => sql`
+      s.org_id = ${orgId} AND s.status NOT IN ('draft', 'cancelled')
+      AND s.invoice_type::text IN (${sql.join(types.map((t) => sql`${t}`), sql`, `)})
+      AND (s.is_posted OR ${i.includeUnposted}) ${salesFilters(i)}
+      AND ${period(sql`s.invoice_date`, i.fromDate, i.toDate)}
+      AND ${inScope(sql`s.warehouse_id`, scope)}
+      ${i.partyId ? sql`AND s.customer_id = ${i.partyId}` : sql``}`;
+
 /** One row per sales line of a saved invoice or return, in the base currency. */
 async function salesLines(orgId: number, i: Input, scope: number[] | null, types = ['sale', 'return']) {
   return rowsOf(await db.execute(sql`
@@ -176,12 +187,7 @@ async function salesLines(orgId: number, i: Input, scope: number[] | null, types
     LEFT JOIN document_journals j ON j.id = s.journal_id
     LEFT JOIN products p ON p.id = it.product_id
     LEFT JOIN product_groups g ON g.id = p.group_id
-    WHERE s.org_id = ${orgId} AND s.status NOT IN ('draft', 'cancelled')
-      AND s.invoice_type::text IN (${sql.join(types.map((t) => sql`${t}`), sql`, `)})
-      AND (s.is_posted OR ${i.includeUnposted}) ${salesFilters(i)}
-      AND ${period(sql`s.invoice_date`, i.fromDate, i.toDate)}
-      AND ${inScope(sql`s.warehouse_id`, scope)}
-      ${i.partyId ? sql`AND s.customer_id = ${i.partyId}` : sql``}
+    WHERE ${salesWhere(orgId, i, scope, types)}
     ORDER BY s.invoice_date, s.id, it.sort_order, it.id
   `));
 }
@@ -202,23 +208,41 @@ function dimensionOf(groupBy: string, row: Record<string, unknown>) {
   }
 }
 
+/** What each grouping is keyed by, as the label it shows. */
+const SALES_KEYS: Record<string, SQL> = {
+  none: sql`'الإجمالي'::text`, customer: sql`COALESCE(c.name, NULLIF(s.customer_name, ''), 'عميل نقدي')`, user: sql`COALESCE(u.name, '—')`,
+  product: sql`btrim(COALESCE(p.code, it.product_code, '') || ' ' || COALESCE(p.name, it.product_name, ''))`, group: sql`COALESCE(g.name, 'بدون مجموعة')`,
+  branch: sql`COALESCE(w.name, '—')`, book: sql`COALESCE(j.name, '—')`, document: sql`s.invoice_number || ' — ' || to_char(s.invoice_date, 'YYYY-MM-DD')`,
+  day: sql`to_char(s.invoice_date, 'YYYY-MM-DD')`, month: sql`to_char(s.invoice_date, 'YYYY-MM')`,
+};
+
+/** Summed in the database: two years of a shop are a hundred thousand lines, too many to bring here to add. */
 async function salesSummary(orgId: number, i: Input, scope: number[] | null): Promise<Result> {
   const groupBy = i.groupBy && SALES_DIMENSIONS[i.groupBy] ? i.groupBy : 'none';
   const withReturns = !i.flags.includes('noReturns');
-  const lines = await salesLines(orgId, i, scope, withReturns ? ['sale', 'return'] : ['sale']);
-  const acc = new Map<string, { docs: Set<number>; qty: number; sNet: number; sTax: number; sGross: number; rNet: number; rGross: number }>();
-  for (const l of lines) {
-    const key = dimensionOf(groupBy, l);
-    const a = acc.get(key) ?? { docs: new Set<number>(), qty: 0, sNet: 0, sTax: 0, sGross: 0, rNet: 0, rGross: 0 };
-    a.docs.add(num(l.doc_id));
-    if (l.type === 'return') { a.qty -= num(l.quantity); a.rNet += num(l.net); a.rGross += num(l.gross); a.sTax -= num(l.tax); }
-    else { a.qty += num(l.quantity); a.sNet += num(l.net); a.sTax += num(l.tax); a.sGross += num(l.gross); }
-    acc.set(key, a);
-  }
-  const rows: Row[] = [...acc.entries()].sort(([a], [b]) => a.localeCompare(b, 'ar')).map(([key, a]) => ({
-    label: key, docs: a.docs.size, qty: r4(a.qty), sNet: r2(a.sNet), sTax: r2(a.sTax), sGross: r2(a.sGross),
-    rNet: r2(a.rNet), rGross: r2(a.rGross), net: r2(a.sNet - a.rNet), netGross: r2(a.sGross - a.rGross),
-  }));
+  const back = sql`(s.invoice_type = 'return')`;
+  const net = sql`COALESCE(s.base_rate, 1) * (it.total - COALESCE(it.tax_amount, 0))`;
+  const tax = sql`COALESCE(s.base_rate, 1) * COALESCE(it.tax_amount, 0)`;
+  const gross = sql`COALESCE(s.base_rate, 1) * it.total`;
+  const sums = rowsOf(await db.execute(sql`
+    SELECT ${SALES_KEYS[groupBy]} AS label, count(DISTINCT s.id) AS docs, sum(CASE WHEN ${back} THEN -it.quantity ELSE it.quantity END) AS qty,
+           sum(${net}) FILTER (WHERE NOT ${back}) AS s_net, sum(CASE WHEN ${back} THEN -(${tax}) ELSE ${tax} END) AS s_tax, sum(${gross}) FILTER (WHERE NOT ${back}) AS s_gross,
+           sum(${net}) FILTER (WHERE ${back}) AS r_net, sum(${gross}) FILTER (WHERE ${back}) AS r_gross
+    FROM sales_invoices s
+    JOIN sales_invoice_items it ON it.invoice_id = s.id
+    LEFT JOIN customers c ON c.id = s.customer_id
+    LEFT JOIN warehouses w ON w.id = s.warehouse_id
+    LEFT JOIN users u ON u.id = COALESCE(s.seller_user_id, s.user_id)
+    LEFT JOIN document_journals j ON j.id = s.journal_id
+    LEFT JOIN products p ON p.id = it.product_id
+    LEFT JOIN product_groups g ON g.id = p.group_id
+    WHERE ${salesWhere(orgId, i, scope, withReturns ? ['sale', 'return'] : ['sale'])}
+    GROUP BY 1
+  `));
+  const rows: Row[] = sums.map((a) => ({
+    label: text(a.label), docs: num(a.docs), qty: r4(num(a.qty)), sNet: r2(num(a.s_net)), sTax: r2(num(a.s_tax)), sGross: r2(num(a.s_gross)),
+    rNet: r2(num(a.r_net)), rGross: r2(num(a.r_gross)), net: r2(num(a.s_net) - num(a.r_net)), netGross: r2(num(a.s_gross) - num(a.r_gross)),
+  })).sort((a, b) => byArabic(a.label, b.label));
   const keys = ['qty', 'sNet', 'sTax', 'sGross', 'rNet', 'rGross', 'net', 'netGross'];
   const columns: Column[] = [
     { key: 'label', label: SALES_DIMENSIONS[groupBy] === 'الإجمالي' ? 'البيان' : SALES_DIMENSIONS[groupBy] },
@@ -266,29 +290,56 @@ async function salesDocuments(orgId: number, i: Input, scope: number[] | null): 
 }
 
 /** The cost each sales document took out of stock per product: its own movements and those of stock vouchers made from it. */
-async function salesCosts(orgId: number, includeUnposted: boolean) {
-  const rows = rowsOf(await db.execute(sql`
-    SELECT doc_id, product_id, sum(cost) AS cost, sum(qty) AS qty FROM (
-      SELECT m.source_doc_id AS doc_id, m.product_id, -(m.quantity * m.unit_cost) AS cost, -m.quantity AS qty
+const movedCosts = (orgId: number, includeUnposted: boolean) => sql`
+    SELECT doc_id, product_id, sum(cost) AS cost FROM (
+      SELECT m.source_doc_id AS doc_id, m.product_id, -(m.quantity * m.unit_cost) AS cost
       FROM pending_stock_movements m
       WHERE m.org_id = ${orgId} AND m.source_doc_type IN ('sales_invoice', 'sales_return') AND m.status <> 'cancelled'
         AND (m.status = 'linked' OR ${includeUnposted})
       UNION ALL
-      SELECT v.source_doc_id, m.product_id, -(m.quantity * m.unit_cost), -m.quantity
+      SELECT v.source_doc_id, m.product_id, -(m.quantity * m.unit_cost)
       FROM pending_stock_movements m JOIN stock_vouchers v ON v.id = m.source_doc_id AND v.org_id = m.org_id
       WHERE m.org_id = ${orgId} AND m.source_doc_type = 'stock_voucher' AND v.source_doc_type IN ('sales_invoice', 'sales_return')
         AND m.status <> 'cancelled' AND (m.status = 'linked' OR ${includeUnposted})
-    ) x GROUP BY doc_id, product_id
-  `));
-  const avg = rowsOf(await db.execute(sql`
+    ) x GROUP BY doc_id, product_id`;
+/** Each item's average cost now, over the warehouses that hold it. */
+const averageCosts = (orgId: number) => sql`
     SELECT product_id, CASE WHEN sum(GREATEST(quantity, 0)) > 0 THEN sum(GREATEST(quantity, 0) * avg_cost) / sum(GREATEST(quantity, 0)) ELSE max(avg_cost) END AS cost
-    FROM inventory WHERE org_id = ${orgId} GROUP BY product_id
-  `));
+    FROM inventory WHERE org_id = ${orgId} GROUP BY product_id`;
+
+async function salesCosts(orgId: number, includeUnposted: boolean) {
+  const [rows, avg] = (await Promise.all([db.execute(movedCosts(orgId, includeUnposted)), db.execute(averageCosts(orgId))])).map(rowsOf);
   return {
-    moved: new Map(rows.map((r) => [`${r.doc_id}:${r.product_id}`, { cost: num(r.cost), qty: num(r.qty) }])),
+    moved: new Map(rows.map((r) => [`${r.doc_id}:${r.product_id}`, num(r.cost)])),
     average: new Map(avg.map((r) => [num(r.product_id), num(r.cost)])),
   };
 }
+
+/**
+ * The same sales and costs summed in the database, per document and item: what
+ * costedSales works out line by line. An item's share of its movement's cost is
+ * the whole of it once its lines are together; with no movement, its average cost.
+ */
+const costedSums = (orgId: number, i: Input, scope: number[] | null) => sql`
+    WITH sold AS (
+      SELECT s.id AS doc_id, it.product_id, CASE WHEN it.product_id IS NULL THEN COALESCE(it.product_name, '') END AS loose,
+             min(it.product_code) AS item_code, min(it.product_name) AS item_name, count(*) FILTER (WHERE it.quantity <> 0) AS lines, sum(it.quantity) AS qty,
+             sum(COALESCE(s.base_rate, 1) * (it.total - COALESCE(it.tax_amount, 0))) AS net
+      FROM sales_invoices s JOIN sales_invoice_items it ON it.invoice_id = s.id
+      WHERE ${salesWhere(orgId, i, scope, ['sale', 'return'])}
+      GROUP BY 1, 2, 3
+    ), moved AS (${movedCosts(orgId, i.includeUnposted)}
+    ), average AS (${averageCosts(orgId)}
+    ), costed AS (
+      SELECT o.doc_id, o.product_id, o.loose, o.item_code, o.item_name, d.sign * o.qty AS qty, d.sign * o.net AS sales,
+             CASE WHEN abs(m.cost) > 0.00001 THEN CASE WHEN o.lines > 0 THEN m.cost ELSE 0 END WHEN p.item_type = 'service' THEN 0 ELSE d.sign * o.qty * COALESCE(a.cost, 0) END AS cost,
+             CASE WHEN abs(m.cost) > 0.00001 OR p.item_type = 'service' THEN 0 ELSE o.lines END AS guessed
+      FROM sold o
+      CROSS JOIN LATERAL (SELECT CASE WHEN s.invoice_type = 'return' THEN -1 ELSE 1 END AS sign FROM sales_invoices s WHERE s.id = o.doc_id) d
+      LEFT JOIN moved m ON m.doc_id = o.doc_id AND m.product_id = o.product_id
+      LEFT JOIN average a ON a.product_id = o.product_id
+      LEFT JOIN products p ON p.id = o.product_id
+    )`;
 
 /** Sales lines with their cost: the movement's cost shared by quantity, else the item's average cost (an estimate). */
 async function costedSales(orgId: number, i: Input, scope: number[] | null) {
@@ -303,7 +354,7 @@ async function costedSales(orgId: number, i: Input, scope: number[] | null) {
     const m = moved.get(key);
     const qty = num(l.quantity);
     let cost: number;
-    if (m && Math.abs(m.cost) > 0.00001) cost = m.cost * (qty / (qtyOf.get(key) || qty || 1));
+    if (m && Math.abs(m) > 0.00001) cost = m * (qty / (qtyOf.get(key) || qty || 1));
     else if (l.item_type === 'service') cost = 0;
     else { cost = sign * qty * (average.get(num(l.product_id)) ?? 0); if (qty) estimated++; }
     return { ...l, sq: sign * qty, sNet: sign * num(l.net), sCost: cost } as Record<string, unknown> & { sq: number; sNet: number; sCost: number };
@@ -331,15 +382,14 @@ function profitTotal(rows: Row[], label: Record<string, Cell>): Row {
 const estimateNote = (n: number) => (n ? [`${n} سطرًا بلا حركة مخزنية محسوبة تكلفتها بمتوسط تكلفة الصنف الحالي (تقديري).`] : []);
 
 async function itemProfitability(orgId: number, i: Input, scope: number[] | null): Promise<Result> {
-  const { lines, estimated } = await costedSales(orgId, i, scope);
-  const acc = new Map<string, { code: string; name: string; group: string; qty: number; sales: number; cost: number }>();
-  for (const l of lines) {
-    const key = text(l.product_id) || text(l.product);
-    const a = acc.get(key) ?? { code: text(l.code), name: text(l.product), group: text(l.grp), qty: 0, sales: 0, cost: 0 };
-    a.qty += l.sq; a.sales += l.sNet; a.cost += l.sCost;
-    acc.set(key, a);
-  }
-  let rows: Row[] = [...acc.values()].map((a) => ({ code: a.code, name: a.name, group: a.group, ...profitCells(a.qty, a.sales, a.cost) }));
+  const sums = rowsOf(await db.execute(sql`${costedSums(orgId, i, scope)}
+    SELECT COALESCE(max(p.code), min(k.item_code), '') AS code, COALESCE(max(p.name), min(k.item_name), '') AS name, COALESCE(max(g.name), 'بدون مجموعة') AS grp,
+           sum(k.qty) AS qty, sum(k.sales) AS sales, sum(k.cost) AS cost, sum(k.guessed) AS guessed
+    FROM costed k LEFT JOIN products p ON p.id = k.product_id LEFT JOIN product_groups g ON g.id = p.group_id
+    GROUP BY k.product_id, k.loose ORDER BY min(k.doc_id)
+  `));
+  const estimated = sums.reduce((n, a) => n + num(a.guessed), 0);
+  let rows: Row[] = sums.map((a) => ({ code: text(a.code), name: text(a.name), group: text(a.grp), ...profitCells(num(a.qty), num(a.sales), num(a.cost)) }));
   rows = sortRows(rows, i.sortBy ?? 'name', i.sortDesc);
   if (i.groupBy === 'group') rows = groupedProfit(rows, (r) => text(r.group), 'name');
   return {
@@ -353,30 +403,40 @@ function sortRows(rows: Row[], by: string, desc?: boolean) {
   return [...rows].sort((a, b) => {
     const x = a[by]; const y = b[by];
     if (typeof x === 'number' || typeof y === 'number') return dir * (num(x) - num(y));
-    return dir * text(x).localeCompare(text(y), 'ar');
+    return dir * byArabic(text(x), text(y));
   });
 }
 function groupedProfit(rows: Row[], keyOf: (r: Row) => string, labelKey: string): Row[] {
   const groups = new Map<string, Row[]>();
-  for (const row of rows) groups.set(keyOf(row) || '—', [...(groups.get(keyOf(row) || '—') ?? []), row]);
+  for (const row of rows) { const key = keyOf(row) || '—'; const own = groups.get(key); if (own) own.push(row); else groups.set(key, [row]); }
   const out: Row[] = [];
-  for (const [key, members] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'ar'))) {
+  for (const [key, members] of [...groups.entries()].sort(([a], [b]) => byArabic(a, b))) {
     out.push({ _kind: 'group', [labelKey]: key }, ...members, { ...profitTotal(members, { [labelKey]: `إجمالي ${key}` }), _kind: 'subtotal' });
   }
   return out;
 }
 
 async function invoiceProfitability(orgId: number, i: Input, scope: number[] | null): Promise<Result> {
-  const { lines, estimated } = await costedSales(orgId, i, scope);
-  const itemsOf = new Map<string, typeof lines>();
-  for (const l of lines) itemsOf.set(text(l.doc_id), [...(itemsOf.get(text(l.doc_id)) ?? []), l]);
-  let rows: Row[] = [...itemsOf.entries()].map(([id, items]) => {
-    const l = items[0];
-    return {
-      _doc: id, number: text(l.number), day: text(l.day), type: docType(l.type), customer: text(l.customer), user: text(l.user_name), warehouse: text(l.warehouse), book: text(l.book), _posted: l.posted ? 1 : 0,
-      ...profitCells(items.reduce((s, x) => s + x.sq, 0), items.reduce((s, x) => s + x.sNet, 0), items.reduce((s, x) => s + x.sCost, 0)),
-    };
-  });
+  // Its items, when asked for, are read line by line; the invoices alone are summed in the database.
+  const itemsOf = new Map<string, Awaited<ReturnType<typeof costedSales>>['lines']>();
+  if (i.flags.includes('items')) for (const l of (await costedSales(orgId, i, scope)).lines) { const id = text(l.doc_id); const own = itemsOf.get(id); if (own) own.push(l); else itemsOf.set(id, [l]); }
+  const sums = rowsOf(await db.execute(sql`${costedSums(orgId, i, scope)}
+    SELECT s.id, s.invoice_number AS number, s.invoice_type::text AS type, to_char(s.invoice_date, 'YYYY-MM-DD') AS day, s.is_posted AS posted,
+           COALESCE(c.name, NULLIF(s.customer_name, ''), 'عميل نقدي') AS customer, COALESCE(w.name, '—') AS warehouse, COALESCE(u.name, '—') AS user_name, COALESCE(j.name, '—') AS book,
+           k.qty, k.sales, k.cost, k.guessed
+    FROM (SELECT doc_id, sum(qty) AS qty, sum(sales) AS sales, sum(cost) AS cost, sum(guessed) AS guessed FROM costed GROUP BY doc_id) k
+    JOIN sales_invoices s ON s.id = k.doc_id
+    LEFT JOIN customers c ON c.id = s.customer_id
+    LEFT JOIN warehouses w ON w.id = s.warehouse_id
+    LEFT JOIN users u ON u.id = COALESCE(s.seller_user_id, s.user_id)
+    LEFT JOIN document_journals j ON j.id = s.journal_id
+    ORDER BY s.invoice_date, s.id
+  `));
+  const estimated = sums.reduce((n, a) => n + num(a.guessed), 0);
+  let rows: Row[] = sums.map((a) => ({
+    _doc: text(a.id), number: text(a.number), day: text(a.day), type: docType(a.type), customer: text(a.customer), user: text(a.user_name), warehouse: text(a.warehouse), book: text(a.book), _posted: a.posted ? 1 : 0,
+    ...profitCells(num(a.qty), num(a.sales), num(a.cost)),
+  }));
   rows = sortRows(rows, i.sortBy ?? 'number', i.sortDesc);
   const keyOf: Record<string, (r: Row) => string> = {
     customer: (r) => text(r.customer), user: (r) => text(r.user), branch: (r) => text(r.warehouse), book: (r) => text(r.book), day: (r) => text(r.day), month: (r) => text(r.day).slice(0, 7),
@@ -420,7 +480,7 @@ async function uninvoicedOrders(orgId: number, i: Input, scope: number[] | null)
 }
 
 /** What a document invoiced against what moved in stock for it, per product (sales: delivered; purchases: received). */
-async function documentGaps(orgId: number, i: Input, scope: number[] | null, side: 'sales' | 'purchase') {
+async function documentGaps(orgId: number, i: Input, scope: number[] | null, side: 'sales' | 'purchase', onlyGaps = false) {
   const isSales = side === 'sales';
   const docs = sql.identifier(isSales ? 'sales_invoices' : 'purchase_invoices');
   const items = sql.identifier(isSales ? 'sales_invoice_items' : 'purchase_invoice_items');
@@ -431,39 +491,42 @@ async function documentGaps(orgId: number, i: Input, scope: number[] | null, sid
   // A sale or a purchase return takes stock out (movement < 0); a purchase or a sales return brings it in.
   const outward = isSales ? sql`d.invoice_type <> 'return'` : sql`d.invoice_type = 'return'`;
   return rowsOf(await db.execute(sql`
-    WITH lines AS (
-      SELECT d.id AS doc_id, d.invoice_number AS number, d.invoice_type::text AS type, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.is_posted AS posted,
-             ${party} AS party, COALESCE(w.name, '—') AS warehouse, ${sourceOf} AS source, ${outward} AS outward,
-             it.product_id, COALESCE(p.code, it.product_code, '') AS code, COALESCE(p.name, it.product_name, '') AS product, COALESCE(p.item_type, '') AS item_type,
+    WITH lines AS ( -- summed by number first: the names come after, for the rows that stay
+      SELECT d.id AS doc_id, ${sourceOf} AS source, ${outward} AS outward, it.product_id,
+             CASE WHEN it.product_id IS NULL THEN COALESCE(it.product_name, '') END AS loose, min(it.product_code) AS item_code, min(it.product_name) AS item_name,
              sum(it.quantity) AS qty, sum(COALESCE(d.base_rate, 1) * (it.total - COALESCE(it.tax_amount, 0))) AS value
-      FROM ${docs} d JOIN ${items} it ON it.invoice_id = d.id ${partyJoin}
-      LEFT JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN products p ON p.id = it.product_id
+      FROM ${docs} d JOIN ${items} it ON it.invoice_id = d.id
       WHERE d.org_id = ${orgId} AND d.status NOT IN ('draft', 'cancelled') AND ${typeCond} AND (d.is_posted OR ${i.includeUnposted})
         AND ${period(sql`d.invoice_date`, i.fromDate, i.toDate)} AND ${inScope(sql`d.warehouse_id`, scope)}
-      GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+      GROUP BY d.id, it.product_id, loose
     ), moved AS (
-      SELECT m.source_doc_type AS source, m.source_doc_id AS doc_id, m.product_id, sum(m.quantity) AS qty, sum(m.quantity * m.unit_cost) AS value,
-             bool_or(m.status = 'unposted') AS unposted
-      FROM pending_stock_movements m
-      WHERE m.org_id = ${orgId} AND m.status <> 'cancelled' AND (m.status = 'linked' OR ${i.includeUnposted})
-      GROUP BY 1, 2, 3
-      UNION ALL
-      SELECT v.source_doc_type, v.source_doc_id, m.product_id, sum(m.quantity), sum(m.quantity * m.unit_cost), bool_or(m.status = 'unposted')
-      FROM pending_stock_movements m JOIN stock_vouchers v ON v.id = m.source_doc_id AND v.org_id = m.org_id
-      WHERE m.org_id = ${orgId} AND m.source_doc_type = 'stock_voucher' AND v.source_doc_id IS NOT NULL
-        AND m.status <> 'cancelled' AND (m.status = 'linked' OR ${i.includeUnposted})
-      GROUP BY 1, 2, 3
+      SELECT source, doc_id, product_id, sum(quantity) AS qty, sum(quantity * unit_cost) AS value, bool_or(status = 'unposted') AS unposted FROM (
+        SELECT m.source_doc_type AS source, m.source_doc_id AS doc_id, m.product_id, m.quantity, m.unit_cost, m.status
+        FROM pending_stock_movements m
+        WHERE m.org_id = ${orgId} AND m.source_doc_type IN (${isSales ? sql`'sales_invoice', 'sales_return'` : sql`'purchase_invoice', 'purchase_return'`})
+          AND m.status <> 'cancelled' AND (m.status = 'linked' OR ${i.includeUnposted})
+        UNION ALL
+        SELECT v.source_doc_type, v.source_doc_id, m.product_id, m.quantity, m.unit_cost, m.status
+        FROM pending_stock_movements m JOIN stock_vouchers v ON v.id = m.source_doc_id AND v.org_id = m.org_id
+        WHERE m.org_id = ${orgId} AND m.source_doc_type = 'stock_voucher' AND v.source_doc_id IS NOT NULL
+          AND m.status <> 'cancelled' AND (m.status = 'linked' OR ${i.includeUnposted})
+      ) x GROUP BY 1, 2, 3
+    ), compared AS (
+      SELECT l.*, COALESCE(CASE WHEN l.outward THEN -m.qty ELSE m.qty END, 0) AS moved_qty,
+             COALESCE(CASE WHEN l.outward THEN -m.value ELSE m.value END, 0) AS moved_value, COALESCE(m.unposted, false) AS moved_unposted
+      FROM lines l LEFT JOIN moved m ON m.source = l.source AND m.doc_id = l.doc_id AND m.product_id = l.product_id
     )
-    SELECT l.*, COALESCE(sum(CASE WHEN l.outward THEN -m.qty ELSE m.qty END), 0) AS moved_qty,
-           COALESCE(sum(CASE WHEN l.outward THEN -m.value ELSE m.value END), 0) AS moved_value, COALESCE(bool_or(m.unposted), false) AS moved_unposted
-    FROM lines l LEFT JOIN moved m ON m.source = l.source AND m.doc_id = l.doc_id AND m.product_id = l.product_id
-    GROUP BY l.doc_id, l.number, l.type, l.day, l.posted, l.party, l.warehouse, l.source, l.outward, l.product_id, l.code, l.product, l.item_type, l.qty, l.value
-    ORDER BY l.day, l.doc_id, l.code
+    SELECT k.*, d.invoice_number AS number, d.invoice_type::text AS type, to_char(d.invoice_date, 'YYYY-MM-DD') AS day, d.is_posted AS posted,
+           ${party} AS party, COALESCE(w.name, '—') AS warehouse, COALESCE(p.code, k.item_code, '') AS code, COALESCE(p.name, k.item_name, '') AS product, COALESCE(p.item_type, '') AS item_type
+    FROM compared k JOIN ${docs} d ON d.id = k.doc_id ${partyJoin}
+    LEFT JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN products p ON p.id = k.product_id
+    ${onlyGaps ? sql`WHERE k.qty <> k.moved_qty` : sql``}
+    ORDER BY day, k.doc_id, code
   `));
 }
 
 async function deliveryGaps(orgId: number, i: Input, scope: number[] | null): Promise<Result> {
-  const lines = (await documentGaps(orgId, i, scope, 'sales')).filter((l) => i.flags.includes('services') || l.item_type !== 'service');
+  const lines = (await documentGaps(orgId, i, scope, 'sales', true)).filter((l) => i.flags.includes('services') || l.item_type !== 'service');
   const filter = i.display ?? 'all';
   const rows: Row[] = lines.map((l) => {
     const gap = r4(num(l.qty) - num(l.moved_qty));
@@ -719,7 +782,7 @@ async function purchaseReport(orgId: number, i: Input, scope: number[] | null): 
     else { a.qty += num(l.quantity); a.pNet += num(l.net); a.pTax += num(l.tax); a.pGross += num(l.gross); }
     acc.set(key, a);
   }
-  const rows: Row[] = [...acc.entries()].sort(([a], [b]) => a.localeCompare(b, 'ar')).map(([key, a]) => ({
+  const rows: Row[] = [...acc.entries()].sort(([a], [b]) => byArabic(a, b)).map(([key, a]) => ({
     label: key, docs: a.docs.size, qty: r4(a.qty), pNet: r2(a.pNet), pTax: r2(a.pTax), pGross: r2(a.pGross), rNet: r2(a.rNet), rGross: r2(a.rGross),
     net: r2(a.pNet - a.rNet), netGross: r2(a.pGross - a.rGross),
   }));
