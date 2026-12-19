@@ -63,7 +63,7 @@ function tableWidth(columns: ReportColumn[], rows: Array<Record<string, unknown>
     for (const r of rows) { const t = cellText(c.kind, r[c.key]); if (t.length > longest) longest = t.length; }
     const words = Math.max(...c.label.split(/\s+/).map((w) => w.length));
     const text = numeric ? longest : Math.min(longest, 34);
-    return sum + Math.max(text, words, 4) * ch + 14;
+    return sum + Math.max(Math.max(text, words, 4) * ch + 14, numeric ? 22 * MM : 0);
   }, 0);
 }
 /** The page's way and font: upright when the table fits, sideways when not, the font smaller when even that is too narrow. */
