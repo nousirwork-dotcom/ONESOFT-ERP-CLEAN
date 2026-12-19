@@ -1317,6 +1317,13 @@
       "when": 1788421200000,
       "tag": "0188_stock_movement_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1788507600000,
+      "tag": "0189_document_indexes",
+      "breakpoints": true
     }
   ]
 }
