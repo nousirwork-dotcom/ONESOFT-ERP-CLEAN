@@ -5,6 +5,7 @@ import { db } from '../db.js';
 import { can, rightsOf, type PermissionUser, type ScreenKey } from '../lib/permissions.js';
 import { movements } from './partyAccounts.js';
 import { remindersOf } from './reminders.js';
+import { followupAlerts, rentalAlerts } from './helpServices.js';
 import { waitingTickets } from '../services/supportDraft.js';
 import { depreciationOf, standing } from '../services/fixedAssets.js';
 
@@ -148,6 +149,7 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
       title: row.kind === 'promise' ? `طالب ${row.customer}${row.amount ? ` بـ${money(row.amount - row.paid)}` : ' بالسداد'}` : row.title,
       detail: `${row.kind === 'promise' ? 'وعد يسدد ' : 'الميعاد '}${row.dueOn}${row.days < 0 ? `، متأخر ${-row.days} يوم` : row.days === 0 ? '، النهارده' : `، بعد ${row.days} يوم`}${row.kind === 'promise' && row.title ? `. ${row.title}` : ''}`,
     }))) : [],
+    settings.reminder ? Promise.all([rentalAlerts(user), followupAlerts(user)]).then((lists) => lists.flat().map((row): Alert => ({ ...row, kind: 'reminder' }))) : [],
     settings.receivable && sees('reports', 'customers') ? dueInvoices(orgId, 'customer', settings.receivableDays, inBranch(sql`d.warehouse_id`)) : [],
     settings.payable && sees('reports', 'suppliers') ? dueInvoices(orgId, 'supplier', settings.payableDays, inBranch(sql`d.warehouse_id`)) : [],
     settings.credit && sees('reports', 'customers') && !rights.branches.length ? credit() : [],

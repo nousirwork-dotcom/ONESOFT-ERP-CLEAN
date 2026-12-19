@@ -1303,6 +1303,13 @@
       "when": 1788248400000,
       "tag": "0186_transfer_cancel",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1788334800000,
+      "tag": "0187_help_services_screens",
+      "breakpoints": true
     }
   ]
 }

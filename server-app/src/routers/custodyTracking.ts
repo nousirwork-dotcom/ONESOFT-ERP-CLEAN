@@ -15,6 +15,10 @@ function assertCustodyPerm(user: { role: string; extraPermissions?: Record<strin
   }
 }
 
+/** Each user keeps their own custodies; a manager sees and manages everyone's. */
+const isManager = (user: { role: string }) => ['admin', 'superadmin'].includes(user.role);
+const ownerOf = (user: { id: number; role: string }) => (isManager(user) ? undefined : eq(hsCustodyRecords.createdByUserId, user.id));
+
 function fmtNum(n: number): string {
   return n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
@@ -53,11 +57,13 @@ export const custodyTrackingRouter = router({
           r.updated_at,
           COALESCE(SUM(e.income_collected::numeric), 0)  AS total_collected,
           COALESCE(SUM(e.expense_paid::numeric),    0)   AS total_paid,
-          COUNT(e.id)::int                               AS entry_count
+          COUNT(e.id)::int                               AS entry_count,
+          u.name                                         AS owner_name
         FROM hs_custody_records r
         LEFT JOIN hs_custody_entries e ON e.custody_id = r.id
-        WHERE r.org_id = ${ctx.user.orgId}
-        GROUP BY r.id
+        LEFT JOIN users u ON u.id = r.created_by_user_id
+        WHERE r.org_id = ${ctx.user.orgId} AND (${isManager(ctx.user)} OR r.created_by_user_id = ${ctx.user.id})
+        GROUP BY r.id, u.name
         ORDER BY r.record_number
       `);
 
@@ -79,7 +85,7 @@ export const custodyTrackingRouter = router({
 
       const [record] = await db.select()
         .from(hsCustodyRecords)
-        .where(and(eq(hsCustodyRecords.id, input.id), eq(hsCustodyRecords.orgId, ctx.user.orgId)));
+        .where(and(eq(hsCustodyRecords.id, input.id), eq(hsCustodyRecords.orgId, ctx.user.orgId), ownerOf(ctx.user)));
       if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: 'السجل غير موجود' });
 
       const entries = await db.select()
@@ -133,7 +139,7 @@ export const custodyTrackingRouter = router({
 
       const [existing] = await db.select({ id: hsCustodyRecords.id })
         .from(hsCustodyRecords)
-        .where(and(eq(hsCustodyRecords.id, input.id), eq(hsCustodyRecords.orgId, ctx.user.orgId)));
+        .where(and(eq(hsCustodyRecords.id, input.id), eq(hsCustodyRecords.orgId, ctx.user.orgId), ownerOf(ctx.user)));
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'السجل غير موجود' });
 
       const [updated] = await db.update(hsCustodyRecords)
@@ -156,7 +162,7 @@ export const custodyTrackingRouter = router({
 
       const [existing] = await db.select({ id: hsCustodyRecords.id })
         .from(hsCustodyRecords)
-        .where(and(eq(hsCustodyRecords.id, input.id), eq(hsCustodyRecords.orgId, ctx.user.orgId)));
+        .where(and(eq(hsCustodyRecords.id, input.id), eq(hsCustodyRecords.orgId, ctx.user.orgId), ownerOf(ctx.user)));
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'السجل غير موجود' });
 
       await db.delete(hsCustodyEntries).where(eq(hsCustodyEntries.custodyId, input.id));
@@ -176,7 +182,7 @@ export const custodyTrackingRouter = router({
 
       const [record] = await db.select({ id: hsCustodyRecords.id })
         .from(hsCustodyRecords)
-        .where(and(eq(hsCustodyRecords.id, input.custodyId), eq(hsCustodyRecords.orgId, ctx.user.orgId)));
+        .where(and(eq(hsCustodyRecords.id, input.custodyId), eq(hsCustodyRecords.orgId, ctx.user.orgId), ownerOf(ctx.user)));
       if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: 'السجل غير موجود' });
 
       await db.delete(hsCustodyEntries).where(eq(hsCustodyEntries.custodyId, input.custodyId));
@@ -218,7 +224,7 @@ export const custodyTrackingRouter = router({
 
       const [record] = await db.select()
         .from(hsCustodyRecords)
-        .where(and(eq(hsCustodyRecords.id, input.custodyId), eq(hsCustodyRecords.orgId, ctx.user.orgId)));
+        .where(and(eq(hsCustodyRecords.id, input.custodyId), eq(hsCustodyRecords.orgId, ctx.user.orgId), ownerOf(ctx.user)));
       if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: 'السجل غير موجود' });
       if (!record.email) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يوجد بريد إلكتروني مرتبط بهذه العهدة' });
 
@@ -390,7 +396,9 @@ export const custodyTrackingRouter = router({
       })
         .from(hsCustodyEntries)
         .where(and(eq(hsCustodyEntries.id, input.id), eq(hsCustodyEntries.custodyId, input.custodyId)));
-      if (!existing || existing.orgId !== ctx.user.orgId)
+      const [owner] = await db.select({ id: hsCustodyRecords.id }).from(hsCustodyRecords)
+        .where(and(eq(hsCustodyRecords.id, input.custodyId), eq(hsCustodyRecords.orgId, ctx.user.orgId), ownerOf(ctx.user)));
+      if (!existing || existing.orgId !== ctx.user.orgId || !owner)
         throw new TRPCError({ code: 'NOT_FOUND', message: 'الحركة غير موجودة أو لا تنتمي لهذه العهدة' });
       await db.delete(hsCustodyEntries).where(eq(hsCustodyEntries.id, input.id));
       return { deleted: true };

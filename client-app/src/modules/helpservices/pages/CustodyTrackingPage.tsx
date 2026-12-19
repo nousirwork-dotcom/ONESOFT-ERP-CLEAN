@@ -165,6 +165,7 @@ export default function CustodyTrackingPage() {
               <tr>
                 <th className="border border-gray-300 bg-[#1B2B5C] text-white px-3 py-2 text-center w-10 whitespace-nowrap">رقم</th>
                 <th className="border border-gray-300 bg-[#1B2B5C] text-white px-3 py-2 whitespace-nowrap min-w-[180px]">اسم العهدة</th>
+                <th className="border border-gray-300 bg-[#1B2B5C] text-white px-3 py-2 whitespace-nowrap">المستخدم</th>
                 <th className="border border-gray-300 bg-[#1B2B5C] text-white px-3 py-2 whitespace-nowrap min-w-[160px]">البريد الإلكتروني</th>
                 <th className="border border-gray-300 bg-[#1B2B5C] text-white px-3 py-2 text-left whitespace-nowrap">إجمالي المحصل</th>
                 <th className="border border-gray-300 bg-[#1B2B5C] text-white px-3 py-2 text-left whitespace-nowrap">إجمالي المسدد</th>
@@ -190,6 +191,7 @@ export default function CustodyTrackingPage() {
                   >
                     <td className="border border-gray-200 px-3 py-2 text-center font-mono text-muted-foreground">{r.record_number}</td>
                     <td className="border border-gray-200 px-3 py-2 font-medium">{r.custody_name}</td>
+                    <td className="border border-gray-200 px-3 py-2 text-muted-foreground">{r.owner_name ?? "—"}</td>
                     <td className="border border-gray-200 px-3 py-2 text-muted-foreground text-[11px]">{r.email || "—"}</td>
                     <td className="border border-gray-200 px-3 py-2 text-left font-mono text-green-700 dark:text-green-500">{fmt(collected)}</td>
                     <td className="border border-gray-200 px-3 py-2 text-left font-mono text-red-700 dark:text-red-400">{fmt(paid)}</td>

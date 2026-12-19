@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 import { eq, and, or, desc, gt, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
@@ -12,7 +13,8 @@ export const chatRouter = router({
         eq(users.orgId, ctx.user.orgId),
         eq(users.isActive, true),
       ),
-      columns: { passwordHash: false, orgId: false },
+      // Who one can write to: no more of the user than a name.
+      columns: { id: true, name: true, username: true },
       orderBy: (u, { asc }) => [asc(u.name)],
     });
   }),
@@ -39,9 +41,12 @@ export const chatRouter = router({
   send: protectedProcedure
     .input(z.object({
       receiverId: z.number(),
-      content: z.string().min(1).max(2000),
+      content: z.string().trim().min(1, 'اكتب الرسالة').max(2000),
     }))
     .mutation(async ({ ctx, input }) => {
+      const receiver = await db.query.users.findFirst({ where: and(eq(users.id, input.receiverId), eq(users.orgId, ctx.user.orgId), eq(users.isActive, true)), columns: { id: true } });
+      if (!receiver) throw new TRPCError({ code: 'BAD_REQUEST', message: 'المستخدم المستلم غير موجود أو موقوف' });
+      if (receiver.id === ctx.user.id) throw new TRPCError({ code: 'BAD_REQUEST', message: 'لا يمكن إرسال رسالة لنفسك' });
       const [msg] = await db.insert(messages).values({
         orgId: ctx.user.orgId,
         senderId: ctx.user.id,

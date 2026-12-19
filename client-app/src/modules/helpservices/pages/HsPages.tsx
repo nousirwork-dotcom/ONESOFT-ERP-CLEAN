@@ -1,35 +1,16 @@
-import {
-  FileSignature, Wallet, UserSearch, ListTodo, Landmark, StickyNote,
-  MessagesSquare, CalendarClock, ClipboardList,
-} from "lucide-react";
+import { Wallet, ClipboardList } from "lucide-react";
 import HsPageShell from "./HsPageShell";
+import RemindersPage from "@/modules/settings/pages/RemindersPage";
+import { FollowupsPage, InternalChatPage, NotesPage, RentalsPage } from "./HsWorkPages";
 
-// ─── صفحات وحدة «المساعدة والخدمات» (أولية — قريبًا) ─────────────────────────
+// ─── صفحات وحدة «المساعدة والخدمات» ──────────────────────────────────────────
 
-export function HsRentalsPage() {
-  return (
-    <HsPageShell
-      perm="hs_rentals"
-      icon={FileSignature}
-      titleAr="الإيجارات والعقود"
-      titleEn="Rentals & Contracts"
-      descAr="متابعة عقود الإيجار ومواعيدها وتنبيهاتها."
-      descEn="Track rental contracts, their dates, and alerts."
-      color="text-indigo-600 dark:text-indigo-400"
-      bg="bg-indigo-500/10"
-      subOptions={[
-        {
-          id: "rentals-tracking",
-          icon: CalendarClock,
-          labelAr: "متابعة الإيجارات",
-          labelEn: "Rentals Tracking",
-          descAr: "جدول متابعة عقود الإيجار والدفعات والتجديدات.",
-          descEn: "Tracking table for rental contracts, payments, and renewals.",
-        },
-      ]}
-    />
-  );
-}
+export const HsRentalsPage = RentalsPage;
+export const HsCustomersPage = FollowupsPage;
+export const HsNotesPage = NotesPage;
+export const HsInternalCommPage = InternalChatPage;
+/** The tasks and promises to pay kept by the reminders screen, which the bell already shows. */
+export const HsTasksPage = RemindersPage;
 
 export function HsCustodyPage() {
   return (
@@ -48,86 +29,11 @@ export function HsCustodyPage() {
           icon: ClipboardList,
           labelAr: "متابعة العهد",
           labelEn: "Custody Tracking",
-          descAr: "سجل تفصيلي لعمليات العهدة وأرصدتها.",
+          descAr: "سجل تفصيلي لعمليات العهدة وأرصدتها. يرى كل مستخدم عهده، ويرى المدير الجميع.",
           descEn: "Detailed log of custody transactions and balances.",
           route: "/hs/custody-tracking",
         },
       ]}
-    />
-  );
-}
-
-export function HsCustomersPage() {
-  return (
-    <HsPageShell
-      perm="hs_customers"
-      icon={UserSearch}
-      titleAr="متابعة العملاء"
-      titleEn="Customer Follow-up"
-      descAr="متابعة العملاء والتواصل معهم وتسجيل الملاحظات عليهم."
-      descEn="Follow up with customers, communicate, and record notes."
-      color="text-rose-600 dark:text-rose-400"
-      bg="bg-rose-500/10"
-    />
-  );
-}
-
-export function HsTasksPage() {
-  return (
-    <HsPageShell
-      perm="hs_tasks"
-      icon={ListTodo}
-      titleAr="المهام والتذكيرات"
-      titleEn="Tasks & Reminders"
-      descAr="إدارة المهام اليومية والتذكيرات والمواعيد."
-      descEn="Manage daily tasks, reminders, and appointments."
-      color="text-orange-600 dark:text-orange-400"
-      bg="bg-orange-500/10"
-    />
-  );
-}
-
-export function HsGovLinksPage() {
-  return (
-    <HsPageShell
-      perm="hs_gov_links"
-      icon={Landmark}
-      titleAr="الروابط والخدمات"
-      titleEn="Links & Services"
-      descAr="وصول سريع للمنصات والخدمات المختلفة المتعلقة بالأعمال."
-      descEn="Quick access to various business-related platforms and services."
-      color="text-sky-600 dark:text-sky-400"
-      bg="bg-sky-500/10"
-    />
-  );
-}
-
-export function HsNotesPage() {
-  return (
-    <HsPageShell
-      perm="hs_notes"
-      icon={StickyNote}
-      titleAr="الملاحظات"
-      titleEn="Notes"
-      descAr="تدوين الملاحظات الداخلية وتنظيمها."
-      descEn="Write down and organize internal notes."
-      color="text-amber-600 dark:text-amber-400"
-      bg="bg-amber-500/10"
-    />
-  );
-}
-
-export function HsInternalCommPage() {
-  return (
-    <HsPageShell
-      perm="hs_internal_comm"
-      icon={MessagesSquare}
-      titleAr="التواصل الداخلي"
-      titleEn="Internal Communication"
-      descAr="التواصل والمراسلة بين المستخدمين داخل المؤسسة."
-      descEn="Messaging and communication between users inside the organization."
-      color="text-violet-600 dark:text-violet-400"
-      bg="bg-violet-500/10"
     />
   );
 }
