@@ -920,7 +920,7 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
       stockDoc: isVoucher ? both(VOUCHER[text(m.v_kind)] ?? docType(type), m.number) : isInvoice ? both(VOUCHER[text(m.g_kind)] ?? 'سند مخزني', m.g_number) : both(docType(type), m.number),
       invoiceDoc: isVoucher ? (m.v_from_number ? both(docType(m.v_from_type), m.v_from_number) : '') : isInvoice ? both(docType(type), m.number) : '',
       warehouse: text(m.warehouse),
-      qtyIn: q > 0 ? r4(q) : null, qtyOut: q < 0 ? r4(-q) : null, balance: r4(balance), cost: r4(num(m.unit_cost)),
+      qtyIn: q > 0 ? r4(q) : null, qtyOut: q < 0 ? r4(-q) : null, balance: r4(balance),
       posted: m.status === 'linked' ? 'P' : '', _posted: m.status === 'linked' ? 1 : 0,
     });
   }
@@ -929,7 +929,7 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
     columns: [{ key: 'n', label: 'م' }, { key: 'day', label: 'التاريخ', kind: 'date' }, { key: 'stockDoc', label: 'نوع ورقم مستند المخزون' }, { key: 'invoiceDoc', label: 'نوع ورقم الفاتورة' },
       ...(scope && scope.length === 1 ? [] : [{ key: 'warehouse', label: 'المخزن' }]),
       { key: 'qtyIn', label: 'وارد', kind: 'qty' }, { key: 'qtyOut', label: 'منصرف', kind: 'qty' }, { key: 'balance', label: 'الرصيد', kind: 'qty' },
-      { key: 'cost', label: 'تكلفة الوحدة', kind: 'money' }, { key: 'posted', label: 'P' }],
+      { key: 'posted', label: 'P' }],
     rows, total: { ...totalOf(moved, ['qtyIn', 'qtyOut'], { stockDoc: `${text(total.code)} ${text(total.name)}` }), balance: r4(balance) },
     notes: [`كمية ما قبله: ${r4(opening)} — الحركة (${moved.length}) — كمية آخر الفترة: ${r4(balance)}`, 'P: الحركة مرحّلة.'],
   };

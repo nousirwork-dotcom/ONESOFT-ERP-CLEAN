@@ -146,7 +146,7 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm
 .box th,.box td{padding:1px 6px;text-align:right;border:0}
 .box th{font-weight:700;width:12mm}
 .c{text-align:center!important}
-.list{width:100%;border-collapse:collapse}
+.list{width:auto;min-width:55%;max-width:100%;margin:0 auto;border-collapse:collapse}
 .list th,.list td{border:1px solid ${elegant && color ? "#DDE3EA" : "#000"};padding:${elegant ? "3px 6px" : "1px 4px"};text-align:right;white-space:nowrap}
 .list th{white-space:normal;vertical-align:middle}
 .list td:not(.n){white-space:normal;max-width:70mm}
