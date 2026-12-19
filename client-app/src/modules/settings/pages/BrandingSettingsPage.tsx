@@ -71,15 +71,15 @@ const look = (name: string, primary: string, secondary: string, accent: string, 
 });
 const { primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value } = DEFAULT_BRANDING;
 const LOOKS = [
-  look('ون سوفت', primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value),
+  // The default: the light lilac grey the owner chose.
+  look('ون سوفت ليلكي', primary_color, secondary_color, accent_color, background_color, sidebar_color, login_background_value, 'lilac'),
+  look('ون سوفت', primary_color, '#E4DFDA', accent_color, '#ECE7DD', sidebar_color, 'linear-gradient(145deg, #E8E0D4 0%, #D4CCC0 40%, #C8C0B4 100%)'),
   // The same look on neutral grey: every cream shade of the screens turns to the grey of its lightness.
   look('ون سوفت رمادي', primary_color, '#E0E0E0', accent_color, '#F0F0F0', sidebar_color, 'linear-gradient(145deg, #E2E2E2 0%, #CFCFCF 40%, #C2C2C2 100%)', 'grey'),
   // The warm grey with a slight pink cast, as it shows on a laptop screen.
   look('ون سوفت وردي', primary_color, '#E6DEDB', accent_color, '#EDE5E2', sidebar_color, 'linear-gradient(145deg, #E9E0DD 0%, #D6CBC7 40%, #C9BDB9 100%)', 'rose'),
   // «رصاصي روز»: halfway between the grey and the rose, as the owner asked.
   look('ون سوفت رصاصي روز', primary_color, '#E3DFDE', accent_color, '#EFEBE9', sidebar_color, 'linear-gradient(145deg, #E6E1E0 0%, #D3CDCB 40%, #C6BFBD 100%)', 'rosegrey'),
-  // The light lilac grey the owner chose.
-  look('ون سوفت ليلكي', primary_color, '#E2DAE6', accent_color, '#E9E1ED', sidebar_color, 'linear-gradient(145deg, #E3DBE7 0%, #CFC7D3 40%, #C3BBC7 100%)', 'lilac'),
   look('أخضر', '#2F7D5B', '#DCE8E1', '#ECF5F0', '#EEF3EF', '#17402F', 'linear-gradient(145deg, #E3EEE7 0%, #BFD8CA 100%)'),
   look('نبيتي', '#8C3B4A', '#EADCDD', '#F8EEF0', '#F4EEEC', '#4A1C26', 'linear-gradient(145deg, #F3E6E4 0%, #DDBFC2 100%)'),
   look('بنفسجي', '#6250A8', '#E2DEF0', '#F1EFF9', '#F0EFF5', '#2E2654', 'linear-gradient(145deg, #ECE9F6 0%, #C9C1E4 100%)'),
