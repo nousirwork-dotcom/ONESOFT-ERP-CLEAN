@@ -138,13 +138,9 @@ function ReportScreen({ report }: { report: Report }) {
   const row = (label: string, control: ReactNode, key?: string) => (
     <label key={key ?? label} className="flex items-center gap-2"><span className="w-28 shrink-0 text-[12.5px]">{label}</span><span className="min-w-0 flex-1">{control}</span></label>
   );
+  /** A choice in the filter window (its print options). */
   const aSelect = (label: string, value: string | undefined, options: Option[], onChange: (v: string) => void) => row(label,
     <select aria-label={label} className={CONTROL} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>);
-  const aPicker = (label: string, value: number | null, items: Array<{ id: number; code?: string; name: string }> | undefined, onChange: (id: number | null) => void, optional: boolean, empty?: string) => row(label,
-    <select aria-label={label} className={CONTROL} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-      <option value="">{empty ?? (optional ? "" : `اختر ${label}`)}</option>
-      {(items ?? []).map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} - ` : ""}{p.name}</option>)}
-    </select>);
   const tick = (key: string, label: string, checked: boolean, onChange: (v: boolean) => void, hint?: string) => (
     <label key={key} title={hint} className="inline-flex cursor-pointer items-center gap-2 text-[12.5px]"><input type="checkbox" className="h-4 w-4" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}</label>
   );
@@ -154,8 +150,17 @@ function ReportScreen({ report }: { report: Report }) {
   const displayLabel = report.id === "balance-confirmation" ? "الأطراف" : report.id === "delivery-gaps" ? "نوع الفرق" : statusDisplay ? "حالة الترحيل" : "العرض";
   const SOURCES: Option[] = [{ value: "all", label: "الكل" }, { value: "sale", label: "المبيعات العادية" }, { value: "pos", label: "نقطة البيع" }];
   const LEVELS: Option[] = [{ value: "", label: "كل المستويات" }, ...["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"].map((n, i) => ({ value: String(i + 1), label: `المستوى ${n}` }))];
-  // The fields, in Aswaq's order: dates, branch, the report's filters, then the sorts.
-  const fields: ReactNode[] = [
+  // The fields, in Aswaq's order: dates, branch, the report's filters, then the sorts — drawn in the filter window
+  // (a label beside each) and again in the bar over the result (a label above), so a filter changes there too.
+  const buildFields = (row: (label: string, control: ReactNode, key?: string) => ReactNode, CONTROL: string): ReactNode[] => {
+  const aSelect = (label: string, value: string | undefined, options: Option[], onChange: (v: string) => void) => row(label,
+    <select aria-label={label} className={CONTROL} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>);
+  const aPicker = (label: string, value: number | null, items: Array<{ id: number; code?: string; name: string }> | undefined, onChange: (id: number | null) => void, optional: boolean, empty?: string) => row(label,
+    <select aria-label={label} className={CONTROL} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <option value="">{empty ?? (optional ? "الكل" : `اختر ${label}`)}</option>
+      {(items ?? []).map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} - ` : ""}{p.name}</option>)}
+    </select>);
+  return [
     period === "range" && row("من تاريخ", <span role="group" aria-label="من تاريخ" className="block"><DateSegmentInput value={filters.fromDate} onChange={(fromDate) => setFilters({ fromDate })} standalone className="h-8 w-full text-sm" /></span>, "from"),
     period !== "none" && row(period === "range" ? "إلى تاريخ" : "حتى تاريخ", <span role="group" aria-label="إلى تاريخ" className="block"><DateSegmentInput value={filters.toDate} onChange={(toDate) => setFilters({ toDate })} standalone className="h-8 w-full text-sm" /></span>, "to"),
     branch && aPicker("من فرع", whFrom, warehouses, setWhFrom, true),
@@ -171,6 +176,13 @@ function ReportScreen({ report }: { report: Report }) {
     report.sort && aSelect(report.groupBy ? "الفرز الثاني" : "الفرز", sortBy, report.sort, setSortBy),
     report.level && aSelect("مستوى الحسابات", level ? String(level) : "", LEVELS, (v) => setLevel(v ? Number(v) : null)),
   ].filter(Boolean);
+  };
+  const fields = buildFields(row, CONTROL);
+  // The bar over the result: compact, a label above each field.
+  const barCell = (label: string, control: ReactNode, key?: string) => (
+    <label key={key ?? label} className="flex min-w-[150px] flex-col gap-0.5"><span className="text-[11px] font-semibold text-muted-foreground">{label}</span>{control}</label>
+  );
+  const barFields = buildFields(barCell, "h-8 w-full rounded-md border border-input bg-background px-2 text-[12.5px]");
   const ticks: ReactNode[] = [
     report.unposted !== false && tick("unposted", UNPOSTED_LABEL, filters.includeUnposted, (includeUnposted) => setFilters({ includeUnposted }), UNPOSTED_HINT),
     ...(report.flags ?? []).map(flagTick),
@@ -253,7 +265,7 @@ function ReportScreen({ report }: { report: Report }) {
   }, zoom) : null, [data, company, report.title, subtitle, footer, me?.name, period, filters.fromDate, filters.toDate, docSummary, JSON.stringify(options), look, font, mono, zoom]);
   const printPages = () => { if (!doc) return; const plain = reportHtml({ company, title: report.title, subtitle: subtitle.trim() || undefined, footer: footer.trim() || undefined, user: me?.name ?? undefined, from: period === "range" ? filters.fromDate || undefined : undefined, to: period !== "none" ? filters.toDate || undefined : undefined, summary: docSummary, options, columns: data!.columns, rows: data!.rows, total: data!.total, notes: data!.notes, look, font, mono }); void printOut({ html: plain.html, kind: "accounts", name: report.title.slice(0, 200) }); };
   const goPage = (n: number) => { const target = Math.min(Math.max(1, n), doc?.pages ?? 1); setPage(target); frame.current?.contentDocument?.getElementById(`p${target}`)?.scrollIntoView(); };
-  const BAR = "rounded border border-border bg-background px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40";
+  const BAR = "rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-sm hover:bg-primary/5 disabled:opacity-40";
 
   // Parties with a balance, for «خطاب مصادقة» (مصادقة وتأكيد الأرصدة).
   const letterParties = (data?.rows ?? []).filter((r) => typeof r._party === "string").map((r) => ({ key: String(r._party), name: String(r.name ?? r.code ?? r._party) }));
@@ -261,12 +273,19 @@ function ReportScreen({ report }: { report: Report }) {
   return (
     <div ref={box} className="flex min-h-full flex-col text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
       {filterWindow}
-      {/* The viewer: a grey area as high as the screen allows, the pages scrolling inside it, as Aswaq's preview. */}
-      <div ref={pane} className="relative" style={{ background: "#8c8c8c", height: "calc(100vh - 175px)", minHeight: 320 }}>
+      {/* The filters over the result: changed here, the report runs again at once. */}
+      {ran && <div className="flex shrink-0 flex-wrap items-end gap-x-3 gap-y-2 border-b bg-card px-3 py-2 shadow-sm">
+        <div className="ml-2 flex items-center gap-2 self-center"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary"><BarChart3 className="h-4 w-4" /></div><b className="text-[13px]">{report.title}</b></div>
+        {barFields}
+        {ticks.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center">{ticks}</div>}
+        {isFetching && <span className="self-center text-[11px] text-muted-foreground">جارٍ التحديث...</span>}
+      </div>}
+      {/* The viewer: a light area as high as the screen allows, the pages scrolling inside it. */}
+      <div ref={pane} className="relative bg-muted/40" style={{ height: ran ? "calc(100vh - 235px)" : "calc(100vh - 175px)", minHeight: 320 }}>
         {doc && <iframe ref={frame} title={report.title} srcDoc={doc.html} className="block h-full w-full border-0" onLoad={() => setPage(1)} />}
-        {!ran && <p className="absolute inset-x-0 top-10 text-center text-sm text-white">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
+        {!ran && <p className="absolute inset-x-0 top-10 text-center text-sm text-muted-foreground">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
         {ran && error && <p role="alert" className="absolute inset-x-0 top-10 mx-auto w-fit rounded bg-white px-4 py-2 text-red-700">{error.message}</p>}
-        {ran && ready && !data && !error && <p className="absolute inset-x-0 top-10 text-center text-sm text-white">جاري تجهيز التقرير...</p>}
+        {ran && ready && !data && !error && <p className="absolute inset-x-0 top-10 text-center text-sm text-muted-foreground">جاري تجهيز التقرير...</p>}
       </div>
       {/* The preview's command bar, kept at the bottom of the screen as in Aswaq's. */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card px-3 py-1.5">

@@ -104,34 +104,34 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
   const css = `
 @page{size:A4 ${landscape ? "landscape" : "portrait"};margin:0}
 *{box-sizing:border-box}
-body{margin:0;font:${px}px Cairo,Tahoma,Arial,sans-serif;color:#000}
+body{margin:0;font:${px}px Cairo,'Segoe UI',Tahoma,Arial,sans-serif;color:${color ? "#1e293b" : "#000"}}
 .page{width:${w};height:${h};padding:12mm 10mm 14mm;position:relative;background:#fff;overflow:hidden;break-after:page}
 .page:last-child{break-after:auto}
 header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm;margin-bottom:5mm}
 .titles{flex:1;text-align:center}
-.company{font-weight:700;font-size:1.25em}
-.title{font-weight:700;font-size:1.15em;margin-top:1mm}
+.company{font-weight:800;font-size:1.3em;color:${color ? "#1F3A5F" : "#000"}}
+.title{display:inline-block;font-weight:700;font-size:1.1em;margin-top:1.5mm;padding:1mm 5mm;border-radius:999px;background:${color ? "#E8F0F8" : "#fff"};color:${color ? "#2F5B8A" : "#000"}}
 .subtitle{margin-top:1mm}
 .summary{margin-top:1mm;font-size:.9em;color:${color ? "#444" : "#000"}}
-.box{border-collapse:collapse;font-size:.9em;min-width:42mm}
-.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:1mm 6mm;border-top:1px solid #000;padding:2mm 0 3mm;margin:-2mm 0 2mm;font-size:.95em}
-.opts b{display:inline-block;min-width:22mm}
+.box{border-collapse:separate;border-spacing:0;font-size:.88em;min-width:42mm;border:1px solid ${color ? "#D6DEE8" : "#000"};border-radius:6px;padding:1mm 0;background:${color ? "#F8FAFC" : "#fff"}}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:1mm 6mm;border:1px solid ${color ? "#E2E8F0" : "#000"};border-radius:6px;background:${color ? "#F8FAFC" : "#fff"};padding:2mm 3mm;margin:-2mm 0 3mm;font-size:.92em}
+.opts b{display:inline-block;min-width:22mm;color:${color ? "#475569" : "#000"};font-weight:600}
 .box th,.box td{padding:1px 6px;text-align:right;border:0}
 .box th{font-weight:700;width:12mm}
 .c{text-align:center!important}
 .list{width:100%;border-collapse:collapse}
-.list th,.list td{border:1px solid ${elegant ? "#555" : "#000"};padding:${elegant ? "2px 5px" : "1px 4px"};text-align:right;white-space:nowrap}
-.list th{background:${elegant && color ? "#e4e4e4" : "#fff"};font-weight:700}
+.list th,.list td{border:1px solid ${elegant && color ? "#DDE3EA" : "#000"};padding:${elegant ? "3px 6px" : "1px 4px"};text-align:right;white-space:nowrap}
+.list th{background:${elegant && color ? "#406B93" : "#fff"};color:${elegant && color ? "#fff" : "#000"};font-weight:700;border-color:${elegant && color ? "#406B93" : "#000"}}
 .list td.n,.list th.n{text-align:left;direction:ltr}
-.list tfoot td{font-weight:700;background:${elegant && color ? "#e4e4e4" : "#fff"};border-top:2px solid #000}
-${elegant && color ? ".list tbody tr:nth-child(even) td{background:#efefef}" : ""}
-.grp td{font-weight:700;background:${elegant && color ? "#eef4fa" : "#fff"}}
-.sub td{font-weight:700;background:${elegant && color ? "#f4f4f4" : "#fff"}}
+.list tfoot td{font-weight:800;background:${elegant && color ? "#E8F0F8" : "#fff"};color:${elegant && color ? "#1F3A5F" : "#000"};border-top:2px solid ${elegant && color ? "#406B93" : "#000"}}
+${elegant && color ? ".list tbody tr:nth-child(even) td{background:#F5F8FB}" : ""}
+.grp td{font-weight:700;background:${elegant && color ? "#EAF1F8" : "#fff"};color:${elegant && color ? "#2F5B8A" : "#000"}}
+.sub td{font-weight:700;background:${elegant && color ? "#F1F5F9" : "#fff"}}
 .open td{color:${color ? "#555" : "#000"}}
 .neg{color:${color ? "#b91c1c" : "#000"}}
 .unp{color:${color ? "#92400e" : "#000"}}
 .notes{margin-top:3mm;font-size:.85em;color:${color ? "#555" : "#000"}}
-footer{position:absolute;bottom:6mm;left:10mm;right:10mm;text-align:center;font-size:.9em;border-top:1px solid #999;padding-top:1mm}
-@media screen{html{background:#8c8c8c}body{padding:12px 0;zoom:${zoom}}.page{margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.45)}}`;
+footer{position:absolute;bottom:6mm;left:10mm;right:10mm;text-align:center;font-size:.88em;border-top:1px solid ${color ? "#CBD5E1" : "#000"};padding-top:1mm;color:${color ? "#64748b" : "#000"}}
+@media screen{html{background:#EEF2F6}body{padding:16px 0;zoom:${zoom}}.page{margin:0 auto 16px;border-radius:6px;box-shadow:0 4px 18px rgba(15,23,42,.12)}}`;
   return { html: `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${css}</style></head><body>${pages}</body></html>`, pages: chunks.length };
 }
