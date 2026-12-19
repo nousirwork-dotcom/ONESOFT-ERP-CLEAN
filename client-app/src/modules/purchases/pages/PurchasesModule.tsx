@@ -39,7 +39,8 @@ import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import SupplierFormDialog from "@/shared/components/SupplierFormDialog";
-import ReportFilters, { useReportFilters } from "@/shared/components/ReportFilters";
+import ReportFilters, { useReportFilters, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
+import { ReportPagesView, BarField, BarSelect, BarTick } from "@/shared/reportCenter/ReportPagesView";
 
 type MenuId = string;
 
@@ -876,36 +877,27 @@ function ReportBySupplier() {
     return Object.values(map).sort((a, b) => b.total - a.total);
   }, [listQuery.data, suppliersQuery.data, filters]);
 
+  const total = bySupplier.reduce((sum, x) => sum + x.total, 0);
+  const branchName = filters.warehouseId ? warehouses.find((w) => w.id === filters.warehouseId)?.name ?? "" : "كل الفروع";
   return (
-    <div className="space-y-3">
-      <h3 className="font-bold text-sm flex items-center gap-2">
-        <TrendingDown className="w-4 h-4 text-primary" /> مشتريات حسب المورد
-      </h3>
-      <ReportFilters value={filters} onChange={setFilters} warehouses={warehouses} />
-      <Card className="border-border/60">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/30">
-              <TableHead className="text-xs">المورد</TableHead>
-              <TableHead className="text-xs text-center">عدد الفواتير</TableHead>
-              <TableHead className="text-xs text-center">إجمالي المشتريات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {bySupplier.length === 0 && (
-              <TableRow><TableCell colSpan={3} className="text-center text-xs text-muted-foreground py-8">لا توجد بيانات</TableCell></TableRow>
-            )}
-            {bySupplier.map(s => (
-              <TableRow key={s.name} className="hover:bg-muted/10">
-                <TableCell className="text-xs font-semibold">{s.name}</TableCell>
-                <TableCell className="text-center text-xs">{s.count}</TableCell>
-                <TableCell className="text-center text-sm font-bold text-primary">{s.total.toLocaleString()}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
+    <ReportPagesView
+      title="مشتريات حسب المورد"
+      data={listQuery.data ? {
+        columns: [{ key: "name", label: "المورد" }, { key: "count", label: "عدد الفواتير", kind: "qty" }, { key: "total", label: "إجمالي المشتريات", kind: "money" }],
+        rows: bySupplier.map((x) => ({ ...x })),
+        total: { name: "الإجمالي", count: bySupplier.reduce((sum, x) => sum + x.count, 0), total },
+      } : null}
+      options={[["من تاريخ", filters.fromDate || "البداية"], ["إلى تاريخ", filters.toDate || "اليوم"], ["الفرع", branchName], [UNPOSTED_LABEL, filters.includeUnposted ? "نعم" : "لا"]]}
+      from={filters.fromDate || undefined} to={filters.toDate || undefined}
+      busy={listQuery.isFetching}
+      onRefresh={() => void listQuery.refetch()}
+      filters={<>
+        <BarField label="من تاريخ"><DateSegmentInput value={filters.fromDate} onChange={(fromDate) => setFilters({ fromDate })} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarField label="إلى تاريخ"><DateSegmentInput value={filters.toDate} onChange={(toDate) => setFilters({ toDate })} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarSelect label="الفرع" value={filters.warehouseId ?? 0} onChange={(id) => setFilters({ warehouseId: Number(id) || undefined })} options={[{ value: 0, label: "كل الفروع" }, ...warehouses.map((w) => ({ value: w.id, label: w.name }))]} />
+        <div className="self-center"><BarTick label={UNPOSTED_LABEL} checked={filters.includeUnposted} onChange={(includeUnposted) => setFilters({ includeUnposted })} /></div>
+      </>}
+    />
   );
 }
 

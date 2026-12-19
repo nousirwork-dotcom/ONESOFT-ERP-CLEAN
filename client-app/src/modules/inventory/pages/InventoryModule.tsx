@@ -51,7 +51,7 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "revaluation-voucher": return <StockVouchers initialTab="revaluation" />;
     case "inventory-count": return <InventoryCount />;
     case "stock-reports":
-    case "voucher-reports": return <InventoryReports />;
+    case "voucher-reports": return <InventoryReports key={activeId} initial={activeId === "voucher-reports" ? "vouchers" : "stock"} />;
     default:
       return (
         <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
