@@ -218,33 +218,38 @@ async function main() {
         items: [{ productId: p.id, productName: p.name, quantity: String(n), unitCost: String(p.cost), totalCost: r2(n * p.cost).toFixed(2) }] }));
       if (res) { count('stock_receipt'); move(wh, p.id, n); }
     }
-    for (let k = 0; k < 16; k++) {
-      const fromWh = pick(branches); const toWh = pick(branches.filter((b) => b !== fromWh));
-      const p = products.find((x) => has(fromWh, x.id) > 40) ?? pick(products);
-      const n = Math.min(int(5, 15), Math.max(0, Math.floor(has(fromWh, p.id) - 5)));
-      if (n <= 0) continue;
-      const res = await act('stockVouchers.transfer', `${label} ${fromWh}→${toWh}`, () => caller.stockVouchers.create({ type: 'transfer', warehouseId: fromWh, toWarehouseId: toWh, voucherDate: dateIn(),
-        reason: 'تحويل — اختبار', items: [{ productId: p.id, productName: p.name, quantity: String(n), unitCost: '0', totalCost: '0' }] })) as any;
-      if (!res) continue;
-      count('transfer');
-      const row = (await q(`SELECT receipt_status FROM stock_vouchers WHERE id = $1`, [res.id]))[0];
-      if (row?.receipt_status === 'pending') {
-        const seen = (await q(`SELECT id FROM stock_voucher_items WHERE voucher_id = $1`, [res.id])).map((r) => Number(r.id));
-        if (rand() < 0.9) {
-          const ok = await act('stockVouchers.acceptIncoming', String(res.id), () => caller.stockVouchers.acceptIncoming({ id: res.id, seen, note: 'استلام — اختبار' }));
-          if (ok) { count('transfer_accepted'); move(fromWh, p.id, -n); move(toWh, p.id, n); }
-        } else {
-          const ok = await act('stockVouchers.rejectIncoming', String(res.id), () => caller.stockVouchers.rejectIncoming({ id: res.id, seen, reason: 'رفض — اختبار' }));
-          if (ok) count('transfer_rejected');
-        }
-      } else { move(fromWh, p.id, -n); move(toWh, p.id, n); }
+    // Transfers between every pair of branches, four a month each way, of one to four items (into branch 2 by approval).
+    for (const fromWh of branches) for (const toWh of branches) {
+      if (fromWh === toWh) continue;
+      for (let k = 0; k < 4; k++) {
+        const items = [...products].sort(() => rand() - 0.5).filter((x) => has(fromWh, x.id) > 20).slice(0, int(1, 4))
+          .map((x) => ({ p: x, n: Math.min(int(3, 12), Math.floor(has(fromWh, x.id) - 10)) })).filter((x) => x.n > 0);
+        if (!items.length) { count('transfer_no_stock'); continue; }
+        const res = await act('stockVouchers.transfer', `${label} ${fromWh}→${toWh}`, () => caller.stockVouchers.create({ type: 'transfer', warehouseId: fromWh, toWarehouseId: toWh, voucherDate: dateIn(),
+          reason: 'تحويل — اختبار', items: items.map(({ p, n }) => ({ productId: p.id, productName: p.name, quantity: String(n), unitCost: '0', totalCost: '0' })) })) as any;
+        if (!res) continue;
+        count('transfer');
+        const moved = () => { for (const { p, n } of items) { move(fromWh, p.id, -n); move(toWh, p.id, n); } };
+        const row = (await q(`SELECT receipt_status FROM stock_vouchers WHERE id = $1`, [res.id]))[0];
+        if (row?.receipt_status === 'pending') {
+          const seen = (await q(`SELECT id FROM stock_voucher_items WHERE voucher_id = $1`, [res.id])).map((r) => Number(r.id));
+          if (rand() < 0.9) {
+            const ok = await act('stockVouchers.acceptIncoming', String(res.id), () => caller.stockVouchers.acceptIncoming({ id: res.id, seen, note: 'استلام — اختبار' }));
+            if (ok) { count('transfer_accepted'); moved(); }
+          } else {
+            const ok = await act('stockVouchers.rejectIncoming', String(res.id), () => caller.stockVouchers.rejectIncoming({ id: res.id, seen, reason: 'رفض — اختبار' }));
+            if (ok) count('transfer_rejected');
+          }
+        } else moved();
+      }
     }
 
     // Sales: the month's share of the invoices, of every kind.
     for (let k = 0; k < perMonth && made < TOTAL; k++) {
-      const wh = pick(branches);
+      // The four branches in turn, so each sells a quarter of the invoices.
+      const wh = branches[k % 4];
       const n = rand() < 0.5 ? int(1, 2) : int(3, 7);
-      const chosen = [...products].sort(() => rand() - 0.5).filter((p) => has(wh, p.id) >= 2 || wh === 1).slice(0, n);
+      const chosen = [...products].sort(() => rand() - 0.5).filter((p) => has(wh, p.id) >= 1 || wh === 1).slice(0, n);
       if (!chosen.length) continue;
       const lines = chosen.map((p) => lineOf(p, int(1, Math.min(6, Math.max(1, Math.floor(has(wh, p.id) / 2) || 1))), p.price, rand() < 0.15 ? pick([2, 5, 10]) : 0));
       const s = sums(lines);
