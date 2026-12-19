@@ -22,7 +22,7 @@ import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useLayoutE
 import { createPortal } from "react-dom";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { fmtDate, todayISO } from "@/shared/utils/dateUtils";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useTabManager } from "@/core/contexts/TabManagerContext";
 import type { KeyboardEvent } from "react";
 import { useAuth } from "@/core/hooks/useAuth";
@@ -4606,14 +4606,14 @@ function IncomeStatementPage() {
       ))}
     </div>
   );
-  return view === "centres" ? <IncomeByCentrePage viewSwitch={viewSwitch} /> : <div className="space-y-2"><div className="flex justify-start">{viewSwitch}</div><StatementsPage kind="income" /></div>;
+  return view === "centres" ? <IncomeByCentrePage viewSwitch={viewSwitch} /> : <StatementsPage kind="income" extra={<div className="self-end">{viewSwitch}</div>} />;
 }
 
-function StatementsPage({ kind }: { kind: "income" | "balance" | "cash" }) {
+function StatementsPage({ kind, extra }: { kind: "income" | "balance" | "cash"; extra?: ReactNode }) {
   const [ledger, setLedger] = useState<Parameters<OpenAccount>[0] | null>(null);
   return (
     <>
-      <FinancialStatementsPage kind={kind} onOpenAccount={setLedger} />
+      <FinancialStatementsPage kind={kind} onOpenAccount={setLedger} extra={extra} />
       <Dialog open={!!ledger} onOpenChange={open => { if (!open) setLedger(null); }}>
         <DialogContent dir="rtl" className="flex max-h-[85vh] w-[960px] max-w-[calc(100vw-32px)] flex-col">
           <DialogHeader className="px-4 pt-4"><DialogTitle className="text-right text-sm">كشف حساب: {ledger?.code} - {ledger?.name}</DialogTitle></DialogHeader>

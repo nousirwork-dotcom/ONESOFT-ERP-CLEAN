@@ -1,5 +1,6 @@
 import { useSignatures } from "@/shared/components/usePrintStamp";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ReportPagesView, BarField, BarSelect, BarTick } from "@/shared/reportCenter/ReportPagesView";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { Card } from "@/core/ui/card";
@@ -56,7 +57,7 @@ function Lines({ lines, compare, onOpen }: { lines: StatementLine[]; compare: [s
 const HEADINGS = { income: "قائمة الدخل", balance: "الميزانية العمومية", cash: "قائمة التدفقات النقدية" };
 
 /** The three statements: the same filters over the trial balance, laid out differently. */
-export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind: keyof typeof HEADINGS; onOpenAccount: OpenAccount }) {
+export default function FinancialStatementsPage({ kind, onOpenAccount, extra }: { kind: keyof typeof HEADINGS; onOpenAccount: OpenAccount; extra?: ReactNode }) {
   const overPeriod = kind !== "balance";
   const now = new Date();
   const fiscalYears = useFiscalYears();
@@ -108,54 +109,62 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   );
   const error = current.error ?? (comparing ? older.error : null);
 
+  // ─── The statement as printed pages, as every report: the filters over them, a click on an account opens its statement ───
+  const pagesData = useMemo(() => {
+    if (!rows) return null;
+    const lines = single ?? [...(sheet?.assets ?? []), ...(sheet?.funding ?? [])];
+    const columns = [
+      { key: "label", label: "البيان" }, { key: "code", label: "رقم الحساب" },
+      { key: "value", label: compare ? compare[0] : overPeriod ? "المبلغ" : "الرصيد", kind: "money" },
+      ...(compare ? [{ key: "previous", label: compare[1], kind: "money" }] : []),
+    ];
+    const out = lines.map((line) => ({
+      label: `${"\u00a0\u00a0\u00a0".repeat(line.depth)}${line.label}`, code: line.code ?? "", value: line.value, previous: line.previous,
+      _kind: line.kind === "account" ? undefined : "bold",
+      _open: !!line.accountId, _line: line,
+    }));
+    const notes = [
+      ...(sheet && sheet.difference !== 0 ? [`الميزانية غير متوازنة بفرق ${money(sheet.difference)}. راجع الأرصدة الافتتاحية للحسابات، والقيود التي بها سطر بلا حساب.`] : []),
+      ...(kind === "cash" && !rows.some((row) => row.isCash) ? ["لا يوجد حساب صندوق أو بنك في دليل الحسابات."] : []),
+      ...(unposted ? [withUnposted ? `يشمل ${unposted} مستندًا غير مرحّل.${kind === "cash" ? "" : " تكلفة البيع تُسجّل مع الترحيل، فالربح هنا تقديري."}` : `${unposted} مستندًا لم يُرحَّل، غير محسوب هنا.`] : []),
+    ];
+    return { columns, rows: out, notes };
+  }, [rows, single, sheet, compare?.[0], compare?.[1], overPeriod, kind, unposted, withUnposted]);
+  const options: Array<[string, string]> = [
+    ...(overPeriod ? [["من تاريخ", fromDate] as [string, string], ["إلى تاريخ", toDate] as [string, string]] : [["في تاريخ", toDate] as [string, string]]),
+    ["الفرع", branch?.name ?? "كل الفروع"], ["العملة", shown?.nameAr ?? ""], ["العرض", detailed ? "تفصيلي" : "إجمالي"],
+    ["مقارنة بالسنة السابقة", comparing ? "نعم" : "لا"], [UNPOSTED_LABEL, withUnposted ? "نعم" : "لا"],
+  ];
+  const presets = periods.map(([label]) => ({ value: label, label }));
   return (
-    <div className="space-y-3" dir="rtl">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <h3 className="ml-2 text-sm font-semibold">{heading}</h3>
-        {periods.map(([label, apply]) => <Button key={label} variant="outline" className="h-8 px-3 text-xs" onClick={apply}>{label}</Button>)}
-        {overPeriod && <><span>من</span><DateSegmentInput value={from} onChange={setFrom} standalone style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} /></>}
-        <span>{overPeriod ? "إلى" : "في تاريخ"}</span>
-        <DateSegmentInput value={toDate} onChange={setToDate} standalone style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 12 }} />
-        <select aria-label="الفرع" className={SELECT} value={branchId ?? ""} onChange={e => {
-          const id = Number(e.target.value) || undefined;
-          setBranchId(id);
-          setCurrency(branches.find(b => b.id === id)?.currency ?? "");
-        }}>
-          <option value="">كل الفروع</option>
-          {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-        <select aria-label="عملة العرض" className={SELECT} value={currency} onChange={e => setCurrency(e.target.value)}>
-          <option value="">{currencies.find(c => c.isBase)?.nameAr ?? "العملة الأساسية"}</option>
-          {currencies.filter(c => !c.isBase && c.isActive).map(c => <option key={c.id} value={c.code}>{c.nameAr}</option>)}
-        </select>
-        <Button variant="outline" className="mr-auto h-8 gap-1 text-xs" disabled={!rows} onClick={() => exportStatement("print", all, heading, subtitle, org?.name ?? "", compare, signs)}><Printer className="h-3.5 w-3.5" />طباعة / PDF</Button>
-        <Button variant="outline" className="h-8 gap-1 text-xs" disabled={!rows} onClick={() => exportStatement("excel", all, heading, subtitle, org?.name ?? "", compare)}><FileSpreadsheet className="h-3.5 w-3.5" />Excel</Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-4 text-xs">
-        {check("تفصيلي", detailed, setDetailed)}
-        {check("مقارنة بالسنة السابقة", comparing, setComparing)}
-        <UnpostedCheckbox checked={withUnposted} onChange={setWithUnposted} />
-        {!!unposted && <span className="text-amber-800">{withUnposted
-          ? `يشمل ${unposted} مستند غير مرحّل.${kind === "cash" ? "" : " تكلفة البيع بتتسجل مع الترحيل، فالربح هنا تقديري."}`
-          : `${unposted} مستند لم يُرحَّل، مش محسوب هنا.`}</span>}
-      </div>
-      {error && <p className="text-sm text-destructive">{error.message}</p>}
-      {!ready && <p className="text-sm text-destructive">راجع التاريخ: البداية لازم تكون قبل النهاية.</p>}
-      {ready && !rows && !error && <p className="text-sm text-muted-foreground">جاري التحميل...</p>}
-      {kind === "cash" && rows && !rows.some(row => row.isCash) && <p className="text-sm text-amber-800">مفيش حساب صندوق أو بنك في دليل الحسابات.</p>}
-      {single && <Card className="max-w-4xl overflow-hidden border-border/50 p-0"><Lines lines={single} compare={compare} onOpen={open} /></Card>}
-      {sheet && <>
-        {sheet.difference !== 0 && (
-          <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-            الميزانية غير متوازنة بفرق <b dir="ltr">{money(sheet.difference)}</b>. راجع الأرصدة الافتتاحية للحسابات، والقيود اللي فيها سطر من غير حساب.
-          </p>
-        )}
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-          {[sheet.assets, sheet.funding].map((side, index) => (
-            <Card key={index} className="overflow-hidden border-border/50 p-0"><Lines lines={side} compare={compare} onOpen={open} /></Card>
-          ))}
+    <ReportPagesView
+      title={heading}
+      data={ready ? pagesData : null}
+      options={options}
+      from={overPeriod ? fromDate : undefined} to={toDate}
+      busy={current.isFetching || (comparing && older.isFetching)}
+      error={error?.message ?? (!ready ? "راجع التاريخ: البداية يجب أن تكون قبل النهاية." : null)}
+      onRefresh={() => { void current.refetch(); if (comparing) void older.refetch(); }}
+      onRowClick={(row) => open(row._line as StatementLine)}
+      filters={<>
+        {extra}
+        <BarSelect label="الفترة" value="" onChange={(label) => periods.find(([l]) => l === label)?.[1]()} options={[{ value: "", label: "اختر..." }, ...presets]} />
+        {overPeriod && <BarField label="من تاريخ"><DateSegmentInput value={from} onChange={setFrom} standalone className="h-8 w-full text-sm" /></BarField>}
+        <BarField label={overPeriod ? "إلى تاريخ" : "في تاريخ"}><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarSelect label="الفرع" value={branchId ?? 0} onChange={(id) => { const v = Number(id) || undefined; setBranchId(v); setCurrency(branches.find((b) => b.id === v)?.currency ?? ""); }} options={[{ value: 0, label: "كل الفروع" }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
+        <BarSelect label="عملة العرض" value={currency} onChange={setCurrency} options={[{ value: "", label: currencies.find((c) => c.isBase)?.nameAr ?? "العملة الأساسية" }, ...currencies.filter((c) => !c.isBase && c.isActive).map((c) => ({ value: c.code, label: c.nameAr }))]} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center">
+          <BarTick label="تفصيلي" checked={detailed} onChange={setDetailed} />
+          <BarTick label="مقارنة بالسنة السابقة" checked={comparing} onChange={setComparing} />
+          <BarTick label={UNPOSTED_LABEL} checked={withUnposted} onChange={setWithUnposted} />
         </div>
       </>}
-    </div>
+      commands={<>
+        <span className="mx-2 h-5 border-r" />
+        <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5 disabled:opacity-40" disabled={!rows} onClick={() => exportStatement("print", all, heading, subtitle, org?.name ?? "", compare, signs)}>طباعة بالتوقيعات</button>
+        <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5 disabled:opacity-40" disabled={!rows} onClick={() => exportStatement("excel", all, heading, subtitle, org?.name ?? "", compare)}>تصدير Excel</button>
+      </>}
+    />
   );
+
 }
