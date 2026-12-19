@@ -35,7 +35,7 @@ export type ReportDoc = {
 const NUMERIC = new Set(["money", "qty", "pct"]);
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export function cellText(kind: string | undefined, value: unknown) {
+export function cellText(kind: string | undefined, value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
   if (typeof value !== "number") return String(value);
   // A negative figure in brackets, as accountants write it.
