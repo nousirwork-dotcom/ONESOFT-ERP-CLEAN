@@ -334,7 +334,7 @@ const CHANGES: Record<string, Rule> = {
   pos: 'anyone', 'pos.saveRegister': 'settings', 'pos.removeRegister': 'settings', 'pos.saveTables': 'settings', 'pos.saveLists': 'settings', 'pos.saveCategories': 'settings', 'pos.setProduct': 'products', 'pos.enterDifference': 'journal_entry', 'pos.sendReport': 'settings', printDesigns: 'settings', printCenter: 'settings', 'printCenter.submit': 'anyone', 'printCenter.hello': 'anyone', 'printCenter.claim': 'anyone', 'printCenter.report': 'anyone', printLibrary: 'settings', 'printLibrary.preview': 'anyone', 'printLibrary.pdf': 'anyone', reminders: 'anyone', portal: 'customers', 'portal.saveSettings': 'settings', messaging: 'messaging', 'messaging.saveChannel': 'settings', 'messaging.checkChannel': 'settings', 'messaging.removeChannel': 'settings', 'messaging.sendDocument': salesDocument,
   'orgs.updateCurrent': 'settings', 'setup.updateCompanyInfo': 'settings',
   auth: 'anyone', recovery: 'anyone', 'users.changeMyPassword': 'anyone', 'users.setAdminPassword': 'anyone', 'uiPrefs.save': 'anyone', license: 'anyone', branding: 'anyone',
-  approvals: 'anyone', chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone',
+  approvals: 'anyone', chat: 'anyone', ai: 'anyone', supportTickets: 'anyone', custodyTracking: 'anyone', linksServices: 'anyone', 'helpServices.rentals': 'anyone', 'helpServices.followups': 'anyone', 'helpServices.notes': 'anyone',
   rePurchases: 'anyone', reDocuments: 'anyone', reTrialBalance: 'anyone', reUnits: 'anyone',
 };
 /** Never by a right: these reach beyond one screen. */

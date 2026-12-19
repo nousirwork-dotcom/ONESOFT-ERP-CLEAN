@@ -1310,6 +1310,13 @@
       "when": 1788334800000,
       "tag": "0187_help_services_screens",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1788421200000,
+      "tag": "0188_stock_movement_indexes",
+      "breakpoints": true
     }
   ]
 }

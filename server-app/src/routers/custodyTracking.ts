@@ -19,6 +19,9 @@ function assertCustodyPerm(user: { role: string; extraPermissions?: Record<strin
 const isManager = (user: { role: string }) => ['admin', 'superadmin'].includes(user.role);
 const ownerOf = (user: { id: number; role: string }) => (isManager(user) ? undefined : eq(hsCustodyRecords.createdByUserId, user.id));
 
+/** What the user typed, as text in the e-mail and never as its markup. */
+const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
 function fmtNum(n: number): string {
   return n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
@@ -248,17 +251,17 @@ export const custodyTrackingRouter = router({
         const expRem = Math.max(0, Number(e.expenseDue) - Number(e.expensePaid));
         return `<tr style="${i % 2 === 1 ? 'background:#f8f8f8' : ''}">
           <td style="text-align:center;padding:4px 6px;border:1px solid #ddd">${i + 1}</td>
-          <td style="padding:4px 6px;border:1px solid #ddd">${e.entryDate}</td>
-          <td style="padding:4px 6px;border:1px solid #ddd">${e.description}</td>
-          <td style="padding:4px 6px;border:1px solid #ddd">${e.referenceNumber ?? ''}</td>
+          <td style="padding:4px 6px;border:1px solid #ddd">${esc(e.entryDate)}</td>
+          <td style="padding:4px 6px;border:1px solid #ddd">${esc(e.description)}</td>
+          <td style="padding:4px 6px;border:1px solid #ddd">${esc(e.referenceNumber)}</td>
           <td style="text-align:left;padding:4px 6px;border:1px solid #ddd">${Number(e.incomeDue)       ? fmtNum(Number(e.incomeDue))       : ''}</td>
           <td style="text-align:left;padding:4px 6px;border:1px solid #ddd">${Number(e.incomeCollected)? fmtNum(Number(e.incomeCollected)) : ''}</td>
           <td style="text-align:left;padding:4px 6px;border:1px solid #ddd">${incRem ? fmtNum(incRem) : ''}</td>
-          <td style="padding:4px 6px;border:1px solid #ddd">${e.incomeNote ?? ''}</td>
+          <td style="padding:4px 6px;border:1px solid #ddd">${esc(e.incomeNote)}</td>
           <td style="text-align:left;padding:4px 6px;border:1px solid #ddd">${Number(e.expenseDue)   ? fmtNum(Number(e.expenseDue))   : ''}</td>
           <td style="text-align:left;padding:4px 6px;border:1px solid #ddd">${Number(e.expensePaid)  ? fmtNum(Number(e.expensePaid))  : ''}</td>
           <td style="text-align:left;padding:4px 6px;border:1px solid #ddd">${expRem ? fmtNum(expRem) : ''}</td>
-          <td style="padding:4px 6px;border:1px solid #ddd">${e.expenseNote ?? ''}</td>
+          <td style="padding:4px 6px;border:1px solid #ddd">${esc(e.expenseNote)}</td>
         </tr>`;
       }).join('');
 
@@ -295,7 +298,7 @@ export const custodyTrackingRouter = router({
           <table style="width:100%;margin-bottom:14px;font-size:13px;border-collapse:collapse">
             <tr>
               <td style="padding:4px 8px;font-weight:bold;width:130px">اسم العهدة:</td>
-              <td style="padding:4px 8px">${record.custodyName}</td>
+              <td style="padding:4px 8px">${esc(record.custodyName)}</td>
               <td style="padding:4px 8px;font-weight:bold;width:130px">رقم المتابعة:</td>
               <td style="padding:4px 8px">${record.recordNumber}</td>
             </tr>

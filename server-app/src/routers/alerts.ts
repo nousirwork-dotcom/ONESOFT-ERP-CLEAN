@@ -41,6 +41,8 @@ function months(now = new Date()) {
 }
 export type Alert = { id: string; kind: AlertKind; title: string; detail: string; urgent: boolean };
 
+/** «يوم واحد، يومان، 3 أيام، 11 يومًا». */
+const dayCount = (n: number) => (n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n <= 10 ? `${n} أيام` : `${n} يومًا`);
 const LIMIT = 100;
 /** What has expired longer ago than this is no longer news. */
 const EXPIRED_DAYS = 90;
@@ -146,8 +148,8 @@ export async function alertsFor(user: PermissionUser, branches: number[] = []): 
     waitingTickets(user).then((rows) => rows.map((row): Alert => ({ id: `support:${row.message}:${row.urgent}`, kind: 'support', urgent: row.urgent, title: `${row.org || row.number}: ${row.subject}`, detail: `التذكرة ${row.number} مستنية رد من ${row.hours} ساعة` }))),
     settings.reminder ? remindersOf(user, true).then((rows) => rows.filter((row) => !row.kept).map((row): Alert => ({
       id: `reminder:${row.id}:${row.dueOn}:${row.days < 0 ? 'late' : 'due'}`, kind: 'reminder', urgent: row.days <= 0,
-      title: row.kind === 'promise' ? `طالب ${row.customer}${row.amount ? ` بـ${money(row.amount - row.paid)}` : ' بالسداد'}` : row.title,
-      detail: `${row.kind === 'promise' ? 'وعد يسدد ' : 'الميعاد '}${row.dueOn}${row.days < 0 ? `، متأخر ${-row.days} يوم` : row.days === 0 ? '، النهارده' : `، بعد ${row.days} يوم`}${row.kind === 'promise' && row.title ? `. ${row.title}` : ''}`,
+      title: row.kind === 'promise' ? `مطالبة ${row.customer}${row.amount ? ` بمبلغ ${money(row.amount - row.paid)}` : ' بالسداد'}` : row.title,
+      detail: `${row.kind === 'promise' ? 'موعد السداد ' : 'الموعد '}${row.dueOn}${row.days < 0 ? `، متأخر ${dayCount(-row.days)}` : row.days === 0 ? '، اليوم' : `، بعد ${dayCount(row.days)}`}${row.kind === 'promise' && row.title ? `. ${row.title}` : ''}`,
     }))) : [],
     settings.reminder ? Promise.all([rentalAlerts(user), followupAlerts(user)]).then((lists) => lists.flat().map((row): Alert => ({ ...row, kind: 'reminder' }))) : [],
     settings.receivable && sees('reports', 'customers') ? dueInvoices(orgId, 'customer', settings.receivableDays, inBranch(sql`d.warehouse_id`)) : [],

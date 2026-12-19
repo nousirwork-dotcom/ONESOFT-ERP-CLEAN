@@ -135,14 +135,39 @@ const inAccounts = (invoice: SalesInvoice) => !['quote', 'order'].includes(invoi
 export async function assertSalesLinked(tx: DbClient, invoice: SalesInvoice, orgId: number) {
   if (!inAccounts(invoice)) return;
   const book = await bookOf(tx, invoice.journalId, orgId);
-  assertEntryComplete(await salesEntry(tx, invoice, book, orgId), book, 'حفظ');
+  const entry = await salesEntry(tx, invoice, book, orgId);
+  assertEntryComplete(entry, book, 'حفظ');
+  await assertPostableAccounts(tx, entry, orgId, invoice.customerId ? 'customer' : 'none');
+}
+
+/**
+ * What posting would refuse, refused when saving: a parent, stopped or non-posting account in the entry.
+ * A sale on account is the usual case: a customer without an account of their own (or no customer) leaves
+ * the book's customers account, a parent, on it.
+ */
+async function assertPostableAccounts(tx: DbClient, entry: DocumentEntry, orgId: number, party: 'customer' | 'supplier' | 'none') {
+  const ids = [...new Set(entry.lines.filter((line) => Number(line.debit) || Number(line.credit)).map((line) => line.accountId).filter((id): id is number => !!id))];
+  if (!ids.length) return;
+  const accounts = await tx.select({ code: chartOfAccounts.code, name: chartOfAccounts.name, isParent: chartOfAccounts.isParent, isActive: chartOfAccounts.isActive, allowPosting: chartOfAccounts.allowPosting })
+    .from(chartOfAccounts).where(and(eq(chartOfAccounts.orgId, orgId), inArray(chartOfAccounts.id, ids)));
+  for (const account of accounts) {
+    const named = `"${account.code} - ${account.name}"`;
+    if (account.isParent) {
+      const who = party === 'customer' ? 'العميل ليس له حساب فرعي؛ افتح بطاقته وأنشئ حسابه، أو' : party === 'supplier' ? 'المورد ليس له حساب فرعي؛ افتح بطاقته وأنشئ حسابه، أو' : 'اختر الطرف صاحب الحساب الفرعي، أو';
+      throw new Error(`لا يمكن حفظ المستند: الحساب ${named} تجميعي ولا يُرحَّل عليه. ${who} اربط الدفتر بحساب فرعي`);
+    }
+    if (!account.isActive) throw new Error(`لا يمكن حفظ المستند: الحساب ${named} موقوف`);
+    if (account.allowPosting === false) throw new Error(`لا يمكن حفظ المستند: الحساب ${named} لا يسمح بالترحيل`);
+  }
 }
 
 /** As assertSalesLinked, for a purchase invoice or return. */
 export async function assertPurchaseLinked(tx: DbClient, invoice: PurchaseInvoice, orgId: number) {
   if (purchaseStockDirection(invoice.invoiceType) === 0 || ['draft', 'cancelled'].includes(invoice.status)) return;
   const book = await bookOf(tx, invoice.journalId, orgId);
-  assertEntryComplete(await purchaseEntry(tx, invoice, book, orgId), book, 'حفظ');
+  const entry = await purchaseEntry(tx, invoice, book, orgId);
+  assertEntryComplete(entry, book, 'حفظ');
+  await assertPostableAccounts(tx, entry, orgId, invoice.supplierId ? 'supplier' : 'none');
 }
 
 const isReturnType = (invoiceType: string | null | undefined) => invoiceType === 'return' || invoiceType === 'credit_note';

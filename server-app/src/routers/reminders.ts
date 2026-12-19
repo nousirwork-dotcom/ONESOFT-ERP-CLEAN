@@ -59,12 +59,12 @@ export const remindersRouter = router({
   /** Who can be reminded. */
   people: protectedProcedure.query(async ({ ctx }) => (await db.execute(sql`SELECT id, name FROM users WHERE org_id = ${ctx.user.orgId} AND is_active ORDER BY name`)).rows as Array<{ id: number; name: string }>),
   save: protectedProcedure.input(z.object({
-    id: id.optional(), kind: z.enum(['promise', 'task']), title: z.string().trim().max(300).default(''), customerId: id.nullable().default(null), amount: z.number().positive('المبلغ لازم يكون أكبر من صفر').nullable().default(null),
-    dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'اختار التاريخ').refine((day) => !Number.isNaN(Date.parse(day)), 'التاريخ مش صحيح'), daysBefore: z.number().int().min(0).max(60).default(0), repeat: z.enum(['none', 'week', 'month', 'year']).default('none'), forUserId: id.nullable().default(null),
+    id: id.optional(), kind: z.enum(['promise', 'task']), title: z.string().trim().max(300).default(''), customerId: id.nullable().default(null), amount: z.number().positive('المبلغ يجب أن يكون أكبر من صفر').nullable().default(null),
+    dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'اختر التاريخ').refine((day) => !Number.isNaN(Date.parse(day)), 'التاريخ غير صحيح'), daysBefore: z.number().int().min(0).max(60).default(0), repeat: z.enum(['none', 'week', 'month', 'year']).default('none'), forUserId: id.nullable().default(null),
   })).mutation(async ({ ctx, input }) => {
     const { orgId } = ctx.user;
-    if (input.kind === 'task' && !input.title) throw refuse('اكتب التذكير');
-    if (input.kind === 'promise' && !input.customerId) throw refuse('اختار العميل');
+    if (input.kind === 'task' && !input.title) throw refuse('اكتب نص التذكير');
+    if (input.kind === 'promise' && !input.customerId) throw refuse('اختر العميل');
     const { rows: [found] } = await db.execute(sql`SELECT (${input.customerId}::int IS NULL OR EXISTS (SELECT 1 FROM customers WHERE id = ${input.customerId} AND org_id = ${orgId})) AND (${input.forUserId}::int IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ${input.forUserId} AND org_id = ${orgId})) AS ok`);
     if (!found.ok) throw refuse('العميل أو المستخدم غير موجود');
     if (input.id) await mine(ctx.user, input.id);
@@ -85,7 +85,7 @@ export const remindersRouter = router({
   }),
   remove: protectedProcedure.input(z.object({ id })).mutation(async ({ ctx, input }) => {
     const row = await mine(ctx.user, input.id);
-    if (!isAdmin(ctx.user) && Number(row.created_by) !== ctx.user.id) throw refuse('الحذف للي عمل التذكير أو المدير');
+    if (!isAdmin(ctx.user) && Number(row.created_by) !== ctx.user.id) throw refuse('الحذف لمن أنشأ التذكير أو للمدير');
     await db.execute(sql`DELETE FROM reminders WHERE id = ${input.id}`);
     return { success: true };
   }),

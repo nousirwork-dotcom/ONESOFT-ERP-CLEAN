@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { protectedProcedure, router } from '../trpc.js';
 import { db } from '../db.js';
 import { isAdmin } from '../lib/permissions.js';
+// Its changes are open to anyone in lib/permissions.ts: each screen's right is checked here (allow).
 
 /**
  * Help & services screens that keep their own records: rental contracts and their dues,
