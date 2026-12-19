@@ -153,7 +153,7 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm
 .list th{white-space:normal;vertical-align:middle}
 .list td:not(.n){white-space:normal;max-width:70mm}
 .list th{background:${elegant && color ? "#406B93" : "#fff"};color:${elegant && color ? "#fff" : "#000"};font-weight:700;border-color:${elegant && color ? "#406B93" : "#000"}}
-.list td.n,.list th.n{text-align:left;direction:ltr}
+.list td.n,.list th.n{text-align:left;direction:ltr;min-width:22mm}
 .list tfoot td{font-weight:800;background:${elegant && color ? "#E8F0F8" : "#fff"};color:${elegant && color ? "#1F3A5F" : "#000"};border-top:2px solid ${elegant && color ? "#406B93" : "#000"}}
 ${elegant && color ? ".list tbody tr:nth-child(even) td{background:#F5F8FB}" : ""}
 .grp td{font-weight:700;background:${elegant && color ? "#EAF1F8" : "#fff"};color:${elegant && color ? "#2F5B8A" : "#000"}}
