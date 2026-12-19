@@ -57,7 +57,7 @@ export async function dashboardOverview(orgId: number, days: number) {
       (SELECT count(*) FROM sales_invoices WHERE org_id = ${orgId} AND NOT is_posted AND status <> 'cancelled' AND status <> 'draft') AS sales,
       (SELECT count(*) FROM purchase_invoices WHERE org_id = ${orgId} AND NOT is_posted AND status::text NOT IN ('cancelled', 'draft')) AS purchases,
       (SELECT count(*) FROM receipt_vouchers WHERE org_id = ${orgId} AND NOT is_posted AND status::text NOT IN ('cancelled', 'draft')) + (SELECT count(*) FROM payment_vouchers WHERE org_id = ${orgId} AND NOT is_posted AND status::text NOT IN ('cancelled', 'draft')) AS vouchers,
-      (SELECT count(*) FROM stock_vouchers WHERE org_id = ${orgId} AND type::text = 'transfer' AND status::text = 'draft') AS transfers,
+      (SELECT count(*) FROM stock_vouchers WHERE org_id = ${orgId} AND type::text = 'transfer' AND receipt_status = 'pending') AS transfers,
       (SELECT count(*) FROM (SELECT p.id FROM products p JOIN inventory i ON i.product_id = p.id AND i.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active GROUP BY p.id HAVING sum(i.quantity) < 0) x) AS negative,
       (SELECT count(*) FROM (SELECT p.id FROM products p LEFT JOIN inventory i ON i.product_id = p.id AND i.org_id = p.org_id WHERE p.org_id = ${orgId} AND p.is_active AND COALESCE(p.min_stock, 0) > 0 GROUP BY p.id, p.min_stock HAVING COALESCE(sum(i.quantity), 0) BETWEEN 0 AND p.min_stock) x) AS low,
       (SELECT count(*) FROM pos_sessions WHERE org_id = ${orgId} AND closed_at IS NULL AND opened_at::date < current_date) AS sessions`);

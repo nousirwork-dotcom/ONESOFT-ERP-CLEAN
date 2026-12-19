@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { pendingStockMovements, stockVoucherItems, stockVouchers, warehouses } from '../schema.js';
-import { forbid, isAdmin, rightsOf, type PermissionUser } from '../lib/permissions.js';
+import { forbid, isAdmin, rightsOf, type PermissionUser, type Rights } from '../lib/permissions.js';
 import { isHeld } from './approvals.js';
 import { assertOpenDays, rowsOf } from './postingPipeline.js';
 import { moveQuantity, removeStockVoucherEffects, STOCK_VOUCHER_SOURCE } from './stockVoucherPosting.js';
@@ -41,9 +41,9 @@ export async function awaitsReceipt(client: DbClient, orgId: number, id: number)
 }
 
 /** The receiving warehouse's users with the right decide; never whoever sent it, unless an administrator. */
-async function mayReceive(user: PermissionUser, voucher: Pick<Voucher, 'toWarehouseId' | 'userId'>) {
+async function mayReceive(user: PermissionUser, voucher: Pick<Voucher, 'toWarehouseId' | 'userId'>, known?: Rights) {
   if (isAdmin(user)) return true;
-  const rights = await rightsOf(user);
+  const rights = known ?? await rightsOf(user);
   return voucher.userId !== user.id && rights.actions.includes('approve_transfer')
     && (!rights.branches.length || (!!voucher.toWarehouseId && rights.branches.includes(voucher.toWarehouseId)));
 }
@@ -71,7 +71,10 @@ const transfers = (orgId: number, where: ReturnType<typeof sql>, order: ReturnTy
       AND NOT EXISTS (SELECT 1 FROM document_approvals n WHERE n.doc_table = a.doc_table AND n.document_id = a.document_id AND n.id > a.id)) AS "senderApproval"
   FROM stock_vouchers v
   CROSS JOIN LATERAL (SELECT count(*)::int AS items, COALESCE(sum(i.quantity), 0)::float8 AS quantity, COALESCE(sum(i.total_cost), 0)::float8 AS value
-    FROM stock_voucher_items i WHERE i.voucher_id = v.id) s
+    FROM stock_voucher_items i WHERE i.voucher_id = v.id) s0
+  -- Until it posts, a transfer is worth what left the sending warehouse, at the cost it left at.
+  CROSS JOIN LATERAL (SELECT s0.items, s0.quantity, CASE WHEN v.is_posted THEN s0.value ELSE COALESCE((SELECT -sum(m.quantity * m.unit_cost)::float8
+    FROM pending_stock_movements m WHERE m.source_doc_type = 'stock_voucher' AND m.source_doc_id = v.id AND m.warehouse_id = v.warehouse_id), s0.value) END AS value) s
   LEFT JOIN warehouses w ON w.id = v.warehouse_id LEFT JOIN warehouses t ON t.id = v.to_warehouse_id
   LEFT JOIN branches bw ON bw.id = w.branch_id LEFT JOIN branches bt ON bt.id = t.branch_id
   LEFT JOIN users u ON u.id = v.user_id
@@ -85,9 +88,10 @@ export async function incomingTransfers(user: PermissionUser, view: 'waiting' | 
     : view === 'sent' ? sql`v.user_id = ${user.id}`
       : isAdmin(user) ? sql`v.receipt_status <> 'pending'` : sql`v.receipt_status <> 'pending' AND v.receipt_decided_by = ${user.id}`;
   const rows = await transfers(user.orgId, filter, view === 'waiting' ? sql`v.voucher_date, v.id` : sql`COALESCE(v.receipt_decided_at, v.created_at) DESC, v.id DESC`);
+  const rights = isAdmin(user) ? undefined : await rightsOf(user);
   const result = [];
   for (const row of rows) {
-    const deciding = row.status === 'pending' && await mayReceive(user, row);
+    const deciding = row.status === 'pending' && await mayReceive(user, row, rights);
     if (view === 'waiting' && !deciding) continue;
     result.push({ ...row, mayDecide: deciding && !row.senderApproval });
   }
@@ -102,12 +106,16 @@ export async function transferDetails(user: PermissionUser, id: number) {
   if (!deciding && row.userId !== user.id && row.decidedBy !== user.id && !isAdmin(user)) throw forbid('ليس لديك صلاحية عرض هذا السند');
   const items = await db.select().from(stockVoucherItems).where(eq(stockVoucherItems.voucherId, id))
     .orderBy(asc(stockVoucherItems.sortOrder), asc(stockVoucherItems.id));
+  // Not posted yet: each item at the cost it left the sending warehouse at.
+  const left = row.isPosted ? new Map<number, number>() : new Map((await db.select().from(pendingStockMovements).where(and(
+    eq(pendingStockMovements.orgId, user.orgId), eq(pendingStockMovements.sourceDocType, STOCK_VOUCHER_SOURCE), eq(pendingStockMovements.sourceDocId, id),
+  ))).filter((move) => Number(move.quantity) < 0).map((move) => [move.productId, Number(move.unitCost ?? 0)]));
   return {
     ...row, mayDecide: deciding && !row.senderApproval,
-    items: items.map((item) => ({
-      id: item.id, code: item.productCode, name: item.productName, unit: item.unit,
-      quantity: Number(item.quantity), unitCost: Number(item.unitCost ?? 0), totalCost: Number(item.totalCost ?? 0),
-    })),
+    items: items.map((item) => {
+      const cost = (item.productId !== null && left.get(item.productId)) || Number(item.unitCost ?? 0);
+      return { id: item.id, code: item.productCode, name: item.productName, unit: item.unit, quantity: Number(item.quantity), unitCost: cost, totalCost: Number(item.quantity) * cost };
+    }),
   };
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileText } from "lucide-react";
+import { ArrowLeftRight, FileText } from "lucide-react";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Button } from "@/core/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
@@ -126,7 +126,9 @@ function DiscountRequests() {
 
 /** Documents waiting for approval, where the user's own stand, and past decisions. */
 export default function ApprovalsPage() {
+  const { openTab } = useTabManager();
   const [view, setView] = useState<View>("waiting");
+  const { data: transfers } = trpc.stockVouchers.incomingCount.useQuery(undefined, { staleTime: 0 });
   const [open, setOpen] = useState<number | null>(null);
   const { data: count } = trpc.approvals.count.useQuery();
   const { data: rows, error } = trpc.approvals.list.useQuery({ view: view === "discounts" ? "waiting" : view }, { staleTime: 0, enabled: view !== "discounts" });
@@ -140,6 +142,10 @@ export default function ApprovalsPage() {
             {label}{badge[key] ? ` (${badge[key]})` : ""}
           </Button>
         ))}
+        {/* Transfers wait for the receiving warehouse on their own screen. */}
+        <Button size="sm" variant="outline" className="mr-auto h-8 gap-1 text-xs" onClick={() => openTab("/inv/transfer-approvals", "الموافقة على سندات التحويل", ArrowLeftRight)}>
+          <ArrowLeftRight className="h-3.5 w-3.5" />سندات التحويل الواردة{transfers?.waiting ? ` (${transfers.waiting})` : ""}
+        </Button>
       </div>
       {view === "discounts" && <DiscountRequests />}
       {error && view !== "discounts" && <p className="text-sm text-destructive">{error.message}</p>}

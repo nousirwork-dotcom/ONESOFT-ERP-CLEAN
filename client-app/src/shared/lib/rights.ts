@@ -33,7 +33,9 @@ const PATHS: Array<[prefix: string, screens: string[]]> = [
   ["/sales/", ["sales_invoice", "stock_reports"]],
   ["/purchases/invoices", ["purchase_invoice"]], ["/purchases/returns", ["purchase_return"]], ["/purchases/orders", ["purchase_order"]], ["/purchases/quotes", ["purchase_order"]], ["/purchases/rpt", ["stock_reports"]],
   ["/purchases/supplier-statement", ["reports", "suppliers"]], ["/purchases/supplier-balances", ["reports", "suppliers"]], ["/purchases/supplier", ["suppliers"]],
-  ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]], ["/inv/transfer", ["stock_transfer"]], ["/inv/revaluation", ["stock_revaluation"]], ["/inv/count", ["inventory_count"]],
+  ["/inv/receipt", ["stock_receipt"]], ["/inv/issue", ["stock_issue"]],
+  // Receiving transfers: whoever may decide one, or sent one; the server shows each only their own.
+  ["/inv/transfer-approvals", []], ["/inv/transfer", ["stock_transfer"]], ["/inv/revaluation", ["stock_revaluation"]], ["/inv/count", ["inventory_count"]],
   ["/inv/stock-reports", ["stock_reports"]], ["/inv/voucher-reports", ["stock_reports"]], ["/inv/", ["products"]],
   ["/accounting/receipt", ["receipt_voucher"]], ["/accounting/payment", ["payment_voucher"]], ["/accounting/accounts", ["accounts"]], ["/accounting/cost-", ["accounts"]],
   ["/accounting/journal", ["journal_entry"]], ["/accounting/new-journal", ["journal_entry"]], ["/accounting/opening", ["journal_entry"]], ["/accounting/posting-center", ["posting_center"]], ["/accounting/approvals", []],

@@ -86,7 +86,7 @@ export default function Dashboard() {
     { count: data.attention.sales + data.attention.purchases + data.attention.vouchers, label: "مستندات لم تُرحَّل", hint: `مبيعات ${data.attention.sales}، مشتريات ${data.attention.purchases}، سندات ${data.attention.vouchers}`, icon: ClipboardList, open: go("/accounting/posting-center", "مركز الترحيل", ClipboardList) },
     { count: data.attention.negative, label: "أصناف رصيدها بالسالب", hint: "راجع المخزون أو سندات التوريد", icon: PackageMinus, danger: true, open: go("/inv/stock-reports", "تقارير المخزون والأصناف", BarChart3) },
     { count: data.attention.low, label: "أصناف وصلت حد الطلب", hint: "رصيدها عند الحد الأدنى أو أقل", icon: Package, open: go("/inv/stock-reports", "تقارير المخزون والأصناف", BarChart3) },
-    { count: data.attention.transfers, label: "تحويلات مخزنية معلقة", hint: "بانتظار الاعتماد", icon: ArrowLeftRight, open: go("/inv/transfer", "سند تحويل بين المخازن", ArrowLeftRight) },
+    { count: data.attention.transfers, label: "تحويلات مخزنية في الطريق", hint: "بانتظار موافقة المخزن المستلم", icon: ArrowLeftRight, open: go("/inv/transfer-approvals", "الموافقة على سندات التحويل", ArrowLeftRight) },
     { count: data.attention.sessions, label: "جلسات نقطة بيع لم تُغلق", hint: "مفتوحة من يوم سابق", icon: Store, danger: true, open: go("/pos", "نقطة البيع", Store) },
     { count: data.customers.overLimit, label: "عملاء تجاوزوا حد الائتمان", hint: "رصيدهم أكبر من الحد المسموح", icon: AlertTriangle, danger: true, open: go("/sales/customer-balances", "أرصدة العملاء", Users) },
   ].filter((item) => item.count > 0) : [];

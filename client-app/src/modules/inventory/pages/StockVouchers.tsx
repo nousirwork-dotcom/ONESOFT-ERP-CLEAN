@@ -105,10 +105,11 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     onPost: () => post.mutate({ id: editing.id }, { onSuccess: () => void edit(editing.id, viewing) }),
     nav: { first: openAt(0), previous: openAt(at - 1), next: openAt(at + 1), last: openAt(vouchers.length - 1) },
   };
-  const saved = (voucher: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => {
+  const saved = (voucher: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string; awaitingReceipt?: boolean }) => {
     setCreating(false);
     void utils.stockVouchers.list.invalidate();
-    if (voucher.postingError) toast.warning(`السند ${voucher.voucherNumber} اتحفظ، لكن الترحيل لم يتم`, { description: voucher.postingError, duration: 10000 });
+    if (voucher.awaitingReceipt) toast.success(`تم حفظ السند ${voucher.voucherNumber}، وهو في الطريق`, { description: "خرجت الكميات من المخزن المحوِّل، وتدخل المخزن المستلم بعد موافقته من شاشة «الموافقة على سندات التحويل»، ثم يُرحَّل السند.", duration: 10000 });
+    else if (voucher.postingError) toast.warning(`السند ${voucher.voucherNumber} اتحفظ، لكن الترحيل لم يتم`, { description: voucher.postingError, duration: 10000 });
     else toast.success(`تم حفظ السند ${voucher.voucherNumber}${voucher.isPosted ? " وترحيله" : ""}`);
     void printOnSave(voucher, () => setPrintId(voucher.id));
   };
@@ -124,7 +125,9 @@ export default function StockVouchers({ initialTab = "receipt" }: { initialTab?:
     .map((v) => ({
       id: v.id, type: v.type, number: v.voucherNumber, date: isoDay(v.voucherDate),
       party: `${warehouseName(v.warehouseId)}${v.type === "transfer" ? ` ← ${warehouseName(v.toWarehouseId)}` : ""}${v.reason || v.sourceDocNumber ? ` — ${v.reason ?? v.sourceDocNumber}` : ""}`,
-      total: Number(v.totalCost ?? 0), status: v.isPosted ? "posted" : "saved", branch: warehouseName(v.warehouseId),
+      total: Number(v.totalCost ?? 0), status: v.isPosted ? "posted" : v.receiptStatus === "rejected" ? "cancelled" : "saved", branch: warehouseName(v.warehouseId),
+      // Into a warehouse that receives by approval: on its way, or sent back.
+      statusText: v.receiptStatus === "pending" ? "في الطريق" : v.receiptStatus === "rejected" ? `رفضه المستلم: ${v.receiptReason ?? ""}` : undefined,
     }));
 
   return (

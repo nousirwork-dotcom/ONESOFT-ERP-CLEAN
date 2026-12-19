@@ -1,5 +1,5 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
-import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, BarChart3, Settings } from "lucide-react";
+import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, BarChart3, Settings, BadgeCheck } from "lucide-react";
 import { reportMenuItems } from "@/shared/reportCenter/reportDefinitions";
 
 type MenuChild = {
@@ -29,6 +29,7 @@ export const menuSections: MenuSection[] = [
     icon: FileText,
     children: [
       { id: "transfer-voucher", label: "سند تحويل بين المخازن", icon: ArrowLeftRight, path: "/inv/transfer" },
+      { id: "transfer-approvals", label: "الموافقة على سندات التحويل", icon: BadgeCheck, path: "/inv/transfer-approvals" },
       { id: "receipt-voucher",  label: "سند توريد مخزني",              icon: ArrowDownCircle,path: "/inv/receipt" },
       { id: "issue-voucher",    label: "سند صرف مخزني",                icon: ArrowUpCircle,  path: "/inv/issue" },
       { id: "revaluation-voucher", label: "تقييم المخزون",        icon: Scale,          path: "/inv/revaluation" },

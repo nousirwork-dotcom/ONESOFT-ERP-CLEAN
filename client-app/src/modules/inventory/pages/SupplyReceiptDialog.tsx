@@ -52,7 +52,7 @@ type Props = {
   type?: StockVoucherType;
   edited?: EditedVoucher;
   open: boolean; onClose: () => void; warehouses: Warehouse[];
-  suppliers: Supplier[]; products: Product[]; onSaved: (saved: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string }) => void;
+  suppliers: Supplier[]; products: Product[]; onSaved: (saved: { id: number; journalId?: number | null; voucherNumber: string; isPosted: boolean; postingError?: string; awaitingReceipt?: boolean }) => void;
   registerClose?: (closeRequest: () => void) => void;
   /** Shown as it is, nothing to change: «عرض» from the list. */
   viewOnly?: boolean;
@@ -371,6 +371,9 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   // A saved voucher's tools: posting, hold, related documents. One an invoice made goes with that invoice.
   const generated = edited?.sourceDocId != null;
   const posted = !!edited?.isPosted;
+  /** Posted, or not; a transfer into a warehouse that receives by approval (0185) is on its way or sent back until accepted. */
+  const stateLabel = posted ? "مرحّل" : edited?.receiptStatus === "pending" ? "في الطريق - بانتظار موافقة المخزن المستلم"
+    : edited?.receiptStatus === "rejected" ? `رفضه المخزن المستلم: ${edited.receiptReason ?? ""}` : "غير مرحّل";
   /** It may still be changed or deleted: saved by hand and not posted. */
   const changeable = !!edited && !posted && !generated;
   const postingHold = usePostingHold(edited && !generated ? { table: "stock", id: edited.id, number: edited.voucherNumber } : null, posted);
@@ -382,7 +385,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   const relatedCount = useMemo(() => (edited ? <RelatedCount doc={{ kind: "stock", id: edited.id }} /> : undefined), [edited?.id]);
   const documentTools = useDocumentToolsMenu({
     documentType: `stock_${type}`, documentTypeLabel: kind.lines, documentId: edited?.id ?? null, documentNumber: edited?.voucherNumber ?? "",
-    documentStatus: posted ? "مرحّل" : "غير مرحّل", isPosted: posted, isSaved: !!edited, isAr: true,
+    documentStatus: stateLabel, isPosted: posted, isSaved: !!edited, isAr: true,
     onPost: listTools ? postViaList : undefined, hold: postingHold, unavailable,
     related, relatedCount,
   });
@@ -439,7 +442,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   if (!open) return null;
   return (
       <div className="supply-receipt-window doc-quiet-hints" dir="rtl">
-        <div className="supply-receipt-subtitle">{viewOnly && edited ? `عرض السند ${edited.voucherNumber}` : edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{viewOnly ? (edited?.isPosted ? "مرحّل" : "غير مرحّل") : isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
+        <div className="supply-receipt-subtitle">{viewOnly && edited ? `عرض السند ${edited.voucherNumber}` : edited ? `تعديل السند ${edited.voucherNumber}` : "سند جديد"} <span>{viewOnly ? stateLabel : isDirty ? "تعديلات غير محفوظة" : "جاهز"}</span></div>
         <OwnershipBar table="stock" id={edited?.id} className="mx-2 mt-1" />
         <div className="supply-receipt-scroll">
           {/* Viewing: a disabled fieldset leaves every field as it is, unchangeable. */}

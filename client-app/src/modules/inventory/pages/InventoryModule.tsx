@@ -22,6 +22,7 @@ import AutoPricing from "./AutoPricing";
 import FreeProducts from "./FreeProducts";
 import ProductLimits from "./ProductLimits";
 import StockVouchers from "./StockVouchers";
+import TransferApprovals from "./TransferApprovals";
 import InventoryCount from "./InventoryCount";
 import InventoryReports from "./InventoryReports";
 
@@ -44,6 +45,7 @@ function InventoryContent({ activeId }: { activeId: string }) {
     case "free-products": return <FreeProducts />;
     case "stopped-products": return <ProductLimits />;
     case "transfer-voucher": return <StockVouchers initialTab="transfer" />;
+    case "transfer-approvals": return <TransferApprovals />;
     case "receipt-voucher": return <StockVouchers initialTab="receipt" />;
     case "issue-voucher": return <StockVouchers initialTab="issue" />;
     case "revaluation-voucher": return <StockVouchers initialTab="revaluation" />;
@@ -91,6 +93,7 @@ export function InvPricingTab()        { return <InvSubPage activeId="auto-prici
 export function InvFreeProductsTab()   { return <InvSubPage activeId="free-products" />; }
 export function InvStoppedProductsTab() { return <InvSubPage activeId="stopped-products" />; }
 export function InvTransferTab()       { return <InvSubPage activeId="transfer-voucher" />; }
+export function InvTransferApprovalsTab() { return <InvSubPage activeId="transfer-approvals" />; }
 export function InvReceiptTab()        { return <InvSubPage activeId="receipt-voucher" />; }
 export function InvIssueTab()          { return <InvSubPage activeId="issue-voucher" />; }
 export function InvRevaluationTab()    { return <InvSubPage activeId="revaluation-voucher" />; }

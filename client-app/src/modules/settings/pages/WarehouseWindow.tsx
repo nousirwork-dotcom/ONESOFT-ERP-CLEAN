@@ -20,16 +20,16 @@ const kindOf = (docType: string) => BOOK_KINDS[docType] ?? docType;
 type WarehouseRow = {
   id: number; code: string | null; name: string; name2: string | null; fullName1: string | null; fullName2: string | null;
   branchId: number | null; address: string | null; allowedUserGroup: string | null; allowedUserId: number | null;
-  recordPolicy?: string | null; foundationKey?: string | null; includeInFoundation?: boolean | null;
+  recordPolicy?: string | null; foundationKey?: string | null; includeInFoundation?: boolean | null; receiveApproval?: boolean | null;
 };
 type Book = { sourceId: number; docType: string; name: string; code: string; prefix: string; firstNumber: number; numDigits: number; taken: boolean; unchanged: boolean; cash: boolean; use: boolean };
 
-const empty = { code: "", name: "", name2: "", fullName1: "", fullName2: "", branchId: "", description: "", allowedUserGroup: "", allowedUserId: "", recordPolicy: "flexible" as RecordPolicy, foundationKey: "", includeInFoundation: false };
+const empty = { code: "", name: "", name2: "", fullName1: "", fullName2: "", branchId: "", description: "", allowedUserGroup: "", allowedUserId: "", recordPolicy: "flexible" as RecordPolicy, foundationKey: "", includeInFoundation: false, receiveApproval: false };
 const formOf = (w: WarehouseRow | null) => (w ? {
   code: w.code ?? "", name: w.name ?? "", name2: w.name2 ?? "", fullName1: w.fullName1 ?? "", fullName2: w.fullName2 ?? "",
   branchId: w.branchId ? String(w.branchId) : "", description: w.address ?? "", allowedUserGroup: w.allowedUserGroup ?? "",
   allowedUserId: w.allowedUserId ? String(w.allowedUserId) : "", recordPolicy: (w.recordPolicy as RecordPolicy) ?? "flexible",
-  foundationKey: w.foundationKey ?? "", includeInFoundation: w.includeInFoundation ?? false,
+  foundationKey: w.foundationKey ?? "", includeInFoundation: w.includeInFoundation ?? false, receiveApproval: w.receiveApproval ?? false,
 } : empty);
 /** The next branch number after the highest, as wide as theirs ("004" → "005"). */
 const nextCode = (list: WarehouseRow[]) => {
@@ -87,6 +87,7 @@ export function WarehouseWindow({ current, list, onOpen, onNew, onDelete, onClos
       name: form.name.trim(), code: s(form.code), name2: s(form.name2), fullName1: s(form.fullName1), fullName2: s(form.fullName2),
       branchId: n(form.branchId), description: s(form.description), allowedUserGroup: s(form.allowedUserGroup), allowedUserId: n(form.allowedUserId),
       recordPolicy: form.recordPolicy, includeInFoundation: form.includeInFoundation, foundationKey: s(form.foundationKey),
+      receiveApproval: form.receiveApproval,
     };
     try {
       if (current) {
@@ -138,6 +139,12 @@ export function WarehouseWindow({ current, list, onOpen, onNew, onDelete, onClos
             {(users as any[] | undefined)?.map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
           </select>
         </Field>
+        <label className="col-span-2 flex cursor-pointer items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={form.receiveApproval} onChange={(e) => set("receiveApproval", e.target.checked)} />
+          <span>استلام التحويلات بموافقة
+            <span className="block text-xs text-muted-foreground">سند التحويل إلى هذا المخزن يخرج من المخزن المحوِّل ويبقى «في الطريق» حتى يوافق عليه أحد مستخدمي هذا المخزن من شاشة «الموافقة على سندات التحويل»، ولا يُرحَّل قبل ذلك.</span>
+          </span>
+        </label>
       </FormSection>
 
       {current ? (
