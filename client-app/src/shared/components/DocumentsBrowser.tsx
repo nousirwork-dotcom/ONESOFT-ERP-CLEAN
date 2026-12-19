@@ -5,6 +5,7 @@ import { documentColumns, exportLinesToExcel, ITEM_COLUMNS, pickLinesFile, type 
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { FileText } from "lucide-react";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
+import { trpc } from "@/shared/lib/trpc";
 
 /**
  * A module's documents in one list, as Aswaq's: a tab for each type of document, opened on the one chosen
@@ -64,6 +65,12 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   rowActions?: (row: BrowserRow) => ReactNode;
 }) {
   const [tab, setTab] = useState(initialTab);
+  // The documents of the current financial year only: earlier years are read in the reports.
+  const { data: years } = trpc.fiscalPeriods.years.useQuery(undefined, { staleTime: 300_000 });
+  const year = useMemo(() => { const today = localDay(new Date()); return years?.find(y => y.from <= today && today <= y.to) ?? years?.[0] ?? null; }, [years]);
+  const fit = (r: { from: string; to: string }) => !year ? r : { from: r.from < year.from || r.from > year.to ? year.from : r.from, to: r.to > year.to || r.to < year.from ? year.to : r.to };
+  const setRange = (r: { from: string; to: string }) => onRange(fit(r));
+  useEffect(() => { if (year) { const r = fit(range); if (r.from !== range.from || r.to !== range.to) onRange(r); } }, [year, range.from, range.to]); // eslint-disable-line react-hooks/exhaustive-deps
   /** A year can hold tens of thousands of documents: the rows are drawn a page at a time as the list scrolls. */
   const [drawn, setDrawn] = useState(ROWS_PAGE);
   const [gearOpen, setGearOpen] = useState(false);
@@ -131,7 +138,9 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
   const period = (which: "today" | "month" | "last" | "year") => {
     const now = new Date();
     const at = { today: [now, now], month: [new Date(now.getFullYear(), now.getMonth(), 1), now], last: [new Date(now.getFullYear(), now.getMonth() - 1, 1), new Date(now.getFullYear(), now.getMonth(), 0)], year: [new Date(now.getFullYear(), 0, 1), now] }[which];
-    onRange({ from: localDay(at[0]), to: localDay(at[1]) });
+    // «العام»: the financial year the database is set to, not the calendar's.
+    if (which === "year" && year) { setRange({ from: year.from, to: localDay(now) < year.to ? localDay(now) : year.to }); return; }
+    setRange({ from: localDay(at[0]), to: localDay(at[1]) });
   };
   const GROUPS: Array<["branch" | "status" | "party" | "date", string]> = [
     ...(branches.length ? [["branch", "الفرع"] as ["branch", string]] : []), ["status", "الحالة"], ["party", partyLabel], ["date", "التاريخ"],
@@ -246,12 +255,13 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
           <div>
             <div className="text-[15px] font-bold text-slate-900">{title}</div>
             <div className="text-[11px] text-slate-500">{loading ? "جاري التحميل..." : `${shown.length} مستند — ${current.label}`}</div>
+            {year && <div className="text-[10.5px] text-slate-400" title="المستندات الأقدم تُعرض من التقارير">السنة المالية {year.from} إلى {year.to} — الأقدم في التقارير</div>}
           </div>
         </div>
         <span className="text-xs text-slate-500">من</span>
-        <DateSegmentInput value={range.from} onChange={from => onRange({ ...range, from })} standalone style={{ padding: "3px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 12, background: "#fff" }} />
+        <DateSegmentInput value={range.from} onChange={from => setRange({ ...range, from })} standalone style={{ padding: "3px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 12, background: "#fff" }} />
         <span className="text-xs text-slate-500">إلى</span>
-        <DateSegmentInput value={range.to} onChange={to => onRange({ ...range, to })} standalone style={{ padding: "3px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 12, background: "#fff" }} />
+        <DateSegmentInput value={range.to} onChange={to => setRange({ ...range, to })} standalone style={{ padding: "3px 8px", border: "1px solid #CBD5E1", borderRadius: 6, fontSize: 12, background: "#fff" }} />
         <div className="flex overflow-hidden rounded-md border border-slate-300 bg-white text-xs">
           {([["today", "اليوم"], ["month", "الشهر الحالي"], ["last", "الشهر السابق"], ["year", "العام"]] as const).map(([id, label]) => (
             <button key={id} type="button" onClick={() => period(id)} className="border-l border-slate-200 px-2.5 py-1 last:border-l-0 hover:bg-slate-50">{label}</button>
