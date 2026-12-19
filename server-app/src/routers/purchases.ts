@@ -2,7 +2,7 @@ import { bookStockAt, assertNoVouchersFrom } from '../services/documentStock.js'
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
 import { assertInUse } from '../lib/productLimits.js';
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and, desc, inArray, gte, lte } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { TRPCError } from '@trpc/server';
 import { db } from '../db.js';
@@ -246,9 +246,18 @@ export const purchasesRouter = router({
     }).optional())
     .query(async ({ ctx, input }) => {
       const orgId = ctx.user.orgId;
+      // The period, type and branch asked for are read from the database, not filtered after reading every document.
+      const fromDay = input?.dateFrom ? new Date(input.dateFrom) : null; fromDay?.setHours(0, 0, 0, 0);
+      const toDay = input?.dateTo ? new Date(input.dateTo) : null; toDay?.setHours(23, 59, 59, 999);
       const allRecords = await db.query.purchaseInvoices.findMany({
-        where: eq(purchaseInvoices.orgId, orgId),
-        orderBy: [desc(purchaseInvoices.invoiceDate)],
+        where: and(
+          eq(purchaseInvoices.orgId, orgId),
+          fromDay ? gte(purchaseInvoices.invoiceDate, fromDay) : undefined,
+          toDay ? lte(purchaseInvoices.invoiceDate, toDay) : undefined,
+          input?.invoiceType ? eq(purchaseInvoices.invoiceType, input.invoiceType as never) : undefined,
+          input?.warehouseId ? eq(purchaseInvoices.warehouseId, input.warehouseId) : undefined,
+        ),
+        orderBy: [desc(purchaseInvoices.invoiceDate), desc(purchaseInvoices.id)],
       });
       let filtered = await inBranches(ctx.user, allRecords, (row) => row.warehouseId);
       if (input?.invoiceType) filtered = filtered.filter(r => r.invoiceType === input.invoiceType);

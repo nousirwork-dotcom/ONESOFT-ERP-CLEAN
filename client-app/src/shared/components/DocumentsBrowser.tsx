@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ElementType, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ElementType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Columns3, Download, SlidersHorizontal, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
 import { documentColumns, exportLinesToExcel, ITEM_COLUMNS, pickLinesFile, type LinesColumn } from "@/shared/lib/documentLinesIO";
@@ -43,6 +43,8 @@ export const isoDay = (value: unknown): string => {
 /** A date in numbers, year first as asked (2026-12-19): it also sorts as it reads. */
 const dayText = (iso: string) => iso.slice(0, 10);
 
+const ROWS_PAGE = 300;
+
 export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, template, range, onRange, showMoney = true, amountLabel, rowActions }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
@@ -62,6 +64,8 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   rowActions?: (row: BrowserRow) => ReactNode;
 }) {
   const [tab, setTab] = useState(initialTab);
+  /** A year can hold tens of thousands of documents: the rows are drawn a page at a time as the list scrolls. */
+  const [drawn, setDrawn] = useState(ROWS_PAGE);
   const [gearOpen, setGearOpen] = useState(false);
   // After a file is picked: into one document, or several.
   const [importing, setImporting] = useState<{ type: string; file: File } | null>(null);
@@ -107,6 +111,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
         return sort.up ? order : -order;
       });
   }, [rows, current.id, search, sort, branch]);
+  useEffect(() => setDrawn(ROWS_PAGE), [shown]);
   /** The list as it is shown, as a page to print or keep as PDF (the print dialog's «حفظ كـ PDF»). */
   const exportPdf = () => {
     const cols: Array<[string, (row: BrowserRow) => string, boolean?]> = shownCols.map(c => [c.label, c.text, !!c.money]);
@@ -315,7 +320,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
       </div>
 
       {/* The documents */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto" onScroll={e => { const el = e.currentTarget; if (el.scrollTop + el.clientHeight > el.scrollHeight - 400) setDrawn(n => n + ROWS_PAGE); }}>
         <table className="w-full border-collapse text-[12.5px]">
           <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_#E2E8F0]">
             <tr>
@@ -355,7 +360,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
             {(groupBy ? groups.flatMap(group => {
                 const open = groupView === "details" ? !openGroups.includes(group.name) : openGroups.includes(group.name);
                 return [{ group, head: true }, ...(open ? group.list.map(row => ({ row })) : []), ...(groupView === "details" || open ? [{ group, sums: true }] : [])];
-              }) : shown.map(row => ({ row }))).map((item: any) => {
+              }) : shown.map(row => ({ row }))).slice(0, groupBy ? undefined : drawn).map((item: any) => {
               if (item.group) {
                 const group = item.group as typeof groups[number];
                 const open = groupView === "details" ? !openGroups.includes(group.name) : openGroups.includes(group.name);
@@ -387,6 +392,11 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                 </tr>
               );
             })}
+            {!groupBy && drawn < shown.length && (
+              <tr><td colSpan={columnCount} className="px-3 py-2 text-center text-xs text-slate-500">
+                يظهر {drawn.toLocaleString("en-US")} من {shown.length.toLocaleString("en-US")} مستند. <button type="button" className="font-semibold text-primary underline" onClick={() => setDrawn(n => n + ROWS_PAGE * 10)}>عرض المزيد</button>
+              </td></tr>
+            )}
             {!loading && shown.length === 0 && (
               <tr><td colSpan={columnCount} className="px-3 py-10 text-center text-sm text-slate-500">
                 لا توجد مستندات «{current.label}» في هذه الفترة. <button type="button" className="font-semibold text-primary underline" onClick={() => onAdd(current.id)}>{current.addLabel}</button>

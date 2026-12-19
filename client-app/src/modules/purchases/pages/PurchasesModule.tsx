@@ -1045,7 +1045,7 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   const [tab, setTab] = useState(initialType);
   // The document opened from the list, or a new one; leaving it comes back to the list.
   const [open, setOpen] = useState<{ type: string; id: number | null; file?: File } | null>(null);
-  const list = trpc.purchases.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 5000 } as any);
+  const list = trpc.purchases.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 1_000_000 } as any);
   const stores = trpc.warehouses.list.useQuery();
   const storeName = (id: number | null) => ((stores.data ?? []) as any[]).find(w => w.id === id)?.name ?? null;
   const utils = trpc.useUtils();

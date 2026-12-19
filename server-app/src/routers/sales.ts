@@ -2,7 +2,7 @@ import { assertNoVouchersFrom } from '../services/documentStock.js';
 import { z } from 'zod';
 import { assertNoTemplates } from '../lib/variants.js';
 import { assertInUse, limitsFor } from '../lib/productLimits.js';
-import { eq, and, desc, like, or, inArray, sql } from 'drizzle-orm';
+import { eq, and, desc, like, or, inArray, sql, gte, lte } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { salesInvoices, salesInvoiceItems, salesInvoicePayments, paymentMethods, products, customers, stockVouchers, stockVoucherItems, journalEntries, documentJournals, documentRelations, warehouses, users, zatcaPosUnits, organizations } from '../schema.js';
@@ -311,9 +311,18 @@ export const salesRouter = router({
     }).optional())
     .query(async ({ ctx, input }) => {
       const orgId = ctx.user.orgId;
+      // The period, type and branch asked for are read from the database, not filtered after reading every document.
+      const fromDay = input?.dateFrom ? new Date(input.dateFrom) : null; fromDay?.setHours(0, 0, 0, 0);
+      const toDay = input?.dateTo ? new Date(input.dateTo) : null; toDay?.setHours(23, 59, 59, 999);
       const allRecords = await db.query.salesInvoices.findMany({
-        where: eq(salesInvoices.orgId, orgId),
-        orderBy: [desc(salesInvoices.invoiceDate)],
+        where: and(
+          eq(salesInvoices.orgId, orgId),
+          fromDay ? gte(salesInvoices.invoiceDate, fromDay) : undefined,
+          toDay ? lte(salesInvoices.invoiceDate, toDay) : undefined,
+          input?.invoiceType ? eq(salesInvoices.invoiceType, input.invoiceType as never) : undefined,
+          input?.warehouseId ? eq(salesInvoices.warehouseId, input.warehouseId) : undefined,
+        ),
+        orderBy: [desc(salesInvoices.invoiceDate), desc(salesInvoices.id)],
       });
       const [warehousesList, usersList] = await Promise.all([
         db.query.warehouses.findMany({ where: eq(warehouses.orgId, orgId) }),
