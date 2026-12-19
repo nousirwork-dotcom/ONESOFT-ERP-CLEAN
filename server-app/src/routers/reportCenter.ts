@@ -43,6 +43,8 @@ const input = z.object({
   fromDate: day.optional(),
   toDate: day.optional(),
   warehouseId: z.number().int().positive().optional(),
+  /** «من فرع / إلى فرع»: the branches chosen. */
+  warehouseIds: z.array(z.number().int().positive()).max(500).optional(),
   includeUnposted: z.boolean().default(true),
   groupBy: z.string().max(30).optional(),
   display: z.string().max(30).optional(),
@@ -81,14 +83,17 @@ function period(column: SQL, from?: string, to?: string) {
   return sql`${from ? sql`${column} >= ${from}::date` : sql`true`} AND ${to ? sql`${column} < (${to}::date + 1)` : sql`true`}`;
 }
 
-/** The warehouses a user may see: the one chosen, else those of their branches (null: all). */
-async function scopeOf(user: PermissionUser, warehouseId?: number): Promise<number[] | null> {
-  if (isAdmin(user)) return warehouseId ? [warehouseId] : null;
+/** The warehouses a user may see: those chosen, else those of their branches (null: all). */
+async function scopeOf(user: PermissionUser, warehouseId?: number, warehouseIds?: number[]): Promise<number[] | null> {
+  const chosen = warehouseIds?.length ? [...new Set(warehouseIds)] : warehouseId ? [warehouseId] : null;
+  if (isAdmin(user)) return chosen;
   const { branches } = await rightsOf(user);
-  if (!branches.length) return warehouseId ? [warehouseId] : null;
-  if (warehouseId) {
-    if (!branches.includes(warehouseId)) throw forbid('هذا الفرع خارج صلاحياتك');
-    return [warehouseId];
+  if (!branches.length) return chosen;
+  if (chosen) {
+    // A range may pass over branches the user may not see: those are left out, never shown.
+    const mine = chosen.filter((id) => branches.includes(id));
+    if (!mine.length) throw forbid('هذا الفرع خارج صلاحياتك');
+    return mine;
   }
   return branches;
 }
@@ -1015,7 +1020,7 @@ async function accountStatement(orgId: number, i: Input, scope: number[] | null)
 async function run(ctx: Ctx, i: Input): Promise<Result> {
   await assertMay(ctx.user, i.report);
   const orgId = ctx.user.orgId;
-  const scope = await scopeOf(ctx.user, i.warehouseId);
+  const scope = await scopeOf(ctx.user, i.warehouseId, i.warehouseIds);
   switch (i.report) {
     case 'sales-summary': return salesSummary(orgId, i, scope);
     case 'sales-documents': return salesDocuments(orgId, i, scope);

@@ -24,6 +24,9 @@ export type Report = {
   minAmount?: boolean;
 };
 
+/** A flag whose key starts with "no" is shown checked when it is off: «يشمل مردودات المبيعات» checked = no "noReturns". */
+export const inverted = (flag: string) => flag.startsWith("no");
+
 const opt = (pairs: Array<[string, string]>): Option[] => pairs.map(([value, label]) => ({ value, label }));
 const SALES_GROUPS = opt([["none", "بدون تجميع"], ["customer", "العميل"], ["user", "المستخدم"], ["product", "الصنف"], ["group", "مجموعة الصنف"], ["branch", "الفرع / المخزن"], ["book", "دفتر المبيعات"], ["document", "المستند"], ["day", "اليوم"], ["month", "الشهر"]]);
 const PARTY_DISPLAY = opt([["all", "الكل"], ["movement", "عليهم حركة خلال الفترة"], ["zero", "رصيدهم صفر"], ["balance", "لهم رصيد"]]);
@@ -31,7 +34,7 @@ const PROFIT_SORT = opt([["sales", "صافي المبيعات"], ["cost", "صا�
 
 export const REPORTS: Report[] = [
   // ─── المبيعات ───
-  { id: "sales-summary", title: "تقرير المبيعات العام", path: "/sales/rc/sales-summary", groupBy: SALES_GROUPS, flags: opt([["noReturns", "بدون مردودات المبيعات"]]), party: "customer" },
+  { id: "sales-summary", title: "تقرير المبيعات العام", path: "/sales/rc/sales-summary", groupBy: SALES_GROUPS, flags: opt([["noReturns", "يشمل مردودات المبيعات"]]), party: "customer" },
   { id: "sales-documents", title: "تقرير المبيعات حسب المستند", path: "/sales/rc/sales-documents", display: opt([["all", "الكل"], ["unposted", "غير المرحّل فقط"]]) },
   { id: "item-profitability", title: "تقرير المبيعات - ربحية الأصناف", path: "/sales/rc/item-profitability", groupBy: opt([["none", "بدون تجميع"], ["group", "مجموعة الصنف"]]), sort: [{ value: "name", label: "اسم الصنف" }, ...PROFIT_SORT], party: "customer" },
   { id: "invoice-profitability", title: "تقرير المبيعات - ربحية الفواتير", path: "/sales/rc/invoice-profitability", groupBy: opt([["none", "بدون تجميع"], ["customer", "العميل"], ["user", "المستخدم / مندوب البيع"], ["branch", "الفرع"], ["book", "دفتر المبيعات"], ["day", "اليوم"], ["month", "الشهر"]]), flags: opt([["items", "عرض تفاصيل الأصناف"]]), sort: [{ value: "number", label: "رقم الفاتورة" }, { value: "day", label: "تاريخ الفاتورة" }, { value: "customer", label: "العميل" }, ...PROFIT_SORT], party: "customer" },
@@ -44,7 +47,7 @@ export const REPORTS: Report[] = [
   { id: "customer-notes", title: "ملحوظات العملاء", path: "/sales/rc/customer-notes", branch: false, unposted: false, party: "customer", display: opt([["all", "الكل"], ["open", "المفتوحة فقط"]]) },
   { id: "message-log", title: "سجل رسائل واتساب والإيميل", path: "/sales/rc/message-log", branch: false, unposted: false, display: opt([["all", "كل الطرق"], ["whatsapp", "واتساب"], ["email", "إيميل"]]) },
   // ─── المشتريات ───
-  { id: "purchase-report", title: "تقرير المشتريات", path: "/purchases/rc/purchase-report", groupBy: opt([["document", "المستند"], ["supplier", "المورد"], ["product", "الصنف"], ["group", "مجموعة الصنف"], ["branch", "الفرع / المخزن"], ["month", "الشهر"], ["none", "بدون تجميع"]]), flags: opt([["noReturns", "بدون مردودات المشتريات"]]), party: "supplier" },
+  { id: "purchase-report", title: "تقرير المشتريات", path: "/purchases/rc/purchase-report", groupBy: opt([["document", "المستند"], ["supplier", "المورد"], ["product", "الصنف"], ["group", "مجموعة الصنف"], ["branch", "الفرع / المخزن"], ["month", "الشهر"], ["none", "بدون تجميع"]]), flags: opt([["noReturns", "يشمل مردودات المشتريات"]]), party: "supplier" },
   { id: "purchase-cost", title: "المشتريات بمتوسط وآخر تكلفة", path: "/purchases/rc/purchase-cost", party: "supplier", sort: opt([["name", "اسم الصنف"], ["qty", "الكمية"], ["value", "القيمة"], ["last", "آخر تكلفة"]]) },
   { id: "supplier-trial-balance", title: "ميزان مراجعة للموردين", path: "/purchases/rc/supplier-trial-balance", display: PARTY_DISPLAY },
   { id: "supplier-statement", title: "كشف حساب مورد", path: "/purchases/rc/supplier-statement", party: "supplier", pick: "party", flags: opt([["cash", "اعرض الفواتير النقدية"]]) },
@@ -62,3 +65,30 @@ export const REPORTS: Report[] = [
 /** The menu items of one module's reports menu. */
 export const reportMenuItems = (prefix: string, icon: ComponentType<{ className?: string }>) =>
   REPORTS.filter((r) => r.path.startsWith(prefix)).map((r) => ({ id: `rc-${r.id}`, label: r.title, icon, path: r.path }));
+
+/** What each report shows, under its title on the filter screen, as in the Odoo module. */
+export const INTROS: Record<string, string> = {
+  "sales-summary": "إجمالي المبيعات والمردودات قبل الضريبة وبعدها، مجمّعة حسب ما تختاره، بتاريخ المستند.",
+  "sales-documents": "تقرير بيع حسب تاريخ المستند، مستند بمستند، مع حالة الترحيل المحاسبي لكل مستند.",
+  "item-profitability": "الكمية المباعة وصافي المبيعات وصافي التكلفة والربح لكل صنف.",
+  "invoice-profitability": "صافي المبيعات وصافي التكلفة والربح لكل فاتورة، مع إمكان عرض أصنافها.",
+  "uninvoiced-orders": "أوامر البيع التي لم تُفوتر بالكامل، وما بقي منها بلا فوترة.",
+  "delivery-gaps": "مقارنة الكميات المفوترة بالكميات المسلّمة من المخزن لكل فاتورة وصنف.",
+  "customer-trial-balance": "رصيد أول المدة وحركة الفترة ورصيد آخر المدة لكل عميل.",
+  "customer-statement": "حركة حساب العميل خلال الفترة برصيد سابق ورصيد بعد كل حركة.",
+  "customer-collection": "أرصدة العملاء والمتأخرات ووعود السداد حتى التاريخ المحدد.",
+  "payment-promises": "وعود السداد المسجلة على العملاء ومواعيدها وحالتها.",
+  "customer-notes": "الملحوظات والمهام المسجلة على العملاء.",
+  "message-log": "سجل المستندات المرسلة بالواتساب والإيميل وحالة كل إرسال.",
+  "purchase-report": "إجمالي المشتريات والمردودات قبل الضريبة وبعدها، معروضة حسب ما تختاره.",
+  "purchase-cost": "الكميات المشتراة ومتوسط تكلفة الشراء وآخر تكلفة لكل صنف.",
+  "supplier-trial-balance": "رصيد أول المدة وحركة الفترة ورصيد آخر المدة لكل مورد.",
+  "supplier-statement": "حركة حساب المورد خلال الفترة برصيد سابق ورصيد بعد كل حركة.",
+  "inventory-summary": "ملخص حركة ورصيد كل صنف: أول المدة والوارد والمنصرف وآخر المدة.",
+  "inventory-valuation": "كمية كل صنف في التاريخ المحدد وقيمتها بمتوسط التكلفة.",
+  "stock-movement": "كل حركة للصنف خلال الفترة برصيد أول المدة والرصيد بعد كل حركة.",
+  "account-trial-balance": "ميزان مراجعة الأستاذ العام: أرصدة أول المدة وحركة الفترة وأرصدة آخر المدة بالمستويات.",
+  "account-statement": "حركة الحساب خلال الفترة برصيد أول المدة والرصيد بعد كل قيد.",
+  "purchase-reconciliation": "مطابقة فواتير المشتريات بما استُلم في المخزن، كمية وقيمة.",
+  "balance-confirmation": "الأطراف ذات الرصيد في التاريخ المحدد، مع طباعة خطاب مصادقة لكل طرف.",
+};
