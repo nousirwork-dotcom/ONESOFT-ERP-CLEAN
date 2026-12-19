@@ -33,13 +33,16 @@ async function manualVoucherBooks(client: DbClient, orgId: number, warehouseId: 
   // (one an invoice issues into is named for that, «تكلفة المبيعات», until the user names it).
   const generated = systemBookIds(books);
   return books.filter((book) => (warehouseId === null || book.warehouseId === warehouseId) && docTypes.includes(book.docType))
-    .map((book) => Object.assign(book, { linked: generated.has(book.id) }));
+    .map((book) => Object.assign(book, { linked: generated.has(book.id) }))
+    // The ordinary books first: a voucher with no category chosen takes one of them, not one invoices issue into.
+    .sort((x, y) => Number(x.linked) - Number(y.linked));
 }
 /** The one asked for, when it is one of them; else the first. */
 async function manualVoucherBook(client: DbClient, orgId: number, warehouseId: number, type: z.infer<typeof voucherType>, journalId?: number | null) {
   const books = await manualVoucherBooks(client, orgId, warehouseId, type);
   if (journalId && !books.some((book) => book.id === journalId)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'التصنيف المختار ليس من دفاتر سندات هذا المخزن' });
-  return books.find((book) => book.id === journalId) ?? books[0] ?? null;
+  // One invoices issue into is taken only when chosen; otherwise the first ordinary book, or none (the general numbering).
+  return books.find((book) => book.id === journalId) ?? books.find((book) => !book.linked) ?? null;
 }
 
 export const stockVouchersRouter = router({

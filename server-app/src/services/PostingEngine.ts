@@ -621,12 +621,33 @@ export async function buildSalesPostingLines(
 ) {
   const result = await buildSalesInvoiceLines(invoice, journal, orgId);
   const isReturn = invoice.invoiceType === 'return' || invoice.invoiceType === 'credit_note';
+  const lines = toHalala(result.lines);
+  const totalDebit = lines.reduce((s, l) => s + Number(l.debit), 0), totalCredit = lines.reduce((s, l) => s + Number(l.credit), 0);
   return {
     ...result,
+    totalDebit: totalDebit.toFixed(4), totalCredit: totalCredit.toFixed(4), isBalanced: Math.abs(totalDebit - totalCredit) < 0.001,
     lines: isReturn
-      ? result.lines.map((line) => ({ ...line, debit: line.credit, credit: line.debit }))
-      : result.lines,
+      ? lines.map((line) => ({ ...line, debit: line.credit, credit: line.debit }))
+      : lines,
   };
+}
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/**
+ * Money is kept to the halala: an invoice saved with a line tax of 16.905 (three decimals) left its entry half a
+ * halala out (355.005 of revenue and tax against 355.00 collected), and the trial balance a halala apart. Each line is
+ * rounded to the halala; what rounding leaves (never more than a few halalas) goes on the largest credit line, the
+ * revenue, so the cash or the customer stays what was paid and the tax what the invoice shows.
+ */
+function toHalala<T extends { debit: string; credit: string }>(lines: T[]): T[] {
+  const rounded = lines.map((line) => ({ ...line, debit: round2(Number(line.debit)).toFixed(4), credit: round2(Number(line.credit)).toFixed(4) }));
+  const left = round2(rounded.reduce((s, l) => s + Number(l.debit), 0) - rounded.reduce((s, l) => s + Number(l.credit), 0));
+  if (left !== 0 && Math.abs(left) <= 0.05) {
+    let at = -1;
+    rounded.forEach((line, i) => { if (Number(line.credit) > 0 && (at < 0 || Number(line.credit) > Number(rounded[at].credit))) at = i; });
+    if (at >= 0) rounded[at] = { ...rounded[at], credit: round2(Number(rounded[at].credit) + left).toFixed(4) };
+  }
+  return rounded;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

@@ -26,6 +26,8 @@ export async function openDatabase(key: string, options: { migrate?: boolean } =
     if (!(await runFoundationUpdateForAllOrgs()).ok) throw new Error('لم يكتمل تأسيس القاعدة');
     const client = await pool.connect();
     try { await synchronizePrimaryKeySequences(client, () => {}); } finally { client.release(); }
+    const { rebalanceSavedSalesRows } = await import('../services/halalaRepair.js');
+    await rebalanceSavedSalesRows().catch((error) => console.error(`[halala:${key}]`, error));
   });
   markDatabase(key, true);
 }

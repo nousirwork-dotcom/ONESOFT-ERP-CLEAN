@@ -95,6 +95,9 @@ const COL_FIELDS: (keyof InvoiceLine)[] = [
   "discountPct", "discountAmt", "taxPct", "taxAmt", "batchNumber", "expiryDate",
 ];
 
+/** Money to the halala: the discount, tax and total of a line are never kept below it (an entry would be a fraction out). */
+const halala = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
 function calcLineTotal(line: InvoiceLine): string {
   const qty   = parseFloat(line.quantity)   || 0;
   const price = parseFloat(line.unitPrice)  || 0;
@@ -102,7 +105,7 @@ function calcLineTotal(line: InvoiceLine): string {
   const tax   = parseFloat(line.taxPct)     || 0;
   const base  = qty * price;
   const afterDisc = base - base * (disc / 100);
-  return (afterDisc + afterDisc * (tax / 100)).toFixed(3);
+  return (halala(afterDisc) + halala(halala(afterDisc) * (tax / 100))).toFixed(3);
 }
 
 function fmt(n: number) { return n.toFixed(3); }
@@ -350,8 +353,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       const next = { ...line, unitPrice: convert(line.unitPrice) };
       const gross = (parseFloat(next.quantity) || 0) * (parseFloat(next.unitPrice) || 0);
       const discount = gross * (parseFloat(next.discountPct) || 0) / 100;
-      next.discountAmt = discount.toFixed(3);
-      next.taxAmt = ((gross - discount) * (parseFloat(next.taxPct) || 0) / 100).toFixed(3);
+      next.discountAmt = halala(discount).toFixed(3);
+      next.taxAmt = halala((gross - discount) * (parseFloat(next.taxPct) || 0) / 100).toFixed(3);
       next.total = calcLineTotal(next);
       return next;
     })),
@@ -892,7 +895,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
         const qty   = parseFloat(field === "quantity"   ? value : line.quantity)   || 0;
         const price = parseFloat(field === "unitPrice"  ? value : line.unitPrice)  || 0;
         const disc  = parseFloat(field === "discountPct"? value : line.discountPct)|| 0;
-        line.discountAmt = (qty * price * disc / 100).toFixed(3);
+        line.discountAmt = halala(qty * price * disc / 100).toFixed(3);
       }
       if (["taxPct", "quantity", "unitPrice", "discountPct", "discountAmt"].includes(field)) {
         const qty   = parseFloat(line.quantity)  || 0;
@@ -901,7 +904,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
         const tax   = parseFloat(field === "taxPct" ? value : line.taxPct) || 0;
         const base  = qty * price;
         const afterDisc = base - base * (disc / 100);
-        line.taxAmt = (afterDisc * tax / 100).toFixed(3);
+        line.taxAmt = halala(afterDisc * tax / 100).toFixed(3);
       }
       line.total = calcLineTotal(line);
       updated[idx] = line;

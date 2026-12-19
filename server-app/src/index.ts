@@ -602,6 +602,13 @@ try {
   }
 }
 
+// Saved sales rows a fraction of a halala out (from before amounts were kept to the halala), written again.
+try {
+  const { rebalanceSavedSalesRows } = await import('./services/halalaRepair.js');
+  const fixed = await rebalanceSavedSalesRows();
+  if (fixed) console.log(`[halala] ${fixed} unposted sales document(s) rebalanced`);
+} catch (error) { console.error('[halala] rebalance failed:', error); }
+
 console.log('[6/6] ✅ PostgreSQL connected — schema OK — server fully ready');
 startupPhase = 'ready';
 startupReady = true;

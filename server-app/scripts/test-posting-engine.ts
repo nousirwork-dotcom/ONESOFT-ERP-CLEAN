@@ -601,7 +601,9 @@ async function main() {
       await refused(() => caller.inventoryCount.post({ id: countId }), 'ليس لمخزن الجرد', 'a «ضبط مخزون» book of another warehouse');
       await q(client, 'UPDATE document_journals SET warehouse_id = $2 WHERE id = $1', [adjustOut, wh3]);
       const books = await caller.stockVouchers.books({ type: 'issue' });
-      assert(!books.some((b) => b.id === adjustOut), 'a «ضبط مخزون» book is the program\'s, not offered to a manual voucher');
+      // Every stock book may be chosen by its category (the user's choice), the ordinary ones first.
+      const offered = books.find((b) => b.id === adjustOut);
+      assert(offered && offered.category === 'ضبط مخزون', 'a «ضبط مخزون» book is offered under its category: ' + JSON.stringify(offered));
       await caller.inventoryCount.post({ id: countId });
     }
     pass('a count issues its shortage on its «ضبط مخزون» book, and unposting takes it back');
