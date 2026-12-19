@@ -632,9 +632,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
 
   const loadInvoiceRecord = useCallback(async (id: number) => {
     if (config.docCategory === "sales") {
-      return await utils.salesInvoices.get.fetch({ id }) as any;
+      return await utils.salesInvoices.get.fetch({ id }, { staleTime: 10_000 }) as any;
     }
-    return await utils.purchases.get.fetch({ id }) as any;
+    return await utils.purchases.get.fetch({ id }, { staleTime: 10_000 }) as any;
   }, [config.docCategory, utils]);
   // Opened on a document picked in the transactions list.
   const openedRef = useRef<number | null>(null);

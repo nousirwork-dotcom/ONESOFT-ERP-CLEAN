@@ -1887,7 +1887,8 @@ function SalesBrowser({ initialType }: { initialType: string }) {
     total: Number(r.total ?? 0), paid: Number(r.paidAmount ?? 0), remaining: Number(r.remainingAmount ?? 0),
     status: r.status === "cancelled" ? "cancelled" : r.isPosted ? "posted" : r.status === "draft" ? "draft" : "saved",
   }));
-  const back = () => { setOpen(null); setTouch(false); void list.refetch(); };
+  // What was changed in the document is read again the next time it opens.
+  const back = () => { setOpen(null); setTouch(false); void list.refetch(); void utils.salesInvoices.get.invalidate(); };
   const utils = trpc.useUtils();
   const createSale = trpc.salesInvoices.create.useMutation();
   /** «عدة مستندات»: each «رقم المستند» of the sheet saved as a document of this type, unposted, on its branch's book. */
@@ -1952,6 +1953,7 @@ function SalesBrowser({ initialType }: { initialType: string }) {
   return <DocumentsBrowser title="مستندات المبيعات" icon={Receipt} partyLabel="العميل" tabs={SALES_TABS} initialTab={tab} onTabChange={setTab}
     rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
     onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }}
+    onPreview={row => { void utils.salesInvoices.get.prefetch({ id: row.id }, { staleTime: 10_000 }); }}
     // A file fills a document of the shared screen; the sales invoice reads one from its own «أدوات».
     onImportMany={importMany}
     onImport={(type, file) => { if (type === "sale") { toast.info("استيراد فاتورة المبيعات من «أدوات» داخل الفاتورة"); setOpen({ type, id: null }); return; } setTab(type); setOpen({ type, id: null, file }); }}

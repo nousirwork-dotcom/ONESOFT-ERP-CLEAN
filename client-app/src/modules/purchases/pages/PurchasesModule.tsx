@@ -1101,11 +1101,11 @@ function PurchasesBrowser({ initialType }: { initialType: string }) {
   }));
   if (open) {
     const { title, Page } = PURCHASE_PAGES[open.type] ?? PURCHASE_PAGES.invoice;
-    return <DocumentWindow key={`${open.type}-${open.id ?? "new"}`} title={title} onLeave={() => { setOpen(null); void list.refetch(); }}>{(props) => <Page {...props} openId={open.id} importFile={open.file} />}</DocumentWindow>;
+    return <DocumentWindow key={`${open.type}-${open.id ?? "new"}`} title={title} onLeave={() => { setOpen(null); void list.refetch(); void utils.purchases.get.invalidate(); }}>{(props) => <Page {...props} openId={open.id} importFile={open.file} />}</DocumentWindow>;
   }
   return <DocumentsBrowser title="مستندات المشتريات" icon={ShoppingCart} partyLabel="المورد" tabs={PURCHASE_TABS} initialTab={tab} onTabChange={setTab}
     rows={rows} loading={list.isLoading} onRefresh={() => void list.refetch()} onAdd={type => { setTab(type); setOpen({ type, id: null }); }}
-    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} onImport={(type, file) => { setTab(type); setOpen({ type, id: null, file }); }} onImportMany={importMany}
+    onOpen={row => { setTab(row.type); setOpen({ type: row.type, id: row.id }); }} onPreview={row => { void utils.purchases.get.prefetch({ id: row.id }, { staleTime: 10_000 }); }} onImport={(type, file) => { setTab(type); setOpen({ type, id: null, file }); }} onImportMany={importMany}
     range={range} onRange={setRange} />;
 }
 

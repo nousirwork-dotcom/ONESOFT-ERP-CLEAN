@@ -46,7 +46,7 @@ const dayText = (iso: string) => iso.slice(0, 10);
 
 const ROWS_PAGE = 300;
 
-export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, template, range, onRange, showMoney = true, amountLabel, rowActions }: {
+export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, initialTab, onTabChange, rows, loading, onRefresh, onAdd, onOpen, onImport, onImportMany, template, range, onRange, showMoney = true, amountLabel, rowActions, onPreview }: {
   title: string; icon: ElementType; partyLabel: string; tabs: BrowserTab[]; initialTab: string; onTabChange?: (tab: string) => void;
   rows: BrowserRow[]; loading?: boolean; onRefresh: () => void;
   onAdd: (type: string) => void; onOpen: (row: BrowserRow) => void;
@@ -57,6 +57,8 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   /** The import template's columns and sample rows, where a list's documents are not of items (journal entries). */
   template?: { columns: LinesColumn[]; sample: Array<Record<string, unknown>> };
   range: { from: string; to: string }; onRange: (range: { from: string; to: string }) => void;
+  /** The pointer is on a document: its screen may start reading it, so the press opens it at once. */
+  onPreview?: (row: BrowserRow) => void;
   /** Payment columns: off for documents with no amounts paid (stock vouchers, production orders). */
   showMoney?: boolean;
   /** One amount column instead of the payment ones (an entry's debit total). */
@@ -394,10 +396,10 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
               const status = STATUS[row.status];
               const statusText = row.statusText ?? status.label;
               return (
-                <tr key={row.id} tabIndex={0} onDoubleClick={() => onOpen(row)} onKeyDown={e => { if (e.key === "Enter") onOpen(row); }}
-                  className="cursor-pointer border-b border-slate-100 bg-white hover:bg-primary/5 focus:bg-primary/10 focus:outline-none" title="نقرتان لفتح المستند">
+                <tr key={row.id} tabIndex={0} onClick={() => onOpen(row)} onMouseEnter={() => onPreview?.(row)} onFocus={() => onPreview?.(row)} onKeyDown={e => { if (e.key === "Enter") onOpen(row); }}
+                  className="cursor-pointer border-b border-slate-100 bg-white hover:bg-primary/5 focus:bg-primary/10 focus:outline-none" title="اضغط لفتح المستند">
                   {shownCols.map(c => <td key={c.key} className="px-3 py-2" style={{ textAlign: c.align }}>{c.cell(row)}</td>)}
-                  {rowActions && <td className="whitespace-nowrap px-2 py-1 text-center" onDoubleClick={e => e.stopPropagation()}>{rowActions(row)}</td>}
+                  {rowActions && <td className="whitespace-nowrap px-2 py-1 text-center" onClick={e => e.stopPropagation()}>{rowActions(row)}</td>}
                   <td />
                 </tr>
               );

@@ -658,7 +658,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   }, [customersQuery.data]);
 
   const loadSalesInvoice = useCallback(
-    async (id: number) => await utils.salesInvoices.get.fetch({ id }) as any,
+    async (id: number) => await utils.salesInvoices.get.fetch({ id }, { staleTime: 10_000 }) as any,
     [utils],
   );
 
@@ -713,6 +713,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
   const printOnSave = usePrintOnSave();
   const updateMutation = trpc.salesInvoices.update.useMutation({
     onSuccess: (data) => {
+      void utils.salesInvoices.get.invalidate();
       setIsPosted(data.isPosted ?? false);
       if ((data as any).postingError) toast.warning("المستند اتحفظ، لكن الترحيل مع الحفظ لم يتم", { description: (data as any).postingError, duration: 10000 });
       if (skipUpdateToast.current) {
