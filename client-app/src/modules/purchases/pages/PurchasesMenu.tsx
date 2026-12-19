@@ -1,5 +1,6 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
 import { FileText, RotateCcw, ClipboardList, Users, Plus, DollarSign, TrendingDown, ShoppingCart, Package } from "lucide-react";
+import { reportMenuItems } from "@/shared/reportCenter/reportDefinitions";
 
 // ─── Menu Structure ────────────────────────────────────────────────────────────
 export const menuSections = [
@@ -33,6 +34,7 @@ export const menuSections = [
       { id: "rpt-by-supplier",    label: "تقارير الموردين",              icon: TrendingDown, path: "/purchases/rpt-supplier" },
       { id: "rpt-totals",         label: "تقارير إجماليات المشتريات",    icon: ShoppingCart, path: "/purchases/rpt-totals" },
       { id: "rpt-by-item",        label: "تقارير أصناف المشتريات",       icon: Package,      path: "/purchases/rpt-item" },
+      ...reportMenuItems("/purchases/rc/", FileText),
     ],
   },
 ];

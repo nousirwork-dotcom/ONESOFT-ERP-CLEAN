@@ -1,5 +1,6 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
 import { Ban, Package, Ruler, Layers, Tag, TrendingUp, Gift, FileText, ArrowLeftRight, ArrowDownCircle, ArrowUpCircle, Scale, ClipboardList, BarChart3, Settings } from "lucide-react";
+import { reportMenuItems } from "@/shared/reportCenter/reportDefinitions";
 
 type MenuChild = {
   id: string;
@@ -46,6 +47,7 @@ export const menuSections: MenuSection[] = [
     children: [
       { id: "stock-reports",   label: "تقارير المخزون والأصناف", icon: BarChart3, path: "/inv/stock-reports" },
       { id: "voucher-reports", label: "تقارير سندات المخزن",     icon: FileText,  path: "/inv/voucher-reports" },
+      ...reportMenuItems("/inv/rc/", FileText),
     ],
   },
   {

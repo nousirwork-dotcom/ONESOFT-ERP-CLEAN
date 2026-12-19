@@ -22,6 +22,10 @@ export const invoiceField = (label: string) => ({
 
 const ADMIN = "admin";
 const PATHS: Array<[prefix: string, screens: string[]]> = [
+  // The report center (reportCenter.run checks the same rights).
+  ["/sales/rc/customer-trial-balance", ["reports", "customers"]], ["/sales/rc/customer-statement", ["reports", "customers"]], ["/sales/rc/customer-collection", ["reports", "customers"]],
+  ["/sales/rc/message-log", ["messaging", "stock_reports"]], ["/sales/rc/", ["stock_reports", "reports"]],
+  ["/purchases/rc/supplier-", ["reports", "suppliers"]], ["/purchases/rc/", ["stock_reports", "reports"]], ["/inv/rc/", ["stock_reports", "reports"]], ["/accounting/rc/", ["reports"]],
   ["/sales/invoice", ["sales_invoice"]], ["/sales/pos", ["sales_invoice"]], ["/pos", ["sales_invoice"]], ["/sales/return", ["sales_return"]],
   ["/sales/credit-note", ["sales_note"]], ["/sales/debit-note", ["sales_note"]], ["/sales/order", ["sales_order"]], ["/sales/quotation", ["sales_quote"]],
   ["/sales/customer-statement", ["reports", "customers"]], ["/sales/customer-balances", ["reports", "customers"]], ["/sales/customer-reports", ["stock_reports"]],

@@ -5,6 +5,7 @@ import { Button } from "@/core/ui/button";
 import { Card } from "@/core/ui/card";
 import { DateSegmentInput } from "@/shared/components/DateSegmentInput";
 import { trpc } from "@/shared/lib/trpc";
+import { UnpostedCheckbox, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
 import { fiscalYearBefore, fiscalYearOf, useFiscalYears } from "@/shared/hooks/useFiscalYear";
 import { exportStatement } from "@/shared/utils/chartOfAccountsExport";
 import { balanceSheet, cashFlows, incomeStatement, type BalanceRow, type StatementLine } from "./financialStatements";
@@ -68,7 +69,8 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const [currency, setCurrency] = useState("");
   const [detailed, setDetailed] = useState(false);
   const [comparing, setComparing] = useState(false);
-  const [withUnposted, setWithUnposted] = useState(false);
+  // Saved documents count by default: posting is the accountant's check.
+  const [withUnposted, setWithUnposted] = useState(true);
 
   const fromDate = overPeriod ? from : toDate && fiscalYearOf(toDate, fiscalYears).from;
   const filters = { warehouseId: branchId, currency: currency || undefined, postedOnly: !withUnposted };
@@ -91,7 +93,7 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
   const heading = HEADINGS[kind];
   const branch = branches.find(b => b.id === branchId);
   const shown = currencies.find(c => currency ? c.code === currency : c.isBase);
-  const subtitle = [overPeriod ? `من ${fromDate} إلى ${toDate}` : `في ${toDate}`, branch?.name ?? "كل الفروع", shown?.nameAr, withUnposted ? "يشمل غير المرحّل" : "المرحّل فقط"].filter(Boolean).join(" · ");
+  const subtitle = [overPeriod ? `من ${fromDate} إلى ${toDate}` : `في ${toDate}`, branch?.name ?? "كل الفروع", shown?.nameAr, withUnposted ? UNPOSTED_LABEL : "المرحّل فقط"].filter(Boolean).join(" · ");
   const compare: [string, string] | null = comparing ? [toDate, oldTo] : null;
   const all = single ?? [...(sheet?.assets ?? []), ...(sheet?.funding ?? [])];
   const open = (line: StatementLine) => onOpenAccount({ accountId: line.accountId!, code: line.code ?? "", name: line.label, fromDate, toDate });
@@ -132,7 +134,7 @@ export default function FinancialStatementsPage({ kind, onOpenAccount }: { kind:
       <div className="flex flex-wrap items-center gap-4 text-xs">
         {check("تفصيلي", detailed, setDetailed)}
         {check("مقارنة بالسنة السابقة", comparing, setComparing)}
-        {check("أضف غير المرحّل", withUnposted, setWithUnposted)}
+        <UnpostedCheckbox checked={withUnposted} onChange={setWithUnposted} />
         {!!unposted && <span className="text-amber-800">{withUnposted
           ? `يشمل ${unposted} مستند غير مرحّل.${kind === "cash" ? "" : " تكلفة البيع بتتسجل مع الترحيل، فالربح هنا تقديري."}`
           : `${unposted} مستند لم يُرحَّل، مش محسوب هنا.`}</span>}

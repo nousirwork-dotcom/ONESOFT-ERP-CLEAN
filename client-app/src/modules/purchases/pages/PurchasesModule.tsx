@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
 import SupplierFormDialog from "@/shared/components/SupplierFormDialog";
+import ReportFilters, { useReportFilters } from "@/shared/components/ReportFilters";
 
 type MenuId = string;
 
@@ -855,10 +856,17 @@ function PurchaseDocPage({ invoiceType }: { invoiceType: InvoiceType }) {
 function ReportBySupplier() {
   const listQuery = trpc.purchases.list.useQuery();
   const suppliersQuery = trpc.suppliers.list.useQuery();
+  const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
+  const [filters, setFilters] = useReportFilters();
 
   const bySupplier = useMemo(() => {
     const map: Record<string, { name: string; count: number; total: number }> = {};
-    listQuery.data?.forEach(inv => {
+    const day = (d: unknown) => (d ? new Date(d as string).toLocaleDateString("en-CA") : "");
+    listQuery.data?.filter(inv => inv.status !== "draft" && inv.status !== "cancelled"
+      && (filters.includeUnposted || inv.isPosted)
+      && (!filters.warehouseId || inv.warehouseId === filters.warehouseId)
+      && (!filters.fromDate || day(inv.invoiceDate) >= filters.fromDate) && (!filters.toDate || day(inv.invoiceDate) <= filters.toDate)
+    ).forEach(inv => {
       const sid = inv.supplierId?.toString() ?? "0";
       const sup = suppliersQuery.data?.find(s => s.id === inv.supplierId);
       if (!map[sid]) map[sid] = { name: sup?.name ?? "غير محدد", count: 0, total: 0 };
@@ -866,13 +874,14 @@ function ReportBySupplier() {
       map[sid].total += parseFloat(inv.total ?? "0");
     });
     return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [listQuery.data, suppliersQuery.data]);
+  }, [listQuery.data, suppliersQuery.data, filters]);
 
   return (
     <div className="space-y-3">
       <h3 className="font-bold text-sm flex items-center gap-2">
         <TrendingDown className="w-4 h-4 text-primary" /> مشتريات حسب المورد
       </h3>
+      <ReportFilters value={filters} onChange={setFilters} warehouses={warehouses} />
       <Card className="border-border/60">
         <Table>
           <TableHeader>

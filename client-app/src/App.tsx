@@ -73,6 +73,7 @@ import SettingsModule, {
   CfgUpdatesTab,
 } from "@/modules/settings/pages/SettingsModule";
 import { SupplierBalancesPage, SupplierStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
+import { REPORT_CENTER_PAGES } from "@/shared/reportCenter/ReportCenter";
 import PostingCenterPage, { PostingRulesPage } from "@/modules/accounting/pages/PostingCenterPage";
 import ApprovalsPage from "@/modules/accounting/pages/ApprovalsPage";
 import DiscountsPage from "@/modules/sales/pages/DiscountsPage";
@@ -128,6 +129,7 @@ const _DevUpdatePreview = import.meta.env.DEV
 
 // ─── خريطة المسارات إلى المكونات ──────────────────────────────────────────
 const PAGE_MAP: Record<string, React.ComponentType<any>> = {
+  ...REPORT_CENTER_PAGES,
   "/":                     Dashboard,
   "/pos":                  PosApp,
   "/apps":                 AppsPage,
@@ -386,6 +388,9 @@ const NO_TOOLBAR_PATHS = new Set<string>([
 
   // ─── أدوات تطوير ────────────────────────────────────────────────────
   "/dev/source-code",
+
+  // ─── مركز التقارير ─────────────────────────────────────────────────
+  ...Object.keys(REPORT_CENTER_PAGES),
 ]);
 
 // ─── Auth Guard ───────────────────────────────────────────────────────────

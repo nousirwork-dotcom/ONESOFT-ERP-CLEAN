@@ -78,6 +78,7 @@ import DocumentPrintWindow, { PrintSaved } from "@/shared/components/DocumentPri
 import { usePrintStamp } from "@/shared/components/usePrintStamp";
 import { footHtml, type PrintStamp } from "@/shared/lib/signatures";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
+import { UnpostedCheckbox } from "@/shared/components/ReportFilters";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar,
@@ -3195,8 +3196,9 @@ function AccountLedgerPage({
     initialAccountId ? { accountId: initialAccountId, fromDate: initialFromDate ?? "", toDate: initialToDate ?? "" } : null
   );
 
+  const [withSaved, setWithSaved] = useState(true);
   const stmtQuery = trpc.accounting.accountStatement.useQuery(
-    { accountId: queried?.accountId ?? 0, fromDate: queried?.fromDate ? new Date(queried.fromDate) : undefined, toDate: queried?.toDate ? new Date(queried.toDate) : undefined },
+    { accountId: queried?.accountId ?? 0, fromDate: queried?.fromDate ? new Date(queried.fromDate) : undefined, toDate: queried?.toDate ? new Date(queried.toDate) : undefined, postedOnly: !withSaved },
     { enabled: !!queried }
   );
 
@@ -3356,6 +3358,7 @@ function AccountLedgerPage({
             </div>
           </div>
 
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 8, fontSize: 12 }}><UnpostedCheckbox checked={withSaved} onChange={setWithSaved} /></div>
           {/* action buttons */}
           <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
             <button onClick={handleRun} disabled={!fromAccountId}
@@ -4035,8 +4038,9 @@ function LedgerDialogBody({
   const [toDate, setToDate] = useState(initTo);
   const [queried, setQueried] = useState({ accountId: initAccountId, fromDate: initFrom, toDate: initTo });
 
+  const [withSaved, setWithSaved] = useState(true);
   const stmtQuery = trpc.accounting.accountStatement.useQuery(
-    { accountId: queried.accountId, fromDate: queried.fromDate ? new Date(queried.fromDate) : undefined, toDate: queried.toDate ? new Date(queried.toDate) : undefined },
+    { accountId: queried.accountId, fromDate: queried.fromDate ? new Date(queried.fromDate) : undefined, toDate: queried.toDate ? new Date(queried.toDate) : undefined, postedOnly: !withSaved },
     { enabled: true }
   );
 
@@ -4073,6 +4077,7 @@ function LedgerDialogBody({
               <DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-8 text-xs" />
             </div>
             <div className="flex items-end"><PeriodPresets from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); }} /></div>
+            <div className="flex items-end pb-2 text-xs"><UnpostedCheckbox checked={withSaved} onChange={setWithSaved} /></div>
             <div className="flex items-end">
               <Button size="sm" className="h-8 text-xs w-full gap-1"
                 onClick={() => setQueried({ accountId, fromDate, toDate })}>
@@ -4161,8 +4166,9 @@ function TrialBalancePage({
   const [branchId, setBranchId] = useState<number | undefined>(undefined);
   const [shownCurrency, setShownCurrency] = useState("");
 
+  const [withSaved, setWithSaved] = useState(true);
   const tbQuery = trpc.accounting.trialBalance.useQuery(
-    { fromDate: fromDate ? new Date(fromDate) : undefined, toDate: toDate ? new Date(toDate) : undefined, costCenterId, warehouseId: branchId, currency: shownCurrency || undefined },
+    { fromDate: fromDate ? new Date(fromDate) : undefined, toDate: toDate ? new Date(toDate) : undefined, costCenterId, warehouseId: branchId, currency: shownCurrency || undefined, postedOnly: !withSaved },
     { enabled: true }
   );
 
@@ -4251,6 +4257,7 @@ function TrialBalancePage({
           <option value="">كل الفروع (الميزان العام)</option>
           {tbBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
+        <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="text-xs" />
         <select aria-label="عملة العرض" value={shownCurrency} style={{ height: 28, fontSize: 12, border: "1px solid #D1D5DB", borderRadius: 6, padding: "0 6px", background: "#fff" }}
           onChange={e => setShownCurrency(e.target.value)}>
           <option value="">{tbCurrencies.find(c => c.isBase)?.nameAr ?? "العملة الأساسية"} (الأساسية)</option>

@@ -58,6 +58,7 @@ import { fixedAssetsRouter }        from './fixedAssets.js';
 import { hrRouter }                 from './hr.js';
 import { dashboardRouter }          from './dashboard.js';
 import { reportsRouter }            from './reports.js';
+import { reportCenterRouter }       from './reportCenter.js';
 import { vouchersRouter, receiptVouchersRouter, paymentVouchersRouter } from './vouchers.js';
 import { accountingRouter }         from './accounting.js';
 import { postingEngineRouter }      from './postingEngine.js';
@@ -148,6 +149,7 @@ const baseConfig = {
   fixedAssets:         fixedAssetsRouter,
   hr:                  hrRouter,
   reports:             reportsRouter,
+  reportCenter:        reportCenterRouter,
   freeProducts:        freeProductsRouter,
   accounting:          accountingRouter,
   documentTools:       documentToolsRouter,

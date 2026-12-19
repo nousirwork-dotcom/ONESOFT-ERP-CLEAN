@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { trpc } from "@/shared/lib/trpc";
+import { UnpostedCheckbox } from "@/shared/components/ReportFilters";
 import { Button } from "@/core/ui/button";
 import { Badge } from "@/core/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/core/ui/tabs";
@@ -13,11 +14,13 @@ const COLORS = ["#6366f1", "#8b5cf6", "#06b6d4", "#10b981", "#f59e0b", "#ef4444"
 export default function InventoryReports() {
   const [warehouseId, setWarehouseId] = useState<string>("all");
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
+  const [withSaved, setWithSaved] = useState(true);
+  const postedOnly = !withSaved;
   const { data: stockReport = [] } = trpc.reports.stockByWarehouse.useQuery({
-    warehouseId: warehouseId !== "all" ? Number(warehouseId) : undefined,
+    warehouseId: warehouseId !== "all" ? Number(warehouseId) : undefined, postedOnly,
   });
-  const { data: voucherReport = [] } = trpc.reports.voucherSummary.useQuery();
-  const { data: lowStock = [] } = trpc.reports.lowStockAlert.useQuery();
+  const { data: voucherReport = [] } = trpc.reports.voucherSummary.useQuery({ postedOnly });
+  const { data: lowStock = [] } = trpc.reports.lowStockAlert.useQuery({ postedOnly });
 
   const totalValue = (stockReport as any[]).reduce((s, r) => s + Number(r.totalValue ?? 0), 0);
   const totalItems = (stockReport as any[]).reduce((s, r) => s + Number(r.totalQuantity ?? 0), 0);
@@ -29,6 +32,8 @@ export default function InventoryReports() {
           <BarChart3 className="w-5 h-5 text-primary" />
           <h2 className="text-lg font-bold">تقارير المخزون والأصناف</h2>
         </div>
+        <div className="flex items-center gap-3">
+        <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="text-xs" />
         <Select value={warehouseId} onValueChange={setWarehouseId}>
           <SelectTrigger className="w-44">
             <SelectValue placeholder="كل المخازن" />
@@ -40,6 +45,7 @@ export default function InventoryReports() {
             ))}
           </SelectContent>
         </Select>
+        </div>
       </div>
 
       {/* بطاقات الملخص */}

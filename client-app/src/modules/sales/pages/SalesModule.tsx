@@ -41,6 +41,7 @@ import { Textarea } from "@/core/ui/textarea";
 import { toast } from "sonner";
 import { trpc } from "@/shared/lib/trpc";
 import { CustomerBalancesPage, CustomerStatementPage } from "@/modules/accounting/pages/PartyAccountsPage";
+import { UnpostedCheckbox } from "@/shared/components/ReportFilters";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, Legend,
@@ -797,9 +798,14 @@ function SalesTotalsReports() {
     setDateFrom(from); setDateTo(to);
   };
 
-  const { data: rows = [], isLoading, refetch } = trpc.salesInvoices.list.useQuery({
+  const [withSaved, setWithSaved] = useState(true);
+  const [warehouseId, setWarehouseId] = useState<number | null>(null);
+  const { data: totalsWarehouses = [] } = trpc.warehouses.list.useQuery();
+  const { data: allRows = [], isLoading, refetch } = trpc.salesInvoices.list.useQuery({
     dateFrom, dateTo, limit: 2000,
   });
+  // «تضمين الحركات غير المرحلة» unchecked keeps the posted invoices only.
+  const rows = allRows.filter(r => (withSaved || r.isPosted) && (!warehouseId || r.warehouseId === warehouseId));
 
   // ── تجميع البيانات ──────────────────────────────────────────────
   const sales   = rows.filter(r => r.invoiceType === "sale");
@@ -907,6 +913,13 @@ function SalesTotalsReports() {
           <DateSegmentInput value={dateTo} onChange={v => { setDateTo(v); setPreset("custom"); }} standalone
             style={{ padding: "3px 7px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 11.5 }} />
         </div>
+
+        <select aria-label="الفرع / المخزن" value={warehouseId ?? ""} onChange={e => setWarehouseId(e.target.value ? Number(e.target.value) : null)}
+          style={{ height: 28, padding: "0 6px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 11.5, background: "#fff" }}>
+          <option value="">كل الفروع</option>
+          {totalsWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+        <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="text-[11.5px]" />
 
         <button onClick={() => refetch()} title="تحديث"
           style={{ width: 28, height: 28, borderRadius: 6, border: "1px solid #D1D5DB", background: "#fff", cursor: "pointer", color: "#6B7280", display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -1142,10 +1155,13 @@ function SalesInvoicesReport() {
   const { data: returnJournals = [] } = trpc.documentJournals.list.useQuery({ docType: "return" });
   const journals = [...allJournals, ...returnJournals];
 
-  const { data: rows = [], isFetching, isLoading } = trpc.salesInvoices.list.useQuery(
+  const [withSaved, setWithSaved] = useState(true);
+  const { data: allRows = [], isFetching, isLoading } = trpc.salesInvoices.list.useQuery(
     queryInput ?? { dateFrom, dateTo, limit: 2000 },
     { enabled: queryInput !== null }
   );
+  // «تضمين الحركات غير المرحلة» unchecked keeps the posted invoices only.
+  const rows = withSaved ? allRows : allRows.filter(r => r.isPosted);
 
   const handleRun = () => {
     const journal = journals.find((j: any) => String(j.id) === selectedJournal);
@@ -1366,6 +1382,7 @@ function SalesInvoicesReport() {
           {/* إظهار المردودات */}
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", paddingBottom: 4 }}>
             <Toggle value={showReturns} onChange={() => setShowReturns(v => !v)} label="إظهار المردودات" />
+            <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="mt-1 text-xs" />
           </div>
         </div>
 

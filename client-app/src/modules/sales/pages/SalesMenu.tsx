@@ -1,6 +1,7 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
 import { FileText, Activity, Receipt, RotateCcw, DollarSign, Tag, ClipboardList, ShoppingCart, Users, BarChart3, TrendingUp } from "lucide-react";
 import PosIcon from "@/shared/components/PosIcon";
+import { reportMenuItems } from "@/shared/reportCenter/reportDefinitions";
 
 export const menuSections = [
   {
@@ -44,6 +45,7 @@ export const menuSections = [
       { id: "sales-totals-reports",      label: "تقارير إجماليات المبيعات",                   icon: TrendingUp, path: "/sales/totals-reports" },
       { id: "sales-invoices-report",     label: "تقرير فواتير ومردودات المبيعات خلال فترة",   icon: FileText,   path: "/sales/invoices-report" },
       { id: "sales-items-reports",       label: "تقارير أصناف المبيعات",                      icon: BarChart3,  path: "/sales/items-reports" },
+      ...reportMenuItems("/sales/rc/", FileText),
     ],
   },
 ];

@@ -183,9 +183,12 @@ export const accountingRouter = router({
       accountId: z.number(),
       fromDate:  z.date().optional(),
       toDate:    z.date().optional(),
+      /** Leaves out saved documents not posted yet («تضمين الحركات غير المرحلة» unchecked). */
+      postedOnly: z.boolean().optional(),
     }))
     .query(async ({ ctx, input }) => {
       const { accountId, fromDate, toDate } = input;
+      const withSaved = !input.postedOnly;
       const endOfDay = (d: Date) => new Date(d.getTime() + 86399999);
 
       const conds: ReturnType<typeof eq>[] = [
@@ -223,7 +226,7 @@ export const accountingRouter = router({
       ];
       if (fromDate) pendingConds.push(gte(pendingAccountMovements.movementDate, fromDate));
       if (toDate) pendingConds.push(lte(pendingAccountMovements.movementDate, endOfDay(toDate)));
-      const pending = await db.select({
+      const pending = !withSaved ? [] : await db.select({
         id: pendingAccountMovements.id,
         sourceDocType: pendingAccountMovements.sourceDocType,
         entryDate: pendingAccountMovements.movementDate,
@@ -243,7 +246,7 @@ export const accountingRouter = router({
           + COALESCE((SELECT sum(l.debit - l.credit) FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id
               WHERE l.account_id = a.id AND e.org_id = a.org_id AND e.status = 'posted' AND e.entry_date < ${before}::timestamp), 0)
           + COALESCE((SELECT sum(p.debit - p.credit) FROM pending_account_movements p
-              WHERE p.account_id = a.id AND p.org_id = a.org_id AND p.status = 'unposted' AND p.movement_date < ${before}::timestamp), 0) AS balance
+              WHERE ${withSaved} AND p.account_id = a.id AND p.org_id = a.org_id AND p.status = 'unposted' AND p.movement_date < ${before}::timestamp), 0) AS balance
         FROM chart_of_accounts a WHERE a.id = ${accountId} AND a.org_id = ${ctx.user.orgId}
       `);
       const balance = Number(Number(brought?.balance ?? 0).toFixed(4));

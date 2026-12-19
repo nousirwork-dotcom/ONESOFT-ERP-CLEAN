@@ -9,6 +9,7 @@ import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import CustomerLinkWindow from "@/shared/components/CustomerLinkWindow";
 import { BORDER, HEAD_BG, INPUT } from "./postingShared";
 import { ACTION, CELL, money, printTable } from "./postingUi";
+import { UnpostedCheckbox, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
 
 /** Customer and supplier balances, and one party's statement. */
 
@@ -39,7 +40,7 @@ function Balances({ kind, onOpen }: { kind: Kind; onOpen: (id: number) => void }
   const { signs } = useSignatures("balances");
   const print = () => printTable(
     `أرصدة ${kind === "customer" ? "العملاء" : "الموردين"}`,
-    `${toDate ? `حتى ${toDate}` : "حتى الآن"} — ${postedOnly ? "المرحّل فقط" : "الرصيد الآني"}`,
+    `${toDate ? `حتى ${toDate}` : "حتى الآن"} — ${postedOnly ? "المرحّل فقط" : UNPOSTED_LABEL}`,
     ["الكود", "الاسم", "الجوال", "مدين", "دائن", "الرصيد"],
     [...rows.map((r) => [r.code, r.name, r.phone, money(r.debit), money(r.credit), amountWithSide(kind, r.balance)]), ["", "الإجمالي", "", "", "", amountWithSide(kind, total)]], { signs },
   );
@@ -49,7 +50,7 @@ function Balances({ kind, onOpen }: { kind: Kind; onOpen: (id: number) => void }
       <div className="flex flex-wrap items-center gap-3 mb-2">
         <input className={INPUT} placeholder="الاسم أو الكود أو الجوال" aria-label="بحث" value={search} onChange={(e) => setSearch(e.target.value)} />
         <label className="flex items-center gap-1">حتى تاريخ <span role="group" aria-label="إلى تاريخ" className="inline-block w-40"><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-9 w-full text-xs" /></span></label>
-        <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={postedOnly} onChange={() => setPostedOnly(!postedOnly)} /> المرحّل فقط</label>
+        <UnpostedCheckbox checked={!postedOnly} onChange={(withSaved) => setPostedOnly(!withSaved)} />
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={hideZero} onChange={() => setHideZero(!hideZero)} /> إخفاء الأرصدة الصفرية</label>
         <button type="button" className={ACTION} disabled={!rows.length} onClick={print}>طباعة</button>
       </div>
@@ -155,7 +156,7 @@ function Statement({ kind, id, onPick }: { kind: Kind; id: number | null; onPick
         <label className="flex items-center gap-1">من <span role="group" aria-label="من تاريخ" className="inline-block w-40"><DateSegmentInput value={fromDate} onChange={setFromDate} standalone className="h-9 w-full text-xs" /></span></label>
         <label className="flex items-center gap-1">إلى <span role="group" aria-label="إلى تاريخ" className="inline-block w-40"><DateSegmentInput value={toDate} onChange={setToDate} standalone className="h-9 w-full text-xs" /></span></label>
         <PeriodPresets from={fromDate} to={toDate} onPick={(from, to) => { setFromDate(from); setToDate(to); }} />
-        <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={postedOnly} onChange={() => setPostedOnly(!postedOnly)} /> المرحّل فقط</label>
+        <UnpostedCheckbox checked={!postedOnly} onChange={(withSaved) => setPostedOnly(!withSaved)} />
         <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={includeCash} onChange={() => setIncludeCash(!includeCash)} /> اعرض الفواتير النقدية</label>
         {stamp.choices}
         <button type="button" className={ACTION} disabled={!data} onClick={print}>طباعة</button>

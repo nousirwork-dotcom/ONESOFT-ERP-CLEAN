@@ -1,5 +1,6 @@
 /** The module's menu: its own file, so the screens file exports components only and live updates stay light. */
 import { FileText, ClipboardList, ArrowDownCircle, ArrowUpCircle, Plus, BookOpen, Building, Scale, BarChart3, TrendingUp, Wallet, PackageCheck, Layers, Check, Tags, Factory } from "lucide-react";
+import { reportMenuItems } from "@/shared/reportCenter/reportDefinitions";
 
 // ─── Menu Structure ────────────────────────────────────────────────────────────
 export const menuSections = [
@@ -45,6 +46,7 @@ export const menuSections = [
       { id: "production-cost",  label: "قائمة تكاليف الإنتاج", icon: Factory, path: "/accounting/production-cost" },
       { id: "balance-sheet",    label: "الميزانية العمومية",          icon: BarChart3, path: "/accounting/balance-sheet" },
       { id: "cash-flow",        label: "قائمة التدفقات النقدية",      icon: Wallet,    path: "/accounting/cash-flow" },
+      ...reportMenuItems("/accounting/rc/", FileText),
     ],
   },
   {
