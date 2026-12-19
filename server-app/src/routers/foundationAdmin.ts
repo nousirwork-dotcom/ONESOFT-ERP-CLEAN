@@ -15,6 +15,7 @@
  */
 
 import { z }            from 'zod';
+import { FOUNDATION_ACCOUNT_FIELDS, FOUNDATION_ACCOUNT_FIELD_NAMES, FOUNDATION_TABLES_WITH_ACCOUNTS } from '../lib/foundationAccounts.js';
 import { TRPCError }    from '@trpc/server';
 import { eq, and, sql } from 'drizzle-orm';
 import { router, protectedProcedure } from '../trpc.js';
@@ -96,11 +97,7 @@ function getTableRef(tableName: SupportedTable) {
 const STRIP_KEYS = new Set(['id', 'orgId', 'createdAt', 'updatedAt']);
 
 // ─── حقول FK في document_journals التي تشير إلى الحسابات ──────────────────────
-const ACCOUNT_FK_FIELDS = [
-  'salesAccountId', 'cashAccountId', 'creditAccountId', 'taxAccountId',
-  'discountAccountId', 'purchaseAccountId', 'supplierAccountId',
-  'inventoryAccountId', 'cogsAccountId', 'settlementAccountId',
-];
+const ACCOUNT_FK_FIELDS = FOUNDATION_ACCOUNT_FIELD_NAMES;
 
 // ─── بناء خرائط FK للتصدير ────────────────────────────────────────────────────
 
@@ -289,23 +286,10 @@ function enrichWithFkRefs(
  * يُعيد قائمة بأخطاء FK — أي FK تُشير إلى سجل بلا foundationKey.
  */
 // الجداول التي تحتوي على integer FKs لحسابات الدفتر العام
-const TABLES_WITH_ACCOUNT_FKS = new Set<string>([
-  'document_journals', 'posting_definitions', 'document_types',
-]);
+const TABLES_WITH_ACCOUNT_FKS = FOUNDATION_TABLES_WITH_ACCOUNTS;
 
 // تسمية العربية لحقول account FK
-const ACCOUNT_FK_LABELS: Record<string, string> = {
-  salesAccountId:      'حساب المبيعات',
-  cashAccountId:       'حساب النقد',
-  creditAccountId:     'حساب الدائن',
-  taxAccountId:        'حساب الضريبة',
-  discountAccountId:   'حساب الخصم',
-  purchaseAccountId:   'حساب المشتريات',
-  supplierAccountId:   'حساب المورد',
-  inventoryAccountId:  'حساب المخزون',
-  cogsAccountId:       'حساب تكلفة المبيعات',
-  settlementAccountId: 'حساب التسوية',
-};
+const ACCOUNT_FK_LABELS: Record<string, string> = FOUNDATION_ACCOUNT_FIELDS;
 
 function collectFkErrors(
   tableName: string,

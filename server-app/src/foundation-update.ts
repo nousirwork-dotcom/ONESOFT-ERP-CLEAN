@@ -21,6 +21,7 @@ import fs   from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { FOUNDATION_ACCOUNT_FIELD_NAMES } from './lib/foundationAccounts.js';
 import { fileURLToPath } from 'node:url';
 import { db }        from './db.js';
 import { logger }    from './logger.js';
@@ -58,16 +59,7 @@ const FK_FIELD_MAP: Record<string, { type: 'foundation'; tableKey: string } | { 
   warehouseId:         { type: 'foundation', tableKey: 'warehouses'      },
   branchId:            { type: 'foundation', tableKey: 'branches'        },
   documentTypeId:      { type: 'foundation', tableKey: 'documentTypes'   },
-  salesAccountId:      { type: 'account' },
-  cashAccountId:       { type: 'account' },
-  creditAccountId:     { type: 'account' },
-  taxAccountId:        { type: 'account' },
-  discountAccountId:   { type: 'account' },
-  purchaseAccountId:   { type: 'account' },
-  supplierAccountId:   { type: 'account' },
-  inventoryAccountId:  { type: 'account' },
-  cogsAccountId:       { type: 'account' },
-  settlementAccountId: { type: 'account' },
+  ...Object.fromEntries(FOUNDATION_ACCOUNT_FIELD_NAMES.map((field) => [field, { type: 'account' as const }])),
 };
 
 // ترتيب تطبيق الجداول (من لا يعتمد على غيره إلى الأكثر اعتماداً)
@@ -406,7 +398,11 @@ function resolveRecordFks(
   // نحل FK fields باستخدام المرجع المُضمَّن في _xxx_fk
   for (const [fkField, fkDef] of Object.entries(FK_FIELD_MAP)) {
     const refField = `_${fkField}_fk`;
-    if (!(refField in record)) continue; // الحقل غير موجود في هذا السجل — تجاهل
+    if (!(refField in record)) {
+      // An account id with no key beside it is the source database's: never carried as it is.
+      if (fkDef.type === 'account' && typeof out[fkField] === 'number') { out[fkField] = null; blanks.push(`${fkField}: #${record[fkField]}`); }
+      continue;
+    }
     const refValue = record[refField];
 
     if (refValue === null || refValue === undefined) {

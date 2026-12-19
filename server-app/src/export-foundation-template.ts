@@ -10,6 +10,7 @@
 import pg   from 'pg';
 import path from 'path';
 import fs   from 'fs';
+import { FOUNDATION_ACCOUNT_COLUMNS, FOUNDATION_ACCOUNT_FIELD_NAMES, FOUNDATION_TABLES_WITH_ACCOUNTS } from './lib/foundationAccounts.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'] ?? '';
 if (!DATABASE_URL) { console.error('DATABASE_URL not set'); process.exit(1); }
@@ -52,13 +53,9 @@ console.log(`  خريطة الحسابات: ${accountSkMap.size} سجل`);
 
 // ─── فحص FKs الحاسمة ────────────────────────────────────────────────────────
 
-const ACCOUNT_FK_FIELDS = [
-  'sales_account_id', 'cash_account_id', 'credit_account_id', 'tax_account_id',
-  'discount_account_id', 'purchase_account_id', 'supplier_account_id',
-  'inventory_account_id', 'cogs_account_id', 'settlement_account_id',
-];
+const ACCOUNT_FK_FIELDS = FOUNDATION_ACCOUNT_COLUMNS;
 
-const TABLES_WITH_ACCOUNT_FKS = new Set(['document_journals', 'posting_definitions', 'document_types']);
+const TABLES_WITH_ACCOUNT_FKS = FOUNDATION_TABLES_WITH_ACCOUNTS;
 
 const TABLES = [
   'document_journals', 'document_types', 'branches', 'warehouses', 'units',
@@ -142,11 +139,7 @@ function enrichFkRefs(
   if (tbl === 'documentJournals' && typeof row.warehouseId === 'number') {
     enriched['_warehouseId_fk'] = warehouseFkMap.get(row.warehouseId) ?? null;
   }
-  for (const camelField of [
-    'salesAccountId', 'cashAccountId', 'creditAccountId', 'taxAccountId',
-    'discountAccountId', 'purchaseAccountId', 'supplierAccountId',
-    'inventoryAccountId', 'cogsAccountId', 'settlementAccountId',
-  ]) {
+  for (const camelField of FOUNDATION_ACCOUNT_FIELD_NAMES) {
     const id = row[camelField];
     if (typeof id === 'number') {
       const dbField = camelField.replace(/([A-Z])/g, '_$1').toLowerCase().slice(1);
