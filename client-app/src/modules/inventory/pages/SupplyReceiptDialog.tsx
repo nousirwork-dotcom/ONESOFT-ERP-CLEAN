@@ -133,11 +133,13 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     onError: e => toast.error(e.message),
   });
   const warehouse = warehouses.find(w => w.id === Number(warehouseId));
-  // «نوع السند» is the book's category: with the warehouse, it names the book the voucher is numbered and posted by.
+  // «التصنيف» is the book's category: with the warehouse, it names the book the voucher is numbered and posted by.
   const books = trpc.stockVouchers.books.useQuery({ type }, { enabled: open }).data ?? [];
-  const categories = useMemo(() => [...new Set(books.map(book => book.category))], [books]);
+  // The categories of the chosen warehouse's books (before one is chosen, every warehouse's).
+  const categories = useMemo(() => [...new Set(books.filter(book => !warehouseId || String(book.warehouseId) === warehouseId).map(book => book.category))], [books, warehouseId]);
   const [chosenCategory, setChosenCategory] = useState("");
-  const category = edited ? books.find(book => book.id === edited.sourceJournalId)?.category ?? "" : chosenCategory || categories[0] || "";
+  // A category the newly chosen warehouse has not falls back to its first.
+  const category = edited ? books.find(book => book.id === edited.sourceJournalId)?.category ?? "" : (categories.includes(chosenCategory) ? chosenCategory : categories[0] || "");
   const bookFor = (warehouse: string, of: string) => books.find(book => String(book.warehouseId) === warehouse && book.category === of);
   const missingBook = !edited && !!warehouseId && categories.length > 0 && !bookFor(warehouseId, category);
   // What an issue or a transfer takes out at: the warehouse's average cost now. Posting fixes it.
@@ -202,7 +204,7 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, [editingCell, onClose, open, requestClose]);
-  /** A number from the warehouse's book of the category chosen as «نوع السند». */
+  /** A number from the warehouse's book of the category chosen as «التصنيف». */
   const chooseWarehouse = async (value: string, of = category) => {
     setWarehouseId(value); setDocumentNumber(""); setJournalId(null); setIsDirty(true);
     if (!value) return;
@@ -544,10 +546,10 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
             </div>
             <div className="supply-receipt-header-side">
               <div className="supply-receipt-card">
-              <Field label="نوع السند"><select value={category} data-focused-entity-type="documentBook" data-focused-entity-id={journalId ? String(journalId) : undefined} disabled={!!edited || reserving || categories.length < 2} onChange={e => { setChosenCategory(e.target.value); setIsDirty(true); if (warehouseId) void chooseWarehouse(warehouseId, e.target.value); }} title="تصنيف الدفتر: يحدد مع المخزن دفتر السند وحساباته">
-                {!categories.length ? <option value="">{edited ? "—" : "بلا دفاتر يدوية"}</option> : (edited && !category ? [""] : categories).map(c => <option key={c} value={c}>{c || "—"}</option>)}
-              </select></Field>
               <Field label={kind.from} required><select value={warehouseId} disabled={!!edited} data-focused-entity-type="warehouse" data-focused-entity-id={warehouseId || undefined} onChange={e => void chooseWarehouse(e.target.value)}><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>{missingBook && <small role="alert" className="supply-receipt-missing-book">لا يوجد دفتر «{category}» لهذا المخزن</small>}</Field>
+              <Field label="التصنيف"><select value={category} data-focused-entity-type="documentBook" data-focused-entity-id={journalId ? String(journalId) : undefined} disabled={!!edited || reserving || !categories.length} onChange={e => { setChosenCategory(e.target.value); setIsDirty(true); if (warehouseId) void chooseWarehouse(warehouseId, e.target.value); }} title="تصنيف الدفتر: يحدد مع المخزن دفتر السند وحساباته">
+                {!categories.length ? <option value="">{edited ? "—" : (warehouseId ? "لا توجد دفاتر لهذا المخزن" : "اختر المخزن أولًا")}</option> : (edited && !category ? [""] : categories).map(c => <option key={c} value={c}>{c || "—"}</option>)}
+              </select></Field>
               {type === "transfer" && <Field label="إلى مخزن" required><select value={toWarehouseId} onChange={e => { setToWarehouseId(e.target.value); setIsDirty(true); }}><option value="">اختر المخزن</option>{warehouses.filter(w => String(w.id) !== warehouseId).map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>}
               <Field label="رقم السند"><input readOnly value={reserving ? "جارٍ جلب الرقم..." : documentNumber || (warehouseId && !isReceipt ? "يُرقَّم عند الحفظ" : "يظهر بعد اختيار المخزن")} /></Field>
               <Field label="تاريخ التحرير" required><DateSegmentInput className="supply-receipt-date-field" standalone value={issueDate} onChange={v => { setIssueDate(v); setIsDirty(true); }} /></Field>
