@@ -83,6 +83,16 @@ function ReportScreen({ report }: { report: Report }) {
   const { data: org } = trpc.orgs.currentOrg.useQuery();
   const { data: me } = trpc.auth.me.useQuery();
   const box = useRef<HTMLDivElement>(null);
+  // The screen as high as the tab area it sits in (the scrolling box around the screens), less its padding.
+  const [boxHeight, setBoxHeight] = useState<number>();
+  useEffect(() => {
+    let host = box.current?.parentElement ?? null;
+    while (host && !/(auto|scroll)/.test(getComputedStyle(host).overflowY)) host = host.parentElement;
+    if (!host) return;
+    const area = host;
+    const fit = () => { const cs = getComputedStyle(area); setBoxHeight(area.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)); };
+    fit(); const watch = new ResizeObserver(fit); watch.observe(area); return () => watch.disconnect();
+  }, []);
   const { data: lists } = trpc.reportCenter.lookups.useQuery(undefined, { staleTime: 60_000 });
   const warehouses = lists?.warehouses ?? [];
   const period = report.period ?? "range";
@@ -239,7 +249,7 @@ function ReportScreen({ report }: { report: Report }) {
   const company = org?.name ?? "";
   const pickedName = report.pick === "party" ? parties?.find((p) => p.id === partyId)?.name : report.pick === "product" ? lists?.products.find((p) => p.id === productId)?.name : report.pick === "account" ? lists?.accounts.find((a) => a.id === accountId)?.name : "";
   const docSummary = [pickedName, branch ? branchText : "", report.unposted !== false ? (filters.includeUnposted ? "يشمل الحركات غير المرحلة" : "المرحّل فقط") : ""].filter(Boolean).join(" — ");
-  const zoom = zoomChoice || (data && paneWidth ? Math.max(0.4, Math.min(1, Math.floor(((paneWidth - 48) / pageWidthPx(data.columns)) * 100) / 100)) : 1);
+  const zoom = zoomChoice || (data && paneWidth ? Math.max(0.4, Math.min(1, Math.floor(((paneWidth - 48) / pageWidthPx(data.columns, data.rows, font)) * 100) / 100)) : 1);
   const yes = (on: boolean) => (on ? "نعم" : "لا");
   const optionOf = (list: Option[] | undefined, value: string | undefined) => list?.find((o) => o.value === value)?.label ?? "";
   const options: Array<[string, string]> = [
@@ -271,7 +281,7 @@ function ReportScreen({ report }: { report: Report }) {
   const letterParties = (data?.rows ?? []).filter((r) => typeof r._party === "string").map((r) => ({ key: String(r._party), name: String(r.name ?? r.code ?? r._party) }));
 
   return (
-    <div ref={box} className="flex min-h-full flex-col text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
+    <div ref={box} className="flex min-h-0 flex-col text-xs" dir="rtl" style={{ height: boxHeight ?? "100%", fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
       {filterWindow}
       {/* The filters over the result: changed here, the report runs again at once. */}
       {ran && <div className="flex shrink-0 flex-wrap items-end gap-x-3 gap-y-2 border-b bg-card px-3 py-2 shadow-sm">
@@ -281,7 +291,7 @@ function ReportScreen({ report }: { report: Report }) {
         {isFetching && <span className="self-center text-[11px] text-muted-foreground">جارٍ التحديث...</span>}
       </div>}
       {/* The viewer: a light area as high as the screen allows, the pages scrolling inside it. */}
-      <div ref={pane} className="relative bg-muted/40" style={{ height: ran ? "calc(100vh - 235px)" : "calc(100vh - 175px)", minHeight: 320 }}>
+      <div ref={pane} className="relative min-h-0 flex-1 bg-muted/40" style={{ minHeight: 240 }}>
         {doc && <iframe ref={frame} title={report.title} srcDoc={doc.html} className="block h-full w-full border-0" onLoad={() => setPage(1)} />}
         {!ran && <p className="absolute inset-x-0 top-10 text-center text-sm text-muted-foreground">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
         {ran && error && <p role="alert" className="absolute inset-x-0 top-10 mx-auto w-fit rounded bg-white px-4 py-2 text-red-700">{error.message}</p>}

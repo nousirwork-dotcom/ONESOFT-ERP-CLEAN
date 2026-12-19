@@ -46,14 +46,37 @@ const FONT_PX: Record<ReportFont, number> = { small: 10, normal: 11.5, large: 13
 /** Rows a page holds at each size, portrait; a landscape page holds fewer. */
 const ROWS: Record<ReportFont, number> = { small: 44, normal: 36, large: 30 };
 
-/** A page turns sideways when the table has more columns than an upright page holds. */
-export const isLandscape = (columns: ReportColumn[]) => columns.length > 8;
+const MM = 3.7795;
+/**
+ * The table's width at a font size, in pixels, from what its cells hold: the
+ * figures stay on one line, the names wrap within a bound, the headings wrap.
+ */
+function tableWidth(columns: ReportColumn[], rows: Array<Record<string, unknown>>, px: number) {
+  const ch = px * 0.6;
+  return columns.reduce((sum, c) => {
+    const numeric = NUMERIC.has(c.kind ?? "");
+    let longest = 0;
+    for (const r of rows) { const t = cellText(c.kind, r[c.key]); if (t.length > longest) longest = t.length; }
+    const words = Math.max(...c.label.split(/\s+/).map((w) => w.length));
+    const text = numeric ? longest : Math.min(longest, 34);
+    return sum + Math.max(text, words, 4) * ch + 14;
+  }, 0);
+}
+/** The page's way and font: upright when the table fits, sideways when not, the font smaller when even that is too narrow. */
+export function pageLayout(columns: ReportColumn[], rows: Array<Record<string, unknown>> = [], font: ReportFont = "normal") {
+  const want = FONT_PX[font];
+  if (tableWidth(columns, rows, want) <= 190 * MM) return { landscape: false, px: want };
+  for (const px of [want, 10.5, 9.5, 8.5]) if (px <= want && tableWidth(columns, rows, px) <= 277 * MM) return { landscape: true, px };
+  return { landscape: true, px: 8 };
+}
+export const isLandscape = (columns: ReportColumn[], rows: Array<Record<string, unknown>> = [], font: ReportFont = "normal") => pageLayout(columns, rows, font).landscape;
 /** A page's width on screen at 100%, in pixels. */
-export const pageWidthPx = (columns: ReportColumn[]) => (isLandscape(columns) ? 297 : 210) * 3.7795;
+export const pageWidthPx = (columns: ReportColumn[], rows: Array<Record<string, unknown>> = [], font: ReportFont = "normal") => (isLandscape(columns, rows, font) ? 297 : 210) * MM;
 
 /** The whole document; `zoom` scales it on screen only. */
 export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: number } {
-  const landscape = isLandscape(doc.columns);
+  const layout = pageLayout(doc.columns, doc.rows, doc.font);
+  const landscape = layout.landscape;
   const perPage = Math.max(8, Math.round(ROWS[doc.font] * (landscape ? 0.8 : 1)) - (doc.subtitle ? 1 : 0) - (doc.options?.length ? Math.ceil(doc.options.length / 3) + 1 : 0));
   const lines = [...doc.rows];
   const chunks: Array<typeof lines> = [];
@@ -98,7 +121,7 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
   ${doc.footer ? `<footer>${esc(doc.footer)}</footer>` : ""}
 </section>`;
   }).join("");
-  const px = FONT_PX[doc.font];
+  const px = layout.px;
   const elegant = doc.look === "elegant";
   const w = landscape ? "297mm" : "210mm"; const h = landscape ? "210mm" : "297mm";
   const css = `
@@ -115,12 +138,15 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm
 .summary{margin-top:1mm;font-size:.9em;color:${color ? "#444" : "#000"}}
 .box{border-collapse:separate;border-spacing:0;font-size:.88em;min-width:42mm;border:1px solid ${color ? "#D6DEE8" : "#000"};border-radius:6px;padding:1mm 0;background:${color ? "#F8FAFC" : "#fff"}}
 .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:1mm 6mm;border:1px solid ${color ? "#E2E8F0" : "#000"};border-radius:6px;background:${color ? "#F8FAFC" : "#fff"};padding:2mm 3mm;margin:-2mm 0 3mm;font-size:.92em}
-.opts b{display:inline-block;min-width:22mm;color:${color ? "#475569" : "#000"};font-weight:600}
+.opts div{display:flex;gap:2mm;align-items:baseline}
+.opts b{flex-shrink:0;white-space:nowrap;min-width:22mm;color:${color ? "#475569" : "#000"};font-weight:600}
 .box th,.box td{padding:1px 6px;text-align:right;border:0}
 .box th{font-weight:700;width:12mm}
 .c{text-align:center!important}
 .list{width:100%;border-collapse:collapse}
 .list th,.list td{border:1px solid ${elegant && color ? "#DDE3EA" : "#000"};padding:${elegant ? "3px 6px" : "1px 4px"};text-align:right;white-space:nowrap}
+.list th{white-space:normal;vertical-align:middle}
+.list td:not(.n){white-space:normal;max-width:70mm}
 .list th{background:${elegant && color ? "#406B93" : "#fff"};color:${elegant && color ? "#fff" : "#000"};font-weight:700;border-color:${elegant && color ? "#406B93" : "#000"}}
 .list td.n,.list th.n{text-align:left;direction:ltr}
 .list tfoot td{font-weight:800;background:${elegant && color ? "#E8F0F8" : "#fff"};color:${elegant && color ? "#1F3A5F" : "#000"};border-top:2px solid ${elegant && color ? "#406B93" : "#000"}}
