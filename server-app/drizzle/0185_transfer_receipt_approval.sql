@@ -1,6 +1,6 @@
--- «استلام التحويلات بموافقة» on a warehouse: a transfer voucher into it leaves the sending warehouse when saved and
--- waits «في الطريق» until a user of the receiving warehouse, with the right, accepts it (the quantity comes in and the
--- voucher may post) or rejects it with a reason (the quantity goes back; the sender edits or deletes the voucher).
+-- «استلام التحويلات بموافقة» on a warehouse: a transfer voucher into it moves nothing when saved (the quantity stays in
+-- the sending warehouse) until a user of the receiving warehouse, with the right, accepts it (the quantity moves from one
+-- to the other and the voucher may post) or rejects it with a reason (nothing moves; the sender edits or deletes it).
 -- receipt_status: NULL (no receiving approval), 'pending', 'accepted', 'rejected'.
 ALTER TABLE "warehouses" ADD COLUMN IF NOT EXISTS "receive_approval" boolean NOT NULL DEFAULT false;
 --> statement-breakpoint

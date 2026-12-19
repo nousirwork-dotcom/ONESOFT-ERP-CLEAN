@@ -3,13 +3,16 @@
  *
  * Real saves, decisions and postings through the tRPC caller, on a fresh database:
  *   1. into a warehouse without «استلام التحويلات بموافقة» a transfer moves at once, as before,
- *   2. into one with it, saving only takes the quantity out of the sending warehouse; posting is refused,
+ *   2. into one with it, saving moves nothing: the quantity stays in the sending warehouse, with nothing in
+ *      between; posting is refused; saving more than the sending warehouse has is refused,
  *   3. only a user of the receiving warehouse with the right decides — not another warehouse's, not one
  *      without the right, not the sender; a voucher changed since it was opened is refused,
- *   4. accepting brings the whole quantity in once (again, or twice at the same moment, moves nothing more), then it posts,
- *   5. rejecting needs a reason, puts the quantity back, and refuses posting and a later accept;
- *      the sender's edit sends it again,
- *   6. deleting a waiting transfer puts the quantity back,
+ *   4. accepting moves the whole quantity from one to the other once (again, or twice at the same moment,
+ *      moves nothing more), then it posts; it is refused if the sending warehouse no longer has it,
+ *   5. rejecting needs a reason, moves nothing, and refuses posting and a later accept; the sender's edit sends it again,
+ *   6. deleting a waiting transfer moves nothing,
+ *   8. its sender cancels a waiting or rejected one: kept as cancelled, nothing moves, no accept, edit or posting;
+ *      nobody else cancels, nor an accepted one,
  *   7. a transfer also held for the sender's own approval cannot be received before that approval.
  *
  * Usage: DATABASE_URL=<admin url> pnpm test:transfer-receipt
@@ -118,11 +121,13 @@ async function main() {
     // 2. waiting: out of A only; posting refused.
     const t1 = await transfer(asSender, B, 20);
     assert((await voucher(t1)).receipt_status === 'pending', 'a transfer into B waits');
-    assert(await quantity(A) === 70 && await quantity(B) === 0, `waiting: A 70, B 0; got A ${await quantity(A)}, B ${await quantity(B)}`);
-    assert((await moves(t1)).length === 1 && (await moves(t1))[0].warehouse_id === A, 'waiting: only the movement out of A');
+    assert(await quantity(A) === 90 && await quantity(B) === 0, `waiting: A 90, B 0; got A ${await quantity(A)}, B ${await quantity(B)}`);
+    assert((await moves(t1)).length === 0, 'waiting: no movement at all');
     let refused = await refusal(() => asManager.stockVouchers.post({ id: t1 }));
-    assert(refused.includes('في الطريق'), `posting a waiting transfer should be refused, got: ${refused || 'posted'}`);
-    pass('into B the transfer leaves A only, waits «في الطريق», and cannot post');
+    assert(refused.includes('بانتظار موافقة المخزن المستلم'), `posting a waiting transfer should be refused, got: ${refused || 'posted'}`);
+    refused = await refusal(() => transfer(asSender, B, 500));
+    assert(refused.includes('أقل من المطلوب'), `saving more than A has should be refused, got: ${refused || 'saved'}`);
+    pass('into B saving moves nothing (A keeps it), posting is refused, and more than A has is refused');
 
     // 3. who decides.
     const waitingIds = async (caller: typeof asSender) => (await caller.stockVouchers.incoming({ view: 'waiting' })).map((row) => row.id);
@@ -151,6 +156,7 @@ async function main() {
     await asReceiver.stockVouchers.acceptIncoming({ id: t1, seen: details.items.map((item) => item.id) });
     assert((await voucher(t1)).receipt_status === 'accepted' && (await voucher(t1)).receipt_decided_name === 'receiver', 'accepted, by the receiver');
     assert(await quantity(A) === 70 && await quantity(B) === 20, `accepted: A 70, B 20; got A ${await quantity(A)}, B ${await quantity(B)}`);
+    assert((await moves(t1)).length === 2, 'accepted: out of A and into B');
     refused = await refusal(() => asReceiver.stockVouchers.acceptIncoming({ id: t1, seen }));
     assert(refused.includes('بالفعل'), `accepting again should be refused, got: ${refused || 'accepted'}`);
     refused = await refusal(() => asReceiver.stockVouchers.rejectIncoming({ id: t1, seen, reason: 'late' }));
@@ -160,7 +166,7 @@ async function main() {
     assert((await voucher(t1)).is_posted, 'the accepted transfer posts');
     const posted = Number((await q(`SELECT (quantity - unposted_quantity) AS p FROM inventory WHERE org_id = $1 AND product_id = $2 AND warehouse_id = $3`, [orgId, productId, B])).rows[0].p);
     assert(posted === 20, `B's posted quantity should be 20, got ${posted}`);
-    pass('accepting brings 20 into B once, a second decision is refused, and it posts');
+    pass('accepting moves 20 from A to B once, a second decision is refused, and it posts');
 
     // Two accepts at the same moment: one wins, the quantity comes in once.
     const t3 = await transfer(asSender, B, 5);
@@ -175,13 +181,13 @@ async function main() {
     // 5. reject: reason, back to A, no posting, the sender's edit sends it again.
     const t2 = await transfer(asSender, B, 15);
     const seen2 = await lineIds(t2);
-    assert(await quantity(A) === 50, 'waiting t2 took 15 out of A');
+    assert(await quantity(A) === 65, 'waiting t2 moved nothing');
     refused = await refusal(() => asReceiver.stockVouchers.rejectIncoming({ id: t2, seen: seen2, reason: '   ' }));
     assert(refused.includes('سبب'), `rejecting without a reason should be refused, got: ${refused || 'rejected'}`);
     await asReceiver.stockVouchers.rejectIncoming({ id: t2, seen: seen2, reason: 'الكمية غير مطابقة' });
     const rejected = await voucher(t2);
     assert(rejected.receipt_status === 'rejected' && rejected.receipt_reason === 'الكمية غير مطابقة', 'rejected, with its reason');
-    assert(await quantity(A) === 65 && await quantity(B) === 25 && (await moves(t2)).length === 0, 'rejected: the 15 are back in A, nothing in B');
+    assert(await quantity(A) === 65 && await quantity(B) === 25 && (await moves(t2)).length === 0, 'rejected: nothing moved');
     refused = await refusal(() => asManager.stockVouchers.post({ id: t2 }));
     assert(refused.includes('رفض'), `posting a rejected transfer should be refused, got: ${refused || 'posted'}`);
     refused = await refusal(() => asReceiver.stockVouchers.acceptIncoming({ id: t2, seen: seen2 }));
@@ -190,17 +196,17 @@ async function main() {
       'the sender sees the rejection and its reason');
     await transfer(asSender, B, 12, t2);
     assert((await voucher(t2)).receipt_status === 'pending' && (await voucher(t2)).receipt_reason === null, 'the edited transfer waits again');
-    assert(await quantity(A) === 53 && await quantity(B) === 25, 'the edited transfer takes its 12 out of A again');
+    assert(await quantity(A) === 65 && await quantity(B) === 25, 'the edited transfer moves nothing either');
     await asReceiver.stockVouchers.acceptIncoming({ id: t2, seen: await lineIds(t2) });
-    assert(await quantity(B) === 37, 'accepted after the edit: 12 into B');
-    pass('rejecting needs a reason, puts the quantity back, refuses posting; the edit sends it again');
+    assert(await quantity(A) === 53 && await quantity(B) === 37, 'accepted after the edit: 12 from A to B');
+    pass('rejecting needs a reason, moves nothing, refuses posting; the edit sends it again');
 
     // 6. deleting a waiting transfer.
     const t4 = await transfer(asSender, B, 3);
-    assert(await quantity(A) === 50, 'waiting t4 took 3 out of A');
+    assert(await quantity(A) === 53, 'waiting t4 moved nothing');
     await asSender.stockVouchers.delete({ id: t4 });
-    assert(await quantity(A) === 53 && await quantity(B) === 37, 'deleting a waiting transfer puts the 3 back');
-    pass('deleting a waiting transfer puts the quantity back');
+    assert(await quantity(A) === 53 && await quantity(B) === 37, 'deleting a waiting transfer moves nothing');
+    pass('deleting a waiting transfer moves nothing');
 
     // 7. also held for the sender's own approval.
     const t5 = await transfer(asHeld, B, 4);
@@ -214,11 +220,49 @@ async function main() {
     const approval = (await asManager.approvals.list({ view: 'waiting' })).find((row) => row.documentId === t5);
     assert(approval, 'the sender\'s approval waits on the approvals screen');
     await asManager.approvals.approve({ id: approval.id, revision: approval.revision });
-    assert(await quantity(A) === 49 && await quantity(B) === 37 && (await voucher(t5)).receipt_status === 'pending',
-      'approved by the sender\'s side: out of A only, still waiting for B');
+    assert(await quantity(A) === 53 && await quantity(B) === 37 && (await voucher(t5)).receipt_status === 'pending',
+      'approved by the sender\'s side: still nothing moved, waiting for B');
     await asReceiver.stockVouchers.acceptIncoming({ id: t5, seen: await lineIds(t5) });
-    assert(await quantity(B) === 41, 'then received: 4 into B');
+    assert(await quantity(A) === 49 && await quantity(B) === 41, 'then received: 4 from A to B');
     pass('a transfer held for the sender\'s approval is received only after it');
+
+    // Accepting is refused when A no longer has the quantity (taken meanwhile by an issue).
+    const t6 = await transfer(asSender, B, 40);
+    const issue = Number((await asManager.stockVouchers.create({
+      type: 'issue', warehouseId: A, items: [{ productId, quantity: '20', unitCost: '0', totalCost: '0', unit: 'pcs' }],
+    } as any)).id);
+    refused = await refusal(async () => asReceiver.stockVouchers.acceptIncoming({ id: t6, seen: await lineIds(t6) }));
+    assert(refused.includes('أقل من المطلوب'), `accepting more than A now has should be refused, got: ${refused || 'accepted'}`);
+    assert((await voucher(t6)).receipt_status === 'pending' && await quantity(A) === 29 && await quantity(B) === 41, 'the refused accept changed nothing');
+    assert(issue > 0, 'the issue was saved');
+    pass('accepting is refused when the sending warehouse no longer has the quantity');
+
+    // 8. cancelling.
+    for (const [who, caller] of [['receiver', asReceiver], ['outsider', asOutsider]] as const) {
+      refused = await refusal(() => caller.stockVouchers.cancelIncoming({ id: t6 }));
+      assert(refused.includes('مُرسِله'), `${who} cancelling should be refused, got: ${refused || 'cancelled'}`);
+    }
+    refused = await refusal(() => asSender.stockVouchers.cancelIncoming({ id: t1 }));
+    assert(refused.includes('قبل المخزن المستلم'), `cancelling an accepted transfer should be refused, got: ${refused || 'cancelled'}`);
+    await asSender.stockVouchers.cancelIncoming({ id: t6, reason: 'أُلغي الطلب' });
+    const cancelled = await voucher(t6);
+    assert(cancelled.receipt_status === 'cancelled' && cancelled.receipt_reason === 'أُلغي الطلب' && (await moves(t6)).length === 0, 'cancelled, with its reason, nothing moved');
+    assert(await quantity(A) === 29 && await quantity(B) === 41, 'cancelling moves nothing');
+    assert(!(await waitingIds(asReceiver)).includes(t6), 'a cancelled transfer no longer waits for the receiver');
+    refused = await refusal(async () => asReceiver.stockVouchers.acceptIncoming({ id: t6, seen: await lineIds(t6) }));
+    assert(refused.includes('بالفعل'), `accepting a cancelled transfer should be refused, got: ${refused || 'accepted'}`);
+    refused = await refusal(() => asManager.stockVouchers.post({ id: t6 }));
+    assert(refused.includes('ملغى'), `posting a cancelled transfer should be refused, got: ${refused || 'posted'}`);
+    refused = await refusal(() => transfer(asSender, B, 5, t6));
+    assert(refused.includes('ملغى'), `editing a cancelled transfer should be refused, got: ${refused || 'saved'}`);
+    refused = await refusal(() => asSender.stockVouchers.cancelIncoming({ id: t6 }));
+    assert(refused.includes('بالفعل'), `cancelling twice should be refused, got: ${refused || 'cancelled'}`);
+    // A rejected one can be cancelled too.
+    const t7 = await transfer(asSender, B, 2);
+    await asReceiver.stockVouchers.rejectIncoming({ id: t7, seen: await lineIds(t7), reason: 'خطأ' });
+    await asSender.stockVouchers.cancelIncoming({ id: t7 });
+    assert((await voucher(t7)).receipt_status === 'cancelled' && await quantity(A) === 29, 'a rejected transfer is cancelled, nothing moved');
+    pass('its sender cancels a waiting or rejected transfer; nobody else, nor an accepted one; then no accept, edit or posting');
 
     console.log('[transfer-receipt] TRANSFER RECEIPT BY APPROVAL = PASS');
   } finally {

@@ -846,7 +846,7 @@ export const stockVouchers = pgTable('stock_vouchers', {
   postedAt: timestamp('posted_at'),
   toWarehouseId: integer('to_warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
   /** A transfer into a warehouse that receives by approval (0185): pending, accepted or rejected; null: none needed. */
-  receiptStatus: varchar('receipt_status', { length: 10 }).$type<'pending' | 'accepted' | 'rejected'>(),
+  receiptStatus: varchar('receipt_status', { length: 10 }).$type<'pending' | 'accepted' | 'rejected' | 'cancelled'>(),
   receiptDecidedBy: integer('receipt_decided_by'),
   receiptDecidedName: varchar('receipt_decided_name', { length: 200 }),
   receiptDecidedAt: timestamp('receipt_decided_at'),

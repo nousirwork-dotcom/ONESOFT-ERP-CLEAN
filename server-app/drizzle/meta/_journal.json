@@ -1296,6 +1296,13 @@
       "when": 1788162000000,
       "tag": "0185_transfer_receipt_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1788248400000,
+      "tag": "0186_transfer_cancel",
+      "breakpoints": true
     }
   ]
 }

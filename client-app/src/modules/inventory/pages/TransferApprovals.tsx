@@ -13,10 +13,10 @@ import type { AppRouter } from "../../../../../server-app/src/routers/index";
 
 /**
  * «الموافقة على سندات التحويل»: transfers into warehouses that receive by approval
- * (a warehouse's «استلام التحويلات بموافقة»). The receiving warehouse accepts a
- * transfer whole, and its quantity comes in and it posts, or rejects it with a
- * reason, and the quantity goes back to the sending warehouse. The server decides
- * who may; this screen only shows it.
+ * (a warehouse's «استلام التحويلات بموافقة»). Until then the quantity stays in the
+ * sending warehouse. The receiving warehouse accepts a transfer whole, and it moves
+ * from one to the other and posts, or rejects it with a reason; its sender may
+ * cancel one still waiting or rejected. The server decides who may; this screen only shows it.
  */
 type Row = inferRouterOutputs<AppRouter>["stockVouchers"]["incoming"][number];
 type View = "waiting" | "sent" | "decided";
@@ -27,10 +27,12 @@ const TABS: BrowserTab[] = [
   { id: "decided", label: "سجل القرارات", addLabel: "سند تحويل جديد", color: "#475569" },
 ];
 const STATE: Record<Row["status"], { text: string; status: BrowserRow["status"] }> = {
-  pending: { text: "في الطريق", status: "saved" },
+  pending: { text: "بانتظار الموافقة", status: "saved" },
   accepted: { text: "مقبول", status: "posted" },
   rejected: { text: "مرفوض", status: "cancelled" },
+  cancelled: { text: "ملغى", status: "cancelled" },
 };
+const DECIDED: Record<Row["status"], string> = { pending: "", accepted: "قبله", rejected: "رفضه", cancelled: "ألغاه" };
 const stateText = (row: Pick<Row, "status" | "isPosted" | "senderApproval">) =>
   row.status === "pending" && row.senderApproval ? "بانتظار اعتماد الإرسال" : row.status === "accepted" ? (row.isPosted ? "مقبول ومرحّل" : "مقبول، غير مرحّل") : STATE[row.status].text;
 const qty = (value: number) => Number(value).toLocaleString("en-US", { maximumFractionDigits: 4 });
@@ -65,28 +67,41 @@ function DecisionWindow({ id, ids, onOpen, onClose }: { id: number; ids: number[
   const accept = trpc.stockVouchers.acceptIncoming.useMutation({
     onError,
     onSuccess: ({ isPosted, note: postingNote }) => {
-      if (isPosted) toast.success(`تم قبول سند التحويل ${data?.number ?? ""} ودخلت كمياته المخزن، وتم ترحيله`);
-      else if (postingNote) toast.warning(`تم قبول سند التحويل ${data?.number ?? ""} ودخلت كمياته المخزن، ولم يُرحَّل`, { description: postingNote, duration: 10000 });
-      else toast.success(`تم قبول سند التحويل ${data?.number ?? ""} ودخلت كمياته المخزن`);
+      if (isPosted) toast.success(`تم قبول سند التحويل ${data?.number ?? ""} وانتقلت كمياته إلى المخزن المستلم، وتم ترحيله`);
+      else if (postingNote) toast.warning(`تم قبول سند التحويل ${data?.number ?? ""} وانتقلت كمياته إلى المخزن المستلم، ولم يُرحَّل`, { description: postingNote, duration: 10000 });
+      else toast.success(`تم قبول سند التحويل ${data?.number ?? ""} وانتقلت كمياته إلى المخزن المستلم`);
       refresh(); onClose();
     },
   });
   const reject = trpc.stockVouchers.rejectIncoming.useMutation({
     onError,
-    onSuccess: () => { toast.success(`تم رفض سند التحويل ${data?.number ?? ""} وعادت كمياته إلى المخزن المحوِّل`); refresh(); onClose(); },
+    onSuccess: () => { toast.success(`تم رفض سند التحويل ${data?.number ?? ""}، وبقيت كمياته في المخزن المحوِّل`); refresh(); onClose(); },
   });
-  const busy = accept.isPending || reject.isPending;
+  const cancel = trpc.stockVouchers.cancelIncoming.useMutation({
+    onError,
+    onSuccess: () => { toast.success(`تم إلغاء سند التحويل ${data?.number ?? ""}، وبقيت كمياته في المخزن المحوِّل`); refresh(); onClose(); },
+  });
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  useEffect(() => setCancelling(null), [id]);
+  const busy = accept.isPending || reject.isPending || cancel.isPending;
   const seen = data?.items.map((item) => item.id) ?? [];
   const hideCost = data ? data.items.some((item) => item.totalCost === null) : false;
   const totals = data?.items.reduce((sum, item) => ({ quantity: sum.quantity + item.quantity, value: sum.value + (item.totalCost ?? 0) }), { quantity: 0, value: 0 });
 
-  const footer = data?.mayDecide ? (
+  const cancelButton = <Button type="button" variant="outline" className="mr-auto h-8 gap-1 text-xs text-destructive" disabled={busy} onClick={() => setCancelling("")}><X className="h-4 w-4" />إلغاء السند</Button>;
+  const footer = cancelling !== null ? <>
+    <Input autoFocus aria-label="سبب الإلغاء" placeholder="سبب الإلغاء (اختياري)" maxLength={500} className="h-8 flex-1 text-xs" value={cancelling} onChange={(e) => setCancelling(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); cancel.mutate({ id, reason: cancelling }); } }} />
+    <Button type="button" variant="destructive" className="h-8 text-xs" disabled={busy} onClick={() => cancel.mutate({ id, reason: cancelling })}>{cancel.isPending ? "جارٍ الإلغاء..." : "تأكيد الإلغاء"}</Button>
+    <Button type="button" variant="ghost" className="h-8 text-xs" disabled={busy} onClick={() => setCancelling(null)}>تراجع</Button>
+  </> : data?.mayDecide ? (
     reason === null ? <>
       <Input aria-label="ملاحظة القبول" placeholder="ملاحظة (اختيارية)" maxLength={500} className="h-8 w-64 text-xs" value={note} onChange={(e) => setNote(e.target.value)} />
       <Button type="button" className="h-8 gap-1 text-xs" disabled={busy || !seen.length} onClick={() => accept.mutate({ id, seen, note })}>
         <Check className="h-4 w-4" />{accept.isPending ? "جارٍ القبول..." : "قبول السند واستلام الكميات"}
       </Button>
       <Button type="button" variant="outline" className="h-8 gap-1 text-xs text-destructive" disabled={busy} onClick={() => setReason("")}><X className="h-4 w-4" />رفض</Button>
+      {data.mayCancel && cancelButton}
     </> : <>
       <Input autoFocus aria-label="سبب الرفض" placeholder="سبب الرفض (مطلوب)" maxLength={500} className="h-8 flex-1 text-xs" value={reason} onChange={(e) => setReason(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (reason.trim()) reject.mutate({ id, seen, reason }); } }} />
@@ -95,7 +110,10 @@ function DecisionWindow({ id, ids, onOpen, onClose }: { id: number; ids: number[
       </Button>
       <Button type="button" variant="ghost" className="h-8 text-xs" disabled={busy} onClick={() => setReason(null)}>تراجع</Button>
     </>
-  ) : data?.status === "pending" && data.senderApproval ? (
+  ) : data?.mayCancel ? <>
+    {data.status === "pending" && <p className="text-xs text-muted-foreground">{data.senderApproval ? "بانتظار اعتماد جهة الإرسال، ثم موافقة المخزن المستلم." : "بانتظار موافقة المخزن المستلم."} الكميات باقية في المخزن المحوِّل.</p>}
+    {cancelButton}
+  </> : data?.status === "pending" && data.senderApproval ? (
     <p className="text-xs text-amber-700">السند بانتظار اعتماد جهة الإرسال من شاشة «الاعتمادات» أولًا، ثم يصل إليك للموافقة.</p>
   ) : undefined;
 
@@ -113,13 +131,13 @@ function DecisionWindow({ id, ids, onOpen, onClose }: { id: number; ids: number[
             <Detail label="من مخزن">{data.fromWarehouse}{data.fromBranch && data.fromBranch !== data.fromWarehouse ? ` — ${data.fromBranch}` : ""}</Detail>
             <Detail label="إلى مخزن">{data.toWarehouse}{data.toBranch && data.toBranch !== data.toWarehouse ? ` — ${data.toBranch}` : ""}</Detail>
             <Detail label="المرسِل">{data.sender}</Detail>
-            <Detail label="الحالة"><span className={data.status === "rejected" ? "text-destructive" : data.status === "accepted" ? "text-emerald-700" : "text-amber-700"}>{stateText(data)}</span></Detail>
+            <Detail label="الحالة"><span className={data.status === "rejected" || data.status === "cancelled" ? "text-destructive" : data.status === "accepted" ? "text-emerald-700" : "text-amber-700"}>{stateText(data)}</span></Detail>
             {(data.reason || data.notes) && <div className="col-span-2"><Detail label="البيان">{[data.reason, data.notes].filter(Boolean).join(" — ")}</Detail></div>}
-            {data.decidedName && <div className="col-span-2"><Detail label={data.status === "rejected" ? "رفضه" : "قبله"}>{data.decidedName} {when(data.decidedAt)}</Detail></div>}
+            {data.decidedName && <div className="col-span-2"><Detail label={DECIDED[data.status]}>{data.decidedName} {when(data.decidedAt)}</Detail></div>}
           </FormSection>
           {data.decisionReason && (
-            <p className={`rounded-lg border px-3 py-2 text-xs ${data.status === "rejected" ? "border-red-300 bg-red-50 text-red-900" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}>
-              {data.status === "rejected" ? "سبب الرفض" : "ملاحظة القبول"}: {data.decisionReason}
+            <p className={`rounded-lg border px-3 py-2 text-xs ${data.status === "accepted" ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-red-300 bg-red-50 text-red-900"}`}>
+              {data.status === "rejected" ? "سبب الرفض" : data.status === "cancelled" ? "سبب الإلغاء" : "ملاحظة القبول"}: {data.decisionReason}
             </p>
           )}
           <ListTable heads={["#", "الكود", "الصنف", "الوحدة", "الكمية", ...(hideCost ? [] : ["التكلفة", "القيمة"])]} empty={!data.items.length && "لا توجد أصناف"}>
@@ -135,7 +153,7 @@ function DecisionWindow({ id, ids, onOpen, onClose }: { id: number; ids: number[
                 {!hideCost && <><td /><td className="p-2 font-mono" dir="ltr">{money(totals.value)}</td></>}</tr>
             )}
           </ListTable>
-          {data.mayDecide && <p className="text-xs text-muted-foreground">القبول يكون للسند كاملًا بكمياته المرسَلة. إن اختلفت الكميات المستلمة فارفض السند واكتب السبب، ليعدّله المرسِل ويعيد إرساله.</p>}
+          {data.mayDecide && <p className="text-xs text-muted-foreground">الكميات باقية في المخزن المحوِّل حتى القبول. القبول يكون للسند كاملًا بكمياته المرسَلة، فتنتقل إلى هذا المخزن. إن اختلفت الكميات المستلمة فارفض السند واكتب السبب، ليعدّله المرسِل ويعيد إرساله.</p>}
         </>}
       </FormWindow>
       {printing && <DocumentPrintWindow doc={{ kind: "stock", id }} onClose={() => setPrinting(false)} />}
@@ -161,7 +179,7 @@ export default function TransferApprovals() {
     .filter((row) => row.day >= range.from && row.day <= range.to)
     .map((row) => ({
       id: row.id, type: tab, number: row.number, date: row.day,
-      party: `${route(row)} — ${row.items} صنف، ${qty(row.quantity)} وحدة — ${tab === "sent" ? (row.decidedName ? `${row.status === "rejected" ? "رفضه" : "قبله"} ${row.decidedName}` : "بانتظار المستلم") : `المرسِل: ${row.sender ?? "—"}`}${row.decisionReason ? ` — ${row.decisionReason}` : ""}`,
+      party: `${route(row)} — ${row.items} صنف، ${qty(row.quantity)} وحدة — ${tab === "sent" ? (row.decidedName ? `${DECIDED[row.status]} ${row.decidedName}` : "بانتظار المستلم") : `المرسِل: ${row.sender ?? "—"}`}${row.decisionReason ? ` — ${row.decisionReason}` : ""}`,
       total: row.value, status: STATE[row.status].status, statusText: stateText(row), branch: row.toWarehouse,
     }))), [queries.waiting.data, queries.sent.data, queries.decided.data, range]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownCost = (queries[view].data ?? []).every((row) => row.value !== null);

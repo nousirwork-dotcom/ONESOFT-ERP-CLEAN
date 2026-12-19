@@ -12,7 +12,7 @@ import { assertFiscalDay } from '../services/fiscalYears.js';
 import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 import { documentDelivery, saveVoucherFromDocument } from '../services/documentStock.js';
-import { acceptTransfer, incomingTransfers, receiptStatusFor, rejectTransfer, transferDetails, waitingCount } from '../services/transferReceipt.js';
+import { acceptTransfer, assertCanSend, cancelTransfer, incomingTransfers, receiptStatusFor, rejectTransfer, transferDetails, waitingCount } from '../services/transferReceipt.js';
 
 import { categoryOf, systemBookIds } from '../../../client-app/src/shared/lib/bookCategories.js';
 
@@ -215,6 +215,7 @@ export const stockVouchersRouter = router({
           if (!replaced || replaced.sourceDocId !== null) throw new Error('السند غير موجود');
           if (replaced.basedOnId) throw new Error('هذا السند صادر من مستند؛ احذفه وأصدره من جديد من المستند');
           if (replaced.isPosted) throw new Error('لا يمكن تعديل سند مرحَّل — يجب فك الترحيل أولاً');
+          if (replaced.receiptStatus === 'cancelled') throw new Error('سند التحويل ملغى، فلا يُعدَّل. اعمل سندًا جديدًا');
           await assertOpenDays(tx, ctx.user.orgId, replaced.voucherDate);
           await assertMayReplace(ctx.user, `stock_${rest.type}`, replaced.userId);
           // Its number comes from its warehouse's book.
@@ -276,6 +277,7 @@ export const stockVouchersRouter = router({
         const held = await holdForApproval(tx, ctx.user, {
           table: 'stock', id: v.id, screen: `stock_${v.type}`, number: v.voucherNumber, date: v.voucherDate, amount: worth, warehouseId: v.warehouseId, journalId: v.sourceJournalId,
         });
+        if (v.receiptStatus === 'pending') await assertCanSend(tx, ctx.user.orgId, v.warehouseId!, savedItems);
         // A revaluation moves no quantity: it changes the cost when it posts.
         if (!held && !revaluing) await saveStockVoucherEffects(tx, v, savedItems);
         return v;
@@ -337,6 +339,14 @@ export const stockVouchersRouter = router({
     .input(z.object({ id: z.number().int().positive(), seen: z.array(z.number().int()).min(1), reason: z.string().trim().min(1, 'اكتب سبب الرفض').max(500) }))
     .mutation(async ({ ctx, input }) => {
       await db.transaction((tx) => rejectTransfer(tx, ctx.user, input.id, input.seen, input.reason));
+      return { success: true };
+    }),
+
+  /** Its sender withdraws a transfer still waiting, or rejected: kept on record as cancelled. */
+  cancelIncoming: protectedProcedure
+    .input(z.object({ id: z.number().int().positive(), reason: z.string().trim().max(500).default('') }))
+    .mutation(async ({ ctx, input }) => {
+      await db.transaction((tx) => cancelTransfer(tx, ctx.user, input.id, input.reason || null));
       return { success: true };
     }),
 

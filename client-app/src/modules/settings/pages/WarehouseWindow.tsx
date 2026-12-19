@@ -142,7 +142,7 @@ export function WarehouseWindow({ current, list, onOpen, onNew, onDelete, onClos
         <label className="col-span-2 flex cursor-pointer items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={form.receiveApproval} onChange={(e) => set("receiveApproval", e.target.checked)} />
           <span>استلام التحويلات بموافقة
-            <span className="block text-xs text-muted-foreground">سند التحويل إلى هذا المخزن يخرج من المخزن المحوِّل ويبقى «في الطريق» حتى يوافق عليه أحد مستخدمي هذا المخزن من شاشة «الموافقة على سندات التحويل»، ولا يُرحَّل قبل ذلك.</span>
+            <span className="block text-xs text-muted-foreground">سند التحويل إلى هذا المخزن لا يحرّك الكميات: تبقى في المخزن المحوِّل حتى يوافق عليه أحد مستخدمي هذا المخزن من شاشة «الموافقة على سندات التحويل»، فتنتقل إليه ويُرحَّل السند.</span>
           </span>
         </label>
       </FormSection>

@@ -371,9 +371,9 @@ export default function SupplyReceiptDialog({ type = "receipt", edited, open, on
   // A saved voucher's tools: posting, hold, related documents. One an invoice made goes with that invoice.
   const generated = edited?.sourceDocId != null;
   const posted = !!edited?.isPosted;
-  /** Posted, or not; a transfer into a warehouse that receives by approval (0185) is on its way or sent back until accepted. */
-  const stateLabel = posted ? "مرحّل" : edited?.receiptStatus === "pending" ? "في الطريق - بانتظار موافقة المخزن المستلم"
-    : edited?.receiptStatus === "rejected" ? `رفضه المخزن المستلم: ${edited.receiptReason ?? ""}` : "غير مرحّل";
+  /** Posted, or not; a transfer into a warehouse that receives by approval (0185) waits for it, or was sent back or cancelled. */
+  const stateLabel = posted ? "مرحّل" : edited?.receiptStatus === "pending" ? "بانتظار موافقة المخزن المستلم"
+    : edited?.receiptStatus === "rejected" ? `رفضه المخزن المستلم: ${edited.receiptReason ?? ""}` : edited?.receiptStatus === "cancelled" ? "ملغى" : "غير مرحّل";
   /** It may still be changed or deleted: saved by hand and not posted. */
   const changeable = !!edited && !posted && !generated;
   const postingHold = usePostingHold(edited && !generated ? { table: "stock", id: edited.id, number: edited.voucherNumber } : null, posted);

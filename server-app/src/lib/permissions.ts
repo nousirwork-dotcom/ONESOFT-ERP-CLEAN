@@ -318,7 +318,7 @@ const CHANGES: Record<string, Rule> = {
   posting: 'posting_center', dailyPosting: 'posting_center',
   stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
   // Receiving a transfer (0185) is the receiving warehouse's, checked by «الموافقة على سندات التحويل الواردة» in services/transferReceipt.ts.
-  'stockVouchers.acceptIncoming': 'anyone', 'stockVouchers.rejectIncoming': 'anyone',
+  'stockVouchers.acceptIncoming': 'anyone', 'stockVouchers.rejectIncoming': 'anyone', 'stockVouchers.cancelIncoming': 'anyone',
   fixedAssets: 'assets', hr: 'hr',
   // Opening a party's account is part of keeping its file; the gathering accounts are the chart's.
   ownAccounts: 'accounts', 'ownAccounts.open': async (_user, input) => [{ screen: input.kind === 'customer' ? 'customers' : input.kind === 'supplier' ? 'suppliers' : input.kind === 'asset' ? 'assets' : 'hr' }],
