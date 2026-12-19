@@ -1,0 +1,131 @@
+/**
+ * A report as printed pages, after Aswaq's report preview: the company and the
+ * report's title at the top of each page, a box with the print time, the period,
+ * the page number and the user, the table, and the footer line. The same HTML is
+ * shown in the preview and sent to the printer, so what is seen is what prints.
+ */
+
+export type ReportLook = "elegant" | "plain";
+export type ReportFont = "small" | "normal" | "large";
+export type ReportColumn = { key: string; label: string; kind?: string };
+export type ReportDoc = {
+  company: string;
+  title: string;
+  subtitle?: string;
+  footer?: string;
+  user?: string;
+  from?: string;
+  to?: string;
+  /** The filters chosen, in a line under the title. */
+  summary?: string;
+  columns: ReportColumn[];
+  rows: Array<Record<string, unknown>>;
+  total?: Record<string, unknown>;
+  notes?: string[];
+  look: ReportLook;
+  font: ReportFont;
+  /** «بدون ألوان»: black on white, nothing coloured. */
+  mono: boolean;
+};
+
+const NUMERIC = new Set(["money", "qty", "pct"]);
+const esc = (value: unknown) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export function cellText(kind: string | undefined, value: unknown) {
+  if (value === null || value === undefined || value === "") return "";
+  if (typeof value !== "number") return String(value);
+  if (kind === "money") return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (kind === "pct") return `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
+  if (kind === "qty") return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  return String(value);
+}
+
+const FONT_PX: Record<ReportFont, number> = { small: 10, normal: 11.5, large: 13 };
+/** Rows a page holds at each size, portrait; a landscape page holds fewer. */
+const ROWS: Record<ReportFont, number> = { small: 44, normal: 36, large: 30 };
+
+/** A page turns sideways when the table has more columns than an upright page holds. */
+export const isLandscape = (columns: ReportColumn[]) => columns.length > 8;
+/** A page's width on screen at 100%, in pixels. */
+export const pageWidthPx = (columns: ReportColumn[]) => (isLandscape(columns) ? 297 : 210) * 3.7795;
+
+/** The whole document; `zoom` scales it on screen only. */
+export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: number } {
+  const landscape = isLandscape(doc.columns);
+  const perPage = Math.max(8, Math.round(ROWS[doc.font] * (landscape ? 0.8 : 1)) - (doc.subtitle ? 1 : 0));
+  const lines = [...doc.rows];
+  const chunks: Array<typeof lines> = [];
+  for (let i = 0; i < lines.length; i += perPage) chunks.push(lines.slice(i, i + perPage));
+  if (!chunks.length) chunks.push([]);
+  const now = new Date();
+  const printed = `${now.toLocaleDateString("en-CA")} ${now.toTimeString().slice(0, 5)}`;
+  const color = !doc.mono;
+  const head = `<tr>${doc.columns.map((c) => `<th class="${NUMERIC.has(c.kind ?? "") ? "n" : ""}">${esc(c.label)}</th>`).join("")}</tr>`;
+  const cell = (c: ReportColumn, row: Record<string, unknown>) => {
+    const value = row[c.key];
+    const cls = [NUMERIC.has(c.kind ?? "") ? "n" : "", color && typeof value === "number" && value < 0 ? "neg" : "", color && value === "غير مرحّل" ? "unp" : ""].filter(Boolean).join(" ");
+    return `<td class="${cls}">${esc(cellText(c.kind, value))}</td>`;
+  };
+  const body = (rows: typeof lines) => rows.map((row) => {
+    const kind = row._kind as string | undefined;
+    if (kind === "group") return `<tr class="grp"><td colspan="${doc.columns.length}">${esc(doc.columns.map((c) => row[c.key]).find(Boolean))}</td></tr>`;
+    return `<tr class="${kind === "subtotal" ? "sub" : kind === "opening" ? "open" : ""}">${doc.columns.map((c) => cell(c, row)).join("")}</tr>`;
+  }).join("");
+  const pages = chunks.map((rows, i) => {
+    const last = i === chunks.length - 1;
+    return `<section class="page" id="p${i + 1}">
+  <header>
+    <div class="titles">
+      <div class="company">${esc(doc.company)}</div>
+      <div class="title">${esc(doc.title)}</div>
+      ${doc.subtitle ? `<div class="subtitle">${esc(doc.subtitle)}</div>` : ""}
+      ${doc.summary ? `<div class="summary">${esc(doc.summary)}</div>` : ""}
+    </div>
+    <table class="box">
+      <tr><td colspan="2" class="c">${esc(printed)}</td></tr>
+      ${doc.from ? `<tr><th>من</th><td>${esc(doc.from)}</td></tr>` : ""}
+      ${doc.to ? `<tr><th>${doc.from ? "إلى" : "حتى"}</th><td>${esc(doc.to)}</td></tr>` : ""}
+      <tr><th>صفحة</th><td>${i + 1} / ${chunks.length}</td></tr>
+      ${doc.user ? `<tr><td colspan="2" class="c">${esc(doc.user)}</td></tr>` : ""}
+    </table>
+  </header>
+  <table class="list"><thead>${head}</thead><tbody>${rows.length ? body(rows) : `<tr><td colspan="${doc.columns.length}" class="c">لا توجد حركات خلال هذه الفترة</td></tr>`}</tbody>
+  ${last && doc.total ? `<tfoot><tr>${doc.columns.map((c) => cell(c, doc.total!)).join("")}</tr></tfoot>` : ""}</table>
+  ${last && doc.notes?.length ? `<div class="notes">${doc.notes.map(esc).join("<br>")}</div>` : ""}
+  ${doc.footer ? `<footer>${esc(doc.footer)}</footer>` : ""}
+</section>`;
+  }).join("");
+  const px = FONT_PX[doc.font];
+  const elegant = doc.look === "elegant";
+  const w = landscape ? "297mm" : "210mm"; const h = landscape ? "210mm" : "297mm";
+  const css = `
+@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:0}
+*{box-sizing:border-box}
+body{margin:0;font:${px}px Cairo,Tahoma,Arial,sans-serif;color:#000}
+.page{width:${w};height:${h};padding:12mm 10mm 14mm;position:relative;background:#fff;overflow:hidden;break-after:page}
+.page:last-child{break-after:auto}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm;margin-bottom:5mm}
+.titles{flex:1;text-align:center}
+.company{font-weight:700;font-size:1.25em}
+.title{font-weight:700;font-size:1.15em;margin-top:1mm}
+.subtitle{margin-top:1mm}
+.summary{margin-top:1mm;font-size:.9em;color:${color ? "#444" : "#000"}}
+.box{border:1px solid #000;border-collapse:collapse;font-size:.9em;min-width:42mm}
+.box th,.box td{padding:1px 6px;text-align:right;border:0}
+.box th{font-weight:700;width:12mm}
+.c{text-align:center!important}
+.list{width:100%;border-collapse:collapse}
+.list th,.list td{border:1px solid ${elegant ? "#555" : "#000"};padding:${elegant ? "2px 5px" : "1px 4px"};text-align:right;white-space:nowrap}
+.list th{background:${elegant && color ? "#e4e4e4" : "#fff"};font-weight:700}
+.list td.n,.list th.n{text-align:left;direction:ltr}
+.list tfoot td{font-weight:700;background:${elegant && color ? "#e4e4e4" : "#fff"};border-top:2px solid #000}
+.grp td{font-weight:700;background:${elegant && color ? "#eef4fa" : "#fff"}}
+.sub td{font-weight:700;background:${elegant && color ? "#f4f4f4" : "#fff"}}
+.open td{color:${color ? "#555" : "#000"}}
+.neg{color:${color ? "#b91c1c" : "#000"}}
+.unp{color:${color ? "#92400e" : "#000"}}
+.notes{margin-top:3mm;font-size:.85em;color:${color ? "#555" : "#000"}}
+footer{position:absolute;bottom:6mm;left:10mm;right:10mm;text-align:center;font-size:.9em;border-top:1px solid #999;padding-top:1mm}
+@media screen{html{background:#8c8c8c}body{padding:12px 0;zoom:${zoom}}.page{margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.45)}}`;
+  return { html: `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${css}</style></head><body>${pages}</body></html>`, pages: chunks.length };
+}
