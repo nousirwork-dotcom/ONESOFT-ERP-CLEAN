@@ -1157,7 +1157,7 @@ function SalesInvoicesReport() {
         </div>
       </>}
     >
-      {openDoc && <DocumentPrintWindow doc={{ kind: "sale", id: openDoc }} onClose={() => setOpenDoc(null)} />}
+      {openDoc && <DocumentPrintWindow doc={{ kind: "sale", id: openDoc }} preview onClose={() => setOpenDoc(null)} />}
     </ReportPagesView>
   );
 }

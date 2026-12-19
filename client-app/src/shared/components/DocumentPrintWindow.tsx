@@ -20,7 +20,8 @@ export function PaperFrame({ html, width, title }: { html: string; width: number
 const KINDS: Record<string, PrintKind> = { out: "sales", quotation: "sales", sale: "sales", in: "purchases", purchase: "purchases", picking: "stock", pos: "receipt" };
 
 /** A saved document in its design of the print library. Until a design is chosen for it, `fallback` prints it as before. */
-export default function DocumentPrintWindow({ doc, onClose, fallback }: { doc: PrintRef; onClose: () => void; fallback?: ReactNode }) {
+/** `preview`: opened to look at (from a report), never sent to the printer by itself. */
+export default function DocumentPrintWindow({ doc, onClose, fallback, preview }: { doc: PrintRef; onClose: () => void; fallback?: ReactNode; preview?: boolean }) {
   const [design, setDesign] = useState<string>();
   const [chosen, setReceipt] = useState(doc.receipt);
   // Where only receipts have a printer, as at a till, a sale opens as its receipt.
@@ -33,7 +34,7 @@ export default function DocumentPrintWindow({ doc, onClose, fallback }: { doc: P
   const [sending, setSending] = useState(false); const started = useRef(false);
   const send = async () => { if (!data) return; setSending(true); const sent = await printOut({ html: data.html, name: data.number, kind, branchId: data.branch ?? null }); setSending(false); if (sent) onClose(); };
   // "Preview first" is off for this printer: it goes there at once, and the window stays only if it could not.
-  const atOnce = !printScreen.get() && (!!route || !!desktop); const straight = atOnce && !!route && !route.preview;
+  const atOnce = !printScreen.get() && (!!route || !!desktop); const straight = !preview && atOnce && !!route && !route.preview;
   useEffect(() => { if (data && straight && !isFetching && !routing && !started.current) { started.current = true; void send(); } }, [data, straight, isFetching, routing]);
   const { data: library } = trpc.printLibrary.catalogue.useQuery(undefined, { staleTime: Infinity });
   if (data === null && fallback) return <>{fallback}</>;

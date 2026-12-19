@@ -274,7 +274,7 @@ function ReportScreen({ report }: { report: Report }) {
           <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5 disabled:opacity-40" disabled={!letterKey} onClick={() => { const [kind, id] = letterKey.split(":"); setLetter({ kind: kind as "customer" | "supplier", id: Number(id) }); }}>خطاب مصادقة</button>
         </>}
       >
-        {opened && <DocumentPrintWindow doc={opened} onClose={() => setOpened(null)} />}
+        {opened && <DocumentPrintWindow doc={opened} preview onClose={() => setOpened(null)} />}
         {letter && <DocumentPrintWindow doc={{ kind: letter.kind, id: letter.id, ...(filters.toDate ? { toDate: filters.toDate } : {}) }} onClose={() => setLetter(null)} />}
       </ReportPagesView>
     </div>
