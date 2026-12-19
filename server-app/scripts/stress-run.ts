@@ -238,7 +238,12 @@ async function main() {
             if (ok) { count('transfer_accepted'); moved(); }
           } else {
             const ok = await act('stockVouchers.rejectIncoming', String(res.id), () => caller.stockVouchers.rejectIncoming({ id: res.id, seen, reason: 'رفض — اختبار' }));
-            if (ok) count('transfer_rejected');
+            if (ok) {
+              count('transfer_rejected');
+              // The sender, told why, deletes it (or would edit and send it again).
+              const gone = await act('stockVouchers.delete', String(res.id), () => caller.stockVouchers.delete({ id: res.id }));
+              if (gone) count('transfer_deleted_after_reject');
+            }
           }
         } else moved();
       }

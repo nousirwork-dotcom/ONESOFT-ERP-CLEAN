@@ -192,6 +192,11 @@ async function main() {
     assert(refused.includes('رفض'), `posting a rejected transfer should be refused, got: ${refused || 'posted'}`);
     refused = await refusal(() => asReceiver.stockVouchers.acceptIncoming({ id: t2, seen: seen2 }));
     assert(refused.includes('بالفعل'), `accepting a rejected transfer should be refused, got: ${refused || 'accepted'}`);
+    // The day's posting leaves a rejected transfer out, with why, instead of stopping on it (found by the stress run).
+    const today = new Date().toISOString().slice(0, 10);
+    const periodic = await asManager.dailyPosting.preview({ fromDate: '2000-01-01', toDate: today });
+    assert(!periodic.documents.some((doc: any) => doc.table === 'stock' && doc.id === t2), 'a rejected transfer is not among what the day posting posts');
+    assert(periodic.excluded.some((doc: any) => doc.table === 'stock' && doc.id === t2 && /رفضه المستلم/.test(doc.reason)), 'it is listed as left out because the receiver rejected it: ' + JSON.stringify(periodic.excluded.filter((doc: any) => doc.id === t2)));
     assert((await asSender.stockVouchers.incoming({ view: 'sent' })).some((row) => row.id === t2 && row.status === 'rejected' && row.decisionReason === 'الكمية غير مطابقة'),
       'the sender sees the rejection and its reason');
     await transfer(asSender, B, 12, t2);

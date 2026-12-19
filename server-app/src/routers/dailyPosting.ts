@@ -254,7 +254,7 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     SELECT d.id, d.voucher_number AS number, to_char(d.voucher_date, 'YYYY-MM-DD') AS day, d.created_at, d.owner_site_id AS owner_site,
            d.status, d.reason AS party, d.total_cost AS total, j.posting_rule_mode,
            EXISTS (SELECT 1 FROM stock_voucher_items i WHERE i.voucher_id = d.id) AS has_lines,
-           'stock_' || d.type::text AS type
+           'stock_' || d.type::text AS type, d.receipt_status
     FROM stock_vouchers d
     LEFT JOIN document_journals j ON j.id = d.source_journal_id
     WHERE d.org_id = ${orgId}
@@ -309,6 +309,9 @@ export async function periodDocuments(orgId: number, input: PeriodInput) {
     if (row.status === 'draft') return 'مسودة لم تُعتمد بعد. اعتمدها ثم رحّلها.';
     if (Number(row.owner_site ?? 0) !== self) return `في مراجعة «${siteName.get(Number(row.owner_site)) ?? 'الفرع'}»: لم يُسلَّم للمركز الرئيسي بعد.`;
     if (row.has_lines !== true) return 'المستند بلا أي سطر، فلا يوجد ما يُرحَّل. راجعه مع المحاسب.';
+    // A transfer into a warehouse that receives by approval posts once accepted; until then it holds no one else back.
+    if (row.receipt_status === 'pending') return 'سند تحويل بانتظار موافقة المستلم؛ يُرحَّل بعد قبوله.';
+    if (row.receipt_status === 'rejected') return 'سند تحويل رفضه المستلم؛ يعدّله المرسِل ويرسله مرة أخرى أو يحذفه.';
     if (closedUntil && String(row.day) <= closedUntil) return `الفترة مقفولة حتى ${closedUntil}.`;
     if (bookMode === 'disabled') return 'الترحيل ممنوع لدفتر هذا المستند حسب قواعد الترحيل.';
     if (!bookMode && rules[String(row.type) as PostingKind].mode === 'disabled') return 'الترحيل ممنوع لهذا النوع حسب قواعد الترحيل.';
