@@ -17,7 +17,7 @@ import {
   pendingAccountMovements, pendingStockMovements, inventory, products,
 } from '../schema.js';
 import { assertPurchaseLinked, writePurchaseAccountRows } from '../services/bookLinks.js';
-import { resolveInvoiceTaxItems, assertTaxMatchesLines, assertTotalMatchesLines, headerFromLines } from '../lib/invoiceTaxValidation.js';
+import { resolveInvoiceTaxItems, assertTaxMatchesLines, assertTotalMatchesLines, headerFromLines, halala } from '../lib/invoiceTaxValidation.js';
 import { reserveDocumentNumber } from '../services/PostingEngine.js';
 
 import { documentCurrency } from '../services/baseCurrency.js';
@@ -218,16 +218,19 @@ async function resolvePurchaseWarehouseId(
 const paymentsInput = z.record(z.string().max(50), z.number().min(0));
 
 /** What an invoice paid by these methods says of itself. */
-function paidHow(payments: Record<string, number> | undefined, supplierId: number | null | undefined) {
-  const used = Object.entries(payments ?? {}).filter(([, value]) => value > 0);
+function paidHow(payments: Record<string, number> | undefined, supplierId: number | null | undefined, total?: string | null) {
+  // To the halala, the parts adding up to the invoice's total: what rounding leaves goes on the largest part.
+  const used = Object.entries(payments ?? {}).filter(([, value]) => value > 0).map(([code, value]) => [code, halala(value)] as [string, number]);
   if (!used.length) return {};
+  const left = total == null || total === '' ? 0 : halala(Number(total) - used.reduce((sum, [, value]) => sum + value, 0));
+  if (left !== 0 && Math.abs(left) <= 0.05) { const at = used.reduce((best, part, i) => (part[1] > used[best][1] ? i : best), 0); used[at] = [used[at][0], halala(used[at][1] + left)]; }
   const owed = used.reduce((sum, [code, value]) => (code === 'ACCOUNT' ? sum + value : sum), 0);
   if (owed > 0.005 && !supplierId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'السداد على حساب المورد (آجل) يتطلب اختيار المورد' });
   return {
     paymentBreakdown: Object.fromEntries(used),
     paymentMethod: owed > 0.005 ? 'credit' as const : 'cash' as const,
-    paidAmount: used.reduce((sum, [code, value]) => (code === 'ACCOUNT' ? sum : sum + value), 0).toFixed(4),
-    remainingAmount: owed.toFixed(4),
+    paidAmount: halala(used.reduce((sum, [code, value]) => (code === 'ACCOUNT' ? sum : sum + value), 0)).toFixed(2),
+    remainingAmount: halala(owed).toFixed(2),
   };
 }
 
@@ -391,7 +394,7 @@ export const purchasesRouter = router({
       const fromLines = headerFromLines(items);
       assertTotalMatchesLines(invoiceData, fromLines);
       Object.assign(invoiceData, fromLines);
-      Object.assign(invoiceData, paidHow(invoiceData.paymentBreakdown, invoiceData.supplierId));
+      Object.assign(invoiceData, paidHow(invoiceData.paymentBreakdown, invoiceData.supplierId, invoiceData.total));
       // An order or a quotation is not paid: whatever the screen sent (its «نقدي» by default), nothing is paid on it.
       if (purchaseStockDirection(invoiceData.invoiceType) === 0 && invoiceData.invoiceType !== 'debit_note') {
         Object.assign(invoiceData, { paymentBreakdown: null, paidAmount: '0', remainingAmount: '0',
@@ -511,7 +514,7 @@ export const purchasesRouter = router({
       // Paid one way, it is still paid so at its new total; paid more than one, the parts are to be given again.
       const before = Object.keys(existing?.paymentBreakdown ?? {});
       const payments = rest.paymentBreakdown ?? (rest.total && before.length === 1 ? { [before[0]]: Number(rest.total) } : undefined);
-      Object.assign(rest, paidHow(payments, rest.supplierId ?? existing?.supplierId));
+      Object.assign(rest, paidHow(payments, rest.supplierId ?? existing?.supplierId, rest.total ?? existing?.total));
       const resolvedWarehouseId = await resolvePurchaseWarehouseId(
         db,
         rest.warehouseId ?? existing?.warehouseId,

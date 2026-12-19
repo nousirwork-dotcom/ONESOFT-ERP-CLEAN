@@ -19,8 +19,10 @@ type InvoiceTaxItem = {
   [key: string]: unknown;
 };
 
+/** To the halala: amounts are kept to the riyal's two decimals from the line on, never saved with a fraction of one. */
+export const halala = (value: number) => Math.round((value + Math.sign(value) * Number.EPSILON) * 100) / 100;
 function money(value: number): string {
-  return value.toFixed(3);
+  return halala(value).toFixed(2);
 }
 
 /**
@@ -85,9 +87,10 @@ export async function resolveInvoiceTaxItems<T extends InvoiceTaxItem>(
     const quantity = Number(item.quantity) || 0;
     const unitPrice = Number(item.unitPrice) || 0;
     const discountPercent = Number(item.discountPercent ?? 0) || 0;
-    const base = quantity * unitPrice;
-    const afterDiscount = base - (base * discountPercent) / 100;
-    const taxAmount = (afterDiscount * taxPercent) / 100;
+    // Each figure to the halala as it is made (a tax of 3.6315 is 3.63), so the lines, the header and the entry agree.
+    const base = halala(quantity * unitPrice);
+    const afterDiscount = base - halala((base * discountPercent) / 100);
+    const taxAmount = halala((afterDiscount * taxPercent) / 100);
 
     resolved.push({
       ...item,
@@ -130,14 +133,31 @@ export function assertTaxMatchesLines(
 export function headerFromLines(items: Array<{ quantity?: string | null; unitPrice?: string | null; discountPercent?: string | null; taxAmount?: string | null; total?: string | null }>) {
   let subtotal = 0, discount = 0, tax = 0, total = 0;
   for (const item of items) {
-    const base = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+    const base = halala((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
     subtotal += base;
-    discount += base * (Number(item.discountPercent) || 0) / 100;
-    tax += Number(item.taxAmount) || 0;
-    total += Number(item.total) || 0;
+    discount += halala(base * (Number(item.discountPercent) || 0) / 100);
+    tax += halala(Number(item.taxAmount) || 0);
+    total += halala(Number(item.total) || 0);
   }
-  return { subtotal: subtotal.toFixed(4), discountAmount: discount.toFixed(4), taxAmount: tax.toFixed(4), total: total.toFixed(4) };
+  return { subtotal: halala(subtotal).toFixed(2), discountAmount: halala(discount).toFixed(2), taxAmount: halala(tax).toFixed(2), total: halala(total).toFixed(2) };
 }
+/**
+ * A document's own figures to the halala, as the screen sent them: its amounts, and the parts of its payment adding
+ * up to its total (what rounding leaves on the largest part). Changes the object given; what it lacks stays lacking.
+ */
+export function headerToHalala(data: { subtotal?: string | null; discountAmount?: string | null; taxAmount?: string | null; total?: string | null; paidAmount?: string | null; remainingAmount?: string | null; paymentBreakdown?: Record<string, number> | null }) {
+  for (const key of ['subtotal', 'discountAmount', 'taxAmount', 'total', 'paidAmount', 'remainingAmount'] as const) {
+    const value = data[key];
+    if (value != null && value !== '' && Number.isFinite(Number(value))) data[key] = halala(Number(value)).toFixed(2);
+  }
+  const parts = Object.entries(data.paymentBreakdown ?? {}).filter(([, value]) => Number(value) !== 0).map(([code, value]) => [code, halala(Number(value))] as [string, number]);
+  if (!parts.length || !data.paymentBreakdown) return data;
+  const left = data.total == null || data.total === '' ? 0 : halala(Number(data.total) - parts.reduce((sum, [, value]) => sum + value, 0));
+  if (left !== 0 && Math.abs(left) <= 0.05) { const at = parts.reduce((best, part, i) => (part[1] > parts[best][1] ? i : best), 0); parts[at] = [parts[at][0], halala(parts[at][1] + left)]; }
+  data.paymentBreakdown = Object.fromEntries(parts);
+  return data;
+}
+
 export function assertTotalMatchesLines(sent: { total?: string | null }, header: { total: string }) {
   if (sent.total == null || sent.total === '') return;
   if (Math.abs(Number(sent.total) - Number(header.total)) <= 0.05) return;

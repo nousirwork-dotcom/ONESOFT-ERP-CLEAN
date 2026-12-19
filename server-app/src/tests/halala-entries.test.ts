@@ -21,3 +21,17 @@ describe('entries to the halala', () => {
     expect(d).toBe(c);
   });
 });
+
+import { headerFromLines, headerToHalala } from '../lib/invoiceTaxValidation.js';
+describe('documents to the halala when saved', () => {
+  it('a purchase header from its lines carries no fraction of a halala', () => {
+    const header = headerFromLines([{ quantity: '1', unitPrice: '24.21', discountPercent: '0', taxAmount: '3.63', total: '27.84' }, { quantity: '3', unitPrice: '10.333', discountPercent: '2.5', taxAmount: '4.53', total: '34.75' }]);
+    for (const value of Object.values(header)) expect(value).toMatch(/^-?\d+\.\d{2}$/);
+  });
+  it('a sales header and its payment parts are rounded, the parts adding up to the total', () => {
+    const data = headerToHalala({ subtotal: '100.004', taxAmount: '15.0006', total: '115.0046', paymentBreakdown: { CASH: 100.005, CARD: 15.0 } });
+    expect(data.total).toBe('115.00');
+    const parts = Object.values(data.paymentBreakdown!);
+    expect(Math.round(parts.reduce((s, v) => s + v, 0) * 100)).toBe(11500);
+  });
+});

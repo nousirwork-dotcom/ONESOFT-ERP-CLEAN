@@ -9,7 +9,7 @@ import { salesInvoices, salesInvoiceItems, salesInvoicePayments, paymentMethods,
 import { TRPCError } from '@trpc/server';
 import { validateSalesInvoiceWarehouseContext } from '../lib/salesWarehouseValidation.js';
 import { isLateSale } from '../lib/lateSale.js';
-import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
+import { headerToHalala, resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
 import { assertSalesJournalUnitCanBeUsed } from '../services/zatcaUnitLifecycle.js';
 import { issueZatcaDocument } from '../services/zatcaDocumentIssuance.js';
 import { removeUnpostedSalesEffects, syncUnpostedSalesEffects } from '../services/salesPostingEffects.js';
@@ -589,6 +589,8 @@ export const salesRouter = router({
         return null;
       });
       const items = await resolveInvoiceTaxItems(rawItems, orgId);
+      // Kept to the halala from the start: its amounts and payment parts, never a fraction of one.
+      headerToHalala(invoiceData as Parameters<typeof headerToHalala>[0]);
       // An order or a quotation is not paid: whatever the screen sent, nothing is paid on it (as in purchases).
       if (invoiceData.invoiceType === 'order' || invoiceData.invoiceType === 'quote') {
         Object.assign(invoiceData, { paymentBreakdown: undefined, paidAmount: '0', remainingAmount: '0',
@@ -973,6 +975,7 @@ export const salesRouter = router({
       const isNowDraft = rest.status === 'draft';
       const isFinalizing = wasDraft && !isNowDraft;
       const items = rawItems ? await resolveInvoiceTaxItems(rawItems, ctx.user.orgId) : undefined;
+      headerToHalala(rest as Parameters<typeof headerToHalala>[0]);
 
       // ── الحالة النهائية الكاملة: دمج القيم الموجودة مع المدخلات الجديدة ─────
       const finalWarehouseId  = rest.warehouseId  ?? existing?.warehouseId  ?? undefined;
