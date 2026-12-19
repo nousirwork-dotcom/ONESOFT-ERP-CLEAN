@@ -881,31 +881,59 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
   const [total] = await visibleProducts(user, await stockTotals(user.orgId, i, scope, !i.includeUnposted));
   if (!total) throw new Error('الصنف غير موجود أو غير متاح لك');
   const counted = i.includeUnposted ? sql`m.status <> 'cancelled'` : sql`m.status = 'linked'`;
+  // As Aswaq's statement: the stock document (the voucher, or the one the posting made for an invoice) and the
+  // invoice (a voucher's source, or the invoice itself) in two columns; P marks what is posted.
   const moves = rowsOf(await db.execute(sql`
     SELECT to_char(m.movement_date, 'YYYY-MM-DD') AS day, m.source_doc_type AS type, m.source_doc_number AS number, COALESCE(w.name, '—') AS warehouse,
-           m.quantity, m.unit_cost, m.status, v.source_doc_type AS from_type, v.source_doc_number AS from_number
+           m.quantity, m.unit_cost, m.status,
+           v.type AS v_kind, COALESCE(v.based_on_type, v.source_doc_type) AS v_from_type,
+           COALESCE(v.source_doc_number, si.invoice_number, pi.invoice_number) AS v_from_number,
+           g.voucher_number AS g_number, g.type AS g_kind
     FROM pending_stock_movements m LEFT JOIN warehouses w ON w.id = m.warehouse_id
     LEFT JOIN stock_vouchers v ON m.source_doc_type = 'stock_voucher' AND v.id = m.source_doc_id
+    LEFT JOIN sales_invoices si ON v.based_on_type IN ('sales_invoice', 'sales_return') AND si.id = v.based_on_id
+    LEFT JOIN purchase_invoices pi ON v.based_on_type IN ('purchase_invoice', 'purchase_return') AND pi.id = v.based_on_id
+    LEFT JOIN LATERAL (
+      SELECT x.voucher_number, x.type FROM stock_vouchers x
+      WHERE m.source_doc_type <> 'stock_voucher' AND x.org_id = m.org_id AND x.source_doc_type = m.source_doc_type AND x.source_doc_id = m.source_doc_id AND x.status <> 'cancelled'
+      ORDER BY x.id DESC LIMIT 1
+    ) g ON true
     WHERE m.org_id = ${user.orgId} AND m.product_id = ${i.productId} AND ${counted} AND ${inScope(sql`m.warehouse_id`, scope)}
       AND ${period(sql`m.movement_date`, i.fromDate, i.toDate)}
     ORDER BY m.movement_date, m.id
   `));
-  let balance = num(total.closing) - num(total.qty_in) + num(total.qty_out);
-  const rows: Row[] = [{ _kind: 'opening', type: 'رصيد أول المدة', balance: r4(balance) }];
+  const VOUCHER: Record<string, string> = { receipt: 'سند توريد مخزني', issue: 'سند صرف مخزني', transfer: 'سند تحويل' };
+  const INVOICES = new Set(['sale', 'return', 'sales_invoice', 'sales_return', 'purchase_invoice', 'purchase_return', 'invoice', 'credit_note', 'debit_note']);
+  const both = (kind: string, number: unknown) => (number ? `${kind} ${text(number)}` : '');
+  const opening = num(total.closing) - num(total.qty_in) + num(total.qty_out);
+  let balance = opening;
+  const rows: Row[] = [{ _kind: 'opening', stockDoc: 'رصيد أول المدة', balance: r4(balance) }];
+  let n = 0;
   for (const m of moves) {
     const q = num(m.quantity);
     balance += q;
+    const type = text(m.type);
+    const isVoucher = type === 'stock_voucher';
+    const isInvoice = INVOICES.has(type);
     rows.push({
-      day: text(m.day), type: docType(m.type), number: text(m.number), source: m.from_number ? `${docType(m.from_type)} ${text(m.from_number)}` : '', warehouse: text(m.warehouse),
-      qtyIn: q > 0 ? r4(q) : null, qtyOut: q < 0 ? r4(-q) : null, balance: r4(balance), cost: r4(num(m.unit_cost)), status: status(m.status), _posted: m.status === 'linked' ? 1 : 0,
+      n: ++n, day: text(m.day),
+      stockDoc: isVoucher ? both(VOUCHER[text(m.v_kind)] ?? docType(type), m.number) : isInvoice ? both(VOUCHER[text(m.g_kind)] ?? 'سند مخزني', m.g_number) : both(docType(type), m.number),
+      invoiceDoc: isVoucher ? (m.v_from_number ? both(docType(m.v_from_type), m.v_from_number) : '') : isInvoice ? both(docType(type), m.number) : '',
+      warehouse: text(m.warehouse),
+      qtyIn: q > 0 ? r4(q) : null, qtyOut: q < 0 ? r4(-q) : null, balance: r4(balance), cost: r4(num(m.unit_cost)),
+      posted: m.status === 'linked' ? 'P' : '', _posted: m.status === 'linked' ? 1 : 0,
     });
   }
+  const moved = rows.slice(1);
   return {
-    columns: [{ key: 'day', label: 'التاريخ', kind: 'date' }, { key: 'type', label: 'نوع المستند' }, { key: 'number', label: 'رقم المستند' }, { key: 'source', label: 'المستند الأصلي' },
-      { key: 'warehouse', label: 'المخزن' }, { key: 'qtyIn', label: 'وارد', kind: 'qty' }, { key: 'qtyOut', label: 'منصرف', kind: 'qty' }, { key: 'balance', label: 'الرصيد', kind: 'qty' },
-      { key: 'cost', label: 'تكلفة الوحدة', kind: 'money' }, { key: 'status', label: 'الحالة', kind: 'status' }],
-    rows, total: { ...totalOf(rows, ['qtyIn', 'qtyOut'], { type: `${text(total.code)} ${text(total.name)}` }), balance: r4(balance) },
+    columns: [{ key: 'n', label: 'م' }, { key: 'day', label: 'التاريخ', kind: 'date' }, { key: 'stockDoc', label: 'نوع ورقم مستند المخزون' }, { key: 'invoiceDoc', label: 'نوع ورقم الفاتورة' },
+      ...(scope && scope.length === 1 ? [] : [{ key: 'warehouse', label: 'المخزن' }]),
+      { key: 'qtyIn', label: 'وارد', kind: 'qty' }, { key: 'qtyOut', label: 'منصرف', kind: 'qty' }, { key: 'balance', label: 'الرصيد', kind: 'qty' },
+      { key: 'cost', label: 'تكلفة الوحدة', kind: 'money' }, { key: 'posted', label: 'P' }],
+    rows, total: { ...totalOf(moved, ['qtyIn', 'qtyOut'], { stockDoc: `${text(total.code)} ${text(total.name)}` }), balance: r4(balance) },
+    notes: [`كمية ما قبله: ${r4(opening)} — الحركة (${moved.length}) — كمية آخر الفترة: ${r4(balance)}`, 'P: الحركة مرحّلة.'],
   };
+
 }
 
 /* ─── Accounts ──────────────────────────────────────────────────────────────── */
