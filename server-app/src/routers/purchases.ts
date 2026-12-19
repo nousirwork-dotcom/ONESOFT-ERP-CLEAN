@@ -50,10 +50,9 @@ export async function syncUnpostedPurchaseEffects(
       ),
     });
     if (current) {
+      // Taken back without asking for stock: what is put again below is checked by its net change,
+      // so changing anything else in an invoice whose goods were sold since is not refused.
       const nextQty = Number(current.quantity) - Number(old.quantity);
-      if (await lacksStock(tx, old.warehouseId, old.productId, nextQty, -Number(old.quantity))) {
-        throw new Error('لا يمكن تعديل الفاتورة: تم صرف أو بيع جزء من الكمية الناتجة عنها');
-      }
       await tx.update(inventory).set({
         quantity: nextQty.toFixed(4),
         updatedAt: new Date(),
@@ -111,8 +110,12 @@ export async function syncUnpostedPurchaseEffects(
     // Provisional cost: a purchase line's net cost (after discount, before VAT);
     // a return goes out at the current average. Posting sets the final cost.
     const unitCost = direction > 0 ? value / itemQuantity : Number(current?.avgCost ?? 0);
-    if (direction < 0 && await lacksStock(tx, invoice.warehouseId, item.productId, Number(current?.quantity ?? 0) + quantity, quantity)) {
-      throw new Error(`لا يمكن حفظ مردود المشتريات: الكمية المتاحة من الصنف "${item.productName ?? ''}" أقل من الكمية المرتجعة`);
+    const before = oldStock.find((old: any) => old.productId === item.productId && old.warehouseId === invoice.warehouseId);
+    const change = quantity - Number(before?.quantity ?? 0);
+    if (change < -0.0001 && await lacksStock(tx, invoice.warehouseId, item.productId, Number(current?.quantity ?? 0) + quantity, change)) {
+      throw new Error(direction < 0
+        ? `لا يمكن حفظ مردود المشتريات: الكمية المتاحة من الصنف "${item.productName ?? ''}" أقل من الكمية المرتجعة`
+        : `لا يمكن تعديل الفاتورة: تم صرف أو بيع جزء من الكمية الناتجة عنها للصنف "${item.productName ?? ''}"`);
     }
     if (current) {
       const nextQty = Number(current.quantity) + quantity;

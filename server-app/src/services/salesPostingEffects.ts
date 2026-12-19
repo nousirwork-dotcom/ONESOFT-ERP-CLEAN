@@ -49,7 +49,9 @@ export async function syncUnpostedSalesEffects(
   items: Array<typeof salesInvoiceItems.$inferSelect>,
   orgId: number,
 ) {
-  const before = await removeUnpostedSalesEffects(tx, invoice, orgId);
+  // Taken back without asking for stock: what is put again just below is checked by its net change,
+  // so posting a return whose goods were sold since, or editing anything else in it, is not refused.
+  const before = await removeUnpostedSalesEffects(tx, invoice, orgId, false);
 
   const sourceDocType = sourceTypeFor(invoice);
   await writeSalesAccountRows(tx, invoice, orgId);
@@ -80,9 +82,12 @@ export async function syncUnpostedSalesEffects(
     const currentQuantity = Number(current?.quantity ?? 0);
     const nextQuantity = currentQuantity + signedQuantity;
     // What this invoice already took is sold: posting it, or editing something else in it, is not refused.
-    const taken = before.find((old) => old.productId === item.item.productId && old.warehouseId === invoice.warehouseId); const more = signedQuantity < Number(taken?.quantity ?? 0) - 0.0001;
-    if (more && await lacksStock(tx, invoice.warehouseId, item.item.productId, nextQuantity, signedQuantity)) {
-      throw new Error(`لا يمكن حفظ الفاتورة: الكمية المتاحة للصنف "${item.item.productName}" أقل من الكمية المطلوبة`);
+    const taken = before.find((old) => old.productId === item.item.productId && old.warehouseId === invoice.warehouseId);
+    const change = signedQuantity - Number(taken?.quantity ?? 0);
+    if (change < -0.0001 && await lacksStock(tx, invoice.warehouseId, item.item.productId, nextQuantity, change)) {
+      throw new Error(direction > 0
+        ? `لا يمكن تقليل كمية المردود للصنف "${item.item.productName}": تم بيع أو صرف جزء من الكمية المرتجعة`
+        : `لا يمكن حفظ الفاتورة: الكمية المتاحة للصنف "${item.item.productName}" أقل من الكمية المطلوبة`);
     }
 
     const unitCost = Number(current?.avgCost ?? 0);
@@ -125,6 +130,7 @@ export async function removeUnpostedSalesEffects(
   tx: DbClient,
   invoice: SalesInvoice,
   orgId: number,
+  checkStock = true,
 ) {
   // Only THIS invoice's pending effects. Without the document type, a purchase
   // invoice (or any document) sharing the same numeric id had its unposted
@@ -149,7 +155,7 @@ export async function removeUnpostedSalesEffects(
     });
     if (!current) continue;
     const nextQuantity = Number(current.quantity) - Number(old.quantity);
-    if (await lacksStock(tx, old.warehouseId, old.productId, nextQuantity, -Number(old.quantity))) {
+    if (checkStock && await lacksStock(tx, old.warehouseId, old.productId, nextQuantity, -Number(old.quantity))) {
       throw new Error(`لا يمكن تعديل أو حذف الفاتورة: توجد حركة مخزنية لاحقة للصنف`);
     }
     await tx.update(inventory)

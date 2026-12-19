@@ -186,6 +186,32 @@ async function main() {
     assert(deleteAfter.rows[0].quantity === deleteBefore.rows[0].quantity, 'Delete did not reverse Save stock effect');
     assert(orphanPending.rows.every((r: { count: number }) => Number(r.count) === 0), 'Delete left pending orphan rows');
 
+    // A return whose goods were sold again before it is posted: re-saving its effects (as posting does)
+    // must not be refused, while lowering the returned quantity below what is left must be.
+    const { syncUnpostedSalesEffects } = await import('../src/services/salesPostingEffects.js');
+    const { db: flowDb } = dbModule;
+    const ret = await q(client, `INSERT INTO sales_invoices (org_id, invoice_number, invoice_type, invoice_date, warehouse_id, journal_id, status)
+      VALUES ($1, 'RET-FLOW', 'return', '2026-08-18', $2, $3, 'confirmed') RETURNING id`, [orgId, warehouseId, salesSource]);
+    const retId = Number(ret.rows[0].id);
+    const retLine = await q(client, `INSERT INTO sales_invoice_items (invoice_id, org_id, product_id, product_name, quantity, unit_price, total)
+      VALUES ($1, $2, $3, 'Flow Item', '1', '100', '100') RETURNING id`, [retId, orgId, productId]);
+    const retEffects = async () => flowDb.transaction(async (tx: any) => {
+      const invoice = await tx.query.salesInvoices.findFirst({ where: (t: any, { eq }: any) => eq(t.id, retId) });
+      const items = await tx.query.salesInvoiceItems.findMany({ where: (t: any, { eq }: any) => eq(t.invoiceId, retId) });
+      await syncUnpostedSalesEffects(tx, invoice, items, orgId);
+    });
+    const stockNow = async () => Number((await q(client, `SELECT quantity FROM inventory WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3`, [orgId, productId, warehouseId])).rows[0].quantity);
+    await retEffects();
+    const returned = await stockNow();
+    await q(client, `UPDATE inventory SET quantity = '0' WHERE org_id=$1 AND product_id=$2 AND warehouse_id=$3`, [orgId, productId, warehouseId]);
+    await retEffects();
+    assert(await stockNow() === 0, 'Re-saving a return whose goods were sold changed the stock');
+    await q(client, `UPDATE sales_invoice_items SET quantity = '0.5' WHERE id = $1`, [Number(retLine.rows[0].id)]);
+    let lowered = false;
+    try { await retEffects(); } catch { lowered = true; }
+    assert(lowered, 'Lowering a return below the stock left was allowed');
+    assert(returned > 0, 'Return did not add stock');
+
     console.log(JSON.stringify({ database: testDb, orgId, invoiceId, salesSource, salesTarget, stockIssue, cogsTarget,
       saveQuantity: '9.0000', postQuantity: '9.0000', posted, docs: row,
       pendingEvidence: pendingEvidence.rows, accountEvidence: accountEvidence.rows,
