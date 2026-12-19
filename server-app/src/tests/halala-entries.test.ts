@@ -35,3 +35,17 @@ describe('documents to the halala when saved', () => {
     expect(Math.round(parts.reduce((s, v) => s + v, 0) * 100)).toBe(11500);
   });
 });
+
+import { resolveInvoiceTaxItems } from '../lib/invoiceTaxValidation.js';
+describe('a line discount sent as an amount', () => {
+  it('10 off 100 is read as 10%, in the line total too', async () => {
+    const [line] = await resolveInvoiceTaxItems([{ productName: 'x', quantity: '1', unitPrice: '100', discountAmount: '10', total: '0' }], 1, {} as never);
+    expect(Number(line.discountPercent)).toBe(10);
+    expect(line.discountAmount).toBe('10.00');
+    expect(line.total).toBe('90.00');
+  });
+  it('a percent sent wins over its amount', async () => {
+    const [line] = await resolveInvoiceTaxItems([{ productName: 'x', quantity: '2', unitPrice: '50', discountPercent: '5', discountAmount: '99', total: '0' }], 1, {} as never);
+    expect(line.discountAmount).toBe('5.00');
+  });
+});

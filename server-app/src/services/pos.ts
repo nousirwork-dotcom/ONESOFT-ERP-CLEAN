@@ -35,7 +35,13 @@ export async function totalsOf(orgId: number, scope: Scope, client: Client = db)
   const { rows: [sum] } = await client.execute(sql`SELECT count(*) FILTER (WHERE i.invoice_type <> 'return')::int AS orders, count(*) FILTER (WHERE i.invoice_type = 'return')::int AS returns, COALESCE(sum(i.total) FILTER (WHERE i.invoice_type <> 'return'), 0) AS sales, COALESCE(sum(i.total) FILTER (WHERE i.invoice_type = 'return'), 0) AS returned, COALESCE(sum(i.tax_amount * ${SIGN}), 0) AS tax, COALESCE(sum(i.discount_amount * ${SIGN}), 0) AS discount FROM ${paidOrders(orgId, scope)}`);
   const { rows: methods } = await client.execute(sql`SELECT m.code, sum(m.value::numeric * m.sign) AS amount, max(pm.name_ar) AS name FROM (SELECT p.key AS code, p.value, ${SIGN} AS sign FROM (SELECT i.* FROM ${paidOrders(orgId, scope)}) i CROSS JOIN LATERAL jsonb_each_text(COALESCE(i.payment_breakdown, '{}'::jsonb)) p) m LEFT JOIN payment_methods pm ON pm.org_id = ${orgId} AND pm.code = m.code GROUP BY m.code ORDER BY 2 DESC`);
   const paid = methods.map((row) => ({ code: String(row.code), name: String(row.name ?? row.code), amount: cents(n(row.amount)) }));
-  return { orders: n(sum.orders), returns: n(sum.returns), sales: cents(n(sum.sales)), returned: cents(n(sum.returned)), net: cents(n(sum.sales) - n(sum.returned)), tax: cents(n(sum.tax)), discount: cents(n(sum.discount)), methods: paid, cash: paid.find((one) => one.code === 'CASH')?.amount ?? 0 };
+  // What is in the drawer: every cash method, not the code CASH alone. A method is cash when its code says so (CASH, CASH2 ...)
+  // or it goes to the same account as CASH (the box); returns are already netted by their sign.
+  const { rows: known } = await client.execute(sql`SELECT code, account_id FROM payment_methods WHERE org_id = ${orgId}`);
+  const box = known.find((one) => one.code === 'CASH')?.account_id ?? null;
+  const isCash = (code: string) => /^CASH/i.test(code) || (box !== null && known.some((one) => one.code === code && one.account_id === box));
+  const cash = cents(paid.filter((one) => isCash(one.code)).reduce((sum, one) => sum + one.amount, 0));
+  return { orders: n(sum.orders), returns: n(sum.returns), sales: cents(n(sum.sales)), returned: cents(n(sum.returned)), net: cents(n(sum.sales) - n(sum.returned)), tax: cents(n(sum.tax)), discount: cents(n(sum.discount)), methods: paid, cash };
 }
 
 export async function reportOf(orgId: number, scope: Scope) {

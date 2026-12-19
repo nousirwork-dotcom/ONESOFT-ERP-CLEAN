@@ -66,6 +66,24 @@ export async function syncUnpostedPurchaseEffects(
     eq(pendingStockMovements.sourceDocId, invoice.id),
   ));
 
+  // A draft or a cancelled document moves nothing: what it had moved is taken back above, and its account rows go too.
+  if (invoice.status === 'draft' || invoice.status === 'cancelled') {
+    // Goods it brought in that were sold since cannot be taken back.
+    for (const old of oldStock) {
+      if (Number(old.quantity) <= 0) continue;
+      const current = await tx.query.inventory.findFirst({ where: and(eq(inventory.orgId, orgId), eq(inventory.productId, old.productId), eq(inventory.warehouseId, old.warehouseId)) });
+      if (current && await lacksStock(tx, old.warehouseId, old.productId, Number(current.quantity), -Number(old.quantity))) {
+        throw new Error(`لا يمكن جعل الفاتورة مسودة أو إلغاؤها: تم صرف أو بيع جزء من الكمية الناتجة عنها`);
+      }
+    }
+    await tx.delete(pendingAccountMovements).where(and(
+      eq(pendingAccountMovements.orgId, orgId),
+      eq(pendingAccountMovements.sourceDocType, sourceType),
+      eq(pendingAccountMovements.sourceDocId, invoice.id),
+    ));
+    return;
+  }
+
   await writePurchaseAccountRows(tx, invoice, orgId);
 
   // Orders (and any type other than invoice/return) have no stock or account effect.

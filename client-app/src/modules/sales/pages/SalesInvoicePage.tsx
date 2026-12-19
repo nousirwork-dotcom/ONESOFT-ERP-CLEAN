@@ -1527,8 +1527,13 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     const validLines = lines.filter(l => l.productName.trim() !== "" || l.productCode.trim() !== "");
     if (validLines.length === 0) { toast.error("يجب إضافة صنف واحد على الأقل في المسودة"); return false; }
     const payMethod = paymentType === "cash" ? "cash" : "credit";
+    // A draft already stored is changed, not saved a second time (only «جديد» and «نسخة» make a new one).
+    const draftId = navInvoiceId ?? savedInvoiceId;
+    const saveDraft = draftId && invoiceStatus === "draft"
+      ? (payload: any) => updateMutation.mutateAsync({ ...payload, id: draftId })
+      : (payload: any) => createMutation.mutateAsync(payload);
     try {
-      await createMutation.mutateAsync({
+      await saveDraft({
         invoiceNumber: "",
         invoiceType: kind,
         invoiceDate,
@@ -1585,7 +1590,7 @@ export default function SalesInvoicePage({ initialInvoiceId, onDocTypeChange, on
     customerType, customerTaxNumber, warehouseId, currency, exchangeRate,
     paymentType, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
     createMutation, journalId, docTypeId, basedOnType, basedOnTrigger, basedOnQuery.data,
-  ]);
+  , updateMutation, navInvoiceId, savedInvoiceId, invoiceStatus]);
 
   // ── New Invoice ───────────────────────────────────────────────────────────
   /* ── نسخة مماثلة — تحتفظ بكل بيانات الفاتورة وتفتح مستنداً جديداً ── */

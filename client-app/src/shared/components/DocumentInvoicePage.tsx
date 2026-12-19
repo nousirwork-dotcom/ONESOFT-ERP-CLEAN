@@ -741,8 +741,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   // ── Mutations ──────────────────────────────────────────────────────────────
   const pendingNavRef = useRef<(() => void) | null>(null);
 
-  const salesCreateMutation = trpc.salesInvoices.create.useMutation({
-    onSuccess: (data) => {
+  const afterSalesSave = (data: any) => {
       void listQuery.refetch();
       if ((data as any).invoiceNumber) setInvoiceNumber((data as any).invoiceNumber);
       const autoPosted = (data as any).isPosted === true;
@@ -772,9 +771,11 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       if (savedJournal?.printOnSave && data.id && (data as any).status !== "draft") setShowPrintModal(true);
       pendingNavRef.current?.();
       pendingNavRef.current = null;
-    },
-    onError: (e) => { toast.error(`خطأ في الحفظ: ${e.message}`); pendingNavRef.current = null; },
-  });
+  };
+  const onSaveError = (e: { message: string }) => { toast.error(`خطأ في الحفظ: ${e.message}`); pendingNavRef.current = null; };
+  const salesCreateMutation = trpc.salesInvoices.create.useMutation({ onSuccess: afterSalesSave, onError: onSaveError });
+  // A draft saved before is changed, not saved a second time (only «جديد» and «نسخة» make a new document).
+  const salesDraftUpdateMutation = trpc.salesInvoices.update.useMutation({ onError: onSaveError });
 
   // A saved invoice, not posted, may be paid another way: only its payment changes, the rest as saved.
   const purchasePaymentMutation = trpc.purchases.update.useMutation();
@@ -789,8 +790,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       return savedInvoiceId;
     } catch (e) { toast.error(e instanceof Error ? e.message : "تعذّر تعديل طريقة السداد"); return null; }
   }, [savedInvoiceId, purchasePaymentMutation, listQuery]);
-  const purchaseCreateMutation = trpc.purchases.create.useMutation({
-    onSuccess: (data) => {
+  const afterPurchaseSave = (data: any) => {
       // The new invoice joins the list the arrows step through at once, not after the screen is opened again.
       void listQuery.refetch();
       if (data.invoiceNumber) setInvoiceNumber(data.invoiceNumber);
@@ -806,13 +806,24 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       if ((journalsQuery.data ?? []).find((journal: any) => journal.id === journalId)?.printOnSave && (data as any).status !== "draft") setShowPrintModal(true);
       pendingNavRef.current?.();
       pendingNavRef.current = null;
-    },
-    onError: (e) => { toast.error(`خطأ في الحفظ: ${e.message}`); pendingNavRef.current = null; },
-  });
+  };
+  const purchaseCreateMutation = trpc.purchases.create.useMutation({ onSuccess: afterPurchaseSave, onError: onSaveError });
+  const purchaseDraftUpdateMutation = trpc.purchases.update.useMutation({ onError: onSaveError });
+  /** Saves the document: a draft already stored is updated, anything else created. Answers what was saved. */
+  const storeDocument = async (payload: any, status: string): Promise<any> => {
+    const draftId = savedInvoiceId !== null && documentStatus === "draft" ? savedInvoiceId : null;
+    if (draftId === null) return config.docCategory === "sales" ? salesCreateMutation.mutateAsync(payload) : purchaseCreateMutation.mutateAsync(payload);
+    const result: any = config.docCategory === "sales"
+      ? await salesDraftUpdateMutation.mutateAsync({ ...payload, id: draftId })
+      : await purchaseDraftUpdateMutation.mutateAsync({ ...payload, id: draftId });
+    const data = { ...result, id: draftId, status, invoiceNumber: result?.invoiceNumber ?? invoiceNumber, journalId: payload.journalId ?? journalId };
+    (config.docCategory === "sales" ? afterSalesSave : afterPurchaseSave)(data);
+    return data;
+  };
 
   const isSaving = config.docCategory === "sales"
-    ? salesCreateMutation.isPending
-    : purchaseCreateMutation.isPending;
+    ? salesCreateMutation.isPending || salesDraftUpdateMutation.isPending
+    : purchaseCreateMutation.isPending || purchaseDraftUpdateMutation.isPending;
 
   const postMutation = trpc.posting.postSalesInvoice.useMutation({
     onSuccess: (data) => {
@@ -1331,13 +1342,13 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     };
     try {
       const saved = config.docCategory === "sales"
-        ? await salesCreateMutation.mutateAsync({ ...common, customerId: partyId ?? undefined, customerName: partyName || undefined } as any)
-        : await purchaseCreateMutation.mutateAsync({
+        ? await storeDocument({ ...common, customerId: partyId ?? undefined, customerName: partyName || undefined }, String((common as any).status ?? "confirmed"))
+        : await storeDocument({
             ...common,
             supplierId: partyId ?? undefined,
             supplierName: partyName || undefined,
             supplierInvoiceNumber: supplierInvoiceNumber || undefined,
-          });
+          }, String((common as any).status ?? "confirmed"));
       if (paidBy) { setPayments(paidBy); setPaymentType(payMethod); }
       return saved.id ?? null;
     } catch { return null; } // the mutation says why
@@ -1346,7 +1357,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     invoiceNumber, invoiceDate, dueDate, partyId, partyName, supplierInvoiceNumber,
     warehouseId, currency, exchangeRate, paymentType, paidAmount, remainingAmount,
     notes, lines, subtotal, totalDiscount, totalTax, netTotal, sourceDocumentId,
-    salesCreateMutation, purchaseCreateMutation, journalId, nextJournalNumberMutation,
+    salesCreateMutation, purchaseCreateMutation, storeDocument, journalId, nextJournalNumberMutation,
      docTypeId, docTypesQuery.data, salesperson, stockQuery.data, config, branchId,
      savedInvoiceId, documentStatus, discountsPending,
   ]);
@@ -1431,14 +1442,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     };
     try {
       if (config.docCategory === "sales") {
-        await salesCreateMutation.mutateAsync({ ...common, customerId: partyId ?? undefined, customerName: partyName || undefined } as any);
+        await storeDocument({ ...common, customerId: partyId ?? undefined, customerName: partyName || undefined }, "draft");
       } else {
-        await purchaseCreateMutation.mutateAsync({
+        await storeDocument({
           ...common,
           supplierId: partyId ?? undefined,
           supplierName: partyName || undefined,
           supplierInvoiceNumber: supplierInvoiceNumber || undefined,
-        });
+        }, "draft");
       }
       return true;
     } catch {
@@ -1447,7 +1458,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   }, [
     invoiceDate, dueDate, partyId, partyName, supplierInvoiceNumber, warehouseId,
     currency, exchangeRate, notes, lines, subtotal, totalDiscount, totalTax, netTotal,
-    salesCreateMutation, purchaseCreateMutation, journalId, config.docCategory, config.invoiceType, sourceDocumentId,
+    salesCreateMutation, purchaseCreateMutation, storeDocument, journalId, config.docCategory, config.invoiceType, sourceDocumentId,
     savedInvoiceId, documentStatus,
   ]);
 

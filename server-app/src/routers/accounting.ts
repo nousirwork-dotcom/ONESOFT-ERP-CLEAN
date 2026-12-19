@@ -3,11 +3,24 @@ import { router, protectedProcedure } from '../trpc.js';
 import { db } from '../db.js';
 import { chartOfAccounts, currencies, documentJournals, journalEntries, journalEntryLines, pendingAccountMovements } from '../schema.js';
 import { eq, and, asc, gte, lte, sql } from 'drizzle-orm';
+import { TRPCError } from '@trpc/server';
 import { closedYears, PROFIT_TYPES, YEAR_CLOSING } from '../services/fiscalYears.js';
 import { rightsOf } from '../lib/permissions.js';
 import { cashAccountIds } from '../services/cashAccounts.js';
 import { branchMovements } from '../services/branchCurrency.js';
 import { baseCurrencyCode, branchCurrency } from '../services/baseCurrency.js';
+
+/** A cost centre and the centres under it, as journal lines keep them (ids as text); null for none chosen. */
+async function centresUnder(orgId: number, costCenterId: number | undefined): Promise<string[] | null> {
+  if (!costCenterId) return null;
+  const { rows } = await db.execute(sql`
+    WITH RECURSIVE tree AS (SELECT id FROM cost_centers WHERE id = ${costCenterId} AND org_id = ${orgId}
+      UNION SELECT c.id FROM cost_centers c JOIN tree t ON c.parent_id = t.id WHERE c.org_id = ${orgId})
+    SELECT id::text AS id FROM tree`);
+  const ids = (rows as Array<{ id: string }>).map((row) => row.id);
+  if (!ids.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'مركز التكلفة غير موجود' });
+  return ids;
+}
 
 export const accountingRouter = router({
   /** Saved documents whose entries are not posted yet. */
@@ -44,6 +57,9 @@ export const accountingRouter = router({
       // A branch shown in its own currency needs no conversion: its documents are in it.
       const native = !!warehouseId && !!shown && await branchCurrency(db, orgId, warehouseId) === shown.code;
       const rate = shown && !native ? Number(shown.exchangeRate) : 1;
+      // A cost centre takes in the centres under it; only lines given one of them count (saved documents carry none).
+      const centres = await centresUnder(orgId, input.costCenterId);
+      const inCentre = centres ? sql`l.cc = ANY(${`{${centres.join(',')}}`}::text[])` : sql`true`;
 
       const [accounts, branchLines, books] = await Promise.all([
         db.select({
@@ -88,11 +104,11 @@ export const accountingRouter = router({
         const cash = cashIds.size ? sql`account_id IN (${sql.join([...cashIds].map(id => sql`${id}`), sql`, `)})` : sql`false`;
         const { rows } = await db.execute(sql`
           WITH lines AS (
-            SELECT 'e' || e.id AS entry, l.account_id, l.debit, l.credit, e.entry_date AS date, e.source_doc_type IS NOT DISTINCT FROM ${YEAR_CLOSING} AS closing
+            SELECT 'e' || e.id AS entry, l.account_id, l.debit, l.credit, e.entry_date AS date, e.source_doc_type IS NOT DISTINCT FROM ${YEAR_CLOSING} AS closing, l.cost_center AS cc
             FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.org_id = ${orgId} AND e.status = 'posted'
             WHERE l.org_id = ${orgId}
             UNION ALL
-            SELECT source_doc_type || source_doc_id, account_id, debit, credit, movement_date, false
+            SELECT source_doc_type || source_doc_id, account_id, debit, credit, movement_date, false, NULL::varchar
             FROM pending_account_movements WHERE org_id = ${orgId} AND status = 'unposted' AND ${!input.postedOnly}
           ), through_cash AS (SELECT DISTINCT entry FROM lines WHERE ${cash} AND ${within})
           -- A closed year still shows its own revenue and expenses; the closing entry counts from the next year on.
@@ -102,7 +118,7 @@ export const accountingRouter = router({
                  sum(credit - debit) FILTER (WHERE within AND via_cash) AS cash
           FROM (SELECT l.account_id, l.debit, l.credit, ${within} AS within, ${from ? sql`date < ${from}` : sql`false`} AS prior,
                        NOT (closing AND ${from ? sql`date >= ${from}` : sql`false`}) AS counts, t.entry IS NOT NULL AS via_cash
-                FROM lines l LEFT JOIN through_cash t ON t.entry = l.entry WHERE l.account_id IS NOT NULL) x
+                FROM lines l LEFT JOIN through_cash t ON t.entry = l.entry WHERE l.account_id IS NOT NULL AND ${inCentre}) x
           GROUP BY account_id
         `) as unknown as { rows: Array<Record<string, string | boolean | null>> };
         for (const row of rows) {
@@ -117,6 +133,7 @@ export const accountingRouter = router({
       const closings = warehouseId && fromDate ? await closedYears(db, orgId) : [];
       const profitAccounts = new Set(accounts.filter(a => (PROFIT_TYPES as readonly string[]).includes(a.accountType)).map(a => a.id));
       for (const ln of branchLines) {
+        if (centres && (!ln.costCenter || !centres.includes(ln.costCenter))) continue;
         if (ln.accountId && closings.length && ln.entryDate < fromDate! && profitAccounts.has(ln.accountId)) {
           const closing = closings.find(c => endOfDay(new Date(c.end)) >= ln.entryDate && new Date(c.end) < fromDate!);
           if (closing) ln.accountId = closing.retainedAccountId;
@@ -138,10 +155,10 @@ export const accountingRouter = router({
       }
 
       // A stopped account still shows while it has amounts.
-      return accounts.filter(acc => acc.isActive || agg.has(acc.id) || (!warehouseId && Number(acc.openingBalance))).map(acc => {
+      return accounts.filter(acc => acc.isActive || agg.has(acc.id) || (!warehouseId && !centres && Number(acc.openingBalance))).map(acc => {
         const a          = agg.get(acc.id);
-        // Accounts' opening balances belong to the organization, not to a branch.
-        const schemaOpen = warehouseId ? 0 : parseFloat(acc.openingBalance ?? '0');
+        // Accounts' opening balances belong to the organization, not to a branch nor to a cost centre.
+        const schemaOpen = warehouseId || centres ? 0 : parseFloat(acc.openingBalance ?? '0');
         let openD = acc.openingBalanceType === 'debit'  ? schemaOpen : 0;
         let openC = acc.openingBalanceType === 'credit' ? schemaOpen : 0;
         if (a) { openD += a.priorD; openC += a.priorC; }
@@ -178,9 +195,26 @@ export const accountingRouter = router({
       toDate:    z.date().optional(),
       /** Leaves out saved documents not posted yet («تضمين الحركات غير المرحلة» unchecked). */
       postedOnly: z.boolean().optional(),
+      /** The trial balance's scope, carried into its account's statement: one branch, a cost centre, a currency. */
+      warehouseId:  z.number().optional(),
+      costCenterId: z.number().optional(),
+      currency:     z.string().optional(),
     }))
     .query(async ({ ctx, input }) => {
       const { accountId, fromDate, toDate } = input;
+      const orgId = ctx.user.orgId;
+      const { branches } = await rightsOf(ctx.user);
+      const warehouseId = branches.length && !branches.includes(input.warehouseId ?? 0) ? branches[0] : input.warehouseId;
+      const centres = await centresUnder(orgId, input.costCenterId);
+      const shown = input.currency && input.currency !== await baseCurrencyCode(db, orgId)
+        ? await db.query.currencies.findFirst({ where: and(eq(currencies.orgId, orgId), eq(currencies.code, input.currency)) })
+        : undefined;
+      const rate = shown ? Number(shown.exchangeRate) || 1 : 1;
+      // A branch's movements of this account, as the trial balance counts them: what its rows may show.
+      const branchOwn = warehouseId
+        ? (await branchMovements(db, orgId, warehouseId, false, input.postedOnly)).filter((l) => l.accountId === accountId && (!centres || (l.costCenter !== null && centres.includes(l.costCenter))))
+        : null;
+      const inBranch = branchOwn ? new Set(branchOwn.map((l) => l.entryKey)) : null;
       const withSaved = !input.postedOnly;
       const endOfDay = (d: Date) => new Date(d.getTime() + 86399999);
 
@@ -202,6 +236,7 @@ export const accountingRouter = router({
         lineDesc:      journalEntryLines.description,
         debit:         journalEntryLines.debit,
         credit:        journalEntryLines.credit,
+        costCenter:    journalEntryLines.costCenter,
         bookType:      documentJournals.docType,
       }).from(journalEntryLines)
         .innerJoin(journalEntries, and(
@@ -210,7 +245,8 @@ export const accountingRouter = router({
         ))
         .leftJoin(documentJournals, eq(documentJournals.id, journalEntries.journalId))
         .where(and(...conds))
-        .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id));
+        .orderBy(asc(journalEntries.entryDate), asc(journalEntries.id))
+        .then((all) => all.filter((l) => (!inBranch || inBranch.has(`e${l.entryId}`)) && (!centres || (!!l.costCenter && centres.includes(l.costCenter)))));
 
       const pendingConds: any[] = [
         eq(pendingAccountMovements.accountId, accountId),
@@ -219,8 +255,9 @@ export const accountingRouter = router({
       ];
       if (fromDate) pendingConds.push(gte(pendingAccountMovements.movementDate, fromDate));
       if (toDate) pendingConds.push(lte(pendingAccountMovements.movementDate, endOfDay(toDate)));
-      const pending = !withSaved ? [] : await db.select({
+      const pending = !withSaved || centres ? [] : (await db.select({
         id: pendingAccountMovements.id,
+        sourceDocId: pendingAccountMovements.sourceDocId,
         sourceDocType: pendingAccountMovements.sourceDocType,
         entryDate: pendingAccountMovements.movementDate,
         reference: pendingAccountMovements.sourceDocNumber,
@@ -231,7 +268,7 @@ export const accountingRouter = router({
       }).from(pendingAccountMovements)
         .leftJoin(journalEntries, and(eq(pendingAccountMovements.sourceDocType, 'journal_entry'), eq(journalEntries.id, pendingAccountMovements.sourceDocId)))
         .leftJoin(documentJournals, eq(documentJournals.id, journalEntries.journalId))
-        .where(and(...pendingConds));
+        .where(and(...pendingConds))).filter((p) => !inBranch || inBranch.has(`${p.sourceDocType}${p.sourceDocId}`));
 
       const before = fromDate?.toISOString() ?? '-infinity';
       const { rows: [brought] } = await db.execute(sql`
@@ -242,7 +279,14 @@ export const accountingRouter = router({
               WHERE ${withSaved} AND p.account_id = a.id AND p.org_id = a.org_id AND p.status = 'unposted' AND p.movement_date < ${before}::timestamp), 0) AS balance
         FROM chart_of_accounts a WHERE a.id = ${accountId} AND a.org_id = ${ctx.user.orgId}
       `);
-      const balance = Number(Number(brought?.balance ?? 0).toFixed(4));
+      // In a branch or a cost centre, what came before is theirs alone (the account's opening balance belongs to the organization).
+      const centreBefore = centres && !branchOwn ? ((await db.execute(sql`
+        SELECT COALESCE(sum(l.debit - l.credit), 0) AS balance FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id
+        WHERE l.account_id = ${accountId} AND e.org_id = ${orgId} AND e.status = 'posted' AND e.entry_date < ${before}::timestamp
+          AND l.cost_center = ANY(${`{${centres.join(',')}}`}::text[])`)).rows[0] as { balance: string }).balance : null;
+      const scopedBefore = branchOwn ? branchOwn.filter((l) => fromDate && l.entryDate < fromDate).reduce((sum, l) => sum + Number(l.debit) - Number(l.credit), 0)
+        : centreBefore !== null ? Number(centreBefore) : Number(brought?.balance ?? 0);
+      const balance = Number((scopedBefore / rate).toFixed(4));
 
       const docTypeLabel = (src: string | null) => {
         switch (src) {
@@ -267,8 +311,8 @@ export const accountingRouter = router({
           reference:   l.reference,
           voucherType: isOpening(l) ? 'قيد افتتاحي' : docTypeLabel(l.sourceDocType),
           description: l.lineDesc ?? l.description,
-          debit:       l.debit,
-          credit:      l.credit,
+          debit:       (Number(l.debit) / rate).toFixed(4),
+          credit:      (Number(l.credit) / rate).toFixed(4),
           status:      'posted' as const,
         })),
         ...pending.map(l => ({
@@ -279,8 +323,8 @@ export const accountingRouter = router({
           reference:   l.reference,
           voucherType: isOpening(l) ? 'قيد افتتاحي' : docTypeLabel(l.sourceDocType),
           description: l.description ?? `${docTypeLabel(l.sourceDocType)} ${l.reference}`,
-          debit:       l.debit,
-          credit:      l.credit,
+          debit:       (Number(l.debit) / rate).toFixed(4),
+          credit:      (Number(l.credit) / rate).toFixed(4),
           status:      'unposted' as const,
         })),
       ].sort((a, b) => Number(b.isOpening) - Number(a.isOpening) || a.entryDate.getTime() - b.entryDate.getTime());

@@ -86,14 +86,21 @@ export async function resolveInvoiceTaxItems<T extends InvoiceTaxItem>(
 
     const quantity = Number(item.quantity) || 0;
     const unitPrice = Number(item.unitPrice) || 0;
-    const discountPercent = Number(item.discountPercent ?? 0) || 0;
     // Each figure to the halala as it is made (a tax of 3.6315 is 3.63), so the lines, the header and the entry agree.
     const base = halala(quantity * unitPrice);
+    // A line's discount is one figure: its percent, or else the amount sent alone (10 off 100 is 10%), so its tax,
+    // its total and its cost all read the same discount (an amount alone was left out of the total).
+    const sentPercent = Number(item.discountPercent ?? 0) || 0;
+    const sentAmount = Number(item.discountAmount ?? 0) || 0;
+    const discountPercent = sentPercent > 0 ? sentPercent : sentAmount > 0 && base > 0 ? Math.min(100, (sentAmount / base) * 100) : 0;
+    if (discountPercent < 0 || discountPercent > 100) throw new TRPCError({ code: 'BAD_REQUEST', message: `خصم الصنف "${item.productName}" يجب أن يكون بين صفر و100٪` });
     const afterDiscount = base - halala((base * discountPercent) / 100);
     const taxAmount = halala((afterDiscount * taxPercent) / 100);
 
     resolved.push({
       ...item,
+      discountPercent: String(Number(discountPercent.toFixed(6))),
+      discountAmount: halala((base * discountPercent) / 100).toFixed(2),
       taxId: productTaxId ?? undefined,
       taxPercent: String(taxPercent),
       taxAmount: money(taxAmount),

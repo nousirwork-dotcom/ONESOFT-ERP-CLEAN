@@ -165,31 +165,33 @@ export async function pullHandler(req: Request, res: Response) {
     const caller = await authenticate(req, res); if (!caller) return;
     await seen(caller, req.body?.clock);
     const cursor = Math.max(0, Number(req.body?.cursor ?? 0) || 0);
-    const rows = rowsOf(await db.execute(sql`
-      WITH recent AS (
-        SELECT * FROM sync_outbox
-        WHERE id > ${cursor} - 2000 AND (id > ${cursor} OR created_at > now() - interval '10 minutes')
-      ), mine AS (
-        SELECT DISTINCT tx_id FROM recent WHERE site_id = ${caller.siteId}
-      )
-      SELECT id, change_id, table_name, operation, row_data, tx_id, global_id FROM recent
-      WHERE COALESCE(origin_site, -1) <> ${caller.siteId}
-        AND (is_master OR site_id = ${caller.siteId} OR (site_id IS NULL AND tx_id IN (SELECT tx_id FROM mine)))
-      ORDER BY id
-      LIMIT ${BATCH + 1}
-    `));
-    let changes = rows.slice(0, BATCH);
-    // Whole transactions only: the last one goes next time if it was cut.
-    if (rows.length > BATCH) {
+    // What this branch receives: master data, its own documents' transactions; never what came from it.
+    const forCaller = sql`COALESCE(origin_site, -1) <> ${caller.siteId}
+        AND (is_master OR site_id = ${caller.siteId} OR (site_id IS NULL AND tx_id IN (SELECT tx_id FROM sync_outbox WHERE site_id = ${caller.siteId} AND id > ${cursor} - 2000)))`;
+    const columns = sql`id, change_id, table_name, operation, row_data, tx_id, global_id`;
+    // New changes first: re-reading the recent ones (a transaction may commit after a later one) never takes their place.
+    const fresh = rowsOf(await db.execute(sql`SELECT ${columns} FROM sync_outbox WHERE id > ${cursor} AND ${forCaller} ORDER BY id LIMIT ${BATCH + 1}`));
+    const more = fresh.length > BATCH;
+    let changes = fresh.slice(0, BATCH);
+    // Whole transactions only: a cut last one goes next time, and one larger than a batch goes whole, never in part.
+    if (more) {
       const lastTx = String(changes[changes.length - 1].tx_id);
       const kept = changes.filter((change) => String(change.tx_id) !== lastTx);
-      if (kept.length) changes = kept;
+      changes = kept.length ? kept : rowsOf(await db.execute(sql`SELECT ${columns} FROM sync_outbox WHERE id > ${cursor} AND tx_id = ${lastTx} AND ${forCaller} ORDER BY id`));
+    }
+    // Then, in what room is left, the recent ones again, whole transactions too.
+    const room = BATCH - changes.length;
+    if (room > 0) {
+      const again = rowsOf(await db.execute(sql`SELECT ${columns} FROM sync_outbox WHERE id > ${cursor} - 2000 AND id <= ${cursor} AND created_at > now() - interval '10 minutes' AND ${forCaller} ORDER BY id LIMIT ${room + 1}`));
+      let reread = again.slice(0, room);
+      if (again.length > room && reread.length) { const cut = String(reread[reread.length - 1].tx_id); reread = reread.filter((change) => String(change.tx_id) !== cut); }
+      changes = [...reread, ...changes];
     }
     const [top] = rowsOf(await db.execute(sql`SELECT COALESCE(max(id), 0) AS id FROM sync_outbox`));
-    const next = rows.length > BATCH ? Math.max(cursor, ...changes.map((change) => Number(change.id))) : Math.max(cursor, Number(top.id));
+    const next = more ? Math.max(cursor, ...changes.map((change) => Number(change.id))) : Math.max(cursor, Number(top.id));
     res.json({
       changes: changes.map((change) => ({ ...change, id: String(change.id), tx_id: String(change.tx_id) })),
-      cursor: next, more: rows.length > BATCH, serverNow: new Date().toISOString(), status: caller.status,
+      cursor: next, more, serverNow: new Date().toISOString(), status: caller.status,
     });
   } catch (error) {
     console.error('[sync] pull failed:', error instanceof Error ? error.message : error);
@@ -233,10 +235,13 @@ export async function syncOnce(): Promise<{ sent: number; received: number; stop
         WHERE sent_at IS NULL ORDER BY id LIMIT ${BATCH + 1}`));
       if (!pending.length) break;
       let batch = pending.slice(0, BATCH);
+      // Whole transactions only: a cut last one goes next round, and one larger than a batch goes whole, never in part.
       if (pending.length > BATCH) {
         const lastTx = String(batch[batch.length - 1].tx_id);
         const kept = batch.filter((change) => String(change.tx_id) !== lastTx);
-        if (kept.length) batch = kept;
+        batch = kept.length ? kept : rowsOf(await db.execute(sql`
+          SELECT id, change_id, table_name, operation, row_data, tx_id, global_id FROM sync_outbox
+          WHERE sent_at IS NULL AND tx_id = ${lastTx} ORDER BY id`));
       }
       const { status, data } = await call(node, 'api/sync/push', {
         clock: new Date().toISOString(),

@@ -68,13 +68,11 @@ export const stockVouchersRouter = router({
       const journal = await manualVoucherBook(db, ctx.user.orgId, input.warehouseId, input.type, input.journalId);
       if (!journal) throw new Error('لا يوجد دفتر سندات يدوي مرتبط بالمخزن المحدد. أضفه من الإعدادات ← دفاتر المستندات');
       const [updated] = await db.update(documentJournals).set({
-        currentSeq: sql`LEAST(
-          CASE WHEN ${documentJournals.currentSeq} = 0
+        // Past the book's last number nothing is given.
+        currentSeq: sql`CASE WHEN ${documentJournals.currentSeq} = 0
             THEN ${documentJournals.firstNumber}
             ELSE GREATEST(${documentJournals.currentSeq} + ${documentJournals.increment}, ${documentJournals.firstNumber})
-          END,
-          ${documentJournals.lastNumber}
-        )`,
+          END`,
         updatedAt: new Date(),
       }).where(and(
         eq(documentJournals.id, journal.id),
@@ -82,6 +80,7 @@ export const stockVouchersRouter = router({
         eq(documentJournals.isActive, true),
       )).returning();
       if (!updated) throw new Error('تعذر حجز رقم السند');
+      if ((updated.currentSeq ?? 0) > (updated.lastNumber ?? Number.MAX_SAFE_INTEGER)) throw new Error(`انتهى تسلسل دفتر المستند: ${updated.name}`);
       const seq = updated.currentSeq ?? updated.firstNumber ?? 1;
       const number = `${updated.numberPrefix ?? 'SV-IN'}${updated.includeYear ? new Date().getFullYear() + '-' : ''}${String(seq).padStart(updated.numDigits ?? 6, '0')}`;
       return { journalId: updated.id, warehouseId: updated.warehouseId, voucherNumber: number };

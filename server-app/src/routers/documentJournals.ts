@@ -626,16 +626,14 @@ export const documentJournalsRouter = router({
       // number when a branch is selected at the same time.
       const [journal] = await db.update(documentJournals)
         .set({
-          currentSeq: sql`LEAST(
-            CASE
+          // Past the book's last number nothing is given (it used to give the last one again and again).
+          currentSeq: sql`CASE
               WHEN ${documentJournals.currentSeq} = 0 THEN ${documentJournals.firstNumber}
               ELSE GREATEST(
                 ${documentJournals.currentSeq} + ${documentJournals.increment},
                 ${documentJournals.firstNumber}
               )
-            END,
-            ${documentJournals.lastNumber}
-          )`,
+            END`,
           updatedAt: new Date(),
         })
         .where(and(
@@ -645,6 +643,7 @@ export const documentJournalsRouter = router({
         ))
         .returning();
       if (!journal) throw new Error('الدفتر غير موجود أو غير فعال');
+      if ((journal.currentSeq ?? 0) > (journal.lastNumber ?? Number.MAX_SAFE_INTEGER)) throw new Error(`انتهى تسلسل دفتر المستند: ${journal.name}`);
       const clamped = journal.currentSeq ?? journal.firstNumber ?? 1;
       const prefix  = journal.numberPrefix ?? 'INV';
       const digits  = journal.numDigits ?? 6;

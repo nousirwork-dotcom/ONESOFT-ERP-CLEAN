@@ -4028,10 +4028,12 @@ function flattenTBTree(roots: TBNode[], expanded: Set<number>, search: string, s
 }
 
 function LedgerDialogBody({
-  accountId: initAccountId, accountCode, accountName, fromDate: initFrom, toDate: initTo,
+  accountId: initAccountId, accountCode, accountName, fromDate: initFrom, toDate: initTo, scope,
 }: {
   accountId: number; accountCode: string; accountName: string;
   fromDate: string; toDate: string;
+  /** The trial balance's own scope, so the statement shows what its line counts. */
+  scope?: { warehouseId?: number; costCenterId?: number; currency?: string; withSaved?: boolean };
 }) {
   const accountsQuery = trpc.accounts.list.useQuery();
   const [accountId, setAccountId] = useState<number>(initAccountId);
@@ -4039,9 +4041,10 @@ function LedgerDialogBody({
   const [toDate, setToDate] = useState(initTo);
   const [queried, setQueried] = useState({ accountId: initAccountId, fromDate: initFrom, toDate: initTo });
 
-  const [withSaved, setWithSaved] = useState(true);
+  const [withSaved, setWithSaved] = useState(scope?.withSaved ?? true);
   const stmtQuery = trpc.accounting.accountStatement.useQuery(
-    { accountId: queried.accountId, fromDate: queried.fromDate ? new Date(queried.fromDate) : undefined, toDate: queried.toDate ? new Date(queried.toDate) : undefined, postedOnly: !withSaved },
+    { accountId: queried.accountId, fromDate: queried.fromDate ? new Date(queried.fromDate) : undefined, toDate: queried.toDate ? new Date(queried.toDate) : undefined, postedOnly: !withSaved,
+      warehouseId: scope?.warehouseId, costCenterId: scope?.costCenterId, currency: scope?.currency },
     { enabled: true }
   );
 
@@ -4399,6 +4402,7 @@ function TrialBalancePage({
                 accountName={ledgerDlg.name}
                 fromDate={fromDate}
                 toDate={toDate}
+                scope={{ warehouseId: branchId, costCenterId, currency: shownCurrency || undefined, withSaved }}
               />
             </div>
           )}

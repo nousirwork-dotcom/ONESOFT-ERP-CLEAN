@@ -10,7 +10,8 @@ import { trpc, type RouterInputs, type RouterOutputs } from "@/shared/lib/trpc";
  * the server saves one invoice for it however often it is sent.
  */
 type Payment = Omit<RouterInputs["pos"]["pay"], "late" | "sessionId">;
-export type WaitingSale = { registerId: number; pay: Payment; at: string; receipt: string; cashier: string; total: number; /** Its receipt, to print again. */ html: string; /** What the server said against it. */ error?: string };
+export type WaitingSale = { registerId: number; pay: Payment; at: string; receipt: string; cashier: string; total: number; /** Its receipt, to print again. */ html: string; /** What the server said against it. */ error?: string;
+  /** The shift it was sold in: it goes to that shift only. */ sessionId?: number; /** Its shift was closed: the user chose to settle it on the shift open now. */ settle?: boolean; closedShift?: boolean };
 const KEY = "onesoft_pos_waiting";
 const read = (): WaitingSale[] => { try { const kept = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(kept) ? kept : []; } catch { return []; } };
 let state = { online: true, waiting: read() }; const listeners = new Set<() => void>();
@@ -42,7 +43,9 @@ export async function sendWaiting(client: Client): Promise<number> {
     const registers = await client.pos.registers.query();
     for (const sale of read()) {
       const open = registers.find(r => r.id === sale.registerId)?.last; if (!open?.open) continue;
-      try { await client.pos.pay.mutate({ ...sale.pay, sessionId: open.id, late: { at: new Date(sale.at), receipt: sale.receipt, cashier: sale.cashier } }, { signal: AbortSignal.timeout(30_000) }); dropSale(sale.pay.uuid); sent++; }
+      // A sale belongs to its shift's cash: never moved to another one by itself. Its shift closed, it waits for the user's settlement.
+      if (sale.sessionId && open.id !== sale.sessionId && !sale.settle) { changeSale(sale.pay.uuid, one => ({ ...one, closedShift: true, error: "وردية البيع أُغلقت؛ لا يُرفع البيع على وردية أخرى إلا بتسوية تختارها" })); continue; }
+      try { await client.pos.pay.mutate({ ...sale.pay, sessionId: open.id, late: { at: new Date(sale.at), receipt: sale.receipt, cashier: sale.cashier, sessionId: sale.sessionId } }, { signal: AbortSignal.timeout(30_000) }); dropSale(sale.pay.uuid); sent++; }
       catch (error) { if (isConnectionError(error)) { lostConnection(); break; } changeSale(sale.pay.uuid, one => ({ ...one, error: (error as Error).message })); }
     }
   } catch (error) { if (isConnectionError(error)) lostConnection(); } finally { sending = false; }

@@ -118,6 +118,8 @@ async function validateSalesReturnReference(opts: {
 // - الرقم التالي = max(آخر رقم مستخدم + increment, أول رقم).
 // - حقل "آخر رقم" (lastNumber) هو الحد الأقصى فقط، وليس الرقم التالي.
 async function generateInvoiceNumberForJournal(tx: any, journalId: number, orgId: number): Promise<string> {
+  // The book's row is locked till the save ends: two saves at the same moment never take the same number.
+  await tx.execute(sql`SELECT 1 FROM document_journals WHERE id = ${journalId} AND org_id = ${orgId} FOR UPDATE`);
   const journal = await tx.query.documentJournals.findFirst({
     where: and(eq(documentJournals.id, journalId), eq(documentJournals.orgId, orgId)),
   });
