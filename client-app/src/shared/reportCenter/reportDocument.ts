@@ -18,6 +18,8 @@ export type ReportDoc = {
   to?: string;
   /** The filters chosen, in a line under the title. */
   summary?: string;
+  /** The options chosen in the filter window, printed at the top of every page as Aswaq does: label and value. */
+  options?: Array<[string, string]>;
   columns: ReportColumn[];
   rows: Array<Record<string, unknown>>;
   total?: Record<string, unknown>;
@@ -52,7 +54,7 @@ export const pageWidthPx = (columns: ReportColumn[]) => (isLandscape(columns) ? 
 /** The whole document; `zoom` scales it on screen only. */
 export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: number } {
   const landscape = isLandscape(doc.columns);
-  const perPage = Math.max(8, Math.round(ROWS[doc.font] * (landscape ? 0.8 : 1)) - (doc.subtitle ? 1 : 0));
+  const perPage = Math.max(8, Math.round(ROWS[doc.font] * (landscape ? 0.8 : 1)) - (doc.subtitle ? 1 : 0) - (doc.options?.length ? Math.ceil(doc.options.length / 3) + 1 : 0));
   const lines = [...doc.rows];
   const chunks: Array<typeof lines> = [];
   for (let i = 0; i < lines.length; i += perPage) chunks.push(lines.slice(i, i + perPage));
@@ -79,7 +81,7 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
       <div class="company">${esc(doc.company)}</div>
       <div class="title">${esc(doc.title)}</div>
       ${doc.subtitle ? `<div class="subtitle">${esc(doc.subtitle)}</div>` : ""}
-      ${doc.summary ? `<div class="summary">${esc(doc.summary)}</div>` : ""}
+      ${!doc.options?.length && doc.summary ? `<div class="summary">${esc(doc.summary)}</div>` : ""}
     </div>
     <table class="box">
       <tr><td colspan="2" class="c">${esc(printed)}</td></tr>
@@ -89,6 +91,7 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
       ${doc.user ? `<tr><td colspan="2" class="c">${esc(doc.user)}</td></tr>` : ""}
     </table>
   </header>
+  ${doc.options?.length ? `<div class="opts">${doc.options.map(([k, v]) => `<div><b>${esc(k)}</b> ${esc(v)}</div>`).join("")}</div>` : ""}
   <table class="list"><thead>${head}</thead><tbody>${rows.length ? body(rows) : `<tr><td colspan="${doc.columns.length}" class="c">لا توجد حركات خلال هذه الفترة</td></tr>`}</tbody>
   ${last && doc.total ? `<tfoot><tr>${doc.columns.map((c) => cell(c, doc.total!)).join("")}</tr></tfoot>` : ""}</table>
   ${last && doc.notes?.length ? `<div class="notes">${doc.notes.map(esc).join("<br>")}</div>` : ""}
@@ -110,7 +113,9 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm
 .title{font-weight:700;font-size:1.15em;margin-top:1mm}
 .subtitle{margin-top:1mm}
 .summary{margin-top:1mm;font-size:.9em;color:${color ? "#444" : "#000"}}
-.box{border:1px solid #000;border-collapse:collapse;font-size:.9em;min-width:42mm}
+.box{border-collapse:collapse;font-size:.9em;min-width:42mm}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:1mm 6mm;border-top:1px solid #000;padding:2mm 0 3mm;margin:-2mm 0 2mm;font-size:.95em}
+.opts b{display:inline-block;min-width:22mm}
 .box th,.box td{padding:1px 6px;text-align:right;border:0}
 .box th{font-weight:700;width:12mm}
 .c{text-align:center!important}
@@ -119,6 +124,7 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm
 .list th{background:${elegant && color ? "#e4e4e4" : "#fff"};font-weight:700}
 .list td.n,.list th.n{text-align:left;direction:ltr}
 .list tfoot td{font-weight:700;background:${elegant && color ? "#e4e4e4" : "#fff"};border-top:2px solid #000}
+${elegant && color ? ".list tbody tr:nth-child(even) td{background:#efefef}" : ""}
 .grp td{font-weight:700;background:${elegant && color ? "#eef4fa" : "#fff"}}
 .sub td{font-weight:700;background:${elegant && color ? "#f4f4f4" : "#fff"}}
 .open td{color:${color ? "#555" : "#000"}}

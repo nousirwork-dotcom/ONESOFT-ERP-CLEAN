@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { trpc } from "@/shared/lib/trpc";
-import ReportFilters, { useReportFilters, UnpostedCheckbox, UNPOSTED_HINT, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
+import { useReportFilters, UNPOSTED_HINT, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
@@ -78,7 +78,7 @@ function ReportScreen({ report }: { report: Report }) {
     watch.observe(el); return () => watch.disconnect();
   });
   const [page, setPage] = useState(1);
-  const [asTable, setAsTable] = useState(false);
+  const [letterKey, setLetterKey] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const { data: org } = trpc.orgs.currentOrg.useQuery();
   const { data: me } = trpc.auth.me.useQuery();
@@ -133,7 +133,6 @@ function ReportScreen({ report }: { report: Report }) {
     report.pick === "party" ? parties?.find((p) => p.id === partyId)?.name : report.pick === "product" ? lists?.products.find((p) => p.id === productId)?.name : report.pick === "account" ? lists?.accounts.find((a) => a.id === accountId)?.name : "",
   ].filter(Boolean).join(" — ");
 
-  const hasLetters = !!data?.rows.some((r) => r._party);
 
   // ─── The filter window, laid out as Aswaq's report dialog: a label beside each field, two to a row ───
   const row = (label: string, control: ReactNode, key?: string) => (
@@ -228,96 +227,72 @@ function ReportScreen({ report }: { report: Report }) {
   const company = org?.name ?? "";
   const pickedName = report.pick === "party" ? parties?.find((p) => p.id === partyId)?.name : report.pick === "product" ? lists?.products.find((p) => p.id === productId)?.name : report.pick === "account" ? lists?.accounts.find((a) => a.id === accountId)?.name : "";
   const docSummary = [pickedName, branch ? branchText : "", report.unposted !== false ? (filters.includeUnposted ? "يشمل الحركات غير المرحلة" : "المرحّل فقط") : ""].filter(Boolean).join(" — ");
-  const zoom = zoomChoice || (data && paneWidth ? Math.max(0.4, Math.min(1.25, Math.floor(((paneWidth - 48) / pageWidthPx(data.columns)) * 100) / 100)) : 1);
+  const zoom = zoomChoice || (data && paneWidth ? Math.max(0.4, Math.min(1, Math.floor(((paneWidth - 48) / pageWidthPx(data.columns)) * 100) / 100)) : 1);
+  const yes = (on: boolean) => (on ? "نعم" : "لا");
+  const optionOf = (list: Option[] | undefined, value: string | undefined) => list?.find((o) => o.value === value)?.label ?? "";
+  const options: Array<[string, string]> = [
+    ...(period === "range" ? [["من تاريخ", filters.fromDate || "البداية"] as [string, string]] : []),
+    ...(period !== "none" ? [[period === "range" ? "إلى تاريخ" : "حتى تاريخ", filters.toDate || "اليوم"] as [string, string]] : []),
+    ...(branch ? [["الفرع", branchText ?? ""] as [string, string]] : []),
+    ...(report.party ? [[partyLabel, parties?.find((p) => p.id === partyId)?.name ?? "الكل"] as [string, string]] : []),
+    ...(report.sales ? [["مندوب مبيعات", lists?.users.find((u) => u.id === userId)?.name ?? "الكل"] as [string, string], ["مصدر المبيعات", optionOf(SOURCES, source)] as [string, string]] : []),
+    ...(report.product ? [["الصنف", lists?.products.find((p) => p.id === productId)?.name ?? ""] as [string, string]] : []),
+    ...(report.account ? [["الحساب", lists?.accounts.find((a) => a.id === accountId)?.name ?? ""] as [string, string]] : []),
+    ...(report.minAmount && Number(minAmount) > 0 ? [["أقل رصيد", minAmount] as [string, string]] : []),
+    ...(report.display ? [[displayLabel, optionOf(report.display, display)] as [string, string]] : []),
+    ...(report.groupBy ? [[report.id === "purchase-reconciliation" ? "التفصيل" : "الفرز الأول", optionOf(report.groupBy, groupBy)] as [string, string]] : []),
+    ...(report.sort ? [[report.groupBy ? "الفرز الثاني" : "الفرز", `${optionOf(report.sort, sortBy)}${sortDesc ? " (تنازلي)" : ""}`] as [string, string]] : []),
+    ...(report.level ? [["مستوى الحسابات", optionOf(LEVELS, level ? String(level) : "")] as [string, string]] : []),
+    ...(report.unposted !== false ? [[UNPOSTED_LABEL, yes(filters.includeUnposted)] as [string, string]] : []),
+    ...(report.flags ?? []).map((f): [string, string] => [f.label, yes(inverted(f.value) ? !flags.includes(f.value) : flags.includes(f.value))]),
+  ];
   const doc = useMemo(() => data ? reportHtml({
     company, title: report.title, subtitle: subtitle.trim() || undefined, footer: footer.trim() || undefined, user: me?.name ?? undefined,
     from: period === "range" ? filters.fromDate || undefined : undefined, to: period !== "none" ? filters.toDate || undefined : undefined,
-    summary: docSummary, columns: data.columns, rows: data.rows, total: data.total, notes: data.notes, look, font, mono,
-  }, zoom) : null, [data, company, report.title, subtitle, footer, me?.name, period, filters.fromDate, filters.toDate, docSummary, look, font, mono, zoom]);
-  const printPages = () => { if (!doc) return; const plain = reportHtml({ company, title: report.title, subtitle: subtitle.trim() || undefined, footer: footer.trim() || undefined, user: me?.name ?? undefined, from: period === "range" ? filters.fromDate || undefined : undefined, to: period !== "none" ? filters.toDate || undefined : undefined, summary: docSummary, columns: data!.columns, rows: data!.rows, total: data!.total, notes: data!.notes, look, font, mono }); void printOut({ html: plain.html, kind: "accounts", name: report.title.slice(0, 200) }); };
+    summary: docSummary, options, columns: data.columns, rows: data.rows, total: data.total, notes: data.notes, look, font, mono,
+  }, zoom) : null, [data, company, report.title, subtitle, footer, me?.name, period, filters.fromDate, filters.toDate, docSummary, JSON.stringify(options), look, font, mono, zoom]);
+  const printPages = () => { if (!doc) return; const plain = reportHtml({ company, title: report.title, subtitle: subtitle.trim() || undefined, footer: footer.trim() || undefined, user: me?.name ?? undefined, from: period === "range" ? filters.fromDate || undefined : undefined, to: period !== "none" ? filters.toDate || undefined : undefined, summary: docSummary, options, columns: data!.columns, rows: data!.rows, total: data!.total, notes: data!.notes, look, font, mono }); void printOut({ html: plain.html, kind: "accounts", name: report.title.slice(0, 200) }); };
   const goPage = (n: number) => { const target = Math.min(Math.max(1, n), doc?.pages ?? 1); setPage(target); frame.current?.contentDocument?.getElementById(`p${target}`)?.scrollIntoView(); };
   const BAR = "rounded border border-border bg-background px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40";
 
+  // Parties with a balance, for «خطاب مصادقة» (مصادقة وتأكيد الأرصدة).
+  const letterParties = (data?.rows ?? []).filter((r) => typeof r._party === "string").map((r) => ({ key: String(r._party), name: String(r.name ?? r.code ?? r._party) }));
+
   return (
-    <div ref={box} className="flex h-full flex-col text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
+    <div ref={box} className="flex min-h-full flex-col text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
       {filterWindow}
-      {asTable ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
-          <ReportFilters value={filters} onChange={setFilters} period={period} branch={false} unposted={report.unposted !== false} onRun={run} busy={isFetching} />
-          {error && <p role="alert" className="text-red-700">{error.message}</p>}
-          {data && <ReportTable data={data} onLetter={setLetter} />}
-          {data?.notes?.map((note) => <p key={note} className="text-[11px] text-slate-500">{note}</p>)}
-        </div>
-      ) : (
-        <div ref={pane} className="relative min-h-0 flex-1" style={{ background: "#8c8c8c" }}>
-          {doc && <iframe ref={frame} title={report.title} srcDoc={doc.html} className="h-full w-full border-0" />}
-          {!ran && <p className="absolute inset-x-0 top-10 text-center text-sm text-white">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
-          {ran && error && <p role="alert" className="absolute inset-x-0 top-10 mx-auto w-fit rounded bg-white px-4 py-2 text-red-700">{error.message}</p>}
-          {ran && ready && !data && !error && <p className="absolute inset-x-0 top-10 text-center text-sm text-white">جاري تجهيز التقرير...</p>}
-        </div>
-      )}
-      {/* The preview's command bar, at the bottom as in Aswaq's. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-muted/30 px-3 py-1.5">
+      {/* The viewer: a grey area as high as the screen allows, the pages scrolling inside it, as Aswaq's preview. */}
+      <div ref={pane} className="relative" style={{ background: "#8c8c8c", height: "calc(100vh - 175px)", minHeight: 320 }}>
+        {doc && <iframe ref={frame} title={report.title} srcDoc={doc.html} className="block h-full w-full border-0" onLoad={() => setPage(1)} />}
+        {!ran && <p className="absolute inset-x-0 top-10 text-center text-sm text-white">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
+        {ran && error && <p role="alert" className="absolute inset-x-0 top-10 mx-auto w-fit rounded bg-white px-4 py-2 text-red-700">{error.message}</p>}
+        {ran && ready && !data && !error && <p className="absolute inset-x-0 top-10 text-center text-sm text-white">جاري تجهيز التقرير...</p>}
+      </div>
+      {/* The preview's command bar, kept at the bottom of the screen as in Aswaq's. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card px-3 py-1.5">
         <button type="button" className={BAR} onClick={() => setOpen(true)}>ضوابط التقرير</button>
         <button type="button" className={BAR} disabled={!data} onClick={printPages}>طباعة</button>
         <button type="button" className={BAR} disabled={!data} onClick={() => void refetch()}>تحديث (F5)</button>
-        {hasLetters && <span className="text-muted-foreground">خطابات المصادقة من «عرض كجدول».</span>}
         <span className="mx-2 h-5 border-r" />
-        {!asTable && <>
-          <button type="button" className={BAR} disabled={!doc || page <= 1} onClick={() => goPage(1)} aria-label="الصفحة الأولى">⏮</button>
-          <button type="button" className={BAR} disabled={!doc || page <= 1} onClick={() => goPage(page - 1)} aria-label="الصفحة السابقة">◀</button>
-          <span>صفحة {doc ? page : 0} من {doc?.pages ?? 0}</span>
-          <button type="button" className={BAR} disabled={!doc || page >= (doc?.pages ?? 1)} onClick={() => goPage(page + 1)} aria-label="الصفحة التالية">▶</button>
-          <button type="button" className={BAR} disabled={!doc || page >= (doc?.pages ?? 1)} onClick={() => goPage(doc?.pages ?? 1)} aria-label="الصفحة الأخيرة">⏭</button>
-          <select aria-label="التكبير" className="h-7 rounded border border-border bg-background px-2" value={zoomChoice} onChange={(e) => setZoom(Number(e.target.value))}>
-            <option value={0}>ملء العرض</option>
-            {[0.5, 0.75, 1, 1.25, 1.5].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
+        <button type="button" className={BAR} disabled={!doc || page <= 1} onClick={() => goPage(1)} aria-label="الصفحة الأولى">⏮</button>
+        <button type="button" className={BAR} disabled={!doc || page <= 1} onClick={() => goPage(page - 1)} aria-label="الصفحة السابقة">◀</button>
+        <span>صفحة {doc ? page : 0} من {doc?.pages ?? 0}</span>
+        <button type="button" className={BAR} disabled={!doc || page >= (doc?.pages ?? 1)} onClick={() => goPage(page + 1)} aria-label="الصفحة التالية">▶</button>
+        <button type="button" className={BAR} disabled={!doc || page >= (doc?.pages ?? 1)} onClick={() => goPage(doc?.pages ?? 1)} aria-label="الصفحة الأخيرة">⏭</button>
+        <select aria-label="التكبير" className="h-7 rounded border border-border bg-background px-2" value={zoomChoice} onChange={(e) => setZoom(Number(e.target.value))}>
+          <option value={0}>الحجم الطبيعي</option>
+          {[0.5, 0.75, 1, 1.25, 1.5].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
+        </select>
+        {letterParties.length > 0 && <>
+          <span className="mx-2 h-5 border-r" />
+          <select aria-label="الطرف" className="h-7 max-w-56 rounded border border-border bg-background px-2" value={letterKey} onChange={(e) => setLetterKey(e.target.value)}>
+            <option value="">اختر الطرف</option>
+            {letterParties.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
           </select>
+          <button type="button" className={BAR} disabled={!letterKey} onClick={() => { const [kind, id] = letterKey.split(":"); setLetter({ kind: kind as "customer" | "supplier", id: Number(id) }); }}>خطاب مصادقة</button>
         </>}
-        <button type="button" className={`${BAR} mr-auto`} onClick={() => setAsTable(!asTable)}>{asTable ? "عرض كصفحات" : "عرض كجدول"}</button>
       </div>
       {letter && <DocumentPrintWindow doc={{ kind: letter.kind, id: letter.id, ...(filters.toDate ? { toDate: filters.toDate } : {}) }} onClose={() => setLetter(null)} />}
-    </div>
-  );
-}
-
-type Data = { columns: Array<{ key: string; label: string; kind?: string }>; rows: Array<Record<string, unknown>>; total?: Record<string, unknown> };
-
-function ReportTable({ data, onLetter }: { data: Data; onLetter: (party: { kind: "customer" | "supplier"; id: number }) => void }) {
-  const hasLetters = useMemo(() => data.rows.some((r) => r._party), [data.rows]);
-  if (!data.columns.length) return null;
-  const cell = (c: Data["columns"][number], row: Record<string, unknown>) => {
-    const value = row[c.key];
-    const unposted = c.kind === "status" && value === "غير مرحّل";
-    return (
-      <td key={c.key} className={`whitespace-nowrap px-2 py-1 ${NUMERIC.has(c.kind ?? "") ? "text-left font-mono" : "text-right"}`}
-        style={unposted ? { color: "#92400E" } : value === "مرحّل" ? { color: "#15803D" } : typeof value === "number" && value < 0 ? { color: "#B91C1C" } : undefined}
-        dir={NUMERIC.has(c.kind ?? "") ? "ltr" : undefined}>{fmt(c.kind, value)}</td>
-    );
-  };
-  return (
-    <div className="overflow-x-auto rounded border border-border bg-white">
-      <table className="w-full">
-        <thead className="sticky top-0" style={{ background: "var(--tone-EDE8DF, #EDE8DF)" }}>
-          <tr>{data.columns.map((c) => <th key={c.key} scope="col" className={`whitespace-nowrap px-2 py-1.5 font-semibold ${NUMERIC.has(c.kind ?? "") ? "text-left" : "text-right"}`}>{c.label}</th>)}{hasLetters && <th scope="col" className="px-2 py-1.5" />}</tr>
-        </thead>
-        <tbody>
-          {data.rows.map((row, n) => {
-            const kind = row._kind as string | undefined;
-            if (kind === "group") return <tr key={n} className="border-t border-border bg-sky-50"><td colSpan={data.columns.length + (hasLetters ? 1 : 0)} className="px-2 py-1 font-bold text-sky-900">{data.columns.map((c) => row[c.key]).find(Boolean) as string}</td></tr>;
-            return (
-              <tr key={n} className={`border-t border-border ${kind === "subtotal" ? "bg-stone-50 font-semibold" : kind === "opening" ? "bg-[#FAF9F6] text-slate-600" : ""}`}>
-                {data.columns.map((c) => cell(c, row))}
-                {hasLetters && <td className="px-2 py-1">{typeof row._party === "string" && <button type="button" className="rounded border border-border px-2 py-0.5 hover:bg-muted" onClick={() => { const [kind2, id] = String(row._party).split(":"); onLetter({ kind: kind2 as "customer" | "supplier", id: Number(id) }); }}>خطاب مصادقة</button>}</td>}
-              </tr>
-            );
-          })}
-        </tbody>
-        {data.total && (
-          <tfoot style={{ background: "var(--tone-EDE8DF, #EDE8DF)" }}><tr className="font-bold">{data.columns.map((c) => cell(c, data.total!))}{hasLetters && <td />}</tr></tfoot>
-        )}
-      </table>
-      {!data.rows.length && <p className="p-3 text-slate-500">لا توجد بيانات في هذه الضوابط.</p>}
     </div>
   );
 }
