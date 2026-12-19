@@ -28,6 +28,8 @@ export type ReportDoc = {
   font: ReportFont;
   /** «بدون ألوان»: black on white, nothing coloured. */
   mono: boolean;
+  /** The program's look: its main colour and its page's colour. The page and its table are drawn in them. */
+  theme?: { primary: string; tint: string };
   /** The rows open their details on a click (on screen only). */
   clickable?: boolean;
 };
@@ -44,6 +46,27 @@ export function cellText(kind: string | undefined, value: unknown): string {
   if (kind === "pct") return `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
   if (kind === "qty") return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
   return String(value);
+}
+
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** `a` with `share` of `b` in it. */
+const mix = (a: string, b: string, share: number) => { const y = channels(b); return `#${channels(a).map((x, i) => Math.round(x + (y[i] - x) * share).toString(16).padStart(2, "0")).join("")}`; };
+const light = (hex: string) => { const [r, g, b] = channels(hex); return (r * 299 + g * 587 + b * 114) / 1000; };
+const HEX = /^#[0-9a-f]{6}$/i;
+/**
+ * The shades of a page from the look's two colours: every surface is the page's own
+ * colour, lighter or deeper, so a lilac program prints a lilac table, a cream one a
+ * cream table. A pale look is deepened first and a dark one lightened, to stay visible
+ * on white paper and readable under the figures.
+ */
+function shades(theme?: ReportDoc["theme"]) {
+  const primary = theme && HEX.test(theme.primary) ? theme.primary : "#406B93";
+  const given = theme && HEX.test(theme.tint) ? theme.tint : "#E9E1ED";
+  const tint = light(given) < 215 ? mix(given, "#FFFFFF", 0.45) : light(given) > 236 ? mix(given, "#000000", 0.04) : given;
+  return {
+    primary, onPrimary: light(primary) > 160 ? "#1e293b" : "#ffffff", dark: mix(primary, "#0F172A", 0.5), quiet: mix(primary, "#3F4651", 0.6),
+    stripe: mix(tint, "#FFFFFF", 0.5), band: mix(tint, "#FFFFFF", 0.34), soft: tint, deep: mix(tint, "#000000", 0.06), line: mix(tint, "#000000", 0.18),
+  };
 }
 
 const FONT_PX: Record<ReportFont, number> = { small: 10, normal: 11.5, large: 13 };
@@ -95,7 +118,7 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
   const head = `<tr>${doc.columns.map((c) => `<th class="${NUMERIC.has(c.kind ?? "") ? "n" : serial(c) ? "s" : ""}">${esc(c.label)}</th>`).join("")}</tr>`;
   const cell = (c: ReportColumn, row: Record<string, unknown>) => {
     const value = row[c.key];
-    const cls = [NUMERIC.has(c.kind ?? "") ? "n" : serial(c) ? "s" : "", color && typeof value === "number" && value < 0 ? "neg" : "", color && value === "غير مرحّل" ? "unp" : ""].filter(Boolean).join(" ");
+    const cls = [NUMERIC.has(c.kind ?? "") ? "n" : serial(c) ? "s" : "", c.key === "balance" ? "bal" : "", color && typeof value === "number" && value < 0 ? "neg" : "", color && value === "غير مرحّل" ? "unp" : ""].filter(Boolean).join(" ");
     return `<td class="${cls}">${esc(cellText(c.kind, value))}</td>`;
   };
   const body = (rows: typeof lines) => rows.map(({ row, i }) => {
@@ -132,6 +155,8 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
   }).join("");
   const px = layout.px;
   const elegant = doc.look === "elegant";
+  const p = shades(doc.theme);
+  const tinted = elegant && color;
   const w = landscape ? "297mm" : "210mm"; const h = landscape ? "210mm" : "297mm";
   const css = `
 @page{size:A4 ${landscape ? "landscape" : "portrait"};margin:0}
@@ -141,34 +166,35 @@ body{margin:0;font:${px}px Cairo,'Segoe UI',Tahoma,Arial,sans-serif;color:${colo
 .page:last-child{break-after:auto}
 header{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm;margin-bottom:5mm}
 .titles{flex:1;text-align:center}
-.company{font-weight:800;font-size:1.3em;color:${color ? "#1F3A5F" : "#000"}}
-.title{display:inline-block;font-weight:700;font-size:1.1em;margin-top:1.5mm;padding:1mm 5mm;border-radius:999px;background:${color ? "#E8F0F8" : "#fff"};color:${color ? "#2F5B8A" : "#000"}}
+.company{font-weight:800;font-size:1.3em;color:${color ? p.dark : "#000"}}
+.title{display:inline-block;font-weight:700;font-size:1.1em;margin-top:1.5mm;padding:1mm 5mm;border-radius:999px;background:${color ? p.soft : "#fff"};color:${color ? p.dark : "#000"}}
 .subtitle{margin-top:1mm}
 .summary{margin-top:1mm;font-size:.9em;color:${color ? "#444" : "#000"}}
-.box{border-collapse:separate;border-spacing:0;font-size:.88em;min-width:42mm;border:1px solid ${color ? "#D6DEE8" : "#000"};border-radius:6px;padding:1mm 0;background:${color ? "#F8FAFC" : "#fff"}}
-.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:1mm 6mm;border:1px solid ${color ? "#E2E8F0" : "#000"};border-radius:6px;background:${color ? "#F8FAFC" : "#fff"};padding:2mm 3mm;margin:-2mm 0 3mm;font-size:.92em}
+.box{border-collapse:separate;border-spacing:0;font-size:.88em;min-width:42mm;border:1px solid ${color ? p.deep : "#000"};border-radius:6px;padding:1mm 0;background:${color ? p.stripe : "#fff"}}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:1mm 6mm;border:1px solid ${color ? p.deep : "#000"};border-radius:6px;background:${color ? p.stripe : "#fff"};padding:2mm 3mm;margin:-2mm 0 3mm;font-size:.92em}
 .opts div{display:flex;gap:2mm;align-items:baseline}
-.opts b{flex-shrink:0;white-space:nowrap;min-width:22mm;color:${color ? "#475569" : "#000"};font-weight:600}
+.opts b{flex-shrink:0;white-space:nowrap;min-width:22mm;color:${color ? p.quiet : "#000"};font-weight:600}
 .box th,.box td{padding:1px 6px;text-align:right;border:0}
 .box th{font-weight:700;width:12mm}
 .c{text-align:center!important}
 .wrap{display:table;margin:0 auto;min-width:60%;max-width:100%}
-.list{width:100%;border-collapse:collapse}
-.list th,.list td{border:1px solid ${elegant && color ? "#DDE3EA" : "#000"};padding:${elegant ? "3px 6px" : "1px 4px"};text-align:right;white-space:nowrap}
+.list{width:100%;border-collapse:separate;border-spacing:0;${tinted ? `border:1px solid ${p.line};border-radius:8px;overflow:hidden` : "border:1px solid #000;border-width:1px 1px 0 0"}}
+.list th,.list td{padding:${elegant ? "3px 7px" : "1px 4px"};text-align:right;white-space:nowrap;${tinted ? `border-bottom:1px solid ${p.soft};border-left:1px solid ${p.soft}` : "border:1px solid #000;border-width:0 0 1px 1px"}}
+${tinted ? ".list tr>:last-child{border-left:0}.list tbody:last-child tr:last-child td,.list tfoot td{border-bottom:0}" : ""}
 .list th{white-space:normal;vertical-align:middle}
 .list td:not(.n){white-space:normal;max-width:70mm}
-.list th{background:${elegant && color ? "#406B93" : "#fff"};color:${elegant && color ? "#fff" : "#000"};font-weight:700;border-color:${elegant && color ? "#406B93" : "#000"}}
+.list thead th{font-weight:700;${tinted ? `background:${p.primary};color:${p.onPrimary};padding-top:5px;padding-bottom:5px;border-color:${mix(p.primary, "#FFFFFF", 0.28)}` : "background:#fff;color:#000"}}
 .list td.n,.list th.n{text-align:center!important;direction:ltr;min-width:18mm}
 .list td.s,.list th.s{text-align:center!important;min-width:11mm}
-.list tfoot td{font-weight:800;background:${elegant && color ? "#E8F0F8" : "#fff"};color:${elegant && color ? "#1F3A5F" : "#000"};border-top:2px solid ${elegant && color ? "#406B93" : "#000"}}
-${elegant && color ? ".list tbody tr:nth-child(even) td{background:#F5F8FB}" : ""}
-.grp td{font-weight:700;background:${elegant && color ? "#EAF1F8" : "#fff"};color:${elegant && color ? "#2F5B8A" : "#000"}}
-.sub td{font-weight:700;background:${elegant && color ? "#F1F5F9" : "#fff"}}
-.open td{color:${color ? "#555" : "#000"}}
-.neg{color:${color ? "#b91c1c" : "#000"}}
-.unp{color:${color ? "#92400e" : "#000"}}
+${tinted ? `.list td.s{color:${p.quiet}}.list tbody tr:nth-child(even) td{background:${p.stripe}}.list tbody td.bal{font-weight:700;color:${p.dark};background:${p.band}}.list tbody tr:nth-child(even) td.bal{background:${p.soft}}` : ""}
+.list tfoot td{font-weight:800;${tinted ? `background:${p.deep};color:${p.dark};border-color:${p.line};border-top:2px solid ${p.primary};padding-top:5px;padding-bottom:5px` : "border-top:2px solid #000"}}
+.list tbody tr.grp.grp td{font-weight:700;${tinted ? `background:${p.deep};color:${p.dark};border-right:3px solid ${p.primary}` : ""}}
+.list tbody tr.sub.sub td{font-weight:700;${tinted ? `background:${p.soft}` : ""}}
+.list tbody tr.open.open td{${tinted ? `background:${p.band};color:${p.quiet};font-weight:600` : ""}}
+.list td.neg{color:${color ? "#b91c1c" : "#000"}!important}
+.list td.unp{color:${color ? "#92400e" : "#000"}}
 .notes{margin-top:3mm;font-size:.85em;color:${color ? "#555" : "#000"}}
-footer{position:absolute;bottom:6mm;left:10mm;right:10mm;text-align:center;font-size:.88em;border-top:1px solid ${color ? "#CBD5E1" : "#000"};padding-top:1mm;color:${color ? "#64748b" : "#000"}}
-@media screen{.list tr.go{cursor:pointer}.list tr.go:hover td{background:#DCEAF7!important}html{background:#EEF2F6}body{padding:16px 0;zoom:${zoom}}.page{margin:0 auto 16px;border-radius:6px;box-shadow:0 4px 18px rgba(15,23,42,.12)}}`;
+footer{position:absolute;bottom:6mm;left:10mm;right:10mm;text-align:center;font-size:.88em;border-top:1px solid ${color ? p.line : "#000"};padding-top:1mm;color:${color ? "#64748b" : "#000"}}
+@media screen{.list tr.go{cursor:pointer}.list tr.go:hover td{background:${mix(p.deep, p.primary, 0.1)}!important}html{background:${p.soft}}body{padding:16px 0;zoom:${zoom}}.page{margin:0 auto 16px;border-radius:6px;box-shadow:0 4px 18px rgba(15,23,42,.12)}}`;
   return { html: `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${css}</style></head><body>${pages}</body></html>`, pages: chunks.length };
 }

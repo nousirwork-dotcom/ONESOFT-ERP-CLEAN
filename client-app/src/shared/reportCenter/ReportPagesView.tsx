@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BarChart3 } from "lucide-react";
 import { trpc } from "@/shared/lib/trpc";
 import { printOut } from "@/shared/lib/print/directPrint";
+import { useBranding } from "@/core/contexts/BrandingContext";
 import { pageWidthPx, reportHtml, type ReportColumn, type ReportFont, type ReportLook } from "./reportDocument";
 
 /**
@@ -81,6 +82,8 @@ const BAR = "rounded-md border border-border bg-background px-3 py-1.5 text-xs f
 export function ReportPagesView({ title, data, options, from, to, subtitle, footer, look = "elegant", font = "normal", mono = false, filters, busy, error, placeholder, onOpenFilters, onRefresh, onRowClick, commands, children }: Props) {
   const { data: org } = trpc.orgs.currentOrg.useQuery();
   const { data: me } = trpc.auth.me.useQuery();
+  // The pages are drawn in the look the organization chose.
+  const { settings: { primary_color: primary, background_color: tint } } = useBranding();
   const box = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -117,10 +120,10 @@ export function ReportPagesView({ title, data, options, from, to, subtitle, foot
   const optionsKey = JSON.stringify(options ?? []);
   const input = (z?: number) => data ? reportHtml({
     company, title, subtitle: subtitle?.trim() || undefined, footer: footer?.trim() || undefined, user, from, to,
-    options, columns: data.columns, rows: data.rows, total: data.total, notes: data.notes, look, font, mono, clickable: !!onRowClick,
+    options, columns: data.columns, rows: data.rows, total: data.total, notes: data.notes, look, font, mono, theme: { primary, tint }, clickable: !!onRowClick,
   }, z) : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => input(zoom), [data, company, title, subtitle, footer, user, from, to, optionsKey, look, font, mono, zoom, !!onRowClick]);
+  const doc = useMemo(() => input(zoom), [data, company, title, subtitle, footer, user, from, to, optionsKey, look, font, mono, primary, tint, zoom, !!onRowClick]);
   const printPages = () => { const plain = input(); if (plain) void printOut({ html: plain.html, kind: "accounts", name: title.slice(0, 200) }); };
   const goPage = (n: number) => { const target = Math.min(Math.max(1, n), doc?.pages ?? 1); setPage(target); frame.current?.contentDocument?.getElementById(`p${target}`)?.scrollIntoView(); };
   const rowClick = useRef(onRowClick); rowClick.current = onRowClick;
