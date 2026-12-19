@@ -69,7 +69,7 @@ type Props = {
   onOpenFilters?: () => void;
   onRefresh?: () => void;
   /** A click on a row of the pages (the account's statement, the document…). */
-  onRowClick?: (row: Record<string, unknown>) => void;
+  onRowClick?: (row: Record<string, unknown>, column?: string) => void;
   /** More commands for the bottom bar. */
   commands?: ReactNode;
   /** A window opened over the report (a statement, a letter…). */
@@ -125,13 +125,19 @@ export function ReportPagesView({ title, data, options, from, to, subtitle, foot
   const goPage = (n: number) => { const target = Math.min(Math.max(1, n), doc?.pages ?? 1); setPage(target); frame.current?.contentDocument?.getElementById(`p${target}`)?.scrollIntoView(); };
   const rowClick = useRef(onRowClick); rowClick.current = onRowClick;
   const rows = useRef(data?.rows); rows.current = data?.rows;
+  const columns = useRef(data?.columns); columns.current = data?.columns;
+  // The space round the pages in the colour of the program's fields (its theme), as the user chose.
+  const backdrop = () => { for (const field of Array.from(box.current?.querySelectorAll("select, input") ?? [])) { const c = getComputedStyle(field).backgroundColor; if (c && !/rgba\(.*, 0\)$|transparent/.test(c)) return c; } return ""; };
+  const [paneColor, setPaneColor] = useState("");
   const onLoad = () => {
     setPage(1);
     const d = frame.current?.contentDocument; if (!d) return;
+    const color = backdrop(); if (color) { d.documentElement.style.background = color; setPaneColor(color); }
     d.addEventListener("click", (e) => {
-      const tr = (e.target as HTMLElement).closest("tr[data-i]");
+      const td = (e.target as HTMLElement).closest("td");
+      const tr = td?.closest("tr[data-i]");
       const row = tr ? rows.current?.[Number(tr.getAttribute("data-i"))] : undefined;
-      if (row && rowClick.current) rowClick.current(row);
+      if (row && rowClick.current) rowClick.current(row, td ? columns.current?.[(td as HTMLTableCellElement).cellIndex]?.key : undefined);
     });
     // The page shown follows the scroll.
     const view = frame.current?.contentWindow;
@@ -150,7 +156,7 @@ export function ReportPagesView({ title, data, options, from, to, subtitle, foot
         {filters}
         {busy && <span className="self-center text-[11px] text-muted-foreground">جارٍ التحديث...</span>}
       </div>}
-      <div ref={pane} className="relative min-h-0 flex-1 bg-muted/40" style={{ minHeight: 240 }}>
+      <div ref={pane} className="relative min-h-0 flex-1 bg-muted/40" style={{ minHeight: 240, ...(paneColor ? { background: paneColor } : {}) }}>
         {doc && <iframe ref={frame} title={title} srcDoc={doc.html} className="block h-full w-full border-0" onLoad={onLoad} />}
         {!doc && !error && <p className="absolute inset-x-0 top-10 text-center text-sm text-muted-foreground">{placeholder ?? "جاري تجهيز التقرير..."}</p>}
         {error && <p role="alert" className="absolute inset-x-0 top-10 mx-auto w-fit rounded bg-white px-4 py-2 text-red-700">{error}</p>}

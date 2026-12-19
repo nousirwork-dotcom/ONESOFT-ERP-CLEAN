@@ -924,10 +924,10 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
       warehouse: text(m.warehouse),
       qtyIn: q > 0 ? r4(q) : null, qtyOut: q < 0 ? r4(-q) : null, balance: r4(balance),
       posted: m.status === 'linked' ? 'P' : '', _posted: m.status === 'linked' ? 1 : 0,
-      // What a click opens: the invoice where there is one, else the stock voucher.
-      _ref: isInvoice ? `${printKind(type)}:${num(m.doc_id)}`
-        : isVoucher && printKind(text(m.v_from_kind)) && num(m.v_from_id) ? `${printKind(text(m.v_from_kind))}:${num(m.v_from_id)}`
-        : isVoucher ? `stock:${num(m.doc_id)}` : null,
+      // What a click opens: the stock column its voucher, the invoice column its invoice.
+      _stockRef: isVoucher ? `stock:${num(m.doc_id)}` : isInvoice && num(m.g_id) ? `stock:${num(m.g_id)}` : null,
+      _invoiceRef: isInvoice ? `${printKind(type)}:${num(m.doc_id)}`
+        : isVoucher && printKind(text(m.v_from_kind)) && num(m.v_from_id) ? `${printKind(text(m.v_from_kind))}:${num(m.v_from_id)}` : null,
     });
   }
   const moved = rows.slice(1);

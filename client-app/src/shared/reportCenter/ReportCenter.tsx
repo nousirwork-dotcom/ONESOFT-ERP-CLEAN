@@ -243,8 +243,9 @@ function ReportScreen({ report }: { report: Report }) {
   ];
   // Rows that name their document (_ref: kind:id) open it on a click; the others stay still.
   const [opened, setOpened] = useState<{ kind: "sale" | "purchase" | "stock"; id: number } | null>(null);
-  const opensDocs = !!data?.rows.some((r) => typeof r._ref === "string");
-  const shownData = useMemo(() => (data && opensDocs ? { ...data, rows: data.rows.map((r) => (typeof r._ref === "string" ? r : { ...r, _open: false })) } : data), [data, opensDocs]);
+  const hasRef = (r: Record<string, unknown>) => [r._ref, r._invoiceRef, r._stockRef].some((x) => typeof x === "string");
+  const opensDocs = !!data?.rows.some(hasRef);
+  const shownData = useMemo(() => (data && opensDocs ? { ...data, rows: data.rows.map((r) => (hasRef(r) ? r : { ...r, _open: false })) } : data), [data, opensDocs]);
   // Parties with a balance, for «خطاب مصادقة» (مصادقة وتأكيد الأرصدة).
   const letterParties = (data?.rows ?? []).filter((r) => typeof r._party === "string").map((r) => ({ key: String(r._party), name: String(r.name ?? r.code ?? r._party) }));
 
@@ -254,7 +255,12 @@ function ReportScreen({ report }: { report: Report }) {
       <ReportPagesView
         title={report.title}
         data={ran && ready ? shownData : null}
-        onRowClick={opensDocs ? (row) => { const [kind, id] = String(row._ref).split(":"); setOpened({ kind: kind as "sale" | "purchase" | "stock", id: Number(id) }); } : undefined}
+        onRowClick={opensDocs ? (row, column) => {
+          // The stock column opens the voucher, the invoice column the invoice; elsewhere, the invoice if any.
+          const ref = (column === "stockDoc" ? row._stockRef : column === "invoiceDoc" ? row._invoiceRef : null) ?? row._invoiceRef ?? row._stockRef ?? row._ref;
+          if (typeof ref !== "string") return;
+          const [kind, id] = ref.split(":"); setOpened({ kind: kind as "sale" | "purchase" | "stock", id: Number(id) });
+        } : undefined}
         options={options}
         from={period === "range" ? filters.fromDate || undefined : undefined}
         to={period !== "none" ? filters.toDate || undefined : undefined}
