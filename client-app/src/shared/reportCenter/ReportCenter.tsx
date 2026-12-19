@@ -3,6 +3,10 @@ import { trpc } from "@/shared/lib/trpc";
 import ReportFilters, { useReportFilters, UnpostedCheckbox, UNPOSTED_HINT, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
 import DateSegmentInput from "@/shared/components/DateSegmentInput";
 import { PeriodPresets } from "@/shared/components/PeriodPresets";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/ui/dialog";
+import { Button } from "@/core/ui/button";
+import { Label } from "@/core/ui/label";
+import { BarChart3 } from "lucide-react";
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
 import { printTable } from "@/modules/accounting/pages/postingUi";
 import { INTROS, inverted, REPORTS, type Option, type Report } from "./reportDefinitions";
@@ -24,19 +28,24 @@ const fmt = (kind: string | undefined, value: unknown) => {
 };
 const NUMERIC = new Set(["money", "qty", "pct"]);
 
-/** One bordered section of the filter screen. */
-const Card = ({ title, children, note }: { title: string; children: ReactNode; note?: string }) => (
-  <section className="rounded-md border border-border bg-card p-3">
-    <h2 className="mb-2 border-b border-border pb-1 text-[13px] font-bold text-sky-800">{title}</h2>
-    <div className="flex flex-col gap-2">{children}</div>
-    {note && <p className="mt-2 text-[11px] text-slate-500">{note}</p>}
+/** One section of the filter window, as those of the tax window. */
+const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
+  <section className="rounded-2xl border bg-muted/20 p-4">
+    <div className="mb-3">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+    </div>
+    <div className="grid grid-cols-2 items-start gap-4">{children}</div>
   </section>
 );
+const CONTROL = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
 function ReportScreen({ report }: { report: Report }) {
   const [filters, setFilters] = useReportFilters();
   // First the filter screen, as the report wizards of the Odoo module; «تشغيل (F5)» opens the results.
-  const [view, setView] = useState<"filters" | "results">("filters");
+  // The filter window opens with the screen, over it; «تشغيل (F5)» closes it and shows the results.
+  const [open, setOpen] = useState(true);
+  const [ran, setRan] = useState(false);
   const [whFrom, setWhFrom] = useState<number | null>(null);
   const [whTo, setWhTo] = useState<number | null>(null);
   const [groupBy, setGroupBy] = useState(report.groupBy?.[0]?.value);
@@ -78,8 +87,8 @@ function ReportScreen({ report }: { report: Report }) {
     ...(level ? { level } : {}), ...(minAmount && Number(minAmount) > 0 ? { minAmount: Number(minAmount) } : {}),
   };
   const ready = picked !== null;
-  const { data, error, isFetching, refetch } = trpc.reportCenter.run.useQuery(query, { enabled: ready && view === "results", staleTime: 0 });
-  const run = () => { if (!ready) return; if (view === "results") void refetch(); else setView("results"); };
+  const { data, error, isFetching, refetch } = trpc.reportCenter.run.useQuery(query, { enabled: ready && ran, staleTime: 0 });
+  const run = () => { if (!ready) return; if (ran && !open) void refetch(); setRan(true); setOpen(false); };
 
   // F5 runs the report while the screen is in front, as in Aswaq.
   useEffect(() => {
@@ -148,79 +157,108 @@ function ReportScreen({ report }: { report: Report }) {
       </select>
     </label>
   );
+  const field = (label: string, control: ReactNode, wide = false) => (
+    <div className={`space-y-1.5 ${wide ? "col-span-2" : ""}`}><Label className="text-sm">{label}</Label>{control}</div>
+  );
+  const wSelect = (label: string, value: string | undefined, options: Option[], onChange: (v: string) => void) => field(label,
+    <select aria-label={label} className={CONTROL} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>);
+  const wPicker = (label: string, value: number | null, items: Array<{ id: number; code?: string; name: string }> | undefined, onChange: (id: number | null) => void, optional: boolean, empty?: string) => field(label,
+    <select aria-label={label} className={CONTROL} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <option value="">{empty ?? (optional ? "الكل" : `اختر ${label}`)}</option>
+      {(items ?? []).map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} - ` : ""}{p.name}</option>)}
+    </select>);
+  const check = (key: string, label: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <label key={key} className="col-span-2 inline-flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}</label>
+  );
+  const flagCheck = (f: Option) => { const inv = inverted(f.value); const on = flags.includes(f.value);
+    return check(f.value, f.label, inv ? !on : on, (v) => { const set = inv ? !v : v; setFlags(set ? [...flags.filter((x) => x !== f.value), f.value] : flags.filter((x) => x !== f.value)); }); };
   const statusDisplay = report.id === "sales-documents";
   const displayLabel = report.id === "balance-confirmation" ? "الأطراف" : report.id === "delivery-gaps" ? "نوع الفرق" : "العرض";
 
-  if (view === "filters") {
-    const hasFilter = report.party || report.product || report.account || report.minAmount || report.sales;
-    const hasView = report.groupBy || report.sort || report.level || otherFlags.length || (report.display && !statusDisplay);
-    return (
-      <div ref={box} className="flex h-full flex-col gap-3 overflow-auto p-4 text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
-        <header>
-          <h1 className="text-base font-bold text-slate-800">{report.title}</h1>
-          {INTROS[report.id] && <p className="text-slate-500">{INTROS[report.id]}</p>}
-        </header>
-        <div className="grid max-w-5xl grid-cols-1 gap-3 lg:grid-cols-2">
-          {period !== "none" && (
-            <Card title={period === "range" ? "الفترة — حسب تاريخ المستند" : "حتى تاريخ"} note={period === "range" ? "يُحسب كل مستند بتاريخه المسجل عليه، لا بتاريخ ترحيله." : "الأرصدة والكميات كما هي في نهاية هذا اليوم."}>
-              {period === "range" && <label className="flex items-center gap-2"><span className="w-28 shrink-0">من تاريخ</span><span role="group" aria-label="من تاريخ" className="w-40"><DateSegmentInput value={filters.fromDate} onChange={(fromDate) => setFilters({ fromDate })} standalone className="h-8 w-full text-xs" /></span></label>}
-              <label className="flex items-center gap-2"><span className="w-28 shrink-0">{period === "range" ? "إلى تاريخ" : "التاريخ"}</span><span role="group" aria-label="إلى تاريخ" className="w-40"><DateSegmentInput value={filters.toDate} onChange={(toDate) => setFilters({ toDate })} standalone className="h-8 w-full text-xs" /></span></label>
-              {period === "range" && <PeriodPresets from={filters.fromDate} to={filters.toDate} onPick={(fromDate, toDate) => setFilters({ fromDate, toDate })} className="self-start" />}
-            </Card>
-          )}
-          {(branch || returnsFlags.length > 0) && (
-            <Card title="الفروع" note={branch ? "اترك الحقلين فارغين لكل الفروع المتاحة لك." : undefined}>
-              {branchPickers}
-              {returnsFlags.map(flag)}
-            </Card>
-          )}
-          {report.sales && (
-            <Card title="مصدر المبيعات" note="مبيعات نقطة البيع هي الفواتير التي أصدرتها شاشة نقطة البيع ومردوداتها.">
-              <div role="radiogroup" aria-label="مصدر المبيعات" className="flex flex-wrap gap-4">
-                {([["all", "الكل"], ["sale", "المبيعات العادية"], ["pos", "نقطة البيع"]] as const).map(([value, label]) => (
-                  <label key={value} className="inline-flex cursor-pointer items-center gap-1.5"><input type="radio" name={`source-${report.id}`} checked={source === value} onChange={() => setSource(value)} /> {label}</label>
-                ))}
+  const hasFilter = report.party || report.product || report.account || report.minAmount || report.sales;
+  const hasView = report.groupBy || report.sort || report.level || otherFlags.length || (report.display && !statusDisplay);
+  const filterWindow = (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent dir="rtl" showCloseButton={false} className="w-[760px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
+        <div className="flex max-h-[var(--window-max-h)] flex-col">
+          <DialogHeader className="shrink-0 border-b px-6 py-4 text-right">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><BarChart3 className="h-5 w-5" /></div>
+                <div>
+                  <DialogTitle className="text-xl">{report.title}</DialogTitle>
+                  {INTROS[report.id] && <p className="mt-1 text-xs text-muted-foreground">{INTROS[report.id]}</p>}
+                </div>
               </div>
-            </Card>
-          )}
-          {hasFilter && (
-            <Card title="التصفية">
-              {report.party && picker(partyLabel, partyId, parties, setPartyId, report.pick !== "party")}
-              {report.sales && picker("المستخدم / مندوب البيع", userId, lists?.users, setUserId, true)}
-              {report.product && picker("الصنف", productId, lists?.products, setProductId, false)}
-              {report.account && picker("الحساب", accountId, lists?.accounts, setAccountId, false)}
-              {report.minAmount && <label className="flex items-center gap-2"><span className="w-28 shrink-0">أقل رصيد</span><input type="number" min={0} className={`${FIELD} w-40`} value={minAmount} onChange={(e) => setMinAmount(e.target.value)} /></label>}
-            </Card>
-          )}
-          {(report.unposted !== false || statusDisplay) && (
-            <Card title="المراجعة المحاسبية" note={report.unposted !== false ? UNPOSTED_HINT : undefined}>
-              {report.unposted !== false && <UnpostedCheckbox checked={filters.includeUnposted} onChange={(includeUnposted) => setFilters({ includeUnposted })} />}
-              {statusDisplay && report.display && select("حالة الترحيل", display, report.display, setDisplay)}
-            </Card>
-          )}
-          {hasView && (
-            <Card title={report.groupBy && report.id !== "purchase-reconciliation" ? "التجميع والعرض" : "العرض"}>
-              {report.display && !statusDisplay && select(displayLabel, display, report.display, setDisplay)}
-              {report.groupBy && select(report.id === "purchase-reconciliation" ? "التفصيل" : report.id === "purchase-report" ? "العرض حسب" : "تجميع حسب", groupBy, report.groupBy, setGroupBy)}
-              {level6}
-              {report.sort && select("فرز حسب", sortBy, report.sort, setSortBy)}
-              {report.sort && <label className="inline-flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={sortDesc} onChange={(e) => setSortDesc(e.target.checked)} /> ترتيب تنازلي</label>}
-              {otherFlags.map(flag)}
-            </Card>
-          )}
+              <Button type="button" variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="إغلاق" className="shrink-0 text-muted-foreground hover:text-foreground"><span className="text-lg leading-none">×</span></Button>
+            </div>
+          </DialogHeader>
+          <form className="min-h-0 overflow-y-auto px-6 py-5" onSubmit={(e) => { e.preventDefault(); run(); }}>
+            <div className="space-y-4">
+              {period !== "none" && (
+                <Section title={period === "range" ? "الفترة — حسب تاريخ المستند" : "حتى تاريخ"} hint={period === "range" ? "يُحسب كل مستند بتاريخه المسجل عليه، لا بتاريخ ترحيله." : "الأرصدة والكميات كما هي في نهاية هذا اليوم."}>
+                  {period === "range" && field("من تاريخ", <span role="group" aria-label="من تاريخ" className="block"><DateSegmentInput value={filters.fromDate} onChange={(fromDate) => setFilters({ fromDate })} standalone className="h-9 w-full text-sm" /></span>)}
+                  {field(period === "range" ? "إلى تاريخ" : "التاريخ", <span role="group" aria-label="إلى تاريخ" className="block"><DateSegmentInput value={filters.toDate} onChange={(toDate) => setFilters({ toDate })} standalone className="h-9 w-full text-sm" /></span>)}
+                  {period === "range" && <div className="col-span-2"><PeriodPresets from={filters.fromDate} to={filters.toDate} onPick={(fromDate, toDate) => setFilters({ fromDate, toDate })} /></div>}
+                </Section>
+              )}
+              {(branch || returnsFlags.length > 0) && (
+                <Section title="الفروع" hint={branch ? "اترك الحقلين فارغين لكل الفروع المتاحة لك." : undefined}>
+                  {branch && wPicker("من فرع", whFrom, warehouses, setWhFrom, true, "أول فرع")}
+                  {branch && wPicker("إلى فرع", whTo, warehouses, setWhTo, true, "آخر فرع")}
+                  {returnsFlags.map(flagCheck)}
+                </Section>
+              )}
+              {report.sales && (
+                <Section title="مصدر المبيعات" hint="مبيعات نقطة البيع هي الفواتير التي أصدرتها شاشة نقطة البيع ومردوداتها.">
+                  <div role="radiogroup" aria-label="مصدر المبيعات" className="col-span-2 flex flex-wrap gap-6 text-sm">
+                    {([["all", "الكل"], ["sale", "المبيعات العادية"], ["pos", "نقطة البيع"]] as const).map(([value, label]) => (
+                      <label key={value} className="inline-flex cursor-pointer items-center gap-2"><input type="radio" className="h-4 w-4" name={`source-${report.id}`} checked={source === value} onChange={() => setSource(value)} /> {label}</label>
+                    ))}
+                  </div>
+                </Section>
+              )}
+              {hasFilter && (
+                <Section title="التصفية" hint={report.pick ? "هذا الاختيار مطلوب لتشغيل التقرير." : undefined}>
+                  {report.party && wPicker(partyLabel, partyId, parties, setPartyId, report.pick !== "party")}
+                  {report.sales && wPicker("المستخدم / مندوب البيع", userId, lists?.users, setUserId, true)}
+                  {report.product && wPicker("الصنف", productId, lists?.products, setProductId, false)}
+                  {report.account && wPicker("الحساب", accountId, lists?.accounts, setAccountId, false)}
+                  {report.minAmount && field("أقل رصيد", <input type="number" min={0} className={CONTROL} value={minAmount} onChange={(e) => setMinAmount(e.target.value)} />)}
+                </Section>
+              )}
+              {(report.unposted !== false || statusDisplay) && (
+                <Section title="المراجعة المحاسبية" hint={report.unposted !== false ? UNPOSTED_HINT : undefined}>
+                  {report.unposted !== false && check("unposted", UNPOSTED_LABEL, filters.includeUnposted, (includeUnposted) => setFilters({ includeUnposted }))}
+                  {statusDisplay && report.display && wSelect("حالة الترحيل", display, report.display, setDisplay)}
+                </Section>
+              )}
+              {hasView && (
+                <Section title={report.groupBy && report.id !== "purchase-reconciliation" ? "التجميع والعرض" : "العرض"}>
+                  {report.display && !statusDisplay && wSelect(displayLabel, display, report.display, setDisplay)}
+                  {report.groupBy && wSelect(report.id === "purchase-reconciliation" ? "التفصيل" : report.id === "purchase-report" ? "العرض حسب" : "تجميع حسب", groupBy, report.groupBy, setGroupBy)}
+                  {report.level && field("مستوى الحسابات", <select aria-label="مستوى الحسابات" className={CONTROL} value={level ?? ""} onChange={(e) => setLevel(e.target.value ? Number(e.target.value) : null)}><option value="">كل المستويات</option>{["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"].map((n, i) => <option key={n} value={i + 1}>{`المستوى ${n}`}</option>)}</select>)}
+                  {report.sort && wSelect("فرز حسب", sortBy, report.sort, setSortBy)}
+                  {report.sort && check("desc", "ترتيب تنازلي", sortDesc, setSortDesc)}
+                  {otherFlags.map(flagCheck)}
+                </Section>
+              )}
+            </div>
+            {!ready && <p className="mt-4 text-sm text-amber-800">{report.pick === "party" ? `اختر ${partyLabel} أولًا.` : report.pick === "product" ? "اختر الصنف أولًا." : "اختر الحساب أولًا."}</p>}
+            <div className="mt-5 flex items-center justify-start gap-2 border-t pt-4">
+              <Button type="submit" disabled={!ready}>تشغيل (F5)</Button>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
+            </div>
+          </form>
         </div>
-        {!ready && <p className="text-amber-800">{report.pick === "party" ? `اختر ${partyLabel} أولًا.` : report.pick === "product" ? "اختر الصنف أولًا." : "اختر الحساب أولًا."}</p>}
-        <div className="flex gap-2">
-          <button type="button" onClick={run} disabled={!ready} className="rounded border border-sky-700 bg-sky-700 px-6 py-1.5 font-semibold text-white hover:bg-sky-800 disabled:opacity-50">تشغيل (F5)</button>
-        </div>
-      </div>
-    );
-  }
+      </DialogContent>
+    </Dialog>
+  );
 
   return (
     <div ref={box} className="flex h-full flex-col gap-3 overflow-auto p-3 text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
       <div className="flex items-center gap-3">
-        <button type="button" onClick={() => setView("filters")} className="rounded border border-border bg-background px-3 py-1 font-semibold hover:bg-muted">‹ تعديل الضوابط</button>
+        <button type="button" onClick={() => setOpen(true)} className="rounded border border-border bg-background px-3 py-1 font-semibold hover:bg-muted">ضوابط التقرير</button>
         <h1 className="text-sm font-bold text-slate-800">{report.title}</h1>
       </div>
       <ReportFilters value={filters} onChange={setFilters} period={period} branch={false} unposted={report.unposted !== false}
@@ -240,8 +278,10 @@ function ReportScreen({ report }: { report: Report }) {
         {report.flags?.map(flag)}
       </ReportFilters>
 
+      {filterWindow}
+      {!ran && <p className="text-slate-500">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
       {error && <p role="alert" className="text-red-700">{error.message}</p>}
-      {!data && !error && <p className="text-slate-500">جاري التحميل...</p>}
+      {ran && ready && !data && !error && <p className="text-slate-500">جاري التحميل...</p>}
       {data && <ReportTable data={data} onLetter={setLetter} />}
       {data?.notes?.map((note) => <p key={note} className="text-[11px] text-slate-500">{note}</p>)}
       {letter && <DocumentPrintWindow doc={{ kind: letter.kind, id: letter.id, ...(filters.toDate ? { toDate: filters.toDate } : {}) }} onClose={() => setLetter(null)} />}
