@@ -377,15 +377,15 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
     : (suppliersQuery.data ?? []);
   const filteredSuppliers = useMemo(() => {
     const term = supplierSearch.trim().toLowerCase();
-    return (suppliersQuery.data ?? []).filter((supplier: any) =>
+    return (parties as any[]).filter((supplier: any) =>
       !term || supplier.name.toLowerCase().includes(term) ||
       supplier.phone?.toLowerCase().includes(term) ||
       supplier.code?.toLowerCase().includes(term)
     );
-  }, [suppliersQuery.data, supplierSearch]);
-  const selectedSupplier = (suppliersQuery.data ?? []).find((supplier: any) => supplier.id === partyId);
+  }, [parties, supplierSearch]);
+  const selectedSupplier = (parties as any[]).find((supplier: any) => supplier.id === partyId);
   /** The chosen supplier's balance to this day, from its opening and every movement (the stored field is not kept up). */
-  const supplierBalancesQuery = trpc.partyAccounts.balances.useQuery({ kind: "supplier", toDate: todayISO() }, { enabled: config.docCategory === "purchase" && !!partyId, staleTime: 30_000, retry: false });
+  const supplierBalancesQuery = trpc.partyAccounts.balances.useQuery({ kind: config.docCategory === "purchase" ? "supplier" : "customer", toDate: todayISO() }, { enabled: !!partyId, staleTime: 30_000, retry: false });
   const supplierBalance = partyId ? (supplierBalancesQuery.data ?? []).find(row => row.id === partyId)?.balance ?? null : null;
   const supplierOptions = useMemo(() => [
     { value: "", label: "بدون اختيار" },
@@ -456,7 +456,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
 
   const warehousesQuery = trpc.warehouses.list.useQuery();
   const branchesQuery   = trpc.branches.list.useQuery(undefined, {
-    enabled: config.docCategory === "purchase",
+    enabled: true,
     retry: 2,
     refetchOnMount: "always",
   });
@@ -469,11 +469,13 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   const journalsQuery   = trpc.documentJournals.list.useQuery({ docType: config.journalDocType });
   // «خصم المخزون عند السند المخزني» (0184): a purchase or its return on such a book moves stock by its own voucher.
   const movesStock = config.docCategory === "purchase" && ["invoice", "return"].includes(config.invoiceType);
+  /** The look of the purchase invoice, for every document of this screen: its header, grid, totals and colours. */
+  const modern = true;
   const stockByVoucher = movesStock && (journalsQuery.data ?? []).find((j: any) => j.id === journalId)?.stockAt === "voucher";
   const [voucherFrom, setVoucherFrom] = useState(false);
   const docTypesQuery   = trpc.documentTypes.list.useQuery({ typeId: config.docTypeFilter });
+  // Every document of this screen picks its branch here (its book and warehouse follow).
   const purchaseBranchOptions = useMemo(() => {
-    if (config.docCategory !== "purchase") return [];
 
     const branches = branchesQuery.data ?? [];
     const warehouses = warehousesQuery.data ?? [];
@@ -1600,8 +1602,8 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
   return (
     <div
       ref={pageRootRef}
-      className={`${styles.screenContainer} doc-quiet-hints flex flex-col h-full text-[#2d241e] select-none ${config.docCategory === "purchase" ? "purchase-invoice-page" : ""}`}
-      style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: config.docCategory === "purchase" ? "var(--tone-F7F2E9)" : "var(--background)" }}
+      className={`${styles.screenContainer} doc-quiet-hints flex flex-col h-full text-[#2d241e] select-none ${modern ? "purchase-invoice-page" : ""}`}
+      style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif", fontSize: "12px", background: modern ? "var(--tone-F7F2E9)" : "var(--background)" }}
       dir="rtl"
     >
       {titleCenter && standingOn && createPortal((() => {
@@ -1663,18 +1665,18 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
         isSaving={navIsSavingDraft}
       />
 
-      <div className={config.docCategory === "purchase" ? "purchase-body" : "contents"}>
+      <div className={modern ? "purchase-body" : "contents"}>
       {/* ── Header Form ───────────────────────────────────────────────────── */}
       <div
-        className={config.docCategory === "purchase" ? "purchase-invoice-header" : "border-b px-3 pt-2 pb-1.5"}
+        className={modern ? "purchase-invoice-header" : "border-b px-3 pt-2 pb-1.5"}
         style={{
-          background: config.docCategory === "purchase" ? "var(--tone-FBF8F3)" : "#fff",
-          borderColor: config.docCategory === "purchase" ? "var(--tone-D8C7B5)" : "#b0a89a",
+          background: modern ? "var(--tone-FBF8F3)" : "#fff",
+          borderColor: modern ? "var(--tone-D8C7B5)" : "#b0a89a",
           boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
         }}
       >
 
-        {config.docCategory === "purchase" ? (
+        {modern ? (
           <div
             className="purchase-header-columns"
             style={{ direction: "rtl" }}
@@ -1784,7 +1786,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
 
             {/* العمود الأوسط: المورد وبياناته */}
             <div className="purchase-header-column">
-              <PurchaseField label="اسم المورد">
+              <PurchaseField label={config.docCategory === "purchase" ? "اسم المورد" : `اسم ${config.partyLabel}`}>
                 <div className="relative flex w-full gap-1" onFocusCapture={() => setStandingOn("supplier")} onMouseDownCapture={() => setStandingOn("supplier")} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setStandingOn(null); }}>
                   <div className="relative min-w-0 flex-1">
                     <button
@@ -1829,7 +1831,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
                               {(supplier.code || supplier.phone) && <span className="block text-[10px] text-gray-500">{supplier.code || supplier.phone}</span>}
                             </button>
                           ))}
-                          {filteredSuppliers.length === 0 && <div className="px-2 py-2 text-center text-xs text-gray-500">لا يوجد مورد مطابق</div>}
+                          {filteredSuppliers.length === 0 && <div className="px-2 py-2 text-center text-xs text-gray-500">لا يوجد {config.docCategory === "purchase" ? "مورد" : config.partyLabel.replace(/^ال/, "")} مطابق</div>}
                         </div>
                       </div>
                     )}
@@ -1839,6 +1841,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
                     className="shrink-0 rounded border border-[#8a5a2b] bg-[#8a5a2b] px-2 text-sm font-bold text-white hover:bg-[#70471f]"
                     onClick={() => { setShowAddSupplier(true); setSupplierPickerOpen(false); }}
                     title="إضافة مورد جديد"
+                    hidden={config.docCategory !== "purchase"}
                   >+</button>
                 </div>
               </PurchaseField>
@@ -1848,9 +1851,9 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
                   <span>الرصيد حتى اليوم: <b dir="ltr">{supplierBalance === null ? "…" : supplierBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
                 </div>
               )}
-              <PurchaseField label="رقم فاتورة المورد">
+              {config.docCategory === "purchase" && <PurchaseField label="رقم فاتورة المورد">
                 <input value={supplierInvoiceNumber} onChange={e => setSupplierInvoiceNumber(e.target.value)} className="classic-input w-full" />
-              </PurchaseField>
+              </PurchaseField>}
               <PurchaseField label="ملاحظة" alignStart>
                 <textarea value={notes} onChange={e => setNotes(e.target.value)} className="classic-input w-full resize-none" style={{ height: 62 }} />
               </PurchaseField>
@@ -1859,6 +1862,26 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
             {/* العمود الثالث من اليمين: المرجع والعملة والضريبة */}
             <div className="purchase-header-column">
               {/* «بناءً على»: what the invoice comes from (a purchase order, a quote), and below it that document's number. */}
+              {config.docCategory !== "purchase" ? (<>
+                <PurchaseField label="بناءً على">
+                  <select value={basedOnType} aria-label="بناءً على" disabled={!config.basedOnOptions?.length}
+                    onChange={e => { setBasedOnType(e.target.value); setBasedOnNum(""); setBasedOnTrigger(""); }} className="classic-input w-full text-right">
+                    <option value="">بدون</option>
+                    {(config.basedOnOptions ?? []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </PurchaseField>
+                <PurchaseField label="رقم المستند">
+                  <div className="relative w-full">
+                    <input value={basedOnNum} aria-label="رقم المستند المبني عليه" onChange={e => setBasedOnNum(e.target.value)}
+                      onBlur={() => { if (basedOnType && basedOnNum.trim()) setBasedOnTrigger(basedOnNum.trim()); }}
+                      onKeyDown={e => { if (e.key === "Enter" && basedOnType && basedOnNum.trim()) { e.preventDefault(); setBasedOnTrigger(basedOnNum.trim()); } }}
+                      placeholder={basedOnType ? "اكتب رقم المستند واضغط Enter" : "اختر النوع أولًا"} disabled={!basedOnType} className="classic-input w-full" />
+                    {basedOnQuery.isFetching && <span className="absolute left-1 top-1/2 -translate-y-1/2 text-[10px] text-blue-500">⏳</span>}
+                    {basedOnTrigger && !basedOnQuery.isFetching && basedOnQuery.data === null && <span className="absolute left-1 top-1/2 -translate-y-1/2 text-[10px] text-red-500" title="لا يوجد مستند بهذا الرقم">✗</span>}
+                    {basedOnTrigger && !basedOnQuery.isFetching && basedOnQuery.data && <span className="absolute left-1 top-1/2 -translate-y-1/2 text-[10px] text-green-600">✓</span>}
+                  </div>
+                </PurchaseField>
+              </>) : (<>
               <PurchaseField label="بناءً على">
                 <select value={basedOnType} aria-label="بناءً على" onChange={e => { setBasedOnType(e.target.value); if (!e.target.value) setBasedOnNum(""); }} className={`classic-input w-full text-right ${basedOnType ? "" : "purchase-empty-select"}`}>
                   <option value="">بدون</option>
@@ -1881,6 +1904,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
                   {basedOnDocs.slice(0, 300).map(d => <option key={d.id} value={d.invoiceNumber}>{[d.supplierName, Number(d.total ?? 0).toFixed(2)].filter(Boolean).join(" — ")}</option>)}
                 </datalist>}
               </PurchaseField>
+              </>)}
               <PurchaseField label="العملة">
                 <ContextSelectInput
                   value={currency}
@@ -2245,14 +2269,14 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       </div>
 
       {/* The lines and the totals under them, beside the cards (purchases); as they were elsewhere. */}
-      <div className={config.docCategory === "purchase" ? "purchase-main" : "contents"}>
+      <div className={modern ? "purchase-main" : "contents"}>
       {/* ── Lines Table: room for five lines even with one (three on short screens, so the totals stay in view), as the journal entry ─────── */}
       <div className="flex-1 overflow-auto bg-white border-b border-[#b0a89a]" style={{ minHeight: "max(calc(var(--app-table-row-height, 34px) * 2.5 + 40px), min(calc(var(--app-table-row-height, 34px) * 5 + 40px), calc(100vh - 630px)))" }}>
-        <table className="w-full border-collapse" style={{ fontSize: config.docCategory === "purchase" ? "13px" : "12px" }}>
+        <table className="w-full border-collapse" style={{ fontSize: modern ? "13px" : "12px" }}>
           {/* Column widths — sourced centrally from INVOICE_TABLE_COLS via InvoiceTableColgroup */}
           <InvoiceTableColgroup hidden={gridCols.hidden} />
           <thead className="sticky top-0 z-10">
-            <tr data-ui="grid-head" className={config.docCategory === "purchase" ? "purchase-grid-head" : undefined} style={config.docCategory === "purchase"
+            <tr data-ui="grid-head" className={modern ? "purchase-grid-head" : undefined} style={modern
               // Purchases: the cards' own calm shade, as the stock vouchers' grid, not a dark bar.
               ? { background: "var(--tone-EDE7DF, #EDE7DF)", color: "#4b3424" }
               : { background: `linear-gradient(to bottom, ${themeColor}, #365E80)`, color: "#fff" }}>
@@ -2397,7 +2421,7 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
       </div>
 
       {/* ── Totals / payment summary ─────────────────────────────────────── */}
-      {config.docCategory === "purchase" ? (
+      {modern ? (
         <div className="purchase-sales-like-totals" dir="rtl">
           <div className="purchase-payment-box" aria-label="تفاصيل السداد">
             <div className="purchase-payment-title flex items-center justify-between gap-2">
@@ -2480,12 +2504,12 @@ export default function DocumentInvoicePage({ config, onExit, registerExit, open
             border: 1px solid #a0a0a0; padding: 5px 9px; height: var(--app-control-height); font-size: var(--app-font-size-field-value);
            font-family: var(--app-font-family); color: var(--app-text-primary); background: #fff; outline: none; border-radius: 1px;
         }
-          .classic-input:focus { border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; background: ${config.docCategory === "purchase" ? "#fffdf8" : "#F0F6FF"}; box-shadow: 0 0 0 2px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.2)" : "rgba(64,107,147,0.2)"}; }
-         .classic-input::placeholder, .inv-cell::placeholder { color: ${config.docCategory === "purchase" ? "#766558" : "#888"}; opacity: 1; }
+          .classic-input:focus { border: 2px solid ${modern ? "#8a5a2b" : "#406B93"}; background: ${modern ? "#fffdf8" : "#F0F6FF"}; box-shadow: 0 0 0 2px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.2)" : "rgba(64,107,147,0.2)"}; }
+         .classic-input::placeholder, .inv-cell::placeholder { color: ${modern ? "#766558" : "#888"}; opacity: 1; }
           .inv-th { border: 1px solid rgba(255,255,255,0.15); border-bottom: 2px solid rgba(0,0,0,0.15); padding: 7px 8px; text-align: right; font-weight: 700; font-size: var(--app-font-size-table-header); line-height: 18px; white-space: nowrap; font-family: var(--app-font-family); }
           .inv-td { border: 1px solid #e8e4dc; padding: 2px 4px; height: var(--app-table-row-height); vertical-align: middle; }
           .inv-cell { border: none; outline: none; padding: 5px 6px; height: var(--app-control-height); font-size: var(--app-font-size-table-cell); font-weight: 400; font-family: var(--app-font-family); color: var(--app-text-primary); background: transparent; width: 100%; }
-          .inv-cell:focus { background: ${config.docCategory === "purchase" ? "#fffdf8" : "#FFFFF0"}; border: 2px solid ${config.docCategory === "purchase" ? "#8a5a2b" : "#406B93"}; box-shadow: inset 0 0 0 1px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.15)" : "rgba(64,107,147,0.15)"}; }
+          .inv-cell:focus { background: ${modern ? "#fffdf8" : "#FFFFF0"}; border: 2px solid ${modern ? "#8a5a2b" : "#406B93"}; box-shadow: inset 0 0 0 1px ${config.docCategory === "purchase" ? "rgba(138,90,43,0.15)" : "rgba(64,107,147,0.15)"}; }
         input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
       `}</style>
 
