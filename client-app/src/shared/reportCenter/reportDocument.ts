@@ -38,6 +38,8 @@ const esc = (value: unknown) => String(value ?? "").replace(/[&<>"]/g, (c) => ({
 export function cellText(kind: string | undefined, value: unknown) {
   if (value === null || value === undefined || value === "") return "";
   if (typeof value !== "number") return String(value);
+  // A negative figure in brackets, as accountants write it.
+  if (value < 0 && kind !== "date") { const shown = cellText(kind, -value); return shown && !/^[0.,%]+$/.test(shown) ? `(${shown})` : shown; }
   if (kind === "money") return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (kind === "pct") return `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
   if (kind === "qty") return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
