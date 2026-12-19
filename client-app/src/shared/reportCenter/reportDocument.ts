@@ -28,6 +28,8 @@ export type ReportDoc = {
   font: ReportFont;
   /** «بدون ألوان»: black on white, nothing coloured. */
   mono: boolean;
+  /** The rows open their details on a click (on screen only). */
+  clickable?: boolean;
 };
 
 const NUMERIC = new Set(["money", "qty", "pct"]);
@@ -78,7 +80,7 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
   const layout = pageLayout(doc.columns, doc.rows, doc.font);
   const landscape = layout.landscape;
   const perPage = Math.max(8, Math.round(ROWS[doc.font] * (landscape ? 0.8 : 1)) - (doc.subtitle ? 1 : 0) - (doc.options?.length ? Math.ceil(doc.options.length / 3) + 1 : 0));
-  const lines = [...doc.rows];
+  const lines = doc.rows.map((row, i) => ({ row, i }));
   const chunks: Array<typeof lines> = [];
   for (let i = 0; i < lines.length; i += perPage) chunks.push(lines.slice(i, i + perPage));
   if (!chunks.length) chunks.push([]);
@@ -91,10 +93,11 @@ export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: num
     const cls = [NUMERIC.has(c.kind ?? "") ? "n" : "", color && typeof value === "number" && value < 0 ? "neg" : "", color && value === "غير مرحّل" ? "unp" : ""].filter(Boolean).join(" ");
     return `<td class="${cls}">${esc(cellText(c.kind, value))}</td>`;
   };
-  const body = (rows: typeof lines) => rows.map((row) => {
+  const body = (rows: typeof lines) => rows.map(({ row, i }) => {
     const kind = row._kind as string | undefined;
     if (kind === "group") return `<tr class="grp"><td colspan="${doc.columns.length}">${esc(doc.columns.map((c) => row[c.key]).find(Boolean))}</td></tr>`;
-    return `<tr class="${kind === "subtotal" ? "sub" : kind === "opening" ? "open" : ""}">${doc.columns.map((c) => cell(c, row)).join("")}</tr>`;
+    const cls = [kind === "subtotal" ? "sub" : kind === "opening" ? "open" : kind === "bold" ? "sub" : "", doc.clickable && row._open !== false ? "go" : ""].filter(Boolean).join(" ");
+    return `<tr class="${cls}"${doc.clickable && row._open !== false ? ` data-i="${i}"` : ""}>${doc.columns.map((c) => cell(c, row)).join("")}</tr>`;
   }).join("");
   const pages = chunks.map((rows, i) => {
     const last = i === chunks.length - 1;
@@ -158,6 +161,6 @@ ${elegant && color ? ".list tbody tr:nth-child(even) td{background:#F5F8FB}" : "
 .unp{color:${color ? "#92400e" : "#000"}}
 .notes{margin-top:3mm;font-size:.85em;color:${color ? "#555" : "#000"}}
 footer{position:absolute;bottom:6mm;left:10mm;right:10mm;text-align:center;font-size:.88em;border-top:1px solid ${color ? "#CBD5E1" : "#000"};padding-top:1mm;color:${color ? "#64748b" : "#000"}}
-@media screen{html{background:#EEF2F6}body{padding:16px 0;zoom:${zoom}}.page{margin:0 auto 16px;border-radius:6px;box-shadow:0 4px 18px rgba(15,23,42,.12)}}`;
+@media screen{.list tr.go{cursor:pointer}.list tr.go:hover td{background:#DCEAF7!important}html{background:#EEF2F6}body{padding:16px 0;zoom:${zoom}}.page{margin:0 auto 16px;border-radius:6px;box-shadow:0 4px 18px rgba(15,23,42,.12)}}`;
   return { html: `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${css}</style></head><body>${pages}</body></html>`, pages: chunks.length };
 }

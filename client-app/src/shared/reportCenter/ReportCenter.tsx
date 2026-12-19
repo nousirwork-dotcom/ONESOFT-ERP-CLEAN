@@ -8,8 +8,8 @@ import { Button } from "@/core/ui/button";
 import { Label } from "@/core/ui/label";
 import { BarChart3 } from "lucide-react";
 import DocumentPrintWindow from "@/shared/components/DocumentPrintWindow";
-import { printOut } from "@/shared/lib/print/directPrint";
-import { pageWidthPx, reportHtml, type ReportFont, type ReportLook } from "./reportDocument";
+import { type ReportFont, type ReportLook } from "./reportDocument";
+import { ReportPagesView } from "./ReportPagesView";
 import { INTROS, inverted, REPORTS, type Option, type Report } from "./reportDefinitions";
 
 /**
@@ -68,31 +68,8 @@ function ReportScreen({ report }: { report: Report }) {
   const [look, setLook] = useState<ReportLook>("elegant");
   const [font, setFont] = useState<ReportFont>("normal");
   const [mono, setMono] = useState(false);
-  // 0: «ملء العرض», the page as wide as the screen allows.
-  const [zoomChoice, setZoom] = useState(0);
-  const [paneWidth, setPaneWidth] = useState(0);
-  const pane = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = pane.current; if (!el) return;
-    const watch = new ResizeObserver(() => setPaneWidth(el.clientWidth));
-    watch.observe(el); return () => watch.disconnect();
-  });
-  const [page, setPage] = useState(1);
   const [letterKey, setLetterKey] = useState("");
-  const frame = useRef<HTMLIFrameElement>(null);
-  const { data: org } = trpc.orgs.currentOrg.useQuery();
-  const { data: me } = trpc.auth.me.useQuery();
   const box = useRef<HTMLDivElement>(null);
-  // The screen as high as the tab area it sits in (the scrolling box around the screens), less its padding.
-  const [boxHeight, setBoxHeight] = useState<number>();
-  useEffect(() => {
-    let host = box.current?.parentElement ?? null;
-    while (host && !/(auto|scroll)/.test(getComputedStyle(host).overflowY)) host = host.parentElement;
-    if (!host) return;
-    const area = host;
-    const fit = () => { const cs = getComputedStyle(area); setBoxHeight(area.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)); };
-    fit(); const watch = new ResizeObserver(fit); watch.observe(area); return () => watch.disconnect();
-  }, []);
   const { data: lists } = trpc.reportCenter.lookups.useQuery(undefined, { staleTime: 60_000 });
   const warehouses = lists?.warehouses ?? [];
   const period = report.period ?? "range";
@@ -119,7 +96,7 @@ function ReportScreen({ report }: { report: Report }) {
   };
   const ready = picked !== null;
   const { data, error, isFetching, refetch } = trpc.reportCenter.run.useQuery(query, { enabled: ready && ran, staleTime: 0 });
-  const run = () => { if (!ready) return; if (ran && !open) void refetch(); setRan(true); setOpen(false); setPage(1); };
+  const run = () => { if (!ready) return; if (ran && !open) void refetch(); setRan(true); setOpen(false); };
 
   // F5 runs the report while the screen is in front, as in Aswaq.
   useEffect(() => {
@@ -246,10 +223,6 @@ function ReportScreen({ report }: { report: Report }) {
   );
 
   // ─── The result: the report as printed pages, as Aswaq's preview ───
-  const company = org?.name ?? "";
-  const pickedName = report.pick === "party" ? parties?.find((p) => p.id === partyId)?.name : report.pick === "product" ? lists?.products.find((p) => p.id === productId)?.name : report.pick === "account" ? lists?.accounts.find((a) => a.id === accountId)?.name : "";
-  const docSummary = [pickedName, branch ? branchText : "", report.unposted !== false ? (filters.includeUnposted ? "يشمل الحركات غير المرحلة" : "المرحّل فقط") : ""].filter(Boolean).join(" — ");
-  const zoom = zoomChoice || (data && paneWidth ? Math.max(0.4, Math.min(1, Math.floor(((paneWidth - 48) / pageWidthPx(data.columns, data.rows, font)) * 100) / 100)) : 1);
   const yes = (on: boolean) => (on ? "نعم" : "لا");
   const optionOf = (list: Option[] | undefined, value: string | undefined) => list?.find((o) => o.value === value)?.label ?? "";
   const options: Array<[string, string]> = [
@@ -268,60 +241,36 @@ function ReportScreen({ report }: { report: Report }) {
     ...(report.unposted !== false ? [[UNPOSTED_LABEL, yes(filters.includeUnposted)] as [string, string]] : []),
     ...(report.flags ?? []).map((f): [string, string] => [f.label, yes(inverted(f.value) ? !flags.includes(f.value) : flags.includes(f.value))]),
   ];
-  const doc = useMemo(() => data ? reportHtml({
-    company, title: report.title, subtitle: subtitle.trim() || undefined, footer: footer.trim() || undefined, user: me?.name ?? undefined,
-    from: period === "range" ? filters.fromDate || undefined : undefined, to: period !== "none" ? filters.toDate || undefined : undefined,
-    summary: docSummary, options, columns: data.columns, rows: data.rows, total: data.total, notes: data.notes, look, font, mono,
-  }, zoom) : null, [data, company, report.title, subtitle, footer, me?.name, period, filters.fromDate, filters.toDate, docSummary, JSON.stringify(options), look, font, mono, zoom]);
-  const printPages = () => { if (!doc) return; const plain = reportHtml({ company, title: report.title, subtitle: subtitle.trim() || undefined, footer: footer.trim() || undefined, user: me?.name ?? undefined, from: period === "range" ? filters.fromDate || undefined : undefined, to: period !== "none" ? filters.toDate || undefined : undefined, summary: docSummary, options, columns: data!.columns, rows: data!.rows, total: data!.total, notes: data!.notes, look, font, mono }); void printOut({ html: plain.html, kind: "accounts", name: report.title.slice(0, 200) }); };
-  const goPage = (n: number) => { const target = Math.min(Math.max(1, n), doc?.pages ?? 1); setPage(target); frame.current?.contentDocument?.getElementById(`p${target}`)?.scrollIntoView(); };
-  const BAR = "rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-sm hover:bg-primary/5 disabled:opacity-40";
-
   // Parties with a balance, for «خطاب مصادقة» (مصادقة وتأكيد الأرصدة).
   const letterParties = (data?.rows ?? []).filter((r) => typeof r._party === "string").map((r) => ({ key: String(r._party), name: String(r.name ?? r.code ?? r._party) }));
 
   return (
-    <div ref={box} className="flex min-h-0 flex-col text-xs" dir="rtl" style={{ height: boxHeight ?? "100%", fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
+    <div ref={box} className="flex min-h-0 flex-col">
       {filterWindow}
-      {/* The filters over the result: changed here, the report runs again at once. */}
-      {ran && <div className="flex shrink-0 flex-wrap items-end gap-x-3 gap-y-2 border-b bg-card px-3 py-2 shadow-sm">
-        <div className="ml-2 flex items-center gap-2 self-center"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary"><BarChart3 className="h-4 w-4" /></div><b className="text-[13px]">{report.title}</b></div>
-        {barFields}
-        {ticks.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center">{ticks}</div>}
-        {isFetching && <span className="self-center text-[11px] text-muted-foreground">جارٍ التحديث...</span>}
-      </div>}
-      {/* The viewer: a light area as high as the screen allows, the pages scrolling inside it. */}
-      <div ref={pane} className="relative min-h-0 flex-1 bg-muted/40" style={{ minHeight: 240 }}>
-        {doc && <iframe ref={frame} title={report.title} srcDoc={doc.html} className="block h-full w-full border-0" onLoad={() => setPage(1)} />}
-        {!ran && <p className="absolute inset-x-0 top-10 text-center text-sm text-muted-foreground">اختر ضوابط التقرير ثم اضغط «تشغيل (F5)».</p>}
-        {ran && error && <p role="alert" className="absolute inset-x-0 top-10 mx-auto w-fit rounded bg-white px-4 py-2 text-red-700">{error.message}</p>}
-        {ran && ready && !data && !error && <p className="absolute inset-x-0 top-10 text-center text-sm text-muted-foreground">جاري تجهيز التقرير...</p>}
-      </div>
-      {/* The preview's command bar, kept at the bottom of the screen as in Aswaq's. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card px-3 py-1.5">
-        <button type="button" className={BAR} onClick={() => setOpen(true)}>ضوابط التقرير</button>
-        <button type="button" className={BAR} disabled={!data} onClick={printPages}>طباعة</button>
-        <button type="button" className={BAR} disabled={!data} onClick={() => void refetch()}>تحديث (F5)</button>
-        <span className="mx-2 h-5 border-r" />
-        <button type="button" className={BAR} disabled={!doc || page <= 1} onClick={() => goPage(1)} aria-label="الصفحة الأولى">⏮</button>
-        <button type="button" className={BAR} disabled={!doc || page <= 1} onClick={() => goPage(page - 1)} aria-label="الصفحة السابقة">◀</button>
-        <span>صفحة {doc ? page : 0} من {doc?.pages ?? 0}</span>
-        <button type="button" className={BAR} disabled={!doc || page >= (doc?.pages ?? 1)} onClick={() => goPage(page + 1)} aria-label="الصفحة التالية">▶</button>
-        <button type="button" className={BAR} disabled={!doc || page >= (doc?.pages ?? 1)} onClick={() => goPage(doc?.pages ?? 1)} aria-label="الصفحة الأخيرة">⏭</button>
-        <select aria-label="التكبير" className="h-7 rounded border border-border bg-background px-2" value={zoomChoice} onChange={(e) => setZoom(Number(e.target.value))}>
-          <option value={0}>الحجم الطبيعي</option>
-          {[0.5, 0.75, 1, 1.25, 1.5].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
-        </select>
-        {letterParties.length > 0 && <>
+      <ReportPagesView
+        title={report.title}
+        data={ran && ready ? data : null}
+        options={options}
+        from={period === "range" ? filters.fromDate || undefined : undefined}
+        to={period !== "none" ? filters.toDate || undefined : undefined}
+        subtitle={subtitle} footer={footer} look={look} font={font} mono={mono}
+        filters={ran ? <>{barFields}{ticks.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center">{ticks}</div>}</> : undefined}
+        busy={isFetching}
+        error={ran && error ? error.message : null}
+        placeholder={ran ? undefined : "اختر ضوابط التقرير ثم اضغط «تشغيل (F5)»."}
+        onOpenFilters={() => setOpen(true)}
+        onRefresh={() => void refetch()}
+        commands={letterParties.length > 0 && <>
           <span className="mx-2 h-5 border-r" />
           <select aria-label="الطرف" className="h-7 max-w-56 rounded border border-border bg-background px-2" value={letterKey} onChange={(e) => setLetterKey(e.target.value)}>
             <option value="">اختر الطرف</option>
             {letterParties.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
           </select>
-          <button type="button" className={BAR} disabled={!letterKey} onClick={() => { const [kind, id] = letterKey.split(":"); setLetter({ kind: kind as "customer" | "supplier", id: Number(id) }); }}>خطاب مصادقة</button>
+          <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5 disabled:opacity-40" disabled={!letterKey} onClick={() => { const [kind, id] = letterKey.split(":"); setLetter({ kind: kind as "customer" | "supplier", id: Number(id) }); }}>خطاب مصادقة</button>
         </>}
-      </div>
-      {letter && <DocumentPrintWindow doc={{ kind: letter.kind, id: letter.id, ...(filters.toDate ? { toDate: filters.toDate } : {}) }} onClose={() => setLetter(null)} />}
+      >
+        {letter && <DocumentPrintWindow doc={{ kind: letter.kind, id: letter.id, ...(filters.toDate ? { toDate: filters.toDate } : {}) }} onClose={() => setLetter(null)} />}
+      </ReportPagesView>
     </div>
   );
 }

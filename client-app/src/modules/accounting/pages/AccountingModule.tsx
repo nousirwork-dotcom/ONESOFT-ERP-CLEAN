@@ -78,7 +78,8 @@ import DocumentPrintWindow, { PrintSaved } from "@/shared/components/DocumentPri
 import { usePrintStamp } from "@/shared/components/usePrintStamp";
 import { footHtml, type PrintStamp } from "@/shared/lib/signatures";
 import { useCentralRecordNavigation } from "@/shared/hooks/useCentralRecordNavigation";
-import { UnpostedCheckbox } from "@/shared/components/ReportFilters";
+import { UnpostedCheckbox, UNPOSTED_LABEL } from "@/shared/components/ReportFilters";
+import { ReportPagesView, BarField, BarSelect, BarTick, BAR_CONTROL } from "@/shared/reportCenter/ReportPagesView";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar,
@@ -4151,6 +4152,7 @@ function TrialBalancePage({
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [tbMode,   setTbMode]   = useState<"full" | "simple">("full");
   const [showZero, setShowZero] = useState(false);
+  const [tbLevel, setTbLevel] = useState(0);
   const [fontSize, setFontSize] = useState<"s" | "m" | "l">("m");
   const [acctCard, setAcctCard] = useState<TBNode | null>(null);
   const [ledgerDlg, setLedgerDlg] = useState<{ accountId: number; code: string; name: string } | null>(null);
@@ -4229,270 +4231,85 @@ function TrialBalancePage({
   ];
   const NCOLS = tbMode === "full" ? 9 : 7;
 
+  // ─── The trial balance as printed pages, as every report: the filters over them, a click on an account opens its statement ───
+  const tbLevelOpen = useMemo(() => {
+    if (!tbLevel) return null;
+    const open = new Set<number>();
+    const go = (ns: TBNode[], depth: number) => { for (const n of ns) { if (depth < tbLevel - 1) { open.add(n.accountId); go(n.children, depth + 1); } } };
+    go(tree, 0); return open;
+  }, [tree, tbLevel]);
+  const allOpen = useMemo(() => { const open = new Set<number>(); const go = (ns: TBNode[]) => { for (const n of ns) { open.add(n.accountId); go(n.children); } }; go(tree); return open; }, [tree]);
+  const pageRows = useMemo(() => flattenTBTree(tree, tbLevelOpen ?? allOpen, search, showZero), [tree, tbLevelOpen, allOpen, search, showZero]);
+  const net = (d: number, c: number) => Math.round((d - c) * 100) / 100;
+  const tbData = useMemo(() => {
+    if (!tbQuery.data) return null;
+    const full = tbMode === "full";
+    const columns = [
+      { key: "code", label: "رقم الحساب" }, { key: "name", label: "اسم الحساب" },
+      ...(full ? [
+        { key: "openD", label: "رصيد أول المدة مدين", kind: "money" }, { key: "openC", label: "رصيد أول المدة دائن", kind: "money" },
+        { key: "moveD", label: "حركة الفترة مدين", kind: "money" }, { key: "moveC", label: "حركة الفترة دائن", kind: "money" },
+        { key: "closeD", label: "رصيد آخر المدة مدين", kind: "money" }, { key: "closeC", label: "رصيد آخر المدة دائن", kind: "money" },
+      ] : [
+        { key: "open", label: "رصيد أول المدة", kind: "money" }, { key: "moveD", label: "حركة مدين", kind: "money" },
+        { key: "moveC", label: "حركة دائن", kind: "money" }, { key: "close", label: "رصيد آخر المدة", kind: "money" },
+      ]),
+    ];
+    const line = (n: { aggOpenD: number; aggOpenC: number; aggMoveD: number; aggMoveC: number; aggCloseD: number; aggCloseC: number }) => ({
+      openD: n.aggOpenD, openC: n.aggOpenC, moveD: n.aggMoveD, moveC: n.aggMoveC, closeD: n.aggCloseD, closeC: n.aggCloseC,
+      open: net(n.aggOpenD, n.aggOpenC), close: net(n.aggCloseD, n.aggCloseC),
+    });
+    const rows = pageRows.map(({ node: n, depth }) => ({
+      code: n.code, name: `${"\u00a0\u00a0".repeat(depth)}${n.name}`, ...line(n),
+      _kind: n.isParent ? "bold" : undefined, _account: n.accountId, _code: n.code, _name: n.name,
+    }));
+    const total = { code: "", name: "الإجمالي", ...line({ aggOpenD: totals.openD, aggOpenC: totals.openC, aggMoveD: totals.moveD, aggMoveC: totals.moveC, aggCloseD: totals.closeD, aggCloseC: totals.closeC }) };
+    return { columns, rows, total };
+  }, [tbQuery.data, tbMode, pageRows, totals]);
+  const LEVEL_NAMES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"];
+  const branchName = branchId ? tbBranches.find((b) => b.id === branchId)?.name ?? "" : "كل الفروع";
+  const currencyName = shownCurrency ? tbCurrencies.find((c) => c.code === shownCurrency)?.nameAr ?? shownCurrency : tbCurrencies.find((c) => c.isBase)?.nameAr ?? "العملة الأساسية";
+  const tbOptions: Array<[string, string]> = [
+    ["من تاريخ", fromDate || "البداية"], ["إلى تاريخ", toDate || "اليوم"], ["الفرع", branchName],
+    ["مركز التكلفة", costCenterId ? costCentersQuery.data?.find((c) => c.id === costCenterId)?.name ?? "" : "الكل"],
+    ["العرض", tbMode === "full" ? "تفصيلي" : "مبسّط"], ["مستوى الحسابات", tbLevel ? `المستوى ${LEVEL_NAMES[tbLevel - 1]}` : "كل المستويات"],
+    ["العملة", currencyName], ["الحسابات الصفرية", showZero ? "تظهر" : "لا تظهر"], ["تضمين الحركات غير المرحلة", withSaved ? "نعم" : "لا"],
+    ...(search ? [["بحث", search] as [string, string]] : []),
+  ];
+  const pickPeriod = (p: string) => { if (p !== "custom") applyPeriod(p); };
   return (
-    <div dir="rtl" style={{ display: "flex", flexDirection: "column", height: "100%", fontFamily: "'Cairo', Tahoma, sans-serif", background: "#F9FAFB" }}>
-
-      {/* ══ شريط العنوان ══ */}
-      <div style={{ padding: "8px 14px", borderBottom: "1px solid #E5E7EB", background: "#fff", display: "flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: "rgba(64,107,147,0.12)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Scale style={{ width: 16, height: 16, color: "#406B93" }} />
-          </div>
-          <div>
-            <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827" }}>ميزان مراجعة الأستاذ العام</div>
-            <div style={{ fontSize: 10.5, color: "#9CA3AF" }}>
-              {tbQuery.isLoading ? "جاري التحميل..." : `${flatRows.length} حساب`}
-              {fromDate ? ` · ${fromDate}` : ""}
-              {toDate   ? ` — ${toDate}` : ""}
-            </div>
-          </div>
+    <ReportPagesView
+      title="ميزان مراجعة الأستاذ العام"
+      data={tbData}
+      options={tbOptions}
+      from={fromDate || undefined} to={toDate || undefined}
+      busy={tbQuery.isFetching}
+      error={tbQuery.error?.message ?? null}
+      onRefresh={() => void tbQuery.refetch()}
+      onRowClick={(row) => setLedgerDlg({ accountId: Number(row._account), code: String(row._code), name: String(row._name) })}
+      font={fontSize === "s" ? "small" : fontSize === "l" ? "large" : "normal"}
+      filters={<>
+        <BarSelect label="الفترة" value={period} onChange={pickPeriod} options={[{ value: "today", label: "اليوم" }, { value: "week", label: "الأسبوع" }, { value: "month", label: "الشهر" }, { value: "year", label: "السنة" }, { value: "custom", label: "مخصصة" }]} />
+        <BarField label="من تاريخ"><DateSegmentInput value={fromDate} onChange={(v) => { setFromDate(v); setPeriod("custom"); }} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarField label="إلى تاريخ"><DateSegmentInput value={toDate} onChange={(v) => { setToDate(v); setPeriod("custom"); }} standalone className="h-8 w-full text-sm" /></BarField>
+        <BarSelect label="الفرع" value={branchId ?? 0} onChange={(id) => { const v = Number(id) || undefined; setBranchId(v); setShownCurrency(tbBranches.find((b) => b.id === v)?.currency ?? ""); }} options={[{ value: 0, label: "كل الفروع (الميزان العام)" }, ...tbBranches.map((b) => ({ value: b.id, label: b.name }))]} wide />
+        <BarSelect label="مركز التكلفة" value={costCenterId ?? 0} onChange={(id) => setCostCenterId(Number(id) || undefined)} options={[{ value: 0, label: "كل مراكز التكلفة" }, ...(costCentersQuery.data ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
+        <BarSelect label="العرض" value={tbMode} onChange={(m) => setTbMode(m)} options={[{ value: "full" as const, label: "تفصيلي" }, { value: "simple" as const, label: "مبسّط" }]} />
+        <BarSelect label="مستوى الحسابات" value={tbLevel} onChange={(v) => setTbLevel(Number(v))} options={[{ value: 0, label: "كل المستويات" }, ...LEVEL_NAMES.map((n, i) => ({ value: i + 1, label: `المستوى ${n}` }))]} />
+        <BarSelect label="عملة العرض" value={shownCurrency} onChange={(v) => setShownCurrency(v)} options={[{ value: "", label: `${tbCurrencies.find((c) => c.isBase)?.nameAr ?? "العملة الأساسية"} (الأساسية)` }, ...tbCurrencies.filter((c) => !c.isBase && c.isActive).map((c) => ({ value: c.code, label: c.nameAr }))]} />
+        <BarSelect label="حجم الخط" value={fontSize} onChange={(v) => setFontSize(v)} options={[{ value: "s" as const, label: "صغير" }, { value: "m" as const, label: "طبيعي" }, { value: "l" as const, label: "كبير" }]} />
+        <BarField label="بحث"><input className={BAR_CONTROL} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بالاسم أو الكود..." /></BarField>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center">
+          <BarTick label={UNPOSTED_LABEL} checked={withSaved} onChange={setWithSaved} />
+          <BarTick label="إظهار الحسابات الصفرية" checked={showZero} onChange={setShowZero} hint="الحسابات التي عليها حركة ورصيدها آخر المدة صفر" />
         </div>
-        {/* اختيار الفرع يعرضه بعملته؛ ويمكن تغيير عملة العرض بعدها */}
-        <select aria-label="الفرع" value={branchId ?? ""} style={{ height: 28, fontSize: 12, border: "1px solid #D1D5DB", borderRadius: 6, padding: "0 6px", background: "#fff" }}
-          onChange={e => {
-            const id = Number(e.target.value) || undefined;
-            setBranchId(id);
-            setShownCurrency(tbBranches.find(b => b.id === id)?.currency ?? "");
-          }}>
-          <option value="">كل الفروع (الميزان العام)</option>
-          {tbBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-        <UnpostedCheckbox checked={withSaved} onChange={setWithSaved} className="text-xs" />
-        <select aria-label="عملة العرض" value={shownCurrency} style={{ height: 28, fontSize: 12, border: "1px solid #D1D5DB", borderRadius: 6, padding: "0 6px", background: "#fff" }}
-          onChange={e => setShownCurrency(e.target.value)}>
-          <option value="">{tbCurrencies.find(c => c.isBase)?.nameAr ?? "العملة الأساسية"} (الأساسية)</option>
-          {tbCurrencies.filter(c => !c.isBase && c.isActive).map(c => <option key={c.id} value={c.code}>{c.nameAr}</option>)}
-        </select>
-        <div style={{ display: "flex", borderRadius: 6, overflow: "hidden", border: "1px solid #D1D5DB" }}>
-          {(["full","simple"] as const).map(m => (
-            <button key={m} onClick={() => setTbMode(m)} style={{ padding: "3px 14px", fontSize: 13, cursor: "pointer", border: "none", background: tbMode === m ? "#406B93" : "#fff", color: tbMode === m ? "#fff" : "#6B7280", fontFamily: "'Cairo',Tahoma,sans-serif" }}>
-              {m === "full" ? "تفصيلي" : "مبسّط"}
-            </button>
-          ))}
-        </div>
-        <button onClick={() => openTBPrintPreview(getTBExportRows(), { openD: totals.openD, openC: totals.openC, moveD: totals.moveD, moveC: totals.moveC, closeD: totals.closeD, closeC: totals.closeC }, tbMode, tbCompanyName, tbUserName, fromDate, toDate, false)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 12px", border: "1px solid #D1D5DB", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 13, color: "#374151", fontFamily: "'Cairo',Tahoma,sans-serif" }}>
-          <Printer style={{ width: 13, height: 13 }} /> طباعة
-        </button>
-        <div style={{ position: "relative" }}>
-          <button onClick={() => setShowExportMenu(v => !v)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 12px", border: "1px solid #D1D5DB", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 13, color: "#374151", fontFamily: "'Cairo',Tahoma,sans-serif" }}>
-            <Download style={{ width: 13, height: 13 }} /> تصدير <ChevronDown style={{ width: 11, height: 11, marginRight: 2 }} />
-          </button>
-          {showExportMenu && (
-            <>
-              <div style={{ position: "fixed", inset: 0, zIndex: 49 }} onClick={() => setShowExportMenu(false)} />
-              <div style={{ position: "absolute", top: "110%", right: 0, zIndex: 50, background: "#fff", border: "1px solid #E5E7EB", borderRadius: 8, boxShadow: "0 4px 16px rgba(0,0,0,.12)", minWidth: 160, padding: "4px 0", fontFamily: "'Cairo',Tahoma,sans-serif" }}>
-                <button onClick={() => doTBExport("excel")} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#1A7A4A", textAlign: "right" }}>
-                  <span style={{ fontSize: 15 }}>📊</span> تصدير Excel
-                </button>
-                <button onClick={() => doTBExport("pdf")} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#C0392B", textAlign: "right" }}>
-                  <span style={{ fontSize: 15 }}>📄</span> تصدير PDF
-                </button>
-                <button onClick={() => doTBExport("word")} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#2563EB", textAlign: "right" }}>
-                  <span style={{ fontSize: 15 }}>📝</span> تصدير Word
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* ══ شريط الفلاتر ══ */}
-      <div style={{ padding: "8px 14px", borderBottom: "1px solid #E5E7EB", background: "#F3F7FB", flexShrink: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 13, color: "#6B7280" }}>الفترة:</span>
-          {PERIODS.map(p => (
-            <button key={p.id} onClick={() => applyPeriod(p.id)} style={{ padding: "3px 10px", fontSize: 13, borderRadius: 6, cursor: "pointer", border: `1px solid ${period === p.id ? "#406B93" : "#D1D5DB"}`, background: period === p.id ? "#E8F0F8" : "#fff", color: period === p.id ? "#406B93" : "#6B7280", fontFamily: "'Cairo',Tahoma,sans-serif", fontWeight: 600 }}>
-              {p.l}
-            </button>
-          ))}
-          <span style={{ fontSize: 13, color: "#9CA3AF" }}>أو مخصص:</span>
-          <span style={{ fontSize: 13, color: "#6B7280" }}>من</span>
-          <DateSegmentInput value={fromDate} onChange={v => { setFromDate(v); setPeriod("custom"); }} standalone style={{ padding: "3px 7px", border: `1px solid ${period === "custom" ? "#406B93" : "#D1D5DB"}`, borderRadius: 6, fontSize: 13 }} />
-          <span style={{ fontSize: 13, color: "#6B7280" }}>إلى</span>
-          <DateSegmentInput value={toDate} onChange={v => { setToDate(v); setPeriod("custom"); }} standalone style={{ padding: "3px 7px", border: `1px solid ${period === "custom" ? "#406B93" : "#D1D5DB"}`, borderRadius: 6, fontSize: 13 }} />
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <div style={{ position: "relative", flex: 1, minWidth: 180, maxWidth: 300 }}>
-            <Search style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", width: 13, height: 13, color: "#9CA3AF", pointerEvents: "none" }} />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث بالاسم أو الكود..." style={{ width: "100%", paddingRight: 28, paddingLeft: 8, paddingTop: 4, paddingBottom: 4, border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 13, background: "#fff" }} />
-          </div>
-          <select value={costCenterId?.toString() ?? ""} onChange={e => setCostCenterId(e.target.value ? parseInt(e.target.value) : undefined)} style={{ padding: "4px 8px", border: "1px solid #D1D5DB", borderRadius: 6, fontSize: 13, background: "#fff", color: "#374151", fontFamily: "'Cairo',Tahoma,sans-serif" }}>
-            <option value="">كل مراكز التكلفة</option>
-            {costCentersQuery.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <div style={{ display: "flex", gap: 4 }}>
-            <button onClick={expandAll}   style={{ padding: "3px 9px", border: "1px solid #D1D5DB", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 13, color: "#374151", fontFamily: "'Cairo',Tahoma,sans-serif" }}>+ فتح الكل</button>
-            <button onClick={collapseAll} style={{ padding: "3px 9px", border: "1px solid #D1D5DB", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 13, color: "#374151", fontFamily: "'Cairo',Tahoma,sans-serif" }}>− طي الكل</button>
-            <button
-              onClick={() => setShowZero(v => !v)}
-              style={{ padding: "3px 9px", border: `1px solid ${showZero ? "#406B93" : "#D1D5DB"}`, borderRadius: 6, background: showZero ? "#E8F0F8" : "#fff", cursor: "pointer", fontSize: 13, color: showZero ? "#406B93" : "#6B7280", fontFamily: "'Cairo',Tahoma,sans-serif", fontWeight: showZero ? 600 : 400 }}
-              title={showZero ? "يظهر الآن: الحسابات التي عليها حركة ورصيدها آخر المدة = صفر — اضغط للإخفاء" : "اضغط لإظهار الحسابات التي عليها حركة ورصيدها آخر المدة صفر"}
-            >
-              {showZero ? "✓ ذات الرصيد الصفري" : "ذات الرصيد الصفري"}
-            </button>
-          </div>
-          <div style={{ display: "flex", borderRadius: 6, overflow: "hidden", border: "1px solid #D1D5DB" }} title="حجم الخط">
-            {(["s","m","l"] as const).map(sz => (
-              <button key={sz} onClick={() => setFontSize(sz)} style={{ padding: "3px 9px", fontSize: sz === "s" ? 12 : sz === "m" ? 14 : 16, cursor: "pointer", border: "none", background: fontSize === sz ? "#406B93" : "#fff", color: fontSize === sz ? "#fff" : "#6B7280", fontFamily: "'Cairo',Tahoma,sans-serif", fontWeight: 600, lineHeight: 1 }}>
-                {sz === "s" ? "ص" : sz === "m" ? "م" : "ك"}
-              </button>
-            ))}
-          </div>
-          <button onClick={() => tbQuery.refetch()} style={{ width: 28, height: 28, border: "1px solid #D1D5DB", borderRadius: 6, background: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "#6B7280" }} title="تحديث">
-            <RefreshCw style={{ width: 12, height: 12 }} />
-          </button>
-        </div>
-      </div>
-
-      {/* ══ الجدول ══ */}
-      <div style={{ flex: 1, overflowY: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: fsBase }}>
-          <thead>
-            <tr style={{ background: "var(--tone-E8E4DA)", color: "#1E2A1A", position: "sticky", top: 0, zIndex: 3, borderBottom: "1px solid var(--tone-C8C3B8)" }}>
-              <th style={{ width: 28, padding: "7px 4px" }}></th>
-              <th style={{ padding: "7px 10px", textAlign: "right", fontWeight: 600, width: 90, whiteSpace: "nowrap" }}>كود</th>
-              <th style={{ padding: "7px 10px", textAlign: "right", fontWeight: 600 }}>اسم الحساب</th>
-              {tbMode === "full" ? (
-                <>
-                  <th colSpan={2} style={{ padding: "7px 10px", textAlign: "center", fontSize: 15, borderRight: "1px solid #6B7280", borderLeft: "1px solid #6B7280" }}>رصيد أول المدة</th>
-                  <th colSpan={2} style={{ padding: "7px 10px", textAlign: "center", fontSize: 15, borderLeft: "1px solid #6B7280" }}>الحركة</th>
-                  <th colSpan={2} style={{ padding: "7px 10px", textAlign: "center", fontSize: 15 }}>رصيد آخر المدة</th>
-                </>
-              ) : (
-                <>
-                  <th style={{ padding: "7px 10px", textAlign: "center", fontSize: 15, whiteSpace: "nowrap" }}>رصيد أول المدة</th>
-                  <th style={{ padding: "7px 10px", textAlign: "center", fontSize: 15, whiteSpace: "nowrap" }}>حركة مدين</th>
-                  <th style={{ padding: "7px 10px", textAlign: "center", fontSize: 15, whiteSpace: "nowrap" }}>حركة دائن</th>
-                  <th style={{ padding: "7px 10px", textAlign: "center", fontSize: 15, whiteSpace: "nowrap" }}>رصيد آخر المدة</th>
-                </>
-              )}
-            </tr>
-            {tbMode === "full" && (
-              <tr style={{ background: "var(--tone-F0EDE6)", color: "#3A3228", position: "sticky", top: 38, zIndex: 3, borderBottom: "1px solid var(--tone-C8C3B8)" }}>
-                <th colSpan={3}></th>
-                <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15 }}>مدين</th>
-                <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15, borderLeft: "1px solid #9CA3AF" }}>دائن</th>
-                <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15 }}>مدين</th>
-                <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15, borderLeft: "1px solid #9CA3AF" }}>دائن</th>
-                <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15 }}>مدين</th>
-                <th style={{ padding: "3px 10px", textAlign: "center", fontSize: 15 }}>دائن</th>
-              </tr>
-            )}
-          </thead>
-          <tbody>
-            {tbQuery.isLoading ? (
-              <tr><td colSpan={NCOLS} style={{ textAlign: "center", padding: 48, color: "#9CA3AF", fontSize: 12 }}>جاري تحميل البيانات...</td></tr>
-            ) : flatRows.length === 0 ? (
-              <tr><td colSpan={NCOLS} style={{ textAlign: "center", padding: 48, color: "#9CA3AF", fontSize: 12 }}>
-                {search ? "لا توجد حسابات تطابق البحث" : "لا توجد بيانات للفترة المحددة — أضف قيوداً مرحّلة"}
-              </td></tr>
-            ) : flatRows.map(({ node: n, depth, hasChildren }, rowIdx) => {
-              const bg    = depth === 0 ? "var(--tone-E8E4DA)" : depth === 1 ? "var(--tone-F0EDE6)" : rowIdx % 2 === 0 ? "#fff" : "var(--tone-E8E4DA)";
-              const fw    = depth === 0 ? 700 : depth === 1 ? 700 : 600;
-              const fs    = depth === 0 ? fsBase + 1 : fsBase;
-              const indent = depth * 18;
-              const hasData     = n.aggMoveD > 0 || n.aggMoveC > 0 || n.aggOpenD > 0 || n.aggOpenC > 0;
-              const hasClose    = n.aggCloseD > 0 || n.aggCloseC > 0;
-              const isLeaf      = !hasChildren;
-              const canDrill    = isLeaf && hasData;
-              const canDrillCl  = isLeaf && hasClose;
-              const openDlg     = () => { if (isLeaf) setLedgerDlg({ accountId: n.accountId, code: n.code, name: n.name }); };
-              const numCellStyle = (active: boolean, extra?: CSSProperties): CSSProperties => ({
-                padding: "5px 10px", textAlign: "center",
-                cursor: active ? "pointer" : "default",
-                transition: "background 0.1s",
-                ...extra,
-              });
-              const numSpan = (value: number, color: string, active: boolean, bold = false) =>
-                value === 0 ? <span style={{ color: "#9CA3AF" }}>—</span> : (
-                  <span style={{
-                    color,
-                    fontWeight: bold ? 700 : fw,
-                    fontSize: fs,
-                    textDecoration: active ? "underline dotted" : "none",
-                    transition: "color 0.15s",
-                  }}
-                    onMouseEnter={e => { if (active) (e.currentTarget as HTMLElement).style.color = "#406B93"; }}
-                    onMouseLeave={e => { if (active) (e.currentTarget as HTMLElement).style.color = color; }}
-                  >{fmtN(value)}</span>
-                );
-              return (
-                <tr key={n.accountId}
-                  style={{ background: bg, borderBottom: `1px solid ${depth === 0 ? "#D1D5DB" : "#F3F4F6"}` }}
-                  onMouseEnter={e => (e.currentTarget.style.background = "var(--tone-D8D4CA)")}
-                  onMouseLeave={e => (e.currentTarget.style.background = bg)}
-                >
-                  <td style={{ padding: "5px 4px", textAlign: "center" }}>
-                    {hasChildren && (
-                      <button onClick={() => toggle(n.accountId)} style={{ background: "none", border: "none", cursor: "pointer", color: "#6B7280", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto", padding: 2 }}>
-                        {expanded.has(n.accountId) ? <ChevronDown style={{ width: 13, height: 13 }} /> : <ChevronRight style={{ width: 13, height: 13 }} />}
-                      </button>
-                    )}
-                  </td>
-                  <td style={{ padding: "5px 8px", fontFamily: "monospace", fontWeight: fw, fontSize: fs, paddingRight: 8 + indent }}>
-                    <span onClick={() => setAcctCard(n)} style={{ color: "#406B93", cursor: "pointer" }} title="كارت الحساب">{n.code}</span>
-                  </td>
-                  <td style={{ padding: "5px 8px", fontWeight: fw, fontSize: fs, color: depth === 0 ? "#1E3A5F" : "#374151" }}>
-                    <span onClick={() => setAcctCard(n)} style={{ cursor: "pointer" }} title="كارت الحساب">{n.name}</span>
-                  </td>
-                  {tbMode === "full" ? (
-                    <>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill)} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggOpenD, D, canDrill)}</td>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill, { borderLeft: "1px solid #E5E7EB" })} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggOpenC, C, canDrill)}</td>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill)} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggMoveD, D, canDrill)}</td>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill, { borderLeft: "1px solid #E5E7EB" })} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggMoveC, C, canDrill)}</td>
-                      <td onClick={canDrillCl ? openDlg : undefined} style={numCellStyle(canDrillCl)} title={canDrillCl ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggCloseD, D, canDrillCl, true)}</td>
-                      <td onClick={canDrillCl ? openDlg : undefined} style={numCellStyle(canDrillCl)} title={canDrillCl ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggCloseC, C, canDrillCl, true)}</td>
-                    </>
-                  ) : (
-                    <>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill)} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>
-                        {n.aggOpenD > n.aggOpenC
-                          ? <span style={{ color: D, fontWeight: fw, fontSize: fs, textDecoration: canDrill ? "underline dotted" : "none" }}>{fmtN(n.aggOpenD - n.aggOpenC)}</span>
-                          : n.aggOpenC > n.aggOpenD
-                            ? <span style={{ color: C, fontWeight: fw, fontSize: fs, textDecoration: canDrill ? "underline dotted" : "none" }}>({fmtN(n.aggOpenC - n.aggOpenD)})</span>
-                            : <span style={{ color: "#9CA3AF" }}>—</span>}
-                      </td>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill)} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggMoveD, D, canDrill)}</td>
-                      <td onClick={canDrill ? openDlg : undefined} style={numCellStyle(canDrill)} title={canDrill ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>{numSpan(n.aggMoveC, C, canDrill)}</td>
-                      <td onClick={canDrillCl ? openDlg : undefined} style={numCellStyle(canDrillCl)} title={canDrillCl ? "انقر لفتح كشف الحساب" : !isLeaf ? "حساب تجميعي" : ""}>
-                        {n.aggCloseD > 0
-                          ? <span style={{ color: D, fontWeight: 700, fontSize: fs, textDecoration: canDrillCl ? "underline dotted" : "none" }}>{fmtN(n.aggCloseD)}</span>
-                          : n.aggCloseC > 0
-                            ? <span style={{ color: C, fontWeight: 700, fontSize: fs, textDecoration: canDrillCl ? "underline dotted" : "none" }}>({fmtN(n.aggCloseC)})</span>
-                            : <span style={{ color: "#9CA3AF" }}>—</span>}
-                      </td>
-                    </>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr style={{ background: "var(--tone-E8E4DA)", color: "#1E2A1A", position: "sticky", bottom: 0, zIndex: 2, borderTop: "1px solid var(--tone-C8C3B8)", fontWeight: 700 }}>
-              <td colSpan={3} style={{ padding: "7px 12px", fontWeight: 700, fontSize: 12 }}>الإجمالي الكلي</td>
-              {tbMode === "full" ? (
-                <>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#C0392B", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.openD)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#1A7A4A", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.openC)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#C0392B", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.moveD)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#1A7A4A", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.moveC)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#C0392B", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.closeD)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#1A7A4A", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.closeC)}</td>
-                </>
-              ) : (
-                <>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#9CA3AF" }}>—</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#C0392B", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.moveD)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#1A7A4A", fontWeight: 700, fontSize: 12 }}>{fmtN(totals.moveC)}</td>
-                  <td style={{ padding: "7px 10px", textAlign: "center", color: "#9CA3AF" }}>—</td>
-                </>
-              )}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-
+      </>}
+      commands={<>
+        <span className="mx-2 h-5 border-r" />
+        <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5" onClick={() => doTBExport("excel")}>تصدير Excel</button>
+        <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5" onClick={() => doTBExport("word")}>تصدير Word</button>
+      </>}
+    >
       {/* ══ كارت الحساب ══ */}
       <Dialog open={!!acctCard} onOpenChange={() => setAcctCard(null)}>
         <DialogContent className="max-w-md" dir="rtl">
@@ -4599,7 +4416,7 @@ function TrialBalancePage({
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </ReportPagesView>
   );
 }
 
