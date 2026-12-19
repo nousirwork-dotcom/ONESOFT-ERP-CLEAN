@@ -49,6 +49,10 @@ const input = z.object({
   groupBy: z.string().max(30).optional(),
   display: z.string().max(30).optional(),
   partyId: z.number().int().positive().optional(),
+  /** «مصدر المبيعات»: all, ordinary sales invoices, or the till's (point of sale). */
+  source: z.enum(['all', 'sale', 'pos']).optional(),
+  /** «المستخدم / مندوب البيع»: the seller, else the user who saved the invoice. */
+  userId: z.number().int().positive().optional(),
   productId: z.number().int().positive().optional(),
   accountId: z.number().int().positive().optional(),
   level: z.number().int().min(1).max(9).optional(),
@@ -139,6 +143,16 @@ function grouped(rows: Row[], keyOf: ((row: Row) => string) | null, labelKey: st
 
 /* ─── Sales ─────────────────────────────────────────────────────────────────── */
 
+/**
+ * The source and seller filters of the sales reports. A till sale is an invoice a
+ * point-of-sale order made (pos_orders.invoice_id); its return, one made from it.
+ */
+function salesFilters(i: Input) {
+  const pos = sql`(EXISTS (SELECT 1 FROM pos_orders po WHERE po.invoice_id = s.id) OR EXISTS (SELECT 1 FROM pos_orders po WHERE po.invoice_id = s.ref_invoice_id))`;
+  return sql`${i.source === 'pos' ? sql`AND ${pos}` : i.source === 'sale' ? sql`AND NOT ${pos}` : sql``}
+    ${i.userId ? sql`AND COALESCE(s.seller_user_id, s.user_id) = ${i.userId}` : sql``}`;
+}
+
 const SALES_DIMENSIONS: Record<string, string> = {
   none: 'الإجمالي', customer: 'العميل', user: 'المستخدم', product: 'الصنف', group: 'مجموعة الصنف', branch: 'الفرع / المخزن',
   book: 'دفتر المبيعات', document: 'المستند', day: 'اليوم', month: 'الشهر',
@@ -164,7 +178,7 @@ async function salesLines(orgId: number, i: Input, scope: number[] | null, types
     LEFT JOIN product_groups g ON g.id = p.group_id
     WHERE s.org_id = ${orgId} AND s.status NOT IN ('draft', 'cancelled')
       AND s.invoice_type::text IN (${sql.join(types.map((t) => sql`${t}`), sql`, `)})
-      AND (s.is_posted OR ${i.includeUnposted})
+      AND (s.is_posted OR ${i.includeUnposted}) ${salesFilters(i)}
       AND ${period(sql`s.invoice_date`, i.fromDate, i.toDate)}
       AND ${inScope(sql`s.warehouse_id`, scope)}
       ${i.partyId ? sql`AND s.customer_id = ${i.partyId}` : sql``}
@@ -226,8 +240,9 @@ async function salesDocuments(orgId: number, i: Input, scope: number[] | null): 
            COALESCE(s.base_rate, 1) * s.total AS gross
     FROM sales_invoices s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN warehouses w ON w.id = s.warehouse_id
     WHERE s.org_id = ${orgId} AND s.status NOT IN ('draft', 'cancelled') AND s.invoice_type IN ('sale', 'return')
-      AND (s.is_posted OR ${i.includeUnposted}) ${i.display === 'unposted' ? sql`AND NOT s.is_posted` : sql``}
+      AND (s.is_posted OR ${i.includeUnposted}) ${i.display === 'unposted' ? sql`AND NOT s.is_posted` : sql``} ${salesFilters(i)}
       AND ${period(sql`s.invoice_date`, i.fromDate, i.toDate)} AND ${inScope(sql`s.warehouse_id`, scope)}
+      ${i.partyId ? sql`AND s.customer_id = ${i.partyId}` : sql``}
     ORDER BY s.invoice_date, s.id
   `));
   const rows: Row[] = docs.map((d, n) => {
@@ -1055,18 +1070,19 @@ export const reportCenterRouter = router({
   lookups: protectedProcedure.query(async ({ ctx }) => {
     const orgId = ctx.user.orgId;
     const scope = await scopeOf(ctx.user);
-    const [warehouses, customers, suppliers, products, accounts] = await Promise.all([
+    const [warehouses, customers, suppliers, products, accounts, users] = await Promise.all([
       db.execute(sql`SELECT id, name FROM warehouses WHERE org_id = ${orgId} AND ${inScope(sql`id`, scope)} ORDER BY id`),
       db.execute(sql`SELECT id, code, name FROM customers WHERE org_id = ${orgId} ORDER BY code NULLS LAST, name`),
       db.execute(sql`SELECT id, code, name FROM suppliers WHERE org_id = ${orgId} ORDER BY code NULLS LAST, name`),
       db.execute(sql`SELECT id, code, name FROM products WHERE org_id = ${orgId} AND COALESCE(item_type, '') <> 'service' ORDER BY code NULLS LAST, name`),
       db.execute(sql`SELECT id, code, name FROM chart_of_accounts WHERE org_id = ${orgId} ORDER BY code`),
+      db.execute(sql`SELECT id, code, name FROM users WHERE org_id = ${orgId} AND is_active ORDER BY name`),
     ]);
     const { hidden } = await limitsFor(ctx.user);
     const list = (r: unknown) => rowsOf(r).map((x) => ({ id: num(x.id), code: text(x.code), name: text(x.name) }));
     return {
       warehouses: list(warehouses), customers: list(customers), suppliers: list(suppliers),
-      products: list(products).filter((p) => !hidden.has(p.id)), accounts: list(accounts),
+      products: list(products).filter((p) => !hidden.has(p.id)), accounts: list(accounts), users: list(users),
     };
   }),
 });

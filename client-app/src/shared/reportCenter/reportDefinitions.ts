@@ -22,6 +22,8 @@ export type Report = {
   sort?: Option[];
   level?: boolean;
   minAmount?: boolean;
+  /** «مصدر المبيعات» (الكل / المبيعات العادية / نقطة البيع) and «المستخدم / مندوب البيع». */
+  sales?: boolean;
 };
 
 /** A flag whose key starts with "no" is shown checked when it is off: «يشمل مردودات المبيعات» checked = no "noReturns". */
@@ -34,10 +36,10 @@ const PROFIT_SORT = opt([["sales", "صافي المبيعات"], ["cost", "صا�
 
 export const REPORTS: Report[] = [
   // ─── المبيعات ───
-  { id: "sales-summary", title: "تقرير المبيعات العام", path: "/sales/rc/sales-summary", groupBy: SALES_GROUPS, flags: opt([["noReturns", "يشمل مردودات المبيعات"]]), party: "customer" },
-  { id: "sales-documents", title: "تقرير المبيعات حسب المستند", path: "/sales/rc/sales-documents", display: opt([["all", "الكل"], ["unposted", "غير المرحّل فقط"]]) },
-  { id: "item-profitability", title: "تقرير المبيعات - ربحية الأصناف", path: "/sales/rc/item-profitability", groupBy: opt([["none", "بدون تجميع"], ["group", "مجموعة الصنف"]]), sort: [{ value: "name", label: "اسم الصنف" }, ...PROFIT_SORT], party: "customer" },
-  { id: "invoice-profitability", title: "تقرير المبيعات - ربحية الفواتير", path: "/sales/rc/invoice-profitability", groupBy: opt([["none", "بدون تجميع"], ["customer", "العميل"], ["user", "المستخدم / مندوب البيع"], ["branch", "الفرع"], ["book", "دفتر المبيعات"], ["day", "اليوم"], ["month", "الشهر"]]), flags: opt([["items", "عرض تفاصيل الأصناف"]]), sort: [{ value: "number", label: "رقم الفاتورة" }, { value: "day", label: "تاريخ الفاتورة" }, { value: "customer", label: "العميل" }, ...PROFIT_SORT], party: "customer" },
+  { id: "sales-summary", title: "تقرير المبيعات العام", path: "/sales/rc/sales-summary", sales: true, groupBy: SALES_GROUPS, flags: opt([["noReturns", "يشمل مردودات المبيعات"]]), party: "customer" },
+  { id: "sales-documents", title: "تقرير المبيعات حسب المستند", path: "/sales/rc/sales-documents", sales: true, party: "customer", display: opt([["all", "الكل"], ["unposted", "غير المرحّل فقط"]]) },
+  { id: "item-profitability", title: "تقرير المبيعات - ربحية الأصناف", path: "/sales/rc/item-profitability", sales: true, groupBy: opt([["none", "بدون تجميع"], ["group", "مجموعة الصنف"]]), sort: [{ value: "name", label: "اسم الصنف" }, ...PROFIT_SORT], party: "customer" },
+  { id: "invoice-profitability", title: "تقرير المبيعات - ربحية الفواتير", path: "/sales/rc/invoice-profitability", sales: true, groupBy: opt([["none", "بدون تجميع"], ["customer", "العميل"], ["user", "المستخدم / مندوب البيع"], ["branch", "الفرع"], ["book", "دفتر المبيعات"], ["day", "اليوم"], ["month", "الشهر"]]), flags: opt([["items", "عرض تفاصيل الأصناف"]]), sort: [{ value: "number", label: "رقم الفاتورة" }, { value: "day", label: "تاريخ الفاتورة" }, { value: "customer", label: "العميل" }, ...PROFIT_SORT], party: "customer" },
   { id: "uninvoiced-orders", title: "أوامر البيع غير المفوترة", path: "/sales/rc/uninvoiced-orders" },
   { id: "delivery-gaps", title: "فروق التسليم والفوترة", path: "/sales/rc/delivery-gaps", display: opt([["all", "الكل"], ["invoiced_not_delivered", "مفوترة أكثر من المسلّمة"], ["delivered_not_invoiced", "مسلّمة أكثر من المفوترة"]]), flags: opt([["services", "تشمل الخدمات"]]) },
   { id: "customer-trial-balance", title: "ميزان مراجعة للعملاء", path: "/sales/rc/customer-trial-balance", display: PARTY_DISPLAY },

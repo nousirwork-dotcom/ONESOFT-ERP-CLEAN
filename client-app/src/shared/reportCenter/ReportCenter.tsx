@@ -49,6 +49,8 @@ function ReportScreen({ report }: { report: Report }) {
   const [accountId, setAccountId] = useState<number | null>(null);
   const [level, setLevel] = useState<number | null>(null);
   const [minAmount, setMinAmount] = useState("");
+  const [source, setSource] = useState<"all" | "sale" | "pos">("all");
+  const [userId, setUserId] = useState<number | null>(null);
   const [letter, setLetter] = useState<{ kind: "customer" | "supplier"; id: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const { data: lists } = trpc.reportCenter.lookups.useQuery(undefined, { staleTime: 60_000 });
@@ -72,6 +74,7 @@ function ReportScreen({ report }: { report: Report }) {
     ...(groupBy ? { groupBy } : {}), ...(display ? { display } : {}), flags,
     ...(sortBy ? { sortBy, sortDesc } : {}),
     ...(partyId ? { partyId } : {}), ...(productId ? { productId } : {}), ...(accountId ? { accountId } : {}),
+    ...(report.sales && source !== "all" ? { source } : {}), ...(report.sales && userId ? { userId } : {}),
     ...(level ? { level } : {}), ...(minAmount && Number(minAmount) > 0 ? { minAmount: Number(minAmount) } : {}),
   };
   const ready = picked !== null;
@@ -149,7 +152,7 @@ function ReportScreen({ report }: { report: Report }) {
   const displayLabel = report.id === "balance-confirmation" ? "الأطراف" : report.id === "delivery-gaps" ? "نوع الفرق" : "العرض";
 
   if (view === "filters") {
-    const hasFilter = report.party || report.product || report.account || report.minAmount;
+    const hasFilter = report.party || report.product || report.account || report.minAmount || report.sales;
     const hasView = report.groupBy || report.sort || report.level || otherFlags.length || (report.display && !statusDisplay);
     return (
       <div ref={box} className="flex h-full flex-col gap-3 overflow-auto p-4 text-xs" dir="rtl" style={{ fontFamily: "'Cairo', Tahoma, Arial, sans-serif" }}>
@@ -171,9 +174,19 @@ function ReportScreen({ report }: { report: Report }) {
               {returnsFlags.map(flag)}
             </Card>
           )}
+          {report.sales && (
+            <Card title="مصدر المبيعات" note="مبيعات نقطة البيع هي الفواتير التي أصدرتها شاشة نقطة البيع ومردوداتها.">
+              <div role="radiogroup" aria-label="مصدر المبيعات" className="flex flex-wrap gap-4">
+                {([["all", "الكل"], ["sale", "المبيعات العادية"], ["pos", "نقطة البيع"]] as const).map(([value, label]) => (
+                  <label key={value} className="inline-flex cursor-pointer items-center gap-1.5"><input type="radio" name={`source-${report.id}`} checked={source === value} onChange={() => setSource(value)} /> {label}</label>
+                ))}
+              </div>
+            </Card>
+          )}
           {hasFilter && (
             <Card title="التصفية">
               {report.party && picker(partyLabel, partyId, parties, setPartyId, report.pick !== "party")}
+              {report.sales && picker("المستخدم / مندوب البيع", userId, lists?.users, setUserId, true)}
               {report.product && picker("الصنف", productId, lists?.products, setProductId, false)}
               {report.account && picker("الحساب", accountId, lists?.accounts, setAccountId, false)}
               {report.minAmount && <label className="flex items-center gap-2"><span className="w-28 shrink-0">أقل رصيد</span><input type="number" min={0} className={`${FIELD} w-40`} value={minAmount} onChange={(e) => setMinAmount(e.target.value)} /></label>}
@@ -214,6 +227,8 @@ function ReportScreen({ report }: { report: Report }) {
         onRun={run} onPrint={data?.rows.length ? print : undefined} busy={isFetching}>
         {branch && <span className="inline-flex flex-wrap items-center gap-3">{branchPickers}</span>}
         {report.party && picker(partyLabel, partyId, parties, setPartyId, report.pick !== "party")}
+        {report.sales && select("مصدر المبيعات", source, [{ value: "all", label: "الكل" }, { value: "sale", label: "المبيعات العادية" }, { value: "pos", label: "نقطة البيع" }], (v) => setSource(v as typeof source))}
+        {report.sales && picker("المستخدم / مندوب البيع", userId, lists?.users, setUserId, true)}
         {report.product && picker("الصنف", productId, lists?.products, setProductId, false)}
         {report.account && picker("الحساب", accountId, lists?.accounts, setAccountId, false)}
         {report.groupBy && select(report.id === "purchase-reconciliation" ? "التفصيل" : "تجميع حسب", groupBy, report.groupBy, setGroupBy)}
