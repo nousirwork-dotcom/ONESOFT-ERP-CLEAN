@@ -49,6 +49,8 @@ export const warehousesRouter = router({
       salesAccount1Id:    z.number().optional(),
       allowedUserId:      z.number().optional(),
       allowedUserGroup:   z.string().optional(),
+      /** «استلام التحويلات بموافقة» (0185). */
+      receiveApproval:    z.boolean().optional(),
       copyFromWarehouseId:z.number().optional(),
       /** «فتح دفاتر الفرع»: the books chosen on the screen, copied from copyFromWarehouseId's. */
       books:              z.array(chosenBook).max(300).optional(),
@@ -93,6 +95,8 @@ export const warehousesRouter = router({
       salesAccount1Id:    z.number().optional(),
       allowedUserId:      z.number().optional(),
       allowedUserGroup:   z.string().optional(),
+      /** «استلام التحويلات بموافقة» (0185). */
+      receiveApproval:    z.boolean().optional(),
       copyFromWarehouseId:z.number().optional(),
     }))
     .mutation(async ({ ctx, input }) => {

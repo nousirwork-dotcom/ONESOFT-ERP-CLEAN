@@ -12,6 +12,7 @@ import { assertFiscalDay } from '../services/fiscalYears.js';
 import { hidesCost, inBranches } from '../lib/permissions.js';
 import { removeStockVoucherEffects, saveStockVoucherEffects } from '../services/stockVoucherPosting.js';
 import { documentDelivery, saveVoucherFromDocument } from '../services/documentStock.js';
+import { acceptTransfer, incomingTransfers, receiptStatusFor, rejectTransfer, transferDetails, waitingCount } from '../services/transferReceipt.js';
 
 import { categoryOf, systemBookIds } from '../../../client-app/src/shared/lib/bookCategories.js';
 
@@ -255,6 +256,9 @@ export const stockVouchersRouter = router({
           voucherNumber,
           totalCost,
           status: 'confirmed',
+          // Into a warehouse that receives by approval, every save (an edit too) waits for it again.
+          receiptStatus: await receiptStatusFor(tx, ctx.user.orgId, rest.type, rest.toWarehouseId),
+          receiptDecidedBy: null, receiptDecidedName: null, receiptDecidedAt: null, receiptReason: null,
         };
         const [v] = replaced
           ? await tx.update(stockVouchers).set(values).where(eq(stockVouchers.id, replaced.id)).returning()
@@ -296,6 +300,41 @@ export const stockVouchersRouter = router({
       try { saved = await db.transaction((tx) => saveVoucherFromDocument(tx, ctx.user, input)); }
       catch (error) { throw new TRPCError({ code: 'BAD_REQUEST', message: (error as Error).message }); }
       return { id: saved.id, voucherNumber: saved.voucherNumber, ...(await postAfterSave(ctx.user, 'stock', saved.id)) };
+    }),
+
+  /** «الموافقة على سندات التحويل» (0185): transfers into warehouses that receive by approval. */
+  incoming: protectedProcedure
+    .input(z.object({ view: z.enum(['waiting', 'decided', 'sent']) }))
+    .query(async ({ ctx, input }) => {
+      const rows = await incomingTransfers(ctx.user, input.view);
+      const hide = await hidesCost(ctx.user);
+      return rows.map((row) => ({ ...row, value: hide ? null : row.value }));
+    }),
+
+  incomingCount: protectedProcedure.query(async ({ ctx }) => ({ waiting: await waitingCount(ctx.user) })),
+
+  incomingDetails: protectedProcedure
+    .input(z.object({ id: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const found = await transferDetails(ctx.user, input.id);
+      if (!await hidesCost(ctx.user)) return found;
+      return { ...found, value: null, items: found.items.map((item) => ({ ...item, unitCost: null, totalCost: null })) };
+    }),
+
+  /** Accepted whole: the quantity comes into the receiving warehouse, then the voucher posts by its rules. */
+  acceptIncoming: protectedProcedure
+    .input(z.object({ id: z.number().int().positive(), seen: z.array(z.number().int()).min(1), note: z.string().trim().max(500).default('') }))
+    .mutation(async ({ ctx, input }) => {
+      await db.transaction((tx) => acceptTransfer(tx, ctx.user, input.id, input.seen, input.note || null));
+      const posting = await postAfterSave(ctx.user, 'stock', input.id);
+      return { isPosted: posting.isPosted, note: posting.postingError ?? null };
+    }),
+
+  rejectIncoming: protectedProcedure
+    .input(z.object({ id: z.number().int().positive(), seen: z.array(z.number().int()).min(1), reason: z.string().trim().min(1, 'اكتب سبب الرفض').max(500) }))
+    .mutation(async ({ ctx, input }) => {
+      await db.transaction((tx) => rejectTransfer(tx, ctx.user, input.id, input.seen, input.reason));
+      return { success: true };
     }),
 
   post: protectedProcedure

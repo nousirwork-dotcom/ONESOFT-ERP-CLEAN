@@ -2,7 +2,7 @@
   "version": "1.0.52",
   "build": "20261218.001",
   "releaseDate": "2026-12-18",
-  "schemaVersion": "0184_stock_at_voucher",
+  "schemaVersion": "0185_transfer_receipt_approval",
   "product": "OneSoft ERP",
   "channel": "stable"
 }

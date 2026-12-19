@@ -1289,6 +1289,13 @@
       "when": 1788075600000,
       "tag": "0184_stock_at_voucher",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1788162000000,
+      "tag": "0185_transfer_receipt_approval",
+      "breakpoints": true
     }
   ]
 }

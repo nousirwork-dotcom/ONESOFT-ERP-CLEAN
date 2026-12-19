@@ -64,6 +64,9 @@ export async function moveQuantity(tx: DbClient, orgId: number, productId: numbe
 /** Records a just-saved voucher's live effect. */
 export async function saveStockVoucherEffects(tx: DbClient, voucher: Voucher, items: VoucherItem[]) {
   if (voucher.type === 'revaluation') return;
+  // A transfer the receiving warehouse rejected moves nothing; one waiting for it (0185) only leaves the sending warehouse.
+  if (voucher.receiptStatus === 'rejected') return;
+  const arrives = voucher.type === 'transfer' && voucher.receiptStatus !== 'pending';
   const totals = new Map<number, { quantity: number; value: number }>();
   for (const item of items) {
     if (!item.productId) continue;
@@ -81,7 +84,7 @@ export async function saveStockVoucherEffects(tx: DbClient, voucher: Voucher, it
     } else {
       const cost = await averageCostForPosting(tx, { orgId: voucher.orgId, productId, warehouseId: source });
       moves.push([source, -total.quantity, cost]);
-      if (voucher.type === 'transfer') moves.push([voucher.toWarehouseId!, total.quantity, cost]);
+      if (arrives) moves.push([voucher.toWarehouseId!, total.quantity, cost]);
     }
     for (const [warehouseId, quantity, unitCost] of moves) {
       await moveQuantity(tx, voucher.orgId, productId, warehouseId, quantity, unitCost);

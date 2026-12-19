@@ -15,6 +15,7 @@ import {
   postManualEntry, postPaymentVoucher, postReceiptVoucher, unpostManualEntry, unpostPaymentVoucher, unpostReceiptVoucher,
 } from './financialPosting.js';
 import { salesPendingSourceType } from './bookLinks.js';
+import { assertReceived, awaitsReceipt } from './transferReceipt.js';
 
 /**
  * The posting engine: the only way documents get posted or unposted.
@@ -319,6 +320,7 @@ async function checkPost(
     throw new Error('هذا النوع يُرحَّل من مركز الترحيل فقط حسب قواعد الترحيل');
   }
   await assertNotHeld(client, orgId, table, id);
+  if (table === 'stock') await assertReceived(client, orgId, id);
   const hold = await postingHold(client, orgId, table, id);
   if (hold) throw new Error(`${holdText(hold)}. فُك التعليق أولًا ثم رحّل المستند`);
   await assertCenter(client);
@@ -490,13 +492,14 @@ export async function unpostDocument(user: PostingUser, table: PostingTable, id:
  * center picks it up. A branch server only saves; the center posts.
  */
 export async function postAfterSave(user: PostingUser, table: PostingTable, id: number): Promise<{
-  isPosted: boolean; autoPostedEntryNumber?: string; postingError?: string; needsApproval?: boolean;
+  isPosted: boolean; autoPostedEntryNumber?: string; postingError?: string; needsApproval?: boolean; awaitingReceipt?: boolean;
 }> {
   try {
     const doc = await loadDocument(db, user.orgId, table, id);
     if (!doc?.kind || doc.isPosted) return { isPosted: doc?.isPosted ?? false };
     if (doc.status === 'draft' || doc.status === 'cancelled') return { isPosted: false };
     if (await isHeld(db, user.orgId, table, id)) return { isPosted: false, needsApproval: true };
+    if (table === 'stock' && await awaitsReceipt(db, user.orgId, id)) return { isPosted: false, awaitingReceipt: true };
     if (doc.rule.mode !== 'auto' || await isBranchServer()) return { isPosted: false };
     if (await postingHold(db, user.orgId, table, id)) return { isPosted: false };
     const result = await postDocument(user, table, id, { trigger: 'auto' });

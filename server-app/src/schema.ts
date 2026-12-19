@@ -184,6 +184,8 @@ export const warehouses = pgTable('warehouses', {
   isActive: boolean('is_active').notNull().default(true),
   // Sells and issues what it does not have yet (lib/stockGuard.ts).
   allowNegativeStock: boolean('allow_negative_stock').notNull().default(false),
+  /** «استلام التحويلات بموافقة» (0185): a transfer into this warehouse waits for its users to accept it. */
+  receiveApproval: boolean('receive_approval').notNull().default(false),
   // The branch's own currency; empty means the organization's base currency.
   currency: varchar('currency', { length: 10 }),
   invAccountId: integer('inv_account_id').references(() => chartOfAccounts.id, { onDelete: 'set null' }),
@@ -843,6 +845,12 @@ export const stockVouchers = pgTable('stock_vouchers', {
   isPosted: boolean('is_posted').notNull().default(true),
   postedAt: timestamp('posted_at'),
   toWarehouseId: integer('to_warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
+  /** A transfer into a warehouse that receives by approval (0185): pending, accepted or rejected; null: none needed. */
+  receiptStatus: varchar('receipt_status', { length: 10 }).$type<'pending' | 'accepted' | 'rejected'>(),
+  receiptDecidedBy: integer('receipt_decided_by'),
+  receiptDecidedName: varchar('receipt_decided_name', { length: 200 }),
+  receiptDecidedAt: timestamp('receipt_decided_at'),
+  receiptReason: varchar('receipt_reason', { length: 500 }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 

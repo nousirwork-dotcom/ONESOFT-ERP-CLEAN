@@ -60,6 +60,7 @@ export const APPROVABLE = SCREEN_KEYS.filter((key) => (SCREENS[key][2] as readon
 
 export const ACTIONS = {
   edit_price: 'تعديل سعر البيع', below_cost: 'البيع تحت التكلفة', credit_sale: 'البيع الآجل', backdate: 'تغيير تاريخ المستند', approve_discount: 'اعتماد خصم أعلى من حد البائع',
+  approve_transfer: 'الموافقة على سندات التحويل الواردة',
 } as const;
 export type ActionKey = keyof typeof ACTIONS;
 const ACTION_KEYS = Object.keys(ACTIONS) as ActionKey[];
@@ -109,11 +110,11 @@ const books: ScreenKey[] = ['journal_entry', 'receipt_voucher', 'payment_voucher
 export const ROLE_RIGHTS: Record<'manager' | 'accountant' | 'cashier' | 'warehouse_manager' | 'viewer', { label: string; rights: Rights }> = {
   manager: { label: 'مدير', rights: { ...NONE, screens: grant([[SCREEN_KEYS, 'all']]), actions: [...ACTION_KEYS], maxLineDiscount: 100, maxDocDiscount: 100 } },
   accountant: { label: 'محاسب', rights: { ...NONE, screens: grant([[[...sales, ...purchases, ...books], 'all'], [stock, ['view', 'print', 'post', 'unpost']], [['hr', 'assets', 'manufacturing'], ['view']]]),
-    actions: ACTION_KEYS.filter((key) => key !== 'approve_discount'), maxLineDiscount: 100, maxDocDiscount: 100 } },
+    actions: ACTION_KEYS.filter((key) => key !== 'approve_discount' && key !== 'approve_transfer'), maxLineDiscount: 100, maxDocDiscount: 100 } },
   cashier: { label: 'بائع / كاشير', rights: { ...NONE, screens: grant([[['sales_invoice', 'sales_return', 'sales_order', 'sales_quote'], ['view', 'add', 'edit', 'print']],
     [['customers', 'receipt_voucher'], ['view', 'add', 'print']], [['products'], ['view']]]), actions: ['credit_sale'], maxLineDiscount: 10, maxDocDiscount: 10, hidden: ['prod_cost'] } },
   warehouse_manager: { label: 'أمين مخزن', rights: { ...NONE, screens: grant([[['products', 'stock_receipt', 'stock_issue', 'stock_transfer', 'inventory_count'], 'all'],
-    [['warehouses', 'purchase_order', 'purchase_invoice', 'suppliers', 'stock_reports'], ['view', 'print']]]), actions: ['backdate'] } },
+    [['warehouses', 'purchase_order', 'purchase_invoice', 'suppliers', 'stock_reports'], ['view', 'print']]]), actions: ['backdate', 'approve_transfer'] } },
   viewer: { label: 'مشاهد', rights: { ...NONE, screens: grant([[SCREEN_KEYS.filter((key) => key !== 'settings' && key !== 'messaging' && key !== 'branding' && !/^(hs|ai)_/.test(key)), ['view', 'print']]]) } },
 };
 
@@ -316,6 +317,8 @@ const CHANGES: Record<string, Rule> = {
   'posting.postPurchaseInvoice': purchaseDocument, 'posting.unpostPurchaseInvoice': purchaseDocument,
   posting: 'posting_center', dailyPosting: 'posting_center',
   stockVouchers: (user, input) => documentTarget(user, 'stock_vouchers', input), 'stockVouchers.reserveNumber': 'anyone',
+  // Receiving a transfer (0185) is the receiving warehouse's, checked by «الموافقة على سندات التحويل الواردة» in services/transferReceipt.ts.
+  'stockVouchers.acceptIncoming': 'anyone', 'stockVouchers.rejectIncoming': 'anyone',
   fixedAssets: 'assets', hr: 'hr',
   // Opening a party's account is part of keeping its file; the gathering accounts are the chart's.
   ownAccounts: 'accounts', 'ownAccounts.open': async (_user, input) => [{ screen: input.kind === 'customer' ? 'customers' : input.kind === 'supplier' ? 'suppliers' : input.kind === 'asset' ? 'assets' : 'hr' }],
