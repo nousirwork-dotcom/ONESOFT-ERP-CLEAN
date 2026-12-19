@@ -82,8 +82,8 @@ export const pageWidthPx = (columns: ReportColumn[], rows: Array<Record<string, 
 export function reportHtml(doc: ReportDoc, zoom = 1): { html: string; pages: number } {
   const layout = pageLayout(doc.columns, doc.rows, doc.font);
   const landscape = layout.landscape;
-  // Twenty rows to an upright page, as the user set; a sideways page holds fewer.
-  const perPage = landscape ? 14 : 20;
+  // Thirty rows to an upright page, as the user set; a sideways page holds fewer.
+  const perPage = landscape ? 20 : 30;
   const lines = doc.rows.map((row, i) => ({ row, i }));
   const chunks: Array<typeof lines> = [];
   for (let i = 0; i < lines.length; i += perPage) chunks.push(lines.slice(i, i + perPage));
