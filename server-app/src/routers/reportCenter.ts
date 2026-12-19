@@ -885,16 +885,17 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
   // invoice (a voucher's source, or the invoice itself) in two columns; P marks what is posted.
   const moves = rowsOf(await db.execute(sql`
     SELECT to_char(m.movement_date, 'YYYY-MM-DD') AS day, m.source_doc_type AS type, m.source_doc_number AS number, COALESCE(w.name, '—') AS warehouse,
-           m.quantity, m.unit_cost, m.status,
+           m.quantity, m.unit_cost, m.status, m.source_doc_id AS doc_id,
+           COALESCE(v.based_on_type, v.source_doc_type) AS v_from_kind, COALESCE(v.based_on_id, v.source_doc_id) AS v_from_id,
            v.type AS v_kind, COALESCE(v.based_on_type, v.source_doc_type) AS v_from_type,
            COALESCE(v.source_doc_number, si.invoice_number, pi.invoice_number) AS v_from_number,
-           g.voucher_number AS g_number, g.type AS g_kind
+           g.voucher_number AS g_number, g.type AS g_kind, g.id AS g_id
     FROM pending_stock_movements m LEFT JOIN warehouses w ON w.id = m.warehouse_id
     LEFT JOIN stock_vouchers v ON m.source_doc_type = 'stock_voucher' AND v.id = m.source_doc_id
     LEFT JOIN sales_invoices si ON v.based_on_type IN ('sales_invoice', 'sales_return') AND si.id = v.based_on_id
     LEFT JOIN purchase_invoices pi ON v.based_on_type IN ('purchase_invoice', 'purchase_return') AND pi.id = v.based_on_id
     LEFT JOIN LATERAL (
-      SELECT x.voucher_number, x.type FROM stock_vouchers x
+      SELECT x.id, x.voucher_number, x.type FROM stock_vouchers x
       WHERE m.source_doc_type <> 'stock_voucher' AND x.org_id = m.org_id AND x.source_doc_type = m.source_doc_type AND x.source_doc_id = m.source_doc_id AND x.status <> 'cancelled'
       ORDER BY x.id DESC LIMIT 1
     ) g ON true
@@ -904,6 +905,7 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
   `));
   const VOUCHER: Record<string, string> = { receipt: 'سند توريد مخزني', issue: 'سند صرف مخزني', transfer: 'سند تحويل' };
   const INVOICES = new Set(['sale', 'return', 'sales_invoice', 'sales_return', 'purchase_invoice', 'purchase_return', 'invoice', 'credit_note', 'debit_note']);
+  const printKind = (t: string) => (['sale', 'return', 'sales_invoice', 'sales_return', 'credit_note', 'debit_note'].includes(t) ? 'sale' : ['purchase_invoice', 'purchase_return', 'invoice'].includes(t) ? 'purchase' : '');
   const both = (kind: string, number: unknown) => (number ? `${kind} ${text(number)}` : '');
   const opening = num(total.closing) - num(total.qty_in) + num(total.qty_out);
   let balance = opening;
@@ -922,6 +924,10 @@ async function stockMovement(user: PermissionUser, i: Input, scope: number[] | n
       warehouse: text(m.warehouse),
       qtyIn: q > 0 ? r4(q) : null, qtyOut: q < 0 ? r4(-q) : null, balance: r4(balance),
       posted: m.status === 'linked' ? 'P' : '', _posted: m.status === 'linked' ? 1 : 0,
+      // What a click opens: the invoice where there is one, else the stock voucher.
+      _ref: isInvoice ? `${printKind(type)}:${num(m.doc_id)}`
+        : isVoucher && printKind(text(m.v_from_kind)) && num(m.v_from_id) ? `${printKind(text(m.v_from_kind))}:${num(m.v_from_id)}`
+        : isVoucher ? `stock:${num(m.doc_id)}` : null,
     });
   }
   const moved = rows.slice(1);

@@ -241,6 +241,10 @@ function ReportScreen({ report }: { report: Report }) {
     ...(report.unposted !== false ? [[UNPOSTED_LABEL, yes(filters.includeUnposted)] as [string, string]] : []),
     ...(report.flags ?? []).map((f): [string, string] => [f.label, yes(inverted(f.value) ? !flags.includes(f.value) : flags.includes(f.value))]),
   ];
+  // Rows that name their document (_ref: kind:id) open it on a click; the others stay still.
+  const [opened, setOpened] = useState<{ kind: "sale" | "purchase" | "stock"; id: number } | null>(null);
+  const opensDocs = !!data?.rows.some((r) => typeof r._ref === "string");
+  const shownData = useMemo(() => (data && opensDocs ? { ...data, rows: data.rows.map((r) => (typeof r._ref === "string" ? r : { ...r, _open: false })) } : data), [data, opensDocs]);
   // Parties with a balance, for «خطاب مصادقة» (مصادقة وتأكيد الأرصدة).
   const letterParties = (data?.rows ?? []).filter((r) => typeof r._party === "string").map((r) => ({ key: String(r._party), name: String(r.name ?? r.code ?? r._party) }));
 
@@ -249,7 +253,8 @@ function ReportScreen({ report }: { report: Report }) {
       {filterWindow}
       <ReportPagesView
         title={report.title}
-        data={ran && ready ? data : null}
+        data={ran && ready ? shownData : null}
+        onRowClick={opensDocs ? (row) => { const [kind, id] = String(row._ref).split(":"); setOpened({ kind: kind as "sale" | "purchase" | "stock", id: Number(id) }); } : undefined}
         options={options}
         from={period === "range" ? filters.fromDate || undefined : undefined}
         to={period !== "none" ? filters.toDate || undefined : undefined}
@@ -269,6 +274,7 @@ function ReportScreen({ report }: { report: Report }) {
           <button type="button" className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-primary/5 disabled:opacity-40" disabled={!letterKey} onClick={() => { const [kind, id] = letterKey.split(":"); setLetter({ kind: kind as "customer" | "supplier", id: Number(id) }); }}>خطاب مصادقة</button>
         </>}
       >
+        {opened && <DocumentPrintWindow doc={opened} onClose={() => setOpened(null)} />}
         {letter && <DocumentPrintWindow doc={{ kind: letter.kind, id: letter.id, ...(filters.toDate ? { toDate: filters.toDate } : {}) }} onClose={() => setLetter(null)} />}
       </ReportPagesView>
     </div>
