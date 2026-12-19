@@ -48,13 +48,26 @@ console.info(
   `[OneSoft frontend] build=${__VITE_BUILD_DATE_ID__} timestamp=${__VITE_BUILD_TIMESTAMP__} commit=${__VITE_BUILD_COMMIT__} cache=${__VITE_BUILD_CACHE_NAME__}`,
 );
 
+/**
+ * What every document screen looks up (items, customers, branches, books ...) is kept for minutes, not
+ * read again each time a document opens. Anything saved anywhere marks it old, so a price or a balance
+ * changed here shows at once; what another user changes shows within the minutes, or on the next save.
+ */
+const LOOKUPS = ["products", "customers", "suppliers", "warehouses", "branches", "documentJournals", "documentTypes", "taxDefinitions", "currencies", "paymentMethods", "units", "categories", "qrSettings", "orgs"];
+const LOOKUP_STALE = 5 * 60_000;
+let queryClientRef: QueryClient | null = null;
 const queryClient = new QueryClient({
   // Any document saved by someone whose documents are approved first.
   mutationCache: new MutationCache({
-    onSuccess: (data) => { if ((data as { needsApproval?: boolean } | null | undefined)?.needsApproval) toast.info("المستند اتبعت للاعتماد، وهيترحّل بعد الموافقة عليه", { duration: 8000 }); },
+    onSuccess: (data) => {
+      if ((data as { needsApproval?: boolean } | null | undefined)?.needsApproval) toast.info("المستند اتبعت للاعتماد، وهيترحّل بعد الموافقة عليه", { duration: 8000 });
+      for (const name of LOOKUPS) void queryClientRef?.invalidateQueries({ queryKey: [[name]] });
+    },
   }),
   defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
 });
+queryClientRef = queryClient;
+for (const name of LOOKUPS) queryClient.setQueryDefaults([[name]], { staleTime: LOOKUP_STALE });
 
 const redirectToLoginIfUnauthorized = (error: unknown) => {
   if (!(error instanceof TRPCClientError)) return;

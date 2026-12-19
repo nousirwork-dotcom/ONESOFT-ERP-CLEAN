@@ -1878,7 +1878,7 @@ function SalesBrowser({ initialType }: { initialType: string }) {
   const [touch, setTouch] = useState(false); const [touchAsk, setTouchAsk] = useState(0);
   const onTouch = useCallback((on: boolean) => { setTouch(on); setTouchAsk(n => n + 1); }, []);
   const closeRef = useRef<() => void>(() => {});
-  const list = trpc.salesInvoices.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 1_000_000 });
+  const list = trpc.salesInvoices.list.useQuery({ dateFrom: range.from, dateTo: range.to, limit: 1_000_000, fields: "browse" });
   const stores = trpc.warehouses.list.useQuery();
   const storeName = (id: number | null) => ((stores.data ?? []) as any[]).find(w => w.id === id)?.name ?? null;
   const rows: BrowserRow[] = ((list.data ?? []) as any[]).map(r => ({

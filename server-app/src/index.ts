@@ -4,6 +4,7 @@ console.log('[2/6] Loading environment (env.ts + config.json)...');
 import express from 'express';
 import cors from 'cors';
 import { createExpressMiddleware } from '@trpc/server/adapters/express';
+import { gzipResponses } from './lib/gzipResponses.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -290,7 +291,7 @@ app.get('/download/backup', async (req, res) => {
 app.use('/onesoft/print', hubApi);
 
 // ─── tRPC ─────────────────────────────────────────────────────────────────────
-app.use('/api/trpc', createExpressMiddleware({
+app.use('/api/trpc', gzipResponses, createExpressMiddleware({
   router: appRouter,
   createContext: ({ req, res }) => createContext({ req, res }),
 }));

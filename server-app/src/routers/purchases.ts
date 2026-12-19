@@ -243,6 +243,8 @@ export const purchasesRouter = router({
       dateTo: z.string().optional(),
       warehouseId: z.number().optional(),
       numberPrefix: z.string().optional(),
+      /** «browse»: what a documents list shows, not the whole document. */
+      fields: z.enum(['all', 'browse']).optional(),
     }).optional())
     .query(async ({ ctx, input }) => {
       const orgId = ctx.user.orgId;
@@ -258,7 +260,11 @@ export const purchasesRouter = router({
           input?.warehouseId ? eq(purchaseInvoices.warehouseId, input.warehouseId) : undefined,
         ),
         orderBy: [desc(purchaseInvoices.invoiceDate), desc(purchaseInvoices.id)],
-      });
+        ...(input?.fields === 'browse' ? { columns: {
+          id: true, invoiceType: true, invoiceNumber: true, invoiceDate: true, supplierId: true, supplierName: true, warehouseId: true,
+          paymentMethod: true, total: true, paidAmount: true, remainingAmount: true, status: true, isPosted: true,
+        } } : {}),
+      }) as Array<typeof purchaseInvoices.$inferSelect>;
       let filtered = await inBranches(ctx.user, allRecords, (row) => row.warehouseId);
       if (input?.invoiceType) filtered = filtered.filter(r => r.invoiceType === input.invoiceType);
       if (input?.warehouseId) filtered = filtered.filter(r => r.warehouseId === input.warehouseId);

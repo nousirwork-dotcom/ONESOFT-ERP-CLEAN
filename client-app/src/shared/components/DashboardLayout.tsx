@@ -72,6 +72,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { CSSProperties, Fragment, useEffect, useRef, useState } from "react";
+import { trpc } from "@/shared/lib/trpc";
 import HoverMenu, { useHoverMenus } from "@/shared/components/HoverMenu";
 import { moduleSections } from "@/shared/lib/navRegistry";
 import { DashboardLayoutSkeleton } from "./DashboardLayoutSkeleton";
@@ -572,6 +573,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [workspaceEl, setWorkspaceEl] = useState<HTMLElement | null>(null);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const { loading, user, logout } = useAuth();
+  // Read once after signing in what every document screen looks up, so the first document opens at once.
+  const lookups = trpc.useUtils();
+  useEffect(() => {
+    if (!user) return;
+    void lookups.products.list.prefetch(undefined); void lookups.products.list.prefetch({});
+    void lookups.customers.list.prefetch(); void lookups.warehouses.list.prefetch();
+    void lookups.documentJournals.list.prefetch({ docType: "sales_invoice" }); void lookups.taxDefinitions.list.prefetch({ activeOnly: true });
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const isMobile = useIsMobile();
   const { openTab, showDashboard, isPosWorkspaceActive, tabs: openTabs, activeTabId: frontTab, dashboardVisible: onDashboard } = useTabManager();
   // In the vertical layout a screen in front starts at the top of the window, over the row of the user and notices.

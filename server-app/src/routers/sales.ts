@@ -308,6 +308,8 @@ export const salesRouter = router({
       numberPrefix: z.string().optional(),   // فلتر دفتر المستند (بادئة الرقم)
       excludeCancelled: z.boolean().optional(), // استثناء الملغاة
       excludeFullyConverted: z.boolean().optional(), // استثناء أوامر البيع المحوّلة بالكامل
+      /** «browse»: what a documents list shows, not the whole document (a year of them is a few megabytes less). */
+      fields: z.enum(['all', 'browse']).optional(),
     }).optional())
     .query(async ({ ctx, input }) => {
       const orgId = ctx.user.orgId;
@@ -324,7 +326,11 @@ export const salesRouter = router({
           input?.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined,
         ),
         orderBy: [desc(salesInvoices.invoiceDate), desc(salesInvoices.id)],
-      });
+        ...(input?.fields === 'browse' ? { columns: {
+          id: true, invoiceType: true, invoiceNumber: true, invoiceDate: true, customerId: true, customerName: true, warehouseId: true, userId: true,
+          paymentMethod: true, total: true, paidAmount: true, remainingAmount: true, status: true, isPosted: true, basedOnNumber: true,
+        } } : {}),
+      }) as Array<typeof salesInvoices.$inferSelect>;
       const [warehousesList, usersList] = await Promise.all([
         db.query.warehouses.findMany({ where: eq(warehouses.orgId, orgId) }),
         db.query.users.findMany({ where: eq(users.orgId, orgId) }),
