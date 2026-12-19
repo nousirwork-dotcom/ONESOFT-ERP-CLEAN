@@ -1,5 +1,6 @@
-import { useMemo, useState, type ElementType, type ReactNode } from "react";
-import { Columns3, Download, SlidersHorizontal, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
+import { Fragment, useMemo, useState, type ElementType, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDown, ArrowUp, Columns3, Download, SlidersHorizontal, FileSpreadsheet, Plus, RefreshCw, Search, Settings, Upload } from "lucide-react";
 import { documentColumns, exportLinesToExcel, ITEM_COLUMNS, pickLinesFile, type LinesColumn } from "@/shared/lib/documentLinesIO";
 import { PdfExporter } from "@/shared/lib/print/PdfExporter";
 import { FileText } from "lucide-react";
@@ -75,11 +76,22 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   // Grouped: each group's documents with its total under them, or the totals alone (a group opens on a press).
   const [groupView, setGroupView] = useState<"details" | "totals">("details");
   const [openGroups, setOpenGroups] = useState<string[]>([]);
-  const hiddenKey = `documents-list.hidden.${title}`;
-  const [hidden, setHidden] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(hiddenKey) ?? "[]"); } catch { return []; } });
-  const [colsOpen, setColsOpen] = useState(false);
+  // The columns' order and which are shown: changed in the columns menu for now, kept as this list's default when
+  // asked («ضبط كوضع افتراضي»), on this device. Lists saved before kept only the hidden ones.
+  const layoutKey = `documents-list.columns.${title}`;
+  const savedLayout = (): { order: string[]; hidden: string[] } => {
+    try { const v = JSON.parse(localStorage.getItem(layoutKey) ?? "null"); if (v && Array.isArray(v.order)) return v; } catch { /* none kept */ }
+    try { return { order: [], hidden: JSON.parse(localStorage.getItem(`documents-list.hidden.${title}`) ?? "[]") }; } catch { return { order: [], hidden: [] }; }
+  };
+  const [layout, setLayout] = useState(savedLayout);
+  const hidden = layout.hidden;
+  // Opened at the page level, under its button: a short list would cut it off inside the table.
+  const [colsAt, setColsAt] = useState<{ top: number; left: number } | null>(null);
+  const colsOpen = !!colsAt;
+  const setColsOpen = (open: boolean) => { if (!open) setColsAt(null); };
   const vis = (key: string) => !hidden.includes(key);
-  const toggleColumn = (key: string) => setHidden(h => { const next = h.includes(key) ? h.filter(k => k !== key) : [...h, key]; localStorage.setItem(hiddenKey, JSON.stringify(next)); return next; });
+  const toggleColumn = (key: string) => setLayout(l => ({ ...l, hidden: l.hidden.includes(key) ? l.hidden.filter(k => k !== key) : [...l.hidden, key] }));
+  const [layoutSaved, setLayoutSaved] = useState(false);
   const current = tabs.find(t => t.id === tab) ?? tabs[0];
 
   const counts = useMemo(() => rows.reduce<Record<string, number>>((acc, row) => { acc[row.type] = (acc[row.type] ?? 0) + 1; return acc; }, {}), [rows]);
@@ -97,13 +109,7 @@ export default function DocumentsBrowser({ title, icon: Icon, partyLabel, tabs, 
   }, [rows, current.id, search, sort, branch]);
   /** The list as it is shown, as a page to print or keep as PDF (the print dialog's «حفظ كـ PDF»). */
   const exportPdf = () => {
-    const cols: Array<[string, (row: BrowserRow) => string, boolean?]> = [
-      ["رقم المستند", r => r.number], ["التاريخ", r => dayText(r.date)], ...(vis("party") ? [[partyLabel, (r: BrowserRow) => r.party ?? ""] as [string, (r: BrowserRow) => string]] : []),
-      ...(branches.length && vis("branch") ? [["الفرع", (r: BrowserRow) => r.branch ?? ""] as [string, (r: BrowserRow) => string]] : []),
-      ...(showMoney ? ([vis("payment") && ["السداد", (r: BrowserRow) => r.payment ?? ""], vis("total") && ["الإجمالي", (r: BrowserRow) => money(r.total), true], vis("paid") && ["المدفوع", (r: BrowserRow) => money(r.paid), true], vis("remaining") && ["المتبقي", (r: BrowserRow) => money(r.remaining), true]].filter(Boolean) as Array<[string, (r: BrowserRow) => string, boolean?]>)
-        : amountLabel && vis("total") ? [[amountLabel, (r: BrowserRow) => money(r.total), true]] as Array<[string, (r: BrowserRow) => string, boolean?]> : []),
-      ...(vis("status") ? [["الحالة", (r: BrowserRow) => r.statusText ?? STATUS[r.status].label] as [string, (r: BrowserRow) => string]] : []),
-    ];
+    const cols: Array<[string, (row: BrowserRow) => string, boolean?]> = shownCols.map(c => [c.label, c.text, !!c.money]);
     const sums: Record<string, number> = { "الإجمالي": totals.total, "المدفوع": totals.paid, "المتبقي": totals.remaining, [amountLabel ?? ""]: totals.total };
     const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(current.label)} ${range.from} - ${range.to}</title>
 <style>@page{size:A4 landscape;margin:12mm}body{font-family:Tahoma,Arial,sans-serif;font-size:11px;color:#111}h1{font-size:16px;margin:0 0 2px}p{margin:0 0 8px;color:#555}
@@ -145,11 +151,52 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
       </>}
     </th>
   );
-  const before = 2 + (vis("party") ? 1 : 0) + (branches.length && vis("branch") ? 1 : 0) + (showMoney && vis("payment") ? 1 : 0);
   const moneyShown = showMoney ? (["total", "paid", "remaining"] as const).filter(vis) : [];
-  const columnCount = before + moneyShown.length + (!showMoney && amountLabel && vis("total") ? 1 : 0) + (vis("status") ? 1 : 0) + (rowActions ? 1 : 0) + 1;
   const groupOf = (row: BrowserRow) => groupBy === "branch" ? row.branch || "بدون فرع" : groupBy === "status" ? row.statusText ?? STATUS[row.status].label
     : groupBy === "party" ? row.party || "—" : groupBy === "date" ? dayText(row.date) : "";
+  type Col = { key: string; label: string; align: "right" | "left" | "center"; cell: (row: BrowserRow) => ReactNode; text: (row: BrowserRow) => string; money?: "total" | "paid" | "remaining" };
+  /** Every column this list can show, in the program's order. */
+  const allCols: Col[] = [
+    { key: "number", label: "رقم المستند", align: "right", text: r => r.number, cell: r => <span className="font-semibold" style={{ color: current.color }}>{r.number}</span> },
+    { key: "date", label: "التاريخ", align: "right", text: r => dayText(r.date), cell: r => <span className="tabular-nums text-slate-600" dir="ltr">{dayText(r.date)}</span> },
+    { key: "party", label: partyLabel, align: "right", text: r => r.party ?? "", cell: r => <span className="text-slate-800">{r.party || "—"}</span> },
+    ...(branches.length ? [{ key: "branch", label: "الفرع", align: "right", text: (r: BrowserRow) => r.branch ?? "", cell: (r: BrowserRow) => <span className="text-slate-600">{r.branch || "—"}</span> } as Col] : []),
+    ...(showMoney ? [
+      { key: "payment", label: "السداد", align: "center", text: (r: BrowserRow) => r.payment ?? "", cell: (r: BrowserRow) => <span className="text-slate-600">{r.payment || "—"}</span> } as Col,
+      { key: "total", label: "الإجمالي", align: "left", money: "total", text: (r: BrowserRow) => money(r.total), cell: (r: BrowserRow) => <span className="font-bold tabular-nums" dir="ltr">{money(r.total)}</span> } as Col,
+      { key: "paid", label: "المدفوع", align: "left", money: "paid", text: (r: BrowserRow) => money(r.paid), cell: (r: BrowserRow) => <span className="tabular-nums text-emerald-700" dir="ltr">{money(r.paid)}</span> } as Col,
+      { key: "remaining", label: "المتبقي", align: "left", money: "remaining", text: (r: BrowserRow) => money(r.remaining), cell: (r: BrowserRow) => <span className="tabular-nums" dir="ltr" style={{ color: (r.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(r.remaining)}</span> } as Col,
+    ] : amountLabel ? [{ key: "total", label: amountLabel, align: "left", money: "total", text: (r: BrowserRow) => money(r.total), cell: (r: BrowserRow) => <span className="font-bold tabular-nums" dir="ltr">{money(r.total)}</span> } as Col] : []),
+    { key: "status", label: "الحالة", align: "center", text: r => r.statusText ?? STATUS[r.status].label,
+      cell: r => <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: STATUS[r.status].color, background: STATUS[r.status].bg }}>{r.statusText ?? STATUS[r.status].label}</span> },
+  ];
+  /** In the order chosen (columns not in it keep the program's place, after those that are), the number always shown. */
+  const orderedCols = [...allCols].sort((a, b) => {
+    const ia = layout.order.indexOf(a.key), ib = layout.order.indexOf(b.key);
+    return (ia < 0 ? 1000 + allCols.indexOf(a) : ia) - (ib < 0 ? 1000 + allCols.indexOf(b) : ib);
+  });
+  const shownCols = orderedCols.filter(c => c.key === "number" || vis(c.key));
+  const columnCount = shownCols.length + (rowActions ? 1 : 0) + 1;
+  const move = (key: string, by: -1 | 1) => setLayout(l => {
+    const keys = orderedCols.map(c => c.key); const at = keys.indexOf(key); const to = at + by;
+    if (at < 0 || to < 0 || to >= keys.length) return l;
+    [keys[at], keys[to]] = [keys[to], keys[at]];
+    return { ...l, order: keys };
+  });
+  /** A totals row: its label over the columns before the first amount, then each amount under its column. */
+  const sumCells = (label: ReactNode, values: { total: number; paid: number; remaining: number }, cellClass: string, colorize = false) => {
+    const lead = shownCols.findIndex(c => c.money);
+    if (lead < 0) return <td className={cellClass} colSpan={columnCount}>{label}</td>;
+    return <>
+      {lead > 0 ? <td className={cellClass} colSpan={lead}>{label}</td> : null}
+      {shownCols.slice(lead).map((c, i) => c.money
+        ? <td key={c.key} className={`${cellClass} text-left tabular-nums`} dir="ltr" style={colorize ? { color: c.money === "paid" ? "#047857" : c.money === "remaining" ? "#C2410C" : undefined } : undefined}>{lead === 0 && i === 0 ? <span className="ml-2 font-normal">{label}</span> : null}{money(values[c.money])}</td>
+        : <td key={c.key} className={cellClass} />)}
+      {rowActions ? <td className={cellClass} /> : null}
+      <td className={cellClass} />
+    </>;
+  };
+
   const groups = useMemo(() => {
     if (!groupBy) return [];
     const map = new Map<string, BrowserRow[]>();
@@ -272,31 +319,34 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
         <table className="w-full border-collapse text-[12.5px]">
           <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_#E2E8F0]">
             <tr>
-              {head("number", "رقم المستند")}
-              {head("date", "التاريخ")}
-              {vis("party") && head("party", partyLabel)}
-              {branches.length > 0 && vis("branch") && head("branch", "الفرع")}
-              {showMoney && vis("payment") && head("payment", "السداد", "center")}
-              {showMoney && vis("total") && head("total", "الإجمالي", "left")}
-              {showMoney && vis("paid") && head("paid", "المدفوع", "left")}
-              {showMoney && vis("remaining") && head("remaining", "المتبقي", "left")}
-              {!showMoney && amountLabel && vis("total") && head("total", amountLabel, "left")}
-              {vis("status") && head("status", "الحالة", "center")}
+              {shownCols.map(c => <Fragment key={c.key}>{head(c.key as keyof BrowserRow, c.label, c.align)}</Fragment>)}
               {rowActions && <th scope="col" className="px-3 py-2 text-center font-semibold text-slate-600">إجراءات</th>}
               <th scope="col" className="w-8 px-1 py-2 text-left">
                 <div className="relative">
-                  <button type="button" onClick={() => setColsOpen(o => !o)} aria-haspopup="menu" aria-expanded={colsOpen} title="الأعمدة المعروضة"
+                  <button type="button" onClick={e => { if (colsAt) { setColsAt(null); return; } const r = e.currentTarget.getBoundingClientRect(); setColsAt({ top: r.bottom + 4, left: Math.max(8, r.left) }); }} aria-haspopup="menu" aria-expanded={colsOpen} title="الأعمدة المعروضة"
                     aria-label="الأعمدة المعروضة" className="flex h-6 w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-200 hover:text-slate-800"><SlidersHorizontal className="h-3.5 w-3.5" /></button>
-                  {colsOpen && <>
-                    <div className="fixed inset-0 z-40" onClick={() => setColsOpen(false)} />
-                    <div role="menu" className="absolute left-0 top-7 z-50 w-52 rounded-lg border bg-white py-1 text-[12.5px] shadow-xl">
-                      {([["party", partyLabel], ...(branches.length ? [["branch", "الفرع"]] : []), ...(showMoney ? [["payment", "السداد"], ["total", "الإجمالي"], ["paid", "المدفوع"], ["remaining", "المتبقي"]] : amountLabel ? [["total", amountLabel]] : []), ["status", "الحالة"]] as Array<[string, string]>).map(([key, name]) => (
-                        <label key={key} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50">
-                          <input type="checkbox" checked={vis(key)} onChange={() => toggleColumn(key)} />{name}
-                        </label>
+                  {colsAt && createPortal(<>
+                    <div className="fixed inset-0 z-[90]" onClick={() => setColsOpen(false)} />
+                    <div role="menu" aria-label="الأعمدة" dir="rtl" className="fixed z-[91] w-60 overflow-y-auto rounded-lg border bg-white py-1 text-right text-[12.5px] font-normal shadow-xl"
+                      style={{ top: colsAt.top, left: colsAt.left, maxHeight: `calc(100vh - ${colsAt.top + 12}px)` }} onKeyDown={e => { if (e.key === "Escape") setColsOpen(false); }}>
+                      {orderedCols.map((c, i) => (
+                        <div key={c.key} className="flex items-center gap-1 px-2 py-1 hover:bg-slate-50">
+                          <label className="flex flex-1 cursor-pointer items-center gap-2 px-1">
+                            <input type="checkbox" checked={c.key === "number" || vis(c.key)} disabled={c.key === "number"} onChange={() => toggleColumn(c.key)} />{c.label}
+                          </label>
+                          <button type="button" aria-label={`تقديم «${c.label}»`} title="تقديم" disabled={i === 0} onClick={() => move(c.key, -1)} className="rounded p-0.5 text-slate-500 hover:bg-slate-200 disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+                          <button type="button" aria-label={`تأخير «${c.label}»`} title="تأخير" disabled={i === orderedCols.length - 1} onClick={() => move(c.key, 1)} className="rounded p-0.5 text-slate-500 hover:bg-slate-200 disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+                        </div>
                       ))}
+                      <div className="mt-1 flex items-center gap-1 border-t px-2 pt-1.5 pb-0.5">
+                        <button type="button" className="flex-1 rounded bg-primary px-2 py-1 text-[11.5px] font-semibold text-white"
+                          onClick={() => { localStorage.setItem(layoutKey, JSON.stringify({ order: orderedCols.map(c => c.key), hidden })); setLayoutSaved(true); setTimeout(() => setLayoutSaved(false), 1500); }}>
+                          {layoutSaved ? "تم الضبط" : "ضبط كوضع افتراضي"}</button>
+                        <button type="button" className="rounded border px-2 py-1 text-[11.5px] text-slate-600 hover:bg-slate-50"
+                          onClick={() => { localStorage.removeItem(layoutKey); localStorage.removeItem(`documents-list.hidden.${title}`); setLayout({ order: [], hidden: [] }); }}>ترتيب البرنامج</button>
+                      </div>
                     </div>
-                  </>}
+                  </>, document.body)}
                 </div>
               </th>
             </tr>
@@ -314,9 +364,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                 if (item.head && groupView === "totals") {
                   // The totals alone: the group's name and count, its amounts under their columns; a press shows its documents.
                   return <tr key={`g-${group.name}`} className="cursor-pointer border-b bg-white font-semibold hover:bg-primary/5" onClick={toggle} aria-expanded={open}>
-                    <td className="px-3 py-2 text-slate-800" colSpan={before}><span aria-hidden className="ml-1 text-slate-400">{open ? "▾" : "◂"}</span>{group.name} <span className="font-normal text-slate-500">({group.list.length})</span></td>
-                    {moneyKeys.map(key => <td key={key} className="px-3 py-2 text-left tabular-nums" dir="ltr">{money(group[key])}</td>)}
-                    {columnCount - before - moneyKeys.length > 0 && <td colSpan={columnCount - before - moneyKeys.length} />}
+                    {sumCells(<><span aria-hidden className="ml-1 text-slate-400">{open ? "▾" : "◂"}</span>{group.name} <span className="font-normal text-slate-500">({group.list.length})</span></>, group, "px-3 py-2 text-slate-800")}
                   </tr>;
                 }
                 if (item.head) return <tr key={`g-${group.name}`} className="cursor-pointer bg-slate-100/80 hover:bg-slate-200/70" onClick={toggle} aria-expanded={open} title={open ? "اضغط لطيّ مستندات المجموعة" : "اضغط لعرض مستندات المجموعة"}>
@@ -324,9 +372,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
                 if (groupView === "totals") return null;
                 // Under the group's documents: its totals.
                 return <tr key={`s-${group.name}`} className="border-b-2 border-slate-300 bg-slate-50 text-[12px] font-bold text-slate-700">
-                  <td className="px-3 py-1.5" colSpan={before}>إجمالي {group.name} ({group.list.length})</td>
-                  {moneyKeys.map(key => <td key={key} className="px-3 py-1.5 text-left tabular-nums" dir="ltr">{money(group[key])}</td>)}
-                  {columnCount - before - moneyKeys.length > 0 && <td colSpan={columnCount - before - moneyKeys.length} />}
+                  {sumCells(<>إجمالي {group.name} ({group.list.length})</>, group, "px-3 py-1.5")}
                 </tr>;
               }
               const row = item.row as BrowserRow;
@@ -335,16 +381,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
               return (
                 <tr key={row.id} tabIndex={0} onDoubleClick={() => onOpen(row)} onKeyDown={e => { if (e.key === "Enter") onOpen(row); }}
                   className="cursor-pointer border-b border-slate-100 bg-white hover:bg-primary/5 focus:bg-primary/10 focus:outline-none" title="نقرتان لفتح المستند">
-                  <td className="px-3 py-2 font-semibold" style={{ color: current.color }}>{row.number}</td>
-                  <td className="px-3 py-2 tabular-nums text-slate-600" dir="ltr" style={{ textAlign: "right" }}>{dayText(row.date)}</td>
-                  {vis("party") && <td className="px-3 py-2 text-slate-800">{row.party || "—"}</td>}
-                  {branches.length > 0 && vis("branch") && <td className="px-3 py-2 text-slate-600">{row.branch || "—"}</td>}
-                  {showMoney && vis("payment") && <td className="px-3 py-2 text-center text-slate-600">{row.payment || "—"}</td>}
-                  {showMoney && vis("total") && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
-                  {showMoney && vis("paid") && <td className="px-3 py-2 text-left tabular-nums text-emerald-700" dir="ltr">{money(row.paid)}</td>}
-                  {showMoney && vis("remaining") && <td className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: (row.remaining ?? 0) > 0.004 ? "#C2410C" : "#64748B" }}>{money(row.remaining)}</td>}
-                  {!showMoney && amountLabel && vis("total") && <td className="px-3 py-2 text-left font-bold tabular-nums" dir="ltr">{money(row.total)}</td>}
-                  {vis("status") && <td className="px-3 py-2 text-center"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: status.color, background: status.bg }}>{statusText}</span></td>}
+                  {shownCols.map(c => <td key={c.key} className="px-3 py-2" style={{ textAlign: c.align }}>{c.cell(row)}</td>)}
                   {rowActions && <td className="whitespace-nowrap px-2 py-1 text-center" onDoubleClick={e => e.stopPropagation()}>{rowActions(row)}</td>}
                   <td />
                 </tr>
@@ -359,9 +396,7 @@ ${cols.some(c => c[2]) ? `<tfoot><tr><td colspan="${cols.findIndex(c => c[2])}">
           {moneyShown.length > 0 && shown.length > 0 && (
             <tfoot className="sticky bottom-0 bg-slate-100 font-bold">
               <tr>
-                <td className="px-3 py-2" colSpan={before}>الإجمالي ({shown.length})</td>
-                {moneyShown.map(key => <td key={key} className="px-3 py-2 text-left tabular-nums" dir="ltr" style={{ color: key === "paid" ? "#047857" : key === "remaining" ? "#C2410C" : undefined }}>{money(totals[key])}</td>)}
-                {columnCount - before - moneyShown.length > 0 && <td colSpan={columnCount - before - moneyShown.length} />}
+                {sumCells(<>الإجمالي ({shown.length})</>, totals, "px-3 py-2", true)}
               </tr>
             </tfoot>
           )}
